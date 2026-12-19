@@ -140,6 +140,33 @@ export async function tap(page: Page, r: Rect): Promise<void> {
 }
 
 /**
+ * Taps several world rects within one page task: synthetic mouse events on the canvas, which
+ * Phaser handles as they arrive, so no frame (and no tween time) passes between the taps.
+ * (page.mouse waits on the renderer for each event, about a frame each in headless Chromium.)
+ * With ?manual=1 and `steps` > 0, that many game steps run right after the taps in the same task,
+ * after one step just before them: Phaser 4 times tweens by the wall clock, and that step restarts
+ * it, so a tween a tap starts sees only the wall time the taps and steps take. Returns that time (ms).
+ */
+export async function tapsAtOnce(page: Page, rects: Rect[], steps = 0): Promise<number> {
+  const { view } = await state(page);
+  const box = (await page.locator('#game').boundingBox())!;
+  const k = box.width / view.w;
+  const points = rects.map(r => ({ x: box.x + (r.x + r.w / 2 - view.x) * k, y: box.y + (r.y + r.h / 2 - view.y) * k }));
+  return page.evaluate(({ pts, n }) => {
+    if (n > 0) window.game!.step(1);
+    const t0 = performance.now();
+    const canvas = document.querySelector('#game')!;
+    for (const p of pts) {
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX: p.x, clientY: p.y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+      }
+    }
+    if (n > 0) window.game!.step(n);
+    return performance.now() - t0;
+  }, { pts: points, n: steps });
+}
+
+/**
  * Presses the centre of a world rectangle and keeps it pressed until `done()` resolves, then lets
  * go (a danger button's hold-to-confirm). The game's clock can run slower than the wall clock in
  * a headless browser, so a hold waits for its effect instead of a fixed time.

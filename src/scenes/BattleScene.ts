@@ -19,18 +19,24 @@
 //             right after 전투 개시). 2× divides every battle effect time by config
 //             battleFastScale; button presses keep their pace (§3.8).
 //   pause     the pause plate holds the fight at the next action (the one under way finishes) and
-//             greys the field until it is pressed again; the augment descriptions hold it too.
+//             greys the field until it is pressed again; the augment descriptions hold it too. While
+//             held, the skill board and the units take no taps (an armed skill stays armed).
+//   AUTO off  turned off in the gap before an ally's automatic action, the action does not play:
+//             that ally's turn waits for the player.
 //   end       a won battle carries every member's hp (core hpAfterBattle — the fallen as 0) into
 //             onBattleEnd; the run goes on to the augment pick, the run hub (nothing left to
 //             offer) or the result after the last battle; a lost battle ends the run (result).
 //             The augment pick opens over this screen (§3.9): the battle stays drawn, paused,
 //             under the pick's scrim, and the pick stops it when it leaves.
 //   guard     a run whose party has nobody left standing never opens a battle (R31): it is
-//             settled as lost and the result opens (startBattle with no ally would throw).
+//             settled as lost and the result opens (startBattle with no ally would throw). Last
+//             resort: if the battle rules throw anyway (startBattle, act/autoAct, an intent), the
+//             error is logged (console.error), the run is settled as lost and the result opens —
+//             the screen never freezes.
 // Started without a run in progress (?scene=Battle) it begins the default run's first battle.
 import * as Phaser from 'phaser';
 import { act, autoAct, startBattle, type BattleState, type Unit } from '../core/battle';
-import { damageBySource, intentView, popupsOf } from '../core/battleView';
+import { damageBySource, intentView, popupsOf, type IntentView } from '../core/battleView';
 import { characterName } from '../core/labels';
 import { alliesFor, hpAfterBattle, onBattleEnd } from '../core/run';
 import type { SkillDef } from '../core/types';
@@ -101,6 +107,8 @@ export class BattleScene extends Phaser.Scene {
   private armed: string | null = null;
   private paused = false;
   private ended = false;
+  /** The battle rules threw: the run was settled as lost (fail()). */
+  private broken = false;
   private nextScene: 'Augment' | 'Run' | 'Result' | null = null;
   private figures = new Map<string, Figure>();
   private badges = new Map<string, { box: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; rect: Rect }>();
@@ -138,6 +146,7 @@ export class BattleScene extends Phaser.Scene {
     this.armed = null;
     this.paused = false;
     this.ended = false;
+    this.broken = false;
     this.nextScene = null;
     this.modal = null;
     this.gapTimer = null;
@@ -169,7 +178,12 @@ export class BattleScene extends Phaser.Scene {
       wipeTo(this, t, 'Result');
       return;
     }
-    this.state = startBattle(allies, def.battles[rs.index], ctx.pack, ctx.rng, ctx.tuning);
+    try {
+      this.state = startBattle(allies, def.battles[rs.index], ctx.pack, ctx.rng, ctx.tuning);
+    } catch (e) {
+      this.fail(e);
+      return;
+    }
     if (allies.length > ALLY_SLOTS.length) console.warn(`battle: ${allies.length} allies, the field has ${ALLY_SLOTS.length} slots`);
 
     this.paintField();
@@ -182,6 +196,7 @@ export class BattleScene extends Phaser.Scene {
     this.fx = new BattleFx(this, t, ctx.tuning.battle, () => this.speed(), () => this.publish());
     this.makeVeil();
     this.refresh();
+    if (this.broken) return;
 
     wipeIn(this, t, () => {
       this.ready = true;
@@ -372,7 +387,11 @@ export class BattleScene extends Phaser.Scene {
       const show = u.hp > 0 && this.state.result === 'ongoing';
       b.box.setVisible(show);
       if (!show) continue;
-      const iv = intentView(this.state, uid, ctx.pack, ctx.tuning);
+      const iv = this.intent(uid);
+      if (!iv) {
+        b.box.setVisible(false);
+        continue;
+      }
       const g = b.g;
       const edge = iv.kind === 'attack' ? col.danger : iv.kind === 'heal' ? col.accent2 : col.panelEdge;
       const outer = platePoints(BADGE.w, BADGE.h, sh.plateCut);
@@ -453,7 +472,7 @@ export class BattleScene extends Phaser.Scene {
     const actor = s.turnQueue[0] ? this.unit(s.turnQueue[0]) : null;
     const shown = actor?.side === 'ally' ? actor : s.turnQueue.map(uid => this.unit(uid)).find(u => u.side === 'ally') ?? null;
     if (!shown) return this.board.show([]);
-    const mine = shown === actor && this.awaiting;
+    const mine = shown === actor && this.awaiting && !this.paused;
     this.board.show(ctx.pack.characters[shown.defId].skills.map(id => {
       const cd = shown.cooldowns[id] ?? 0;
       return { skill: ctx.pack.skills[id], cooldown: cd, enabled: mine && cd === 0, armed: this.armed === id };
@@ -469,9 +488,7 @@ export class BattleScene extends Phaser.Scene {
     if (s.result !== 'ongoing') return this.finish();
     const actor = this.unit(s.turnQueue[0]);
     if (actor.side !== this.side) return this.turnBand(actor.side);
-    const usable = actor.side === 'ally'
-      ? ctx.pack.characters[actor.defId].skills.filter(id => (actor.cooldowns[id] ?? 0) === 0) : [];
-    if (actor.side === 'ally' && !this.session.auto && usable.length > 0) {
+    if (this.waitsForPlayer()) {
       this.awaiting = true;
       this.refresh();
       this.publish();
@@ -483,9 +500,24 @@ export class BattleScene extends Phaser.Scene {
     this.gapTimer = this.time.delayedCall(this.fx.ms(ctx.tuning.battle.turnGapMs), () => {
       this.gapTimer = null;
       if (this.paused || this.modal || this.leaving) return;
-      this.play(autoAct(this.state, ctx.pack, ctx.rng, ctx.tuning));
+      // AUTO may have been turned off during the gap: then this ally's turn is the player's.
+      if (this.waitsForPlayer()) return this.next();
+      let next: BattleState;
+      try {
+        next = autoAct(this.state, ctx.pack, ctx.rng, ctx.tuning);
+      } catch (e) {
+        return this.fail(e);
+      }
+      this.play(next);
     });
     this.publish();
+  }
+
+  /** The current actor is an ally with a usable skill and AUTO is off: its turn is the player's. */
+  private waitsForPlayer(): boolean {
+    const actor = this.unit(this.state.turnQueue[0]);
+    if (actor.side !== 'ally' || this.session.auto) return false;
+    return getCtx(this).pack.characters[actor.defId].skills.some(id => (actor.cooldowns[id] ?? 0) === 0);
   }
 
   /** The 턴 전환 띠 (§3.8): the turn passes to `side`; the fight goes on once the band has left. */
@@ -595,7 +627,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** A skill cell: self / all-enemy skills act at once; one-target skills arm (again disarms). */
   private tapSkill(id: string): void {
-    if (!this.awaiting || this.busy || this.leaving) return;
+    if (!this.awaiting || this.busy || this.leaving || this.paused || this.modal) return;
     const sk = getCtx(this).pack.skills[id];
     if (sk.target === 'self' || sk.target === 'allEnemies') return this.playerAct(id, null);
     this.armed = this.armed === id ? null : id;
@@ -605,7 +637,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** A unit tap: the armed skill's target. */
   private tapUnit(uid: string): void {
-    if (!this.awaiting || !this.armed || this.busy || this.leaving) return;
+    if (!this.awaiting || !this.armed || this.busy || this.leaving || this.paused || this.modal) return;
     const sk = getCtx(this).pack.skills[this.armed];
     if (!this.validTargets(sk).some(u => u.uid === uid)) return;
     this.playerAct(this.armed, uid);
@@ -617,8 +649,7 @@ export class BattleScene extends Phaser.Scene {
     try {
       next = act(this.state, this.state.turnQueue[0], skill, target, ctx.pack, ctx.rng, ctx.tuning);
     } catch (e) {
-      console.warn(`battle: ${(e as Error).message}`);
-      return;
+      return this.fail(e);
     }
     this.play(next);
   }
@@ -658,6 +689,40 @@ export class BattleScene extends Phaser.Scene {
     this.publish();
   }
 
+  // --- the last resort -----------------------------------------------------------------------
+
+  /** Enemy `uid`'s intent, or null when the rules throw on it (the run is then settled: fail()). */
+  private intent(uid: string): IntentView | null {
+    const ctx = getCtx(this);
+    try {
+      return intentView(this.state, uid, ctx.pack, ctx.tuning);
+    } catch (e) {
+      this.fail(e);
+      return null;
+    }
+  }
+
+  /**
+   * The battle rules threw (a pack the validator let through, or a bug): logged, the run settled
+   * as lost, and the result opens — an exception inside a Phaser timer or create() would
+   * otherwise stop the game loop with no way out of this screen. Once per battle.
+   */
+  private fail(e: unknown): void {
+    if (this.broken) return;
+    this.broken = true;
+    console.error(`battle: the fight cannot go on, the run is settled as lost: ${e instanceof Error ? e.message : String(e)}`);
+    if (this.leaving) return;
+    const ctx = getCtx(this);
+    this.leaving = true;
+    this.ended = true;
+    this.awaiting = false;
+    this.gapTimer?.remove();
+    this.gapTimer = null;
+    const rs = this.session.rs;
+    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(rs, 'lose', {}, ctx.pack, ctx.rng) });
+    wipeTo(this, this.theme, 'Result');
+  }
+
   // --- checks --------------------------------------------------------------------------------
 
   private publish(): void {
@@ -677,9 +742,10 @@ export class BattleScene extends Phaser.Scene {
       armed: this.armed,
       paused: this.paused,
       units: s.units.map(u => ({ uid: u.uid, defId: u.defId, side: u.side, hp: u.hp, max: u.stats.hp, guard: u.guard })),
-      intents: [...this.badges].filter(([uid]) => this.unit(uid).hp > 0 && s.result === 'ongoing').map(([uid, b]) => ({
-        ...intentView(s, uid, ctx.pack, ctx.tuning), badge: { ...b.rect }, text: b.text.text, visible: b.box.visible,
-      })),
+      intents: [...this.badges].filter(([uid]) => this.unit(uid).hp > 0 && s.result === 'ongoing').flatMap(([uid, b]) => {
+        const iv = this.intent(uid);
+        return iv ? [{ ...iv, badge: { ...b.rect }, text: b.text.text, visible: b.box.visible }] : [];
+      }),
       auto: this.session.auto,
       speed: this.speed(),
       result: s.result,

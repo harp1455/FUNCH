@@ -115,6 +115,10 @@ export type BattleView = {
   roundLimit: number;
   turn: string | null;
   awaiting: boolean;
+  /** The skill picked and waiting for its target, or null. */
+  armed: string | null;
+  /** The pause plate holds the fight. */
+  paused: boolean;
   units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean }[];
   intents: { uid: string; kind: 'attack' | 'guard' | 'heal'; skill: string; damage: number | null; targets: string[]; badge: Rect; text: string; visible: boolean }[];
   auto: boolean;

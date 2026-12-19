@@ -14,7 +14,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap,
+  EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce,
 } from './game';
 import { anyReady, autoFast, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
 import type { Screen, Screens } from './screens';
@@ -360,6 +360,79 @@ test('@run the battle shows every enemy next action, toggles 1x/2x and AUTO, and
   await tap(page, (await battle(page)).targets.auto.rect);
   await expect.poll(async () => (await battle(page)).auto).toBe(false);
   expect(errors).toEqual([]);
+});
+
+test('@run while paused, skill and enemy taps do nothing; after resuming the armed skill hits', async ({ page }) => {
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const other = b.targets.skills.find(k => k.enabled && k.id !== strike.id)!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  await tap(page, strike.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(strike.id);
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).paused).toBe(true);
+  b = await battle(page);
+  const held = { turn: b.turn, armed: b.armed, units: b.units };
+  // Under the veil: the armed skill's target, the other skill, the armed skill again.
+  await tapsAtOnce(page, [b.targets.enemies[foe.uid], other.rect, strike.rect]);
+  await page.waitForTimeout(1_000);
+  b = await battle(page);
+  expect({ turn: b.turn, armed: b.armed, units: b.units }).toEqual(held);
+  expect(b.paused).toBe(true);
+  expect(b.targets.skills.every(k => !k.enabled)).toBe(true); // the board takes no taps under the veil
+  // Resumed, the armed skill still waits for its target and hits it.
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).paused).toBe(false);
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  expect(errors).toEqual([]);
+});
+
+test('@run AUTO turned off in the turn gap leaves that ally turn to the player', async ({ page }) => {
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const waiting = { turn: b.turn, units: b.units };
+  // AUTO on and off again with no frame between: the gap before the automatic action has begun.
+  await tapsAtOnce(page, [b.targets.auto.rect, b.targets.auto.rect]);
+  b = await battle(page);
+  expect(b).toMatchObject({ auto: false, awaiting: false });
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  b = await battle(page);
+  expect({ turn: b.turn, units: b.units }).toEqual(waiting); // nobody acted for the player
+  expect(errors).toEqual([]);
+});
+
+test('@run a battle whose rules throw settles the run as lost and opens the result instead of freezing', async ({ page }) => {
+  test.setTimeout(60_000);
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], currency: 40 }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  const b = (await arrive(page, 'Battle')).battle!;
+  // Fault injection, test only: the battle engine copies the state before every action, and from
+  // now on that copy throws — the next action fails inside a Phaser timer.
+  await page.evaluate(() => {
+    const clone = globalThis.structuredClone;
+    globalThis.structuredClone = ((v: unknown, o?: StructuredSerializeOptions) => {
+      if (typeof v === 'object' && v !== null && 'turnQueue' in v) throw new Error('test fault');
+      return clone(v, o);
+    }) as typeof structuredClone;
+  });
+  await tap(page, b.targets.auto.rect);
+  const s = await arrive(page, 'Result');
+  expect(s.result).toMatchObject({ outcome: 'lost', title: '토벌 실패', currency: 0 });
+  expect(s.progress?.currency).toBe(40);
+  // Logged once as a battle error; nothing escaped uncaught.
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toMatch(/^battle: /);
 });
 
 test('@run a lost battle ends the run: 토벌 실패 with the reduced exp and no currency', async ({ page }) => {
