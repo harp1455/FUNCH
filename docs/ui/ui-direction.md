@@ -385,7 +385,8 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 ### 4.5 글꼴 로드 (Task 11·12에 넘기는 조건)
 
 - 세 파일은 코드에서 `new URL('../../assets/fonts/<file>.woff2', import.meta.url)`로 가져와 `FontFace`(가변 굵기 범위 지정)로 등록한다. Vite가 해시를 붙이고 single 빌드는 파일 안에 넣는다. `theme.json`에 경로를 넣지 않는 이유가 이것이다.
-- Phaser 텍스트는 캔버스에 한 번 그린 모양이 남으므로, **BootScene이 `document.fonts.load()`로 세 역할을 모두 기다린 뒤** 첫 글자를 그린다. 로드 실패 시에도 멈추지 않고 대체 글꼴로 진행하되 콘솔에 경고.
+- Phaser 텍스트는 캔버스에 한 번 그린 모양이 남으므로, **세 역할을 모두 기다린 뒤** 첫 글자를 그린다. 로드 실패 시에도 멈추지 않고 대체 글꼴로 진행하되 콘솔에 경고.
+- 구현(Task 11): `src/ui/fonts.ts`의 `loadFonts()`가 세 파일을 `FontFace`로 `document.fonts`에 넣고, `src/main.ts`가 **Phaser 게임을 만들기 전에** 이를 기다린다(BootScene보다 앞이라 어떤 씬도 대체 글꼴로 글자를 만들 수 없다). 기다리는 최대 시간은 `data/config.json`의 `fontLoadTimeoutMs`(3000).
 
 ---
 
@@ -428,7 +429,9 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 | `space[11]` | 128 | 큰 빈 공간 |
 
 - `theme.radius` = 2: 깎을 수 없는 작은 요소(막대, 칩)의 모서리. 패널·버튼은 반지름 대신 챔퍼(그림)로 모양을 낸다.
-- `theme.sizes`: `hudHeight` 96(위쪽 띠), `dialogueHeight` 300(대사창), `buttonH` 104(주 버튼 높이·주 행동 최소 높이).
+- `theme.sizes`: `hudHeight` 96(위쪽 띠), `dialogueHeight` 300(대사창), `buttonH` 104(주 버튼 높이·주 행동 최소 높이). Task 11이 버튼 기본 크기를 더했다: `touchMin` 88(3.1절 터치 최소), `primaryW` 480, `secondaryW`×`secondaryH` 280×88, `ghostW`×`ghostH` 112×56, `dangerW`×`dangerH` 248×64(3.2절).
+- `theme.shape`(Task 11): 코드로 그리는 임시 프레임·버튼의 모양과 상태 값. `edge` 2(테 두께), `slantDeg` 12(칼날 기울기), `tagCut` 16, `notchCut` 12, `dangerBand` 8, `frameCut` 22, `frameInset` 8, `frameLineAlpha` 0.22(황동선), `dialogueCut` 28, `dialogueAlpha` 0.94, `scrimAlpha` 0.82(어둠막·재화 칸), `ghostBarW`×`ghostBarH` 26×3, `chevron` 14 / `chevronStroke` 4(꺾쇠), `pressScale` 0.96 / `pressBrighten` 0.12 / `disabledAlpha` 0.42(3.2절 상태). UI 아트 킷 그림이 오면 모양 값은 그림이 대신하고, 크기·상태 값은 그대로 쓴다.
+- 화면마다 같은 자리(3.1절 CTA 앵커·보조 버튼·재화 칸, 3.11절 대사창·이름표·본문·컨트롤·백로그)는 `src/ui/layout.ts`의 `slots(theme)`가 이 문서 좌표대로 돌려준다(크기는 위 토큰에서).
 
 ### 5.3 `data/theme.json` 형식 (스키마)
 
@@ -438,7 +441,8 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 | `fonts.display` / `body` / `number` | CSS font-family 목록 문자열 | 빈 문자열이면 오류 |
 | `radius` | 숫자 ≥ 0 | |
 | `space` | 숫자 배열, 1개 이상, 오름차순 | |
-| `sizes.hudHeight` / `dialogueHeight` / `buttonH` | 숫자 ≥ 1 | |
+| `sizes.hudHeight` / `dialogueHeight` / `buttonH` / `touchMin` / `primaryW` / `secondaryW` / `secondaryH` / `ghostW` / `ghostH` / `dangerW` / `dangerH` | 숫자 ≥ 1 | |
+| `shape.<18개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`)은 1 이하 |
 | `text.<13개 토큰>` | `{ font: "display"\|"body"\|"number", weight: 100–900, size: ≥1, lineHeight: ≥0.5 }` | |
 | `motion.<15개 토큰>` | `{ ms: ≥1, ease: Phaser ease 이름 }` | `Cubic.out` 같은 오타는 오류 |
 

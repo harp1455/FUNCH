@@ -20,7 +20,35 @@
   "sizes": {
     "hudHeight": 96,
     "dialogueHeight": 300,
-    "buttonH": 104
+    "buttonH": 104,
+    "touchMin": 88,
+    "primaryW": 480,
+    "secondaryW": 280,
+    "secondaryH": 88,
+    "ghostW": 112,
+    "ghostH": 56,
+    "dangerW": 248,
+    "dangerH": 64
+  },
+  "shape": {
+    "edge": 2,
+    "slantDeg": 12,
+    "tagCut": 16,
+    "notchCut": 12,
+    "dangerBand": 8,
+    "frameCut": 22,
+    "frameInset": 8,
+    "frameLineAlpha": 0.22,
+    "dialogueCut": 28,
+    "dialogueAlpha": 0.94,
+    "scrimAlpha": 0.82,
+    "ghostBarW": 26,
+    "ghostBarH": 3,
+    "chevron": 14,
+    "chevronStroke": 4,
+    "pressScale": 0.96,
+    "pressBrighten": 0.12,
+    "disabledAlpha": 0.42
   },
   "text": {
     "title": { "font": "display", "weight": 900, "size": 96, "lineHeight": 1.1 },

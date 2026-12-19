@@ -1,6 +1,6 @@
 // Vitest: data/theme.json is validated on load; a broken theme fails loudly instead of drawing wrong.
 import { describe, expect, it } from 'vitest';
-import { COLOR_TOKENS, MOTION_TOKENS, TEXT_STYLES, loadTheme, parseTheme } from '../../../src/ui/theme';
+import { COLOR_TOKENS, MOTION_TOKENS, SHAPE_TOKENS, TEXT_STYLES, loadTheme, parseTheme } from '../../../src/ui/theme';
 
 /** A raw theme object: a deep copy of the shipped theme with `edit` applied. */
 function rawWith(edit: (t: Record<string, any>) => void): unknown {
@@ -19,6 +19,15 @@ describe('loadTheme', () => {
     expect(t.sizes.buttonH).toBeGreaterThan(0);
     for (const k of TEXT_STYLES) expect(t.text[k].size).toBeGreaterThan(0);
     for (const k of MOTION_TOKENS) expect(t.motion[k].ms).toBeGreaterThan(0);
+    for (const k of SHAPE_TOKENS) expect(t.shape[k]).toBeGreaterThanOrEqual(0);
+  });
+
+  it('keeps the doc §3.2 button sizes: blade 480x104, tag 280x88, notch 248x64, touch 88', () => {
+    const { sizes } = loadTheme();
+    expect([sizes.primaryW, sizes.buttonH]).toEqual([480, 104]);
+    expect([sizes.secondaryW, sizes.secondaryH]).toEqual([280, 88]);
+    expect([sizes.dangerW, sizes.dangerH]).toEqual([248, 64]);
+    expect(sizes.touchMin).toBe(88);
   });
 
   it('gives a fresh object each call, so a caller cannot change the shared theme', () => {
@@ -75,6 +84,22 @@ describe('parseTheme', () => {
 
   it('throws on a motion token with an ease Phaser does not know', () => {
     expect(() => parseTheme(rawWith((t) => { t.motion.panelIn.ease = 'Cubic.out'; }))).toThrow('motion.panelIn.ease');
+  });
+
+  it('throws naming a missing component size', () => {
+    expect(() => parseTheme(rawWith((t) => { delete t.sizes.primaryW; }))).toThrow('sizes.primaryW');
+    expect(() => parseTheme(rawWith((t) => { delete t.sizes.touchMin; }))).toThrow('sizes.touchMin');
+  });
+
+  it('throws naming a missing or negative shape value', () => {
+    expect(() => parseTheme(rawWith((t) => { delete t.shape; }))).toThrow('shape');
+    expect(() => parseTheme(rawWith((t) => { delete t.shape.tagCut; }))).toThrow('shape.tagCut');
+    expect(() => parseTheme(rawWith((t) => { t.shape.edge = -2; }))).toThrow('shape.edge');
+  });
+
+  it('throws on a shape alpha or scale outside 0..1', () => {
+    expect(() => parseTheme(rawWith((t) => { t.shape.disabledAlpha = 1.4; }))).toThrow('shape.disabledAlpha');
+    expect(() => parseTheme(rawWith((t) => { t.shape.pressScale = 2; }))).toThrow('shape.pressScale');
   });
 
   it('throws when the theme is not an object', () => {

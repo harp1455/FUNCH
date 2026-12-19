@@ -36,21 +36,47 @@ export type MotionToken = (typeof MOTION_TOKENS)[number];
 /** A motion timing: duration in ms and a Phaser ease name (e.g. `Cubic.easeOut`). */
 export type Motion = { ms: number; ease: string };
 
+/** Size token names: screen bands and the default size of each button variant (doc §3.1-3.2). */
+export const SIZE_KEYS = [
+  'hudHeight', 'dialogueHeight', 'buttonH', 'touchMin',
+  'primaryW', 'secondaryW', 'secondaryH', 'ghostW', 'ghostH', 'dangerW', 'dangerH',
+] as const;
+/** One size token name. */
+export type SizeToken = (typeof SIZE_KEYS)[number];
+
+/**
+ * Shape token names: the geometry and state looks of the placeholder frames and buttons
+ * (doc §3.2, §3.11, §7). The UI art kit (Task 17) replaces the drawn shapes; until then these
+ * numbers are the look. Edges, cuts and bars are world px; `slantDeg` is degrees.
+ */
+export const SHAPE_TOKENS = [
+  'edge', 'slantDeg', 'tagCut', 'notchCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
+  'dialogueCut', 'dialogueAlpha', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
+  'pressScale', 'pressBrighten', 'disabledAlpha',
+] as const;
+/** One shape token name. */
+export type ShapeToken = (typeof SHAPE_TOKENS)[number];
+
+/** Shape tokens that are alphas or scale factors, so must lie in 0..1. */
+const UNIT_SHAPE_TOKENS: readonly ShapeToken[] = ['frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha'];
+
 /**
  * The UI theme. `colors`, `fonts`, `radius`, `space` and `sizes` are the plan's Task 10 shape;
  * `text` and `motion` extend it so font sizes and tween timings also come from data/theme.json.
+ * Task 11 adds the button sizes to `sizes` and the `shape` group, so the UI kit reads every
+ * size and edge from here too.
  */
 export type Theme = {
   colors: Record<ColorToken, string>;
   fonts: { display: string; body: string; number: string };
   radius: number;
   space: number[];
-  sizes: { hudHeight: number; dialogueHeight: number; buttonH: number };
+  sizes: Record<SizeToken, number>;
+  shape: Record<ShapeToken, number>;
   text: Record<TextStyleToken, TextStyle>;
   motion: Record<MotionToken, Motion>;
 };
 
-const SIZE_KEYS = ['hudHeight', 'dialogueHeight', 'buttonH'] as const;
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 // Every ease name Phaser 4's EaseMap accepts (node_modules/phaser/src/math/easing/EaseMap.js).
 const PHASER_EASE = /^(Linear|Stepped|(Quad|Cubic|Quart|Quint|Sine|Expo|Circ|Elastic|Back|Bounce)(\.ease(In|Out|InOut))?)$/;
@@ -124,6 +150,13 @@ export function parseTheme(raw: unknown): Theme {
   const sizes = {} as Theme['sizes'];
   for (const k of SIZE_KEYS) sizes[k] = num(s[k], `sizes.${k}`, 1);
 
+  const sh = obj(t.shape, 'shape');
+  const shape = {} as Record<ShapeToken, number>;
+  for (const k of SHAPE_TOKENS) {
+    shape[k] = num(sh[k], `shape.${k}`, 0);
+    if (UNIT_SHAPE_TOKENS.includes(k) && shape[k] > 1) fail(`shape.${k}`, 'must be 1 or less');
+  }
+
   const tx = obj(t.text, 'text');
   const text = {} as Record<TextStyleToken, TextStyle>;
   for (const k of TEXT_STYLES) text[k] = parseTextStyle(tx[k], `text.${k}`);
@@ -132,7 +165,7 @@ export function parseTheme(raw: unknown): Theme {
   const motion = {} as Record<MotionToken, Motion>;
   for (const k of MOTION_TOKENS) motion[k] = parseMotion(m[k], `motion.${k}`);
 
-  return { colors, fonts, radius, space, sizes, text, motion };
+  return { colors, fonts, radius, space, sizes, shape, text, motion };
 }
 
 /** Loads and validates data/theme.json. Throws if a key is missing or malformed. */
