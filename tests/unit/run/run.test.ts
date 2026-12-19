@@ -4,7 +4,7 @@ import { loadBasePack } from '../../../src/core/content';
 import { newProgress } from '../../../src/core/progress';
 import { defaultTuning } from '../../../src/core/tuning';
 import { effectiveStats } from '../../../src/core/stats';
-import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, alliesFor } from '../../../src/core/run';
+import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, alliesFor, hpAfterBattle } from '../../../src/core/run';
 import type { RunState } from '../../../src/core/run';
 import type { StatBlock } from '../../../src/core/types';
 
@@ -168,3 +168,20 @@ describe('alliesFor', () => {
   });
 });
 
+
+describe('hpAfterBattle', () => {
+  it('gives every party member an explicit hp: survivors their hp, the fallen 0', () => {
+    const rs = startRun(RUN, ['kai', 'ren', 'doyun'], pack, makeRng(1));
+    const hp = hpAfterBattle(rs, [{ defId: 'kai', hp: 37 }, { defId: 'ren', hp: 0 }, { defId: 'doyun', hp: 120 }]);
+    expect(hp).toEqual({ kai: 37, ren: 0, doyun: 120 });
+  });
+
+  it('keeps a member who sat the battle out (fallen earlier) at 0, never back to full', () => {
+    const rs: RunState = { ...startRun(RUN, ['kai', 'ren'], pack, makeRng(1)), partyHp: { kai: 0, ren: 50 } };
+    const hp = hpAfterBattle(rs, [{ defId: 'ren', hp: 44 }]);
+    expect(hp).toEqual({ kai: 0, ren: 44 });
+    // Carried into the next battle: the fallen member stays out, the survivor keeps its hp.
+    const next = onBattleEnd(rs, 'win', hp, pack, makeRng(1));
+    expect(alliesFor(next, newProgress(pack), pack).map((a) => [a.defId, a.hp])).toEqual([['ren', 44]]);
+  });
+});

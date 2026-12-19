@@ -71,3 +71,13 @@ export function nextAffectionGoal(pack: ContentPack, p: Progress, char: string):
   }
   return goal;
 }
+
+/**
+ * The entries that were locked in `before` and are not locked in `after` (same pack, two
+ * progresses), in `after`'s order: what a run's rewards just unlocked.
+ * @example newlyUnlocked(galleryEntries(pack, p0, s0), galleryEntries(pack, p1, s1))
+ */
+export function newlyUnlocked(before: readonly GalleryEntry[], after: readonly GalleryEntry[]): GalleryEntry[] {
+  const wasLocked = new Set(before.filter((e) => e.state === 'locked').map((e) => e.id));
+  return after.filter((e) => e.state !== 'locked' && wasLocked.has(e.id));
+}

@@ -9,7 +9,7 @@
 // what the node waits on (R25). 이야기 (and the goal card) opens the chapter's node list.
 // Ways into scenes later tasks build (Party, Story) show "준비 중" and are disabled (R1).
 import * as Phaser from 'phaser';
-import { chapterNodes, chapterNumber, nextNode, type NodeView } from '../core/chapter';
+import { chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
 import { characterName, formatCondition } from '../core/labels';
 import { addAffection } from '../core/progress';
@@ -214,13 +214,10 @@ export class LobbyScene extends Phaser.Scene {
     return chapterNodes(ctx.pack, ctx.progress, statsOf(ctx));
   }
 
-  /** The run 출격 heads for: the first run not done, else the last run (a replay), with its "토벌 i/n" note. */
+  /** The run 출격 heads for (core sortieRun: the first run not done, else a replay), with its "토벌 i/n" note. */
   private sortieNode(ctx: GameCtx): { node: NodeView; sub: string } | null {
-    const runs = this.nodes(ctx).filter(n => n.type === 'run');
-    if (runs.length === 0) return null;
-    const open = runs.findIndex(n => n.state !== 'done');
-    const k = open < 0 ? runs.length - 1 : open;
-    return { node: runs[k], sub: `토벌 ${k + 1}/${runs.length}` };
+    const r = sortieRun(this.nodes(ctx));
+    return r ? { node: r.node, sub: `토벌 ${r.n}/${r.of}` } : null;
   }
 
   /** Re-reads progress into every readout: affection, goal card, tile captions, NEW tag, wallet. */

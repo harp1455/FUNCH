@@ -31,3 +31,40 @@ describe('tuning: UI knobs', () => {
     }
   });
 });
+
+describe('tuning: battle pacing and hit effects', () => {
+  it('reads the battle knobs from the shipped config', () => {
+    expect(defaultTuning.battle).toEqual({
+      fastScale: config.battleFastScale.value,
+      turnGapMs: config.battleTurnGapMs.value,
+      lowHpRatio: config.battleLowHpRatio.value,
+      shakeMs: config.fxShakeMs.value,
+      shakeIntensity: config.fxShakeIntensity.value,
+      popupRise: config.fxPopupRise.value,
+      popupTiltDeg: config.fxPopupTiltDeg.value,
+      particleCount: config.fxParticleCount.value,
+      particleLifeMs: config.fxParticleLifeMs.value,
+      particleSpeed: config.fxParticleSpeed.value,
+      lungePx: config.fxLungePx.value,
+    });
+  });
+
+  it('keeps the 2x speed at 2 (docs/ui/ui-direction.md §3.8: every battle effect at half time)', () => {
+    expect(defaultTuning.battle.fastScale).toBe(2);
+  });
+
+  it('keeps every battle knob inside its own min and max', () => {
+    for (const k of ['battleFastScale', 'battleTurnGapMs', 'battleLowHpRatio', 'fxShakeMs', 'fxShakeIntensity', 'fxPopupRise',
+      'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx'] as const) {
+      const e = config[k];
+      expect(e.value, k).toBeGreaterThanOrEqual(e.min);
+      expect(e.value, k).toBeLessThanOrEqual(e.max);
+    }
+  });
+
+  it('falls back to the shipped battle knobs when a config omits them', () => {
+    const t = tuningFrom({ meta: { startChapter: 'ch1' }, fxShakeMs: { value: 1 } });
+    expect(t.battle.shakeMs).toBe(1);
+    expect(t.battle.popupRise).toBe(config.fxPopupRise.value);
+  });
+});

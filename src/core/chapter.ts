@@ -64,3 +64,16 @@ export function nextNode(nodes: readonly NodeView[]): NodeView | null {
 export function chapterNumber(pack: ContentPack, chapterId: string): number {
   return Object.keys(pack.chapters).indexOf(chapterId) + 1;
 }
+
+/**
+ * The run the lobby's 출격 heads for: the first run node not done, else the last run (a replay),
+ * with its 1-based place among the chapter's runs. Null when the chapter has no run.
+ * @example const r = sortieRun(chapterNodes(pack, progress, statsOf)); // r.node.ref, `토벌 ${r.n}/${r.of}`
+ */
+export function sortieRun(nodes: readonly NodeView[]): { node: NodeView; n: number; of: number } | null {
+  const runs = nodes.filter((n) => n.type === 'run');
+  if (runs.length === 0) return null;
+  const open = runs.findIndex((n) => n.state !== 'done');
+  const k = open < 0 ? runs.length - 1 : open;
+  return { node: runs[k], n: k + 1, of: runs.length };
+}

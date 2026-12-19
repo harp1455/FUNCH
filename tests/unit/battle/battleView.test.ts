@@ -1,0 +1,93 @@
+// Vitest: what the battle screen reads off the core state (docs/ui/ui-direction.md §3.8) — the
+// enemy intent badge with its predicted damage, the number popups per event, and who dealt the
+// most damage (the result screen's centre figure).
+import { describe, expect, it } from 'vitest';
+import { autoAct, previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
+import { damageBySource, intentView, popupsOf } from '../../../src/core/battleView';
+import { loadBasePack } from '../../../src/core/content';
+import { makeRng } from '../../../src/core/rng';
+import type { StatBlock } from '../../../src/core/types';
+
+const pack = loadBasePack();
+const ally = (defId: string, over: Partial<StatBlock> = {}) => ({ defId, stats: { ...pack.characters[defId].base, ...over } });
+/** A battle of kai against a crit-free wolf whose next move is pattern step `step`. */
+function wolfAt(step: number): BattleState {
+  const s = startBattle([ally('kai')], ['wolf'], pack, makeRng(1));
+  const wolf = s.units.find(u => u.uid === 'e0')!;
+  wolf.patternStep = step;
+  wolf.stats.crit = 0;
+  return s;
+}
+
+describe('previewDamage', () => {
+  it('is the hit without a crit: power x atk - def, at least 1', () => {
+    const s = wolfAt(2); // e_smash: 1.5 x 10 - 8 = 7
+    expect(previewDamage(s, 'e0', 'a0', 'e_smash', pack)).toBe(7);
+    expect(previewDamage(s, 'e0', 'a0', 'e_bite', pack)).toBe(2);
+    const slime = startBattle([ally('kai')], ['slime'], pack, makeRng(1));
+    expect(previewDamage(slime, 'e0', 'a0', 'e_bite', pack)).toBe(1); // 8 - 8 = 0 -> 1
+  });
+
+  it('halves against a guarding target, like the hit itself', () => {
+    const s = wolfAt(2);
+    s.units[0].guard = true;
+    expect(previewDamage(s, 'e0', 'a0', 'e_smash', pack)).toBe(4);
+  });
+
+  it('matches the damage the enemy then deals', () => {
+    let s = wolfAt(0);
+    // The wolf (spd 12) acts before kai (spd 10): its first turn is the next one.
+    expect(s.turnQueue[0]).toBe('e0');
+    const want = previewDamage(s, 'e0', 'a0', 'e_bite', pack);
+    s = autoAct(s, pack, makeRng(1));
+    expect(s.log.find(e => e.t === 'damage' && e.src === 'e0')?.amount).toBe(want);
+  });
+});
+
+describe('intentView', () => {
+  it('shows an attack with its target and predicted damage', () => {
+    expect(intentView(wolfAt(2), 'e0', pack)).toEqual({
+      uid: 'e0', skill: 'e_smash', skillName: pack.skills.e_smash.name, kind: 'attack', targets: ['a0'], damage: 7,
+    });
+  });
+
+  it('shows a guard on itself with no number', () => {
+    const s = startBattle([ally('kai')], ['goblin'], pack, makeRng(1));
+    s.units[1].patternStep = 1; // e_brace
+    expect(intentView(s, 'e0', pack)).toMatchObject({ kind: 'guard', targets: ['e0'], damage: null });
+  });
+});
+
+describe('popupsOf', () => {
+  it('gives one popup per damage, reflect and heal event, a damage followed by its crit styled as crit', () => {
+    const events: BattleEvent[] = [
+      { t: 'turn', src: 'a0' },
+      { t: 'damage', src: 'a0', dst: 'e0', amount: 10 },
+      { t: 'crit', src: 'a0', dst: 'e0' },
+      { t: 'defeat', src: 'e0' },
+      { t: 'damage', src: 'a0', dst: 'e1', amount: 6 },
+      { t: 'reflect', src: 'e1', dst: 'a0', amount: 3 },
+      { t: 'heal', src: 'a1', dst: 'a0', amount: 5 },
+      { t: 'guard', src: 'a2', dst: 'a2' },
+    ];
+    expect(popupsOf(events)).toEqual([
+      { dst: 'e0', amount: 10, style: 'crit' },
+      { dst: 'e1', amount: 6, style: 'normal' },
+      { dst: 'a0', amount: 3, style: 'reflect' },
+      { dst: 'a0', amount: 5, style: 'heal' },
+    ]);
+  });
+});
+
+describe('damageBySource', () => {
+  it('sums the damage and reflected damage each ally dealt, by character id', () => {
+    const s = startBattle([ally('kai'), ally('ren')], ['slime'], pack, makeRng(1));
+    const events: BattleEvent[] = [
+      { t: 'damage', src: 'a0', dst: 'e0', amount: 10 },
+      { t: 'damage', src: 'e0', dst: 'a1', amount: 4 },
+      { t: 'reflect', src: 'a1', dst: 'e0', amount: 2 },
+      { t: 'damage', src: 'a0', dst: 'e0', amount: 7 },
+    ];
+    expect(damageBySource(events, s.units)).toEqual({ kai: 17, ren: 2 });
+  });
+});

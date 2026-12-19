@@ -114,3 +114,15 @@ export function alliesFor(rs: RunState, p: Progress, pack: ContentPack): { defId
       return { defId: c, stats, hp: rs.partyHp[c] ?? stats.hp };
     });
 }
+
+/**
+ * The `hpLeft` to pass to `onBattleEnd` after a battle: an explicit hp for EVERY party member —
+ * survivors their remaining hp, the fallen 0, and members who sat the battle out (fallen in an
+ * earlier battle, so `alliesFor` left them out) 0. A missing key would mean full hp and revive them.
+ * @example onBattleEnd(rs, 'win', hpAfterBattle(rs, state.units.filter(u => u.side === 'ally')), pack, rng)
+ */
+export function hpAfterBattle(rs: RunState, allies: readonly { defId: string; hp: number }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const c of rs.party) out[c] = Math.max(0, allies.find((a) => a.defId === c)?.hp ?? 0);
+  return out;
+}

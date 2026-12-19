@@ -1,6 +1,6 @@
 // Vitest: the pure centring math behind src/ui/layout.ts.
 import { describe, expect, it } from 'vitest';
-import { SAFE, centerOf, computeViewArea, gridSpan, gridX, isInside, slots } from '../../../src/ui/layout';
+import { SAFE, centerOf, computeViewArea, gridSpan, gridX, isInside, rowXs, slots } from '../../../src/ui/layout';
 import { loadTheme } from '../../../src/ui/theme';
 
 describe('computeViewArea', () => {
@@ -77,5 +77,17 @@ describe('isInside / centerOf / gridX', () => {
     expect(gridX(theme, 0)).toBe(72);
     expect(gridX(theme, 8)).toBe(1272);
     expect(gridX(theme, 11) + gridSpan(theme, 1)).toBe(1848);
+  });
+});
+
+describe('rowXs', () => {
+  it('centres three, two or one 480-wide augment cards with 72 between them (doc §3.9)', () => {
+    expect(rowXs(3, 480, 72, 960)).toEqual([168, 720, 1272]);
+    expect(rowXs(2, 480, 72, 960)).toEqual([444, 996]);
+    expect(rowXs(1, 480, 72, 960)).toEqual([720]);
+  });
+
+  it('is empty for no items', () => {
+    expect(rowXs(0, 480, 72, 960)).toEqual([]);
   });
 });

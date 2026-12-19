@@ -57,6 +57,15 @@ export function centerOf(r: Rect): Point {
   return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
 }
 
+/**
+ * Left edges of `n` items `w` wide with `gap` between them, the row centred on `center`.
+ * @example rowXs(2, 480, 72, 960) // [444, 996]: two augment cards (doc §3.9)
+ */
+export function rowXs(n: number, w: number, gap: number, center: number): number[] {
+  const x0 = center - (n * w + (n - 1) * gap) / 2;
+  return Array.from({ length: n }, (_, i) => x0 + i * (w + gap));
+}
+
 /** §3.1 grid: 12 columns between the outer margins (`space[9]`), gutters of `space[5]`. */
 const GRID_COLUMNS = 12;
 

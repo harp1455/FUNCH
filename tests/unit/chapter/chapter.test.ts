@@ -1,7 +1,7 @@
 // Vitest: the lobby's chapter view — every node of the current chapter with its kind, title and
 // state (done / open / locked with the missing conditions), and the next node on the main path.
 import { describe, expect, it } from 'vitest';
-import { chapterNodes, chapterNumber, nextNode } from '../../../src/core/chapter';
+import { chapterNodes, chapterNumber, nextNode, sortieRun } from '../../../src/core/chapter';
 import { loadBasePack } from '../../../src/core/content';
 import { formatCondition } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
@@ -64,5 +64,24 @@ describe('chapterNumber', () => {
   it('is the chapter position in the pack, from 1', () => {
     expect(chapterNumber(pack, 'ch1')).toBe(1);
     expect(chapterNumber(pack, 'ch_missing')).toBe(0);
+  });
+});
+
+describe('sortieRun', () => {
+  it('is the first run node not done, with its place among the runs', () => {
+    const r = sortieRun(nodesFor({ ...newProgress(pack), seenScenes: ['ch1_intro'] }));
+    expect(r).toMatchObject({ n: 1, of: 1 });
+    expect(r?.node.ref).toBe('ch1_hunt1');
+    expect(r?.node.state).toBe('open');
+  });
+
+  it('is the last run (a replay) once every run is done', () => {
+    const r = sortieRun(nodesFor({ ...newProgress(pack), seenScenes: ['ch1_intro'], questsDone: ['q_ch1_hunt1'] }));
+    expect(r?.node.ref).toBe('ch1_hunt1');
+    expect(r?.node.state).toBe('done');
+  });
+
+  it('is null for a chapter with no run', () => {
+    expect(sortieRun(nodesFor({ ...newProgress(pack), chapter: 'ch_missing' }))).toBeNull();
   });
 });

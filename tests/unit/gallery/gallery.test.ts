@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
 import { evaluate } from '../../../src/core/conditions';
-import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../../../src/core/gallery';
+import { galleryEntries, galleryHasNew, newlyUnlocked, nextAffectionGoal } from '../../../src/core/gallery';
 import { describeCondition, formatCondition, questTitle, sceneTitle } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
@@ -165,5 +165,21 @@ describe('nextAffectionGoal', () => {
     const p = { ...base, affection: { ...base.affection, kai: 10 } };
     expect(nextAffectionGoal(pack, p, 'kai')).toBeNull();
     expect(nextAffectionGoal(pack, base, 'ren')).toBeNull();
+  });
+});
+
+describe('newlyUnlocked', () => {
+  const entries = (p: Progress) => galleryEntries(pack, p, statsFor(pack, p));
+
+  it('lists the scenes locked before and open after, in gallery order', () => {
+    const base = newProgress(pack);
+    const before = { ...base, affection: { ...base.affection, kai: 10 } };
+    const after = { ...before, questsDone: ['q_ch1_hunt1'] };
+    expect(newlyUnlocked(entries(before), entries(after)).map((e) => e.id)).toEqual(['kai_adult_1']);
+  });
+
+  it('is empty when nothing changed state', () => {
+    const p = newProgress(pack);
+    expect(newlyUnlocked(entries(p), entries({ ...p, questsDone: ['q_ch1_hunt1'] }))).toEqual([]);
   });
 });

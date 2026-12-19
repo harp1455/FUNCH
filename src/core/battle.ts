@@ -100,13 +100,21 @@ function advance(s: BattleState, tuning: Tuning): void {
   beginTurn(s);
 }
 
-/** Applies damage to `dst` (guard halving, defeat event). Returns the final amount. */
+/** A damage skill's raw hit before guard: power x atk (x the crit bonus) - def. */
+function rawDamage(actor: Unit, dst: Unit, skill: SkillDef, crit: boolean, tuning: Tuning): number {
+  return Math.round(skill.power * actor.stats.atk * (crit ? 1 + tuning.critMultiplier : 1) - dst.stats.def);
+}
+
+/** The amount a raw hit does to `dst`: at least 1, halved (at least 1) by a guard. */
+function landed(raw: number, dst: Unit): number {
+  const amount = Math.max(1, raw);
+  return dst.guard ? Math.max(1, Math.round(amount / 2)) : amount;
+}
+
+/** Applies damage to `dst` (guard halving and clearing, defeat event). Returns the final amount. */
 function hit(s: BattleState, src: Unit, dst: Unit, raw: number): number {
-  let amount = Math.max(1, raw);
-  if (dst.guard) {
-    amount = Math.max(1, Math.round(amount / 2));
-    dst.guard = false;
-  }
+  const amount = landed(raw, dst);
+  dst.guard = false;
   dst.hp = Math.max(0, dst.hp - amount);
   s.log.push({ t: 'damage', src: src.uid, dst: dst.uid, amount });
   return amount;
@@ -167,6 +175,18 @@ export function intentOf(s: BattleState, enemyUid: string, pack: ContentPack): {
   return { skill, targets: pickTargets(s, u, skillOf(pack, skill)) };
 }
 
+/**
+ * The damage `skillId` from `actorUid` would do to `targetUid` now, without a crit or a
+ * reflect: the same rule as the hit itself (power x atk - def, at least 1, halved by a guard).
+ * What an enemy intent badge shows (docs/ui/ui-direction.md §3.8).
+ * @throws Error on an unknown unit or skill.
+ */
+export function previewDamage(
+  s: BattleState, actorUid: string, targetUid: string, skillId: string, pack: ContentPack, tuning: Tuning = defaultTuning,
+): number {
+  return landed(rawDamage(unitOf(s, actorUid), unitOf(s, targetUid), skillOf(pack, skillId), false, tuning), unitOf(s, targetUid));
+}
+
 function perform(
   state: BattleState, actorUid: string, skillId: string, targetUid: string | null,
   pack: ContentPack, rng: () => number, tuning: Tuning,
@@ -193,7 +213,7 @@ function perform(
   for (const t of targets) {
     if (skill.kind === 'damage') {
       const crit = rng() < actor.stats.crit;
-      const raw = Math.round(skill.power * actor.stats.atk * (crit ? 1 + tuning.critMultiplier : 1) - t.stats.def);
+      const raw = rawDamage(actor, t, skill, crit, tuning);
       const dealt = hit(s, actor, t, raw);
       if (crit) s.log.push({ t: 'crit', src: actor.uid, dst: t.uid });
       defeatCheck(s, t);
