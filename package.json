@@ -16,6 +16,8 @@
     "smoke": "npm run build:single && playwright test --grep @boot"
   },
   "dependencies": {
+    "@capacitor/core": "9.1.0",
+    "@capacitor/preferences": "9.0.2",
     "phaser": "4.2.1"
   },
   "devDependencies": {
