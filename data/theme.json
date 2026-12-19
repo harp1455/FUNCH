@@ -1,0 +1,57 @@
+{
+  "colors": {
+    "bg": "#0F0D0B",
+    "panel": "#1B1814",
+    "panelEdge": "#5A4A35",
+    "accent": "#E2552B",
+    "accent2": "#3E9E8F",
+    "text": "#F0E8D8",
+    "textDim": "#A39580",
+    "danger": "#C42537",
+    "gold": "#CFA54E"
+  },
+  "fonts": {
+    "display": "Hahmlet, 'Asta Sans', serif",
+    "body": "'Asta Sans', sans-serif",
+    "number": "'Big Shoulders', 'Asta Sans', sans-serif"
+  },
+  "radius": 2,
+  "space": [0, 4, 8, 12, 16, 24, 32, 48, 64, 72, 96, 128],
+  "sizes": {
+    "hudHeight": 96,
+    "dialogueHeight": 300,
+    "buttonH": 104
+  },
+  "text": {
+    "title": { "font": "display", "weight": 900, "size": 96, "lineHeight": 1.1 },
+    "heading": { "font": "display", "weight": 800, "size": 64, "lineHeight": 1.15 },
+    "subheading": { "font": "display", "weight": 800, "size": 44, "lineHeight": 1.2 },
+    "label": { "font": "display", "weight": 800, "size": 36, "lineHeight": 1 },
+    "labelSmall": { "font": "display", "weight": 700, "size": 28, "lineHeight": 1 },
+    "nameplate": { "font": "display", "weight": 800, "size": 40, "lineHeight": 1 },
+    "dialogue": { "font": "body", "weight": 500, "size": 34, "lineHeight": 1.6 },
+    "body": { "font": "body", "weight": 400, "size": 28, "lineHeight": 1.5 },
+    "caption": { "font": "body", "weight": 500, "size": 22, "lineHeight": 1.4 },
+    "numberHero": { "font": "number", "weight": 900, "size": 96, "lineHeight": 1 },
+    "numberLarge": { "font": "number", "weight": 800, "size": 56, "lineHeight": 1 },
+    "numberStat": { "font": "number", "weight": 700, "size": 36, "lineHeight": 1 },
+    "numberSmall": { "font": "number", "weight": 700, "size": 26, "lineHeight": 1 }
+  },
+  "motion": {
+    "tapDown": { "ms": 70, "ease": "Quad.easeOut" },
+    "tapUp": { "ms": 160, "ease": "Back.easeOut" },
+    "panelIn": { "ms": 240, "ease": "Cubic.easeOut" },
+    "panelOut": { "ms": 160, "ease": "Cubic.easeIn" },
+    "sceneWipe": { "ms": 280, "ease": "Sine.easeInOut" },
+    "bannerSlash": { "ms": 360, "ease": "Expo.easeOut" },
+    "cardDeal": { "ms": 280, "ease": "Quart.easeOut" },
+    "stagger": { "ms": 70, "ease": "Linear" },
+    "skipGuard": { "ms": 200, "ease": "Linear" },
+    "hitStop": { "ms": 60, "ease": "Linear" },
+    "damagePop": { "ms": 480, "ease": "Expo.easeOut" },
+    "countUp": { "ms": 600, "ease": "Quart.easeOut" },
+    "rewardReveal": { "ms": 420, "ease": "Back.easeOut" },
+    "blink": { "ms": 1400, "ease": "Sine.easeInOut" },
+    "idleBreath": { "ms": 3600, "ease": "Sine.easeInOut" }
+  }
+}
