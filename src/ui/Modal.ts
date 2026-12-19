@@ -74,7 +74,7 @@ export class Modal extends Phaser.GameObjects.Container {
     this.top = y + title.height + t.space[5];
     if (opts.closeLabel !== null) {
       const b = new Button(scene, 0, 0, { label: opts.closeLabel ?? '닫기', variant: 'ghost', onTap: () => this.close(), theme: t });
-      b.setPosition(c.x + c.w - b.w, c.y);
+      b.setPosition(c.x + c.w - b.faceW, c.y);
       this.panel.add(b);
       this.closeButton = b;
     }

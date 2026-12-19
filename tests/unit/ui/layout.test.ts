@@ -39,6 +39,12 @@ describe('slots (doc §3.1 fixed positions)', () => {
     expect(s.resource).toEqual({ x: 1544, y: 20, w: 232, h: 56 });
   });
 
+  it('puts the menu plate top-right at (1784, 16, 64, 64), right edge on the 72 margin, clear of the resource slot', () => {
+    expect(s.menu).toEqual({ x: 1784, y: 16, w: 64, h: 64 });
+    expect(s.menu.x + s.menu.w).toBe(SAFE.w - theme.space[9]);
+    expect(s.menu.x).toBeGreaterThan(s.resource.x + s.resource.w);
+  });
+
   it('places the dialogue frame, name plate and text block of doc §3.11', () => {
     expect(s.dialogue).toEqual({ x: 120, y: 756, w: 1680, h: theme.sizes.dialogueHeight });
     expect(s.nameplate).toEqual({ x: 160, y: 716, w: 360, h: 72 });

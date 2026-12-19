@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
-import { evaluate } from '../../../src/core/conditions';
+import { conditionMet, evaluate } from '../../../src/core/conditions';
 import { completeScene, newProgress, PROGRESS_VERSION } from '../../../src/core/progress';
 import { tuningFrom } from '../../../src/core/tuning';
 import type { Condition, StatBlock } from '../../../src/core/types';
@@ -71,6 +71,27 @@ describe('evaluate', () => {
     p.questsDone.push('q');
     p.seenScenes.push('s');
     expect(evaluate(conds, p, statsOf).ok).toBe(true);
+  });
+});
+
+describe('conditionMet', () => {
+  it('judges each kind of condition on its own, the way evaluate does', () => {
+    const p = newProgress(pack);
+    const conds: Condition[] = [
+      { kind: 'quest', id: 'q' },
+      { kind: 'flag', id: 'f' },
+      { kind: 'sceneSeen', id: 's' },
+      { kind: 'affection', char: 'kai', gte: 10 },
+      { kind: 'stat', char: 'kai', stat: 'atk', gte: 25 },
+    ];
+    for (const c of conds) expect(conditionMet(c, p, statsOf), c.kind).toBe(false);
+    p.questsDone.push('q');
+    p.flags.push('f');
+    p.seenScenes.push('s');
+    p.affection.kai = 10;
+    const strong = (): StatBlock => ({ ...statsOf('kai'), atk: 25 });
+    for (const c of conds) expect(conditionMet(c, p, strong), c.kind).toBe(true);
+    expect(evaluate(conds, p, strong).ok).toBe(true);
   });
 });
 

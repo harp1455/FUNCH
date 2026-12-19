@@ -10,6 +10,10 @@ const build = (query: string): string => `${pathToFileURL(resolve('dist-single/i
 type Knob = { value: number };
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'dangerHoldMs' | 'textSpeed' | 'autoWaitBaseMs' | 'autoWaitPerCharMs' | 'skipIntervalMs', Knob>;
+const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as {
+  space: number[];
+  sizes: Record<'primaryW' | 'buttonH' | 'secondaryW' | 'secondaryH' | 'ghostW' | 'ghostH' | 'dangerW' | 'dangerH', number>;
+};
 const STEP_MS = 1000 / 60;
 const EVIDENCE = 'production/qa/evidence';
 
@@ -93,6 +97,23 @@ test('@uikit the gallery draws all four button variants without errors', async (
   await settle(page, 20);
   mkdirSync(EVIDENCE, { recursive: true });
   await page.screenshot({ path: `${EVIDENCE}/t11-uikit-1920x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@uikit a Button or Panel moved with setPosition or copyPosition keeps its face size', async ({ page }) => {
+  // Phaser's Transform has a fourth position axis `w` that setPosition resets and copyPosition
+  // copies; the gallery moves primary and ghost with setPosition, secondary, danger and the
+  // default Panel with copyPosition from a Vector4 (w 0). The faces must keep their sizes.
+  const errors = await openKit(page, 1920, 1080);
+  const { targets, bounds } = (await kit(page)).uiKit;
+  const z = theme.sizes, margin = theme.space[9];
+  expect(targets.primary).toMatchObject({ x: margin, w: z.primaryW, h: z.buttonH });
+  expect(targets.secondary).toMatchObject({ w: z.secondaryW, h: z.secondaryH });
+  expect(targets.ghost).toMatchObject({ w: z.ghostW, h: z.ghostH });
+  expect(targets.danger).toMatchObject({ w: z.dangerW, h: z.dangerH });
+  expect(targets.secondary.x).toBe(margin + z.primaryW + theme.space[7]);
+  const panel = bounds.find(b => b.name === 'panel.default')!.rect;
+  expect(panel).toMatchObject({ x: margin, y: 408, w: 4 * 126 + 3 * theme.space[5] });
   expect(errors).toEqual([]);
 });
 

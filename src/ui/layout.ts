@@ -78,6 +78,8 @@ export function gridX(theme: Theme, i: number): number {
 const CTA_BOTTOM = 1040;
 /** §3.1: the top band's resource slot 1, from the right. */
 const RESOURCE_SLOT = { x: 1544, y: 20, w: 232, h: 56 } as const;
+/** §3.1: the top band's menu plate, on the right margin (a 64x64 plate; its touch target grows to touchMin). */
+const MENU_PLATE = { x: 1784, y: 16, w: 64, h: 64 } as const;
 /** §3.11: the dialogue frame's side margin, the name plate and the text block inside it. */
 const DIALOGUE_SIDE = 120;
 const NAMEPLATE = { x: 160, y: 716, w: 360, h: 72 } as const;
@@ -99,6 +101,8 @@ export type Slots = {
   ctaSecondary: Rect;
   /** §3.1: the top band's first resource slot (ResourceBar). */
   resource: Rect;
+  /** §3.1: the top band's menu plate, right of the resource slot. */
+  menu: Rect;
   /** §3.11: the dialogue frame. */
   dialogue: Rect;
   /** §3.11: the name plate hanging over the dialogue frame's top-left. */
@@ -133,6 +137,7 @@ export function slots(theme: Theme): Slots {
     cta,
     ctaSecondary,
     resource: { ...RESOURCE_SLOT },
+    menu: { ...MENU_PLATE },
     dialogue,
     nameplate: { ...NAMEPLATE },
     dialogueRule: { ...DIALOGUE_RULE },

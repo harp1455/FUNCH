@@ -119,6 +119,8 @@ export class ChapterList {
     if (n.state === 'done') return { text: '완료', color: col.accent2 };
     if (n.state === 'open') return { text: this.opts.openText(n), color: col.textDim };
     const missing = n.conditions.filter(c => !c.met);
+    // State and lines share conditionMet, so a locked node lists at least one; never index an empty list.
+    if (missing.length === 0) return { text: '잠김', color: col.textDim, dot: col.danger };
     const more = missing.length > 1 ? ` 외 ${missing.length - 1}개` : '';
     return { text: `${formatCondition(missing[0])}${more}`, color: col.text, dot: col.danger };
   }

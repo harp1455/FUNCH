@@ -2,11 +2,12 @@
 // states (R11): seen, unlocked-but-unseen (NEW), locked with the missing conditions listed.
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
+import { evaluate } from '../../../src/core/conditions';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../../../src/core/gallery';
 import { describeCondition, formatCondition, questTitle, sceneTitle } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
-import type { Condition, ContentPack } from '../../../src/core/types';
+import type { Condition, ContentPack, StatBlock } from '../../../src/core/types';
 
 const pack = loadBasePack();
 const statsFor = (pk: ContentPack, p: Progress) => (char: string) => effectiveStats(char, p, pk);
@@ -81,6 +82,41 @@ describe('describeCondition / formatCondition', () => {
     expect(describe1({ kind: 'flag', id: 'met_kai' }, newProgress(pk), pk).text).toBe('이야기: 제1장 1화 열람');
     expect(describe1({ kind: 'flag', id: 'said_yes' }, newProgress(pk), pk).text).toBe('이야기: 제1장 1화의 선택');
     expect(describe1({ kind: 'flag', id: 'orphan' }, newProgress(pk), pk).text).toBe('조건: orphan');
+  });
+});
+
+describe('describeCondition agrees with evaluate', () => {
+  // A locked node or card lists its missing conditions from describeCondition's `met`, while its
+  // state comes from evaluate: the two must never disagree (an empty "missing" list on a locked
+  // row would have nothing to show).
+  const conds: Condition[] = [
+    { kind: 'quest', id: 'q_ch1_hunt1' },
+    { kind: 'flag', id: 'met_kai' },
+    { kind: 'sceneSeen', id: 'ch1_intro' },
+    { kind: 'affection', char: 'kai', gte: 10 },
+    { kind: 'stat', char: 'kai', stat: 'atk', gte: 25 },
+  ];
+  const base = newProgress(pack);
+  const done: Progress = {
+    ...base, questsDone: ['q_ch1_hunt1'], flags: ['met_kai'], seenScenes: ['ch1_intro'],
+    affection: { ...base.affection, kai: 10 }, upgradeLevels: { kai: { atk: 99 } },
+  };
+
+  it('for every kind of condition, met and unmet', () => {
+    for (const p of [base, done]) {
+      const statsOf = statsFor(pack, p);
+      for (const c of conds) {
+        expect(describeCondition(c, pack, p, statsOf).met, c.kind).toBe(evaluate([c], p, statsOf).ok);
+      }
+    }
+    expect(conds.every((c) => describeCondition(c, pack, done, statsFor(pack, done)).met)).toBe(true);
+  });
+
+  it('judges a stat condition by the injected statsOf alone, as evaluate does', () => {
+    const c: Condition = { kind: 'stat', char: 'guest', stat: 'atk', gte: 25 };
+    const statsOf = (): StatBlock => ({ ...pack.characters.kai.base, atk: 30 });
+    expect(evaluate([c], base, statsOf).ok).toBe(true);
+    expect(describeCondition(c, pack, base, statsOf)).toMatchObject({ met: true, progress: { current: '30', target: '25' } });
   });
 });
 

@@ -40,10 +40,13 @@ export type PanelOptions = {
 export class Panel extends Phaser.GameObjects.Container {
   /** The variant this panel was made as. */
   readonly variant: PanelVariant;
-  /** Width (world px). */
-  readonly w: number;
+  /**
+   * Width (world px). Not `w`: Phaser's Transform owns a position axis named `w` that
+   * setPosition, copyPosition and setW write.
+   */
+  readonly faceW: number;
   /** Height (world px). */
-  readonly h: number;
+  readonly faceH: number;
 
   /** The frame drawing, always the bottom child. The art kit swaps it for a 9-slice image. */
   protected readonly frame: Phaser.GameObjects.Graphics;
@@ -55,24 +58,13 @@ export class Panel extends Phaser.GameObjects.Container {
     super(scene, x, y);
     this.theme = opts.theme ?? loadTheme();
     this.variant = opts.variant;
-    this.w = w;
-    this.h = h;
+    this.faceW = w;
+    this.faceH = h;
     this.isSelected = opts.selected ?? false;
     this.frame = scene.add.graphics();
     this.add(this.frame);
     this.drawFrame();
     scene.add.existing(this);
-  }
-
-  /**
-   * Moves the panel. Phaser's Transform has a fourth position axis named `w` that its
-   * setPosition() resets to 0; on a Panel `w` is the width, so it is kept.
-   */
-  override setPosition(x?: number, y?: number, z?: number): this {
-    const w = this.w;
-    super.setPosition(x, y, z);
-    (this as { w: number }).w = w;
-    return this;
   }
 
   /** True when drawn with the gold (selected / acting) edge. */
@@ -91,19 +83,19 @@ export class Panel extends Phaser.GameObjects.Container {
    */
   content(): Rect {
     const pad = this.variant === 'default' ? this.theme.space[6] : this.theme.space[5];
-    return { x: pad, y: pad, w: this.w - 2 * pad, h: this.h - 2 * pad };
+    return { x: pad, y: pad, w: this.faceW - 2 * pad, h: this.faceH - 2 * pad };
   }
 
   /** The world rect the panel covers. */
   bounds(): Rect {
     const m = this.getWorldTransformMatrix();
-    return { x: m.tx, y: m.ty, w: this.w, h: this.h };
+    return { x: m.tx, y: m.ty, w: this.faceW, h: this.faceH };
   }
 
   private drawFrame(): void {
     const g = this.frame;
     const t = this.theme, sh = t.shape, col = t.colors;
-    const { w, h } = this;
+    const { faceW: w, faceH: h } = this;
     g.clear();
     if (this.variant === 'default') {
       const outer = framePoints(w, h, sh.frameCut);

@@ -1,9 +1,12 @@
 // Lobby (docs/ui/ui-direction.md §3.5) — the association dormitory, 협회 숙소. The featured
 // character (party[0]) stands large on the left (a labelled placeholder until the art arrives)
 // with the name band and affection under him; the right column holds the chapter goal card, four
-// menu tiles (편성 / 회상 / 이야기 / 케어) and the fixed primary 출격. Eye path (Z): face → name
-// and affection → goal card → 출격. 케어 adds config talkAffection to the featured character,
-// with no daily limit, and saves. 이야기 (and the goal card) opens the chapter's node list.
+// menu tiles (편성 / 회상 / 이야기 / 케어) and the fixed primary 출격; the top band holds the player
+// plate, the wallet and the menu plate (disabled: there is no menu to open yet). Eye path (Z):
+// face → name and affection → goal card → 출격. 케어 adds config talkAffection to the featured
+// character, with no daily limit, and saves — unless the current chapter has a care (interact)
+// node for that character that is still locked: then the tile is disabled and its caption says
+// what the node waits on (R25). 이야기 (and the goal card) opens the chapter's node list.
 // Ways into scenes later tasks build (Party, Story) show "준비 중" and are disabled (R1).
 import * as Phaser from 'phaser';
 import { chapterNodes, chapterNumber, nextNode, type NodeView } from '../core/chapter';
@@ -50,6 +53,9 @@ export class LobbyScene extends Phaser.Scene {
   private wallet!: ResourceBar;
   private tiles!: Record<TileKey, Button>;
   private sortie!: Button;
+  private menu!: Button;
+  /** The 케어 tile's caption as last set (published for the checks). */
+  private careCaption = '';
   private newTag!: Phaser.GameObjects.Container;
   private affection!: { value: Phaser.GameObjects.Text; goal: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics };
   private goal!: { next: Phaser.GameObjects.Text; marks: Phaser.GameObjects.Graphics; panel: Panel };
@@ -165,7 +171,7 @@ export class LobbyScene extends Phaser.Scene {
     this.affection = { value, goal, bar };
   }
 
-  /** The player plate (honorific, name, place) and the wallet. */
+  /** The player plate (honorific, name, place), the wallet and the menu plate (disabled until a menu exists). */
   private drawTopBand(ctx: GameCtx): void {
     const t = this.theme, col = t.colors, sp = t.space, r = PLAYER_PLATE;
     this.add.graphics()
@@ -176,6 +182,10 @@ export class LobbyScene extends Phaser.Scene {
     addText(this, t, 'labelSmall', ctx.progress.playerName || '이름 없음', col.text).setOrigin(0, 0.5).setPosition(honor.x + honor.width + sp[3], cy);
     addText(this, t, 'caption', '협회 숙소', col.textDim).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
     this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t });
+    const m = slots(t).menu;
+    this.menu = new Button(this, m.x, m.y, {
+      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, disabled: true, theme: t, onTap: () => {},
+    }).setName('menu');
   }
 
   /** The goal card: chapter number, title, the next node and a diamond per main-path node. Tapping it opens the list. */
@@ -246,7 +256,14 @@ export class LobbyScene extends Phaser.Scene {
     this.newTag.setVisible(galleryHasNew(entries));
     const chapter = ctx.pack.chapters[p.chapter];
     this.tiles.story.setCaption(`${chapter?.title ?? p.chapter} · ${main.filter(n => n.state === 'done').length} / ${main.length}`);
-    this.tiles.care.setCaption(`${characterName(ctx.pack, this.featured)} 호감도 +${ctx.tuning.talkAffection}`);
+    // 케어 (R25): locked while the chapter's care node for the featured character is locked.
+    const careNode = nodes.find(n => n.type === 'interact' && n.ref === this.featured);
+    const careLocked = careNode?.state === 'locked';
+    const waitsOn = careNode?.conditions.find(c => !c.met);
+    this.careCaption = !careLocked
+      ? `${characterName(ctx.pack, this.featured)} 호감도 +${ctx.tuning.talkAffection}`
+      : waitsOn ? formatCondition(waitsOn) : '잠김';
+    this.tiles.care.setCaption(this.careCaption).setDisabled(careLocked);
     this.wallet.setCurrency(p.currency);
     this.list?.refresh();
   }
@@ -332,8 +349,10 @@ export class LobbyScene extends Phaser.Scene {
       })),
       buttons: {
         party: btn(this.tiles.party), gallery: { ...btn(this.tiles.gallery), isNew: this.newTag.visible },
-        story: btn(this.tiles.story), care: btn(this.tiles.care), sortie: btn(this.sortie),
+        story: btn(this.tiles.story), care: { ...btn(this.tiles.care), caption: this.careCaption }, sortie: btn(this.sortie),
+        menu: btn(this.menu),
       },
+      wallet: this.wallet.bounds(),
       modal: this.list ? 'chapter' : null,
       nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, btn(b)])) : {},
     });

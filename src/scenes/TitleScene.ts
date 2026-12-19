@@ -153,7 +153,7 @@ export class TitleScene extends Phaser.Scene {
     const confirm = this.confirm = new Button(this, 0, 0, {
       label: '결정', variant: 'primary', width: POPUP_PRIMARY_W, disabled: true, theme: t, onTap: () => this.confirmName(),
     });
-    confirm.setName('confirm').setPosition(b.x + b.w - confirm.w, wellY + wellH + sp[7]);
+    confirm.setName('confirm').setPosition(b.x + b.w - confirm.faceW, wellY + wellH + sp[7]);
     modal.panel.add([help, well, confirm]);
 
     // The HTML input goes in once the panel has settled where it will stay.

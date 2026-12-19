@@ -2,6 +2,7 @@
 // (docs/ui/ui-direction.md §3.12: "조건을 숨기지 않는다" — a locked thing says what it needs).
 // Everything is derived from the pack, so a new pack's scenes and quests read right with no
 // extra text fields. Pure: no Phaser.
+import { conditionMet } from './conditions';
 import type { Progress } from './progress';
 import type { Condition, ContentPack, StatBlock } from './types';
 
@@ -100,6 +101,7 @@ function numeric(current: number, target: number, stat: keyof StatBlock | null):
 /**
  * One condition in plain Korean with whether it is met, and for affection and stat conditions
  * the progress toward it. Quest and scene names come from the pack (see questTitle, sceneTitle).
+ * `met` is conditionMet's verdict, so it always agrees with evaluate().
  * @example describeCondition({ kind: 'affection', char: 'kai', gte: 10 }, pack, p, statsOf)
  *          // { text: '카이 호감도 10 이상', met: false, progress: { ratio: 0.5, current: '5', target: '10' } }
  */
@@ -109,25 +111,22 @@ export function describeCondition(
   p: Progress,
   statsOf: (char: string) => StatBlock,
 ): ConditionView {
+  const met = conditionMet(c, p, statsOf);
   switch (c.kind) {
     case 'quest':
-      return { text: `퀘스트: ${questTitle(pack, c.id)} 완료`, met: p.questsDone.includes(c.id) };
+      return { text: `퀘스트: ${questTitle(pack, c.id)} 완료`, met };
     case 'flag':
-      return { text: flagText(pack, c.id), met: p.flags.includes(c.id) };
+      return { text: flagText(pack, c.id), met };
     case 'sceneSeen':
-      return { text: `${sceneRef(pack, c.id)} 열람`, met: p.seenScenes.includes(c.id) };
-    case 'affection': {
-      const cur = p.affection[c.char] ?? 0;
-      return { text: `${characterName(pack, c.char)} 호감도 ${c.gte} 이상`, met: cur >= c.gte, progress: numeric(cur, c.gte, null) };
-    }
-    case 'stat': {
-      const cur = c.char in pack.characters ? statsOf(c.char)[c.stat] : 0;
+      return { text: `${sceneRef(pack, c.id)} 열람`, met };
+    case 'affection':
+      return { text: `${characterName(pack, c.char)} 호감도 ${c.gte} 이상`, met, progress: numeric(p.affection[c.char] ?? 0, c.gte, null) };
+    case 'stat':
       return {
         text: `${characterName(pack, c.char)} ${STAT_NAMES[c.stat]} ${amount(c.stat, c.gte)} 이상`,
-        met: cur >= c.gte,
-        progress: numeric(cur, c.gte, c.stat),
+        met,
+        progress: numeric(statsOf(c.char)[c.stat], c.gte, c.stat),
       };
-    }
   }
 }
 

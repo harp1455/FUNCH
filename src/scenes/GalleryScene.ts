@@ -5,7 +5,8 @@
 // condition lines — missing ones with a blood dot, met ones with a verdigris dot, numbers with a
 // bar — and a tap opens the full list). Playing goes to Story with { sceneId } once Task 13 has
 // built it; until then the card says "재생 준비 중". The grid scrolls (drag or wheel) when a pack
-// has more rows than fit; the band under y 1040 shows the next row is there.
+// has more rows than fit; the band under y 1040 shows the next row is there. The top band holds
+// the back plate, the title, the wallet and the menu plate (disabled: no menu to open yet).
 import * as Phaser from 'phaser';
 import { galleryEntries, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
@@ -13,7 +14,7 @@ import { isImplemented } from '../startup';
 import { addBackdrop } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
-import { SAFE, centerCamera, viewArea, type Rect } from '../ui/layout';
+import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { addNewTag, drawBar, drawCheck, drawHatch, drawLock } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { ResourceBar } from '../ui/ResourceBar';
@@ -51,6 +52,8 @@ export class GalleryScene extends Phaser.Scene {
   private cards = new Map<string, Rect>();
   private tabs = new Map<string, Button>();
   private back!: Button;
+  private menu!: Button;
+  private wallet!: ResourceBar;
   private modal: Modal | null = null;
   private scrollMax = 0;
 
@@ -81,11 +84,15 @@ export class GalleryScene extends Phaser.Scene {
     this.scale.on('resize', paintCover);
     this.events.once('shutdown', () => this.scale.off('resize', paintCover));
 
-    // Top band (§3.1): back plate, title, wallet.
+    // Top band (§3.1): back plate, title, wallet, menu plate.
     this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.leave() })
       .setName('back').setDepth(DEPTH.header);
     addText(this, t, 'subheading', '회상', col.text).setOrigin(0, 0.5).setPosition(TITLE.x, TITLE.cy).setDepth(DEPTH.header);
-    new ResourceBar(this, { currency: ctx.progress.currency, theme: t }).setDepth(DEPTH.header);
+    this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t }).setDepth(DEPTH.header);
+    const m = slots(t).menu;
+    this.menu = new Button(this, m.x, m.y, {
+      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, disabled: true, theme: t, onTap: () => {},
+    }).setName('menu').setDepth(DEPTH.header);
 
     // Filter tabs: 전체 and every character, the selected one framed in gold.
     const ids = ['all', ...Object.keys(ctx.pack.characters)];
@@ -286,6 +293,8 @@ export class GalleryScene extends Phaser.Scene {
       total: this.entries.length,
       targets: {
         back: this.back.bounds(),
+        menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
+        wallet: this.wallet.bounds(),
         tabs: Object.fromEntries([...this.tabs].map(([id, b]) => [id, b.bounds()])),
         cards: Object.fromEntries(this.cards),
       },

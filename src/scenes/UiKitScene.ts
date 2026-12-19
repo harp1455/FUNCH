@@ -3,7 +3,10 @@
 // ghost one toggles the primary's disabled state), both Panel variants, the ResourceBar and a
 // DialogueBox playing a three-line sample, with the Backlog behind its 로그 control. Everything
 // sits inside SAFE; only the background bleeds to the view edges. What happens is published as
-// window.game.state.uiKit for the Playwright checks.
+// window.game.state.uiKit for the Playwright checks. Buttons and the default Panel are made at
+// the origin and then moved, with setPosition or with copyPosition from a Vector4, as a screen
+// may: Phaser's Transform writes a position axis named `w` either way, and the checks see that
+// the face sizes (faceW / faceH) come through untouched.
 import * as Phaser from 'phaser';
 import { vecs } from '../ui/draw';
 import type { ScriptLine } from '../core/types';
@@ -76,8 +79,10 @@ export class UiKitScene extends Phaser.Scene {
     this.section('01', '버튼 — 모양이 위계다', 112);
     const place = (variant: KitVariant, x: number, label: string, note: string, onTap: () => void): Button => {
       this.label('caption', note, col.textDim, x, 168);
-      const b = new Button(this, x, 0, { label, variant, onTap, theme: t, ...(variant === 'primary' ? { sub: '토벌 2/3' } : {}) });
-      b.setY(mid - b.h / 2);
+      const b = new Button(this, 0, 0, { label, variant, onTap, theme: t, ...(variant === 'primary' ? { sub: '토벌 2/3' } : {}) });
+      const y = mid - b.faceH / 2;
+      if (variant === 'secondary' || variant === 'danger') b.copyPosition(new Phaser.Math.Vector4(x, y, 0, 0));
+      else b.setPosition(x, y);
       this.registered.push(b);
       return b;
     };
@@ -101,7 +106,7 @@ export class UiKitScene extends Phaser.Scene {
     const py = 408, ph = 216;
     const record = new Panel(this, gridX(t, 4), py, gridSpan(t, 8), ph, { variant: 'default', selected: true, theme: t });
     this.panels = {
-      default: new Panel(this, gridX(t, 0), py, gridSpan(t, 4), ph, { variant: 'default', theme: t }),
+      default: new Panel(this, 0, 0, gridSpan(t, 4), ph, { variant: 'default', theme: t }).copyPosition(new Phaser.Math.Vector4(gridX(t, 0), py, 0, 0)),
       selected: record,
       inset: this.fillRecord(record),
     };
@@ -162,7 +167,7 @@ export class UiKitScene extends Phaser.Scene {
     const well = new Panel(this, c.x, wy, c.w, c.y + c.h - wy, { variant: 'inset', theme: t });
     frame.add([head, well]);
     const cells: ['primary' | 'secondary' | 'danger', string][] = [['primary', '출격 탭'], ['secondary', '다시 토벌 탭'], ['danger', '토벌 포기 확정']];
-    const wc = well.content(), cw = wc.w / cells.length, cy = well.h / 2;
+    const wc = well.content(), cw = wc.w / cells.length, cy = well.faceH / 2;
     const rules = this.add.graphics().lineStyle(HAIRLINE, hexToInt(col.panelEdge));
     this.readout = {} as Record<'primary' | 'secondary' | 'danger', Phaser.GameObjects.Text>;
     cells.forEach(([key, name], i) => {
@@ -210,7 +215,7 @@ export class UiKitScene extends Phaser.Scene {
   // --- checks ------------------------------------------------------------------------------
 
   private publish(): void {
-    const b = this.buttons, rect = (x: Button): Rect => ({ x: x.x, y: x.y, w: x.w, h: x.h });
+    const b = this.buttons, rect = (x: Button): Rect => ({ x: x.x, y: x.y, w: x.faceW, h: x.faceH });
     this.readout.primary.setText(formatNumber(this.taps.primary));
     this.readout.secondary.setText(formatNumber(this.taps.secondary));
     this.readout.danger.setText(formatNumber(this.taps.danger));

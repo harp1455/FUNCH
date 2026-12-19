@@ -7,7 +7,7 @@
 //                         confirms only after a hold (config dangerHoldMs, 600 ms) while the
 //                         fill sweeps across. A plain tap does nothing.
 //   plate     "plate"     octagon (all corners cut), panel face + 2px edge, an icon instead of a
-//                         label (back). Selected: verdigris face. Top-band back/menu buttons.
+//                         label (back, menu). Selected: verdigris face. Top-band back/menu buttons.
 // A secondary tile may carry a caption under its label (the lobby's 276x120 menu tiles, §3.5).
 // States: pressed (tapDown: scale 0.96 + brightness +12%, tapUp: Back.easeOut back to 1),
 // disabled (saturation 0, 42% opacity, same shape, input ignored), selected.
@@ -29,7 +29,7 @@ import { loadTheme, type Theme } from './theme';
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plate';
 
 /** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
-export type PlateIcon = 'back';
+export type PlateIcon = 'back' | 'menu';
 
 /** What a Button shows and does. */
 export type ButtonOptions = {
@@ -70,10 +70,13 @@ export type ButtonOptions = {
 export class Button extends Phaser.GameObjects.Container {
   /** The variant this button was made as. */
   readonly variant: ButtonVariant;
-  /** Width of the drawn face (world px). */
-  readonly w: number;
+  /**
+   * Width of the drawn face (world px). Not `w`: Phaser's Transform owns a position axis named
+   * `w` that setPosition, copyPosition and setW write.
+   */
+  readonly faceW: number;
   /** Height of the drawn face (world px). */
-  readonly h: number;
+  readonly faceH: number;
   /** Called on a completed tap (or a completed hold, for danger). */
   onTap: () => void;
 
@@ -102,11 +105,11 @@ export class Button extends Phaser.GameObjects.Container {
     this.variant = opts.variant;
     this.onTap = opts.onTap;
     const size = defaultSize(this.theme, opts.variant);
-    this.w = opts.width ?? size.w;
-    this.h = opts.height ?? size.h;
+    this.faceW = opts.width ?? size.w;
+    this.faceH = opts.height ?? size.h;
 
     // Everything visible sits in `inner`, centred on the button, so the press scales from the middle.
-    this.inner = scene.add.container(this.w / 2, this.h / 2);
+    this.inner = scene.add.container(this.faceW / 2, this.faceH / 2);
     this.face = scene.add.graphics();
     const t = this.theme;
     const tile = opts.variant === 'secondary' && opts.caption !== undefined;
@@ -124,7 +127,7 @@ export class Button extends Phaser.GameObjects.Container {
 
     // The touch target: the face, grown to at least touchMin each way (§3.1), centred on it.
     const touch = t.sizes.touchMin;
-    this.hit = scene.add.zone(this.w / 2, this.h / 2, Math.max(this.w, touch), Math.max(this.h, touch));
+    this.hit = scene.add.zone(this.faceW / 2, this.faceH / 2, Math.max(this.faceW, touch), Math.max(this.faceH, touch));
     this.hit.setInteractive({ useHandCursor: true });
     this.hit.on('pointerdown', () => this.press());
     this.hit.on('pointerup', () => this.release(true));
@@ -138,17 +141,6 @@ export class Button extends Phaser.GameObjects.Container {
       this.once('destroy', () => scene.events.off('update', this.tick, this));
     }
     this.setDisabled(opts.disabled ?? false);
-  }
-
-  /**
-   * Moves the button. Phaser's Transform has a fourth position axis named `w` that its
-   * setPosition() resets to 0; on a Button `w` is the face width, so it is kept.
-   */
-  override setPosition(x?: number, y?: number, z?: number): this {
-    const w = this.w;
-    super.setPosition(x, y, z);
-    (this as { w: number }).w = w;
-    return this;
   }
 
   /** True while the button ignores taps. */
@@ -193,8 +185,8 @@ export class Button extends Phaser.GameObjects.Container {
   bounds(): Rect {
     const m = this.getWorldTransformMatrix();
     const hw = this.hit.width, hh = this.hit.height;
-    const x0 = Math.min(0, (this.w - hw) / 2), y0 = Math.min(0, (this.h - hh) / 2);
-    return { x: m.tx + x0, y: m.ty + y0, w: Math.max(this.w, hw), h: Math.max(this.h, hh) };
+    const x0 = Math.min(0, (this.faceW - hw) / 2), y0 = Math.min(0, (this.faceH - hh) / 2);
+    return { x: m.tx + x0, y: m.ty + y0, w: Math.max(this.faceW, hw), h: Math.max(this.faceH, hh) };
   }
 
   // --- input -------------------------------------------------------------------------------
@@ -256,7 +248,7 @@ export class Button extends Phaser.GameObjects.Container {
   }
 
   private placeLabel(): void {
-    const w = this.w;
+    const w = this.faceW;
     const s = this.theme.space;
     if (this.variant === 'primary') {
       // Blade: label from the left, note after it, chevron at the right (§3.2, lobby preview).
@@ -280,7 +272,7 @@ export class Button extends Phaser.GameObjects.Container {
   private draw(): void {
     const g = this.face;
     const t = this.theme, sh = t.shape, col = t.colors;
-    const { w, h } = this;
+    const { faceW: w, faceH: h } = this;
     const at = (pts: Pt[]): Pt[] => pts.map(p => ({ x: p.x - w / 2, y: p.y - h / 2 }));
     g.clear();
     switch (this.variant) {
@@ -311,11 +303,17 @@ export class Button extends Phaser.GameObjects.Container {
         g.fillPoints(vecs(at(outer)), true);
         g.fillStyle(hexToInt(this.c(on ? col.accent2 : col.panel)));
         g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
-        // The icon (§7.3 placeholder): a chevron "‹" for back, centred on the face.
+        // The icon (§7.3 placeholder), centred on the face: a chevron "‹" for back; for menu three
+        // square-ended bars, two chevron arms wide, spanning the back chevron's height (±d).
         const ink = hexToInt(this.c(on ? col.bg : col.text));
         const d = sh.chevron / Math.SQRT2;
         g.lineStyle(sh.chevronStroke, ink);
         if (this.icon === 'back') g.strokePoints(vecs(chevronPoints(-d / 2, 0, sh.chevron, 'left')), false);
+        if (this.icon === 'menu') {
+          const stroke = sh.chevronStroke;
+          g.fillStyle(ink);
+          for (const y of [-d, 0, d]) g.fillRect(-sh.chevron, y - stroke / 2, 2 * sh.chevron, stroke);
+        }
         break;
       }
       case 'ghost': {
