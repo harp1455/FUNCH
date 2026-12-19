@@ -62,3 +62,22 @@ test('@boot ?scene= falls back to Title for an unknown scene', async ({ page }) 
   await stepUntil(page, 'Title');
   expect(errors).toEqual([]);
 });
+
+/** The seed this launch plays with (window.game.state.seed, R30). */
+async function seedOf(page: Page, query: string): Promise<number> {
+  await open(page, query);
+  await stepUntil(page, 'Title');
+  return page.evaluate(() => (window.game!.state as { seed: number }).seed);
+}
+
+test('@boot ?seed= picks the seed; without it every launch draws a fresh one (R30)', async ({ browser }) => {
+  const seeds: number[] = [];
+  for (const query of ['manual=1&seed=7', 'manual=1', 'manual=1']) {
+    const page = await browser.newPage();
+    seeds.push(await seedOf(page, query));
+    await page.close();
+  }
+  expect(seeds[0]).toBe(7);
+  expect(Number.isInteger(seeds[1]) && Number.isInteger(seeds[2])).toBe(true);
+  expect(seeds[1]).not.toBe(seeds[2]); // config seed 0: a new seed each launch
+});

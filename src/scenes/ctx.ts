@@ -32,7 +32,10 @@ export type GameCtx = {
   appVersion: string;
   /** True when the save could not be read at boot: it was backed up and a new game started. */
   recovered: boolean;
-  /** The game's seed: the address's ?seed=<n>, else data/config.json `seed`. */
+  /**
+   * The game's seed (core/seed.ts chooseSeed, R30): the address's ?seed=<n>, else data/config.json
+   * `seed`, else (config seed 0, as shipped) a fresh one drawn at boot. Shown as window.game.state.seed.
+   */
   seed: number;
   /**
    * The one seeded random stream (core/rng.ts, from `seed`) every game rule draws from — run
@@ -82,6 +85,15 @@ export function commitProgress(scene: Phaser.Scene, next: Progress): Promise<boo
  */
 export function statsOf(ctx: GameCtx): (char: string) => StatBlock {
   return (char) => effectiveStats(char, ctx.progress, ctx.pack);
+}
+
+/**
+ * The seed this launch plays with (window.game.state.seed), or null before Boot has finished.
+ * A check reads it to replay a launch: open the game again with ?seed=<it>.
+ * @example const seed = seedOf(game.registry);
+ */
+export function seedOf(registry: Phaser.Data.DataManager): number | null {
+  return (registry.get(CTX_KEY) as GameCtx | undefined)?.seed ?? null;
 }
 
 /** The progress summary window.game.state shows, or null before Boot has finished. */

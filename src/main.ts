@@ -15,7 +15,7 @@ import { RunScene } from './scenes/RunScene';
 import { StoryScene } from './scenes/StoryScene';
 import { TitleScene } from './scenes/TitleScene';
 import { UiKitScene } from './scenes/UiKitScene';
-import { progressSummary } from './scenes/ctx';
+import { progressSummary, seedOf } from './scenes/ctx';
 import { readHookState } from './scenes/hookState';
 import { clock, install, manual } from './hook';
 import { defaultTuning } from './core/tuning';
@@ -81,7 +81,7 @@ function start(): void {
         const s = game.scale.gameSize;
         return {
           ...readHookState(game.registry), scene: activeScene(), view: computeViewArea(s.width, s.height),
-          progress: progressSummary(game.registry),
+          progress: progressSummary(game.registry), seed: seedOf(game.registry),
         };
       },
       press(code: string) { hit.add(code); },

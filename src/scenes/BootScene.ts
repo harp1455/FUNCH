@@ -5,19 +5,22 @@
 //   2. a background update check when config meta.contentBaseUrl is set — never awaited, never
 //      fatal, its result logged; a new pack applies on the next launch;
 //   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered);
-//   4. the seeded random stream (?seed=<n>, else config seed) the game rules draw from.
+//   4. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
+//      seed 0, as shipped) a fresh seed each launch (R30). The seed is kept in the ctx and shown in
+//      window.game.state.seed.
 // Nothing is drawn: the page is black until the first screen wipes in.
 import * as Phaser from 'phaser';
 import config from '../../data/config.json';
 import { loadContent } from '../core/boot';
 import { loadBasePack } from '../core/content';
 import { makeRng } from '../core/rng';
+import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave } from '../core/save';
 import { defaultTuning } from '../core/tuning';
 import { loadInstalledPack, updateContent } from '../core/update';
 import { defaultFileStore } from '../platform/fileStore';
 import { defaultStore } from '../platform/storage';
-import { seedFrom } from '../hook';
+import { params } from '../hook';
 import { startSceneFromAddress } from '../startup';
 import { loadTheme } from '../ui/theme';
 import { CTX_KEY, type GameCtx } from './ctx';
@@ -54,7 +57,8 @@ export class BootScene extends Phaser.Scene {
     const store = defaultStore();
     const { progress, recovered } = await loadSave(store, pack);
     if (recovered) console.warn('save: the save could not be read; it was backed up and a new game started');
-    const seed = seedFrom(config.seed);
+    // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
+    const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     const ctx: GameCtx = {
       pack, progress, store, save: createSaver(store), theme: loadTheme(), tuning,
       playerTitle, appVersion, recovered, seed, rng: makeRng(seed),
