@@ -7,6 +7,9 @@ import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
 import { clock, install, manual } from './hook';
 import { SAFE, computeViewArea } from './ui/layout';
+import { lockLandscape } from './platform/orientation';
+
+void lockLandscape();
 
 const STEP = 1 / 60;
 const down = new Set<string>(), hit = new Set<string>();

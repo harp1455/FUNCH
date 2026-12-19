@@ -1,0 +1,43 @@
+# Builds a debug APK on every push and uploads it as the `funch-debug-apk` artifact.
+# The repository holds only the base content pack (no adult content), so this APK has none either;
+# the adult pack is fetched later by the in-app updater from the distribution server.
+# No secrets, signing keys or tokens are used: the debug build is signed with Android's debug key.
+name: apk
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Capacitor CLI 9 requires Node >= 24 (package.json engines allows it).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run test:unit
+      - run: npm run build
+
+      # Capacitor 9's Android template compiles with Java 21 (android/app/capacitor.build.gradle).
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npx cap sync android
+
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: funch-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
