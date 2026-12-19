@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>FUNCH — UI Direction v0.1 (검토용 미리보기)</title>
+<!--
+  Review aid for docs/ui/ui-direction.md. Not shipped in the game.
+  Open this file directly from disk. Fonts load from ../../assets/fonts/; no network.
+  The <script id="theme"> block is a copy of data/theme.json; CSS variables are set from it.
+  Every wireframe is a 1920x1080 stage drawn at the coordinates in the doc, shown at 50%.
+-->
+<style>
+@font-face { font-family: 'Hahmlet'; src: url('../../assets/fonts/hahmlet_variable.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
+@font-face { font-family: 'Asta Sans'; src: url('../../assets/fonts/asta_sans_variable.woff2') format('woff2'); font-weight: 300 800; font-display: block; }
+@font-face { font-family: 'Big Shoulders'; src: url('../../assets/fonts/big_shoulders_variable.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
+
+:root { --slash: 22px; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--bg); }
+body { color: var(--text); font-family: var(--f-body); font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+.page { width: 1040px; margin: 0 auto; padding: 56px 0 96px; }
+
+/* ---- page chrome (style guide, not game UI) ---- */
+.mast { display: grid; grid-template-columns: 1fr auto; align-items: end; border-bottom: 1px solid var(--panelEdge); padding-bottom: 22px; }
+.mast h1 { font-family: var(--f-display); font-weight: 900; font-size: 64px; line-height: 1; letter-spacing: -0.01em; }
+.mast h1 b { color: var(--accent); font-weight: 900; }
+.mast .meta { font-family: var(--f-number); font-weight: 700; font-size: 15px; letter-spacing: .14em; color: var(--textDim); text-align: right; text-transform: uppercase; line-height: 1.5; }
+.lede { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; margin-top: 26px; }
+.lede p { color: var(--textDim); font-size: 15px; }
+.lede p strong { color: var(--text); font-weight: 600; }
+.kw { display: flex; gap: 0; flex-wrap: wrap; align-content: start; }
+.kw span { font-family: var(--f-display); font-weight: 800; font-size: 22px; padding: 6px 16px 6px 0; margin-right: 16px; border-right: 1px solid var(--panelEdge); }
+.kw span:last-child { border-right: 0; }
+.kw small { display: block; font-family: var(--f-number); font-weight: 700; font-size: 12px; letter-spacing: .16em; color: var(--gold); }
+
+section { margin-top: 72px; }
+.sh { display: grid; grid-template-columns: 64px 1fr auto; align-items: baseline; margin-bottom: 22px; }
+.sh .no { font-family: var(--f-number); font-weight: 900; font-size: 30px; color: var(--accent); }
+.sh h2 { font-family: var(--f-display); font-weight: 800; font-size: 30px; letter-spacing: -0.01em; }
+.sh .en { font-family: var(--f-number); font-weight: 700; font-size: 13px; letter-spacing: .2em; color: var(--textDim); text-transform: uppercase; }
+.note { color: var(--textDim); font-size: 13px; margin-top: 10px; }
+
+/* palette */
+.swatches { display: grid; grid-template-columns: repeat(9, 1fr); border: 1px solid var(--panelEdge); }
+.sw { border-right: 1px solid var(--panelEdge); }
+.sw:last-child { border-right: 0; }
+.sw .chip { height: 128px; position: relative; }
+.sw .chip i { position: absolute; left: 10px; bottom: 8px; font-style: normal; font-family: var(--f-display); font-weight: 800; font-size: 22px; color: inherit; }
+.sw .lab { padding: 10px 10px 12px; background: var(--panel); min-height: 118px; }
+.sw .tok { font-family: var(--f-number); font-weight: 800; font-size: 17px; letter-spacing: .02em; }
+.sw .hex { font-family: var(--f-body); font-weight: 500; font-size: 13px; color: var(--textDim); letter-spacing: .04em; }
+.sw .use { font-size: 12px; color: var(--textDim); margin-top: 6px; line-height: 1.45; }
+
+/* type */
+.type { display: grid; grid-template-columns: 200px 1fr; border-top: 1px solid var(--panelEdge); }
+.type > div { padding: 22px 0; border-bottom: 1px solid var(--panelEdge); }
+.type .role { padding-right: 20px; }
+.type .role b { display: block; font-family: var(--f-number); font-weight: 800; font-size: 20px; letter-spacing: .04em; }
+.type .role span { display: block; font-size: 12px; color: var(--textDim); line-height: 1.5; margin-top: 4px; }
+.type .role em { display: inline-block; margin-top: 8px; font-style: normal; font-family: var(--f-number); font-weight: 700; font-size: 12px; letter-spacing: .12em; color: var(--gold); border: 1px solid var(--panelEdge); padding: 1px 8px; }
+.spec-d1 { font-family: var(--f-display); font-weight: 900; font-size: 76px; line-height: 1.05; letter-spacing: -0.015em; }
+.spec-d2 { font-family: var(--f-display); font-weight: 800; font-size: 36px; line-height: 1.3; margin-top: 10px; color: var(--text); }
+.spec-d2 span { color: var(--textDim); font-weight: 700; }
+.spec-b { font-family: var(--f-body); font-weight: 500; font-size: 22px; line-height: 1.6; max-width: 820px; }
+.spec-b2 { font-family: var(--f-body); font-weight: 400; font-size: 16px; line-height: 1.5; color: var(--textDim); margin-top: 10px; max-width: 760px; }
+.spec-n { font-family: var(--f-number); font-weight: 900; font-size: 92px; line-height: .95; letter-spacing: .005em; display: flex; gap: 28px; align-items: baseline; }
+.spec-n .crit { color: var(--accent); }
+.spec-n .heal { color: var(--accent2); font-size: 64px; }
+.spec-n .gold { color: var(--gold); font-size: 52px; font-weight: 800; }
+.spec-n2 { font-family: var(--f-number); font-weight: 700; font-size: 26px; letter-spacing: .04em; color: var(--textDim); margin-top: 8px; }
+.scale { display: grid; grid-template-columns: repeat(13, 1fr); gap: 0; margin-top: 18px; border: 1px solid var(--panelEdge); }
+.scale div { padding: 8px 6px; border-right: 1px solid var(--panelEdge); background: var(--panel); }
+.scale div:last-child { border-right: 0; }
+.scale b { display: block; font-family: var(--f-number); font-weight: 800; font-size: 22px; }
+.scale span { display: block; font-size: 10.5px; color: var(--textDim); line-height: 1.3; }
+
+/* ---- game UI primitives (shared by the specimen row and the wireframes) ---- */
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; font-family: var(--f-display); white-space: nowrap; }
+.primary { background: var(--accent); color: var(--bg); font-weight: 900; clip-path: polygon(var(--slash) 0, 100% 0, calc(100% - var(--slash)) 100%, 0 100%); padding: 0 56px 0 40px; letter-spacing: .02em; }
+.primary .chev { position: absolute; right: 38px; top: 50%; width: 14px; height: 14px; border-right: 4px solid var(--bg); border-top: 4px solid var(--bg); transform: translateY(-50%) rotate(45deg); }
+.primary .sub { font-family: var(--f-number); font-weight: 800; letter-spacing: .08em; opacity: .7; margin-left: 18px; }
+.secondary { background: var(--panelEdge); color: var(--text); font-weight: 800; clip-path: polygon(16px 0, 100% 0, 100% 100%, 0 100%, 0 16px); }
+.secondary::before { content: ''; position: absolute; inset: 2px; background: var(--panel); clip-path: polygon(15px 0, 100% 0, 100% 100%, 0 100%, 0 15px); z-index: 0; }
+.secondary > * , .danger > *, .plate > *, .frame > * { position: relative; z-index: 1; }
+.secondary.on { background: var(--gold); }
+.ghost { color: var(--textDim); font-weight: 700; padding-bottom: 6px; text-shadow: 0 0 6px rgba(15,13,11,.9), 0 2px 0 rgba(15,13,11,.9); }
+.ghost::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 26px; height: 3px; margin-left: -13px; background: var(--textDim); }
+.danger { background: var(--danger); color: var(--danger); font-weight: 800; clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); padding-left: 10px; }
+.danger::before { content: ''; position: absolute; inset: 2px 2px 2px 10px; background: var(--bg); clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%); }
+.plate { background: var(--panelEdge); clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px); color: var(--text); }
+.plate::before { content: ''; position: absolute; inset: 2px; background: var(--panel); clip-path: inherit; }
+.plate.on::before { background: var(--accent2); }
+.plate.on { background: var(--accent2); color: var(--bg); }
+.disabled { filter: saturate(0); opacity: .42; }
+.pressed { transform: scale(.96); filter: brightness(1.12); }
+.focus { outline: 2px solid var(--gold); outline-offset: 5px; }
+.btnrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: 1px solid var(--panelEdge); }
+.btnrow > div { padding: 22px 18px 18px; border-right: 1px solid var(--panelEdge); background: var(--panel); }
+.btnrow > div:last-child { border-right: 0; }
+.btnrow .cap { font-family: var(--f-number); font-weight: 800; font-size: 14px; letter-spacing: .16em; color: var(--gold); }
+.btnrow .shape { font-size: 12px; color: var(--textDim); margin: 2px 0 16px; line-height: 1.45; min-height: 52px; }
+.btnrow .stack { display: grid; gap: 14px; justify-items: start; }
+.btnrow .stack small { font-family: var(--f-number); font-size: 11px; letter-spacing: .14em; color: var(--textDim); margin-bottom: -10px; }
+
+/* frame: chamfered double-line panel */
+.frame { background: var(--panelEdge); clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px)); }
+.frame::before { content: ''; position: absolute; inset: 2px; background: var(--panel); clip-path: polygon(0 0, calc(100% - 21px) 0, 100% 21px, 100% 100%, 21px 100%, 0 calc(100% - 21px)); }
+.frame::after { content: ''; position: absolute; inset: 8px; border: 1px solid rgba(207,165,78,.22); clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px)); pointer-events: none; }
+.frame.sel { background: var(--gold); }
+
+/* ---- wireframe stage ---- */
+.shot { margin-top: 18px; }
+.shot h3 { font-family: var(--f-display); font-weight: 800; font-size: 22px; display: flex; gap: 14px; align-items: baseline; }
+.shot h3 small { font-family: var(--f-number); font-weight: 700; font-size: 13px; letter-spacing: .16em; color: var(--textDim); }
+.viewport { width: 960px; height: 540px; overflow: hidden; position: relative; margin-top: 10px; outline: 1px solid var(--panelEdge); }
+.stage { width: 1920px; height: 1080px; position: absolute; left: 0; top: 0; transform: scale(.5); transform-origin: 0 0; background: var(--bg); overflow: hidden; }
+body.full .viewport { width: 1920px; height: 1080px; }
+body.full .stage { transform: none; }
+.r { position: absolute; left: calc(var(--x) * 1px); top: calc(var(--y) * 1px); width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); }
+.art { background: #2B241D; display: flex; align-items: flex-end; justify-content: flex-start; padding: 22px 26px; }
+.art span { font-family: var(--f-number); font-weight: 700; font-size: 22px; letter-spacing: .12em; color: rgba(240,232,216,.42); text-transform: uppercase; line-height: 1.35; }
+.art span b { display: block; font-family: var(--f-body); font-weight: 600; letter-spacing: 0; font-size: 26px; color: rgba(240,232,216,.55); text-transform: none; }
+.art.bgart { background: #18140F; }
+.art.dim { background: #211B15; }
+.focal { border: 2px solid rgba(207,165,78,.5); }
+.focal::after { content: '얼굴 초점'; position: absolute; left: 10px; top: 6px; font-size: 20px; color: rgba(207,165,78,.8); }
+.flow { width: 52px; height: 52px; background: var(--gold); color: var(--bg); font-family: var(--f-number); font-weight: 900; font-size: 34px; display: flex; align-items: center; justify-content: center; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); z-index: 5; }
+.t-title { font-family: var(--f-display); font-weight: 900; font-size: 96px; line-height: 1.1; letter-spacing: -0.015em; }
+.t-heading { font-family: var(--f-display); font-weight: 800; font-size: 64px; line-height: 1.15; letter-spacing: -0.01em; }
+.t-sub { font-family: var(--f-display); font-weight: 800; font-size: 44px; line-height: 1.2; }
+.t-label { font-family: var(--f-display); font-weight: 800; font-size: 36px; line-height: 1; }
+.t-labels { font-family: var(--f-display); font-weight: 700; font-size: 28px; line-height: 1; }
+.t-name { font-family: var(--f-display); font-weight: 800; font-size: 40px; line-height: 1; }
+.t-dia { font-family: var(--f-body); font-weight: 500; font-size: 34px; line-height: 1.6; }
+.t-body { font-family: var(--f-body); font-weight: 400; font-size: 28px; line-height: 1.5; }
+.t-cap { font-family: var(--f-body); font-weight: 500; font-size: 22px; line-height: 1.4; }
+.n-hero { font-family: var(--f-number); font-weight: 900; font-size: 96px; line-height: 1; }
+.n-large { font-family: var(--f-number); font-weight: 800; font-size: 56px; line-height: 1; }
+.n-stat { font-family: var(--f-number); font-weight: 700; font-size: 36px; line-height: 1; }
+.n-small { font-family: var(--f-number); font-weight: 700; font-size: 26px; line-height: 1; letter-spacing: .04em; }
+.dim-t { color: var(--textDim); }
+.gold-t { color: var(--gold); }
+.acc-t { color: var(--accent); }
+.ac2-t { color: var(--accent2); }
+.dng-t { color: var(--danger); }
+.track { letter-spacing: .14em; }
+.pill { display: flex; align-items: center; gap: 14px; padding: 0 20px 0 14px; background: rgba(15,13,11,.82); border-bottom: 2px solid var(--panelEdge); }
+.coin { width: 26px; height: 26px; background: var(--gold); transform: rotate(45deg) scale(.8); flex: none; }
+.new { background: var(--accent); color: var(--bg); font-family: var(--f-number); font-weight: 900; font-size: 22px; letter-spacing: .1em; display: flex; align-items: center; justify-content: center; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); padding-right: 8px; z-index: 3; }
+.bar { background: rgba(240,232,216,.12); }
+.bar i { display: block; height: 100%; }
+.slashbar { background: var(--accent); transform: skewX(-12deg); }
+.icon-burger i { position: absolute; left: 18px; right: 18px; height: 4px; background: var(--text); }
+.chip { background: var(--panel); border-top: 4px solid var(--panelEdge); }
+.chip.enemy { border-top-color: var(--danger); }
+.chip.now { border-top-color: var(--accent); }
+.diamond { width: 16px; height: 16px; transform: rotate(45deg); border: 2px solid var(--danger); display: inline-block; }
+.diamond.full { background: var(--danger); }
+.sword { width: 30px; height: 30px; position: relative; flex: none; }
+.sword::before { content: ''; position: absolute; left: 13px; top: -2px; width: 5px; height: 30px; background: var(--danger); transform: rotate(45deg); }
+.sword::after { content: ''; position: absolute; left: 4px; top: 18px; width: 14px; height: 5px; background: var(--danger); transform: rotate(45deg); }
+.shield { width: 26px; height: 30px; background: var(--textDim); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); flex: none; }
+.lock { width: 40px; height: 30px; background: var(--textDim); position: relative; margin-top: 20px; }
+.lock::before { content: ''; position: absolute; left: 8px; top: -20px; width: 24px; height: 22px; border: 5px solid var(--textDim); border-bottom: 0; border-radius: 12px 12px 0 0; }
+.lock::after { content: ''; position: absolute; left: 17px; top: 9px; width: 6px; height: 12px; background: var(--panel); }
+.check { width: 34px; height: 18px; border-left: 5px solid var(--gold); border-bottom: 5px solid var(--gold); transform: rotate(-45deg); }
+.cond { display: grid; grid-template-columns: 12px 1fr; gap: 12px; align-items: start; }
+.cond i { width: 12px; height: 12px; margin-top: 8px; }
+.hatch { background: repeating-linear-gradient(135deg, rgba(240,232,216,.035) 0 2px, transparent 2px 14px), var(--panel); }
+
+/* safe area diagram */
+.safe { display: grid; grid-template-columns: 1.25fr 1fr 0.84fr; gap: 28px; align-items: end; }
+.safe figure { font-size: 12px; color: var(--textDim); }
+.safe .box { position: relative; background: #1A1612; border: 1px solid var(--panelEdge); }
+.safe .box .s { position: absolute; border: 2px solid var(--gold); background: rgba(207,165,78,.07); display: flex; align-items: center; justify-content: center; font-family: var(--f-number); font-weight: 800; color: var(--gold); letter-spacing: .1em; font-size: 15px; }
+.safe figcaption { margin-top: 8px; }
+.safe figcaption b { color: var(--text); font-family: var(--f-number); letter-spacing: .08em; font-size: 14px; }
+.foot { margin-top: 72px; border-top: 1px solid var(--panelEdge); padding-top: 16px; font-size: 12px; color: var(--textDim); display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<script id="theme" type="application/json">
+{
+  "colors": {
+    "bg": "#0F0D0B",
+    "panel": "#1B1814",
+    "panelEdge": "#5A4A35",
+    "accent": "#E2552B",
+    "accent2": "#3E9E8F",
+    "text": "#F0E8D8",
+    "textDim": "#A39580",
+    "danger": "#C42537",
+    "gold": "#CFA54E"
+  },
+  "fonts": {
+    "display": "Hahmlet, 'Asta Sans', serif",
+    "body": "'Asta Sans', sans-serif",
+    "number": "'Big Shoulders', 'Asta Sans', sans-serif"
+  }
+}
+</script>
+<script>
+  // Copy the theme tokens into CSS variables (only colours and fonts are needed by this page).
+  (function () {
+    var t = JSON.parse(document.getElementById('theme').textContent);
+    var s = document.documentElement.style;
+    Object.keys(t.colors).forEach(function (k) { s.setProperty('--' + k, t.colors[k]); });
+    s.setProperty('--f-display', t.fonts.display);
+    s.setProperty('--f-body', t.fonts.body);
+    s.setProperty('--f-number', t.fonts.number);
+    if (location.hash === '#full') document.body.classList.add('full');
+  })();
+</script>
+
+<div class="page">
+  <header class="mast">
+    <h1>FUNCH <b>/</b> 야간 단련장</h1>
+    <div class="meta">UI Direction v0.1<br>Review aid · 2026-12-19<br>1920 × 1080 · 16:9 safe</div>
+  </header>
+  <div class="lede">
+    <p><strong>성숙하고 단단한 남자들의 밤.</strong> 잉크처럼 검은 바탕에 황동과 불씨가 아주 적게 얹힌다. 모서리는 둥글지 않고 잘려 있고, 강조는 12° 사선 하나로만 한다. 화면의 주인공은 언제나 그림이고, UI는 금속 장식처럼 가장자리를 지킨다.</p>
+    <div class="kw">
+      <span><small>MOOD</small>절제된 열기</span>
+      <span><small>MATERIAL</small>강철 · 가죽 · 황동</span>
+      <span><small>MOTIF</small>12° 사선 · 깎인 모서리</span>
+    </div>
+  </div>
+
+  <!-- 01 PALETTE -->
+  <section>
+    <div class="sh"><span class="no">01</span><h2>색 토큰</h2><span class="en">data/theme.json · colors</span></div>
+    <div class="swatches">
+      <div class="sw"><div class="chip" style="background:var(--bg);outline:1px solid var(--panelEdge);outline-offset:-1px"><i>밤</i></div><div class="lab"><div class="tok">bg</div><div class="hex">#0F0D0B</div><div class="use">화면 바탕, 주 버튼 글자</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--panel)"><i>판</i></div><div class="lab"><div class="tok">panel</div><div class="hex">#1B1814</div><div class="use">패널·카드·대사창 면</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--panelEdge)"><i>테</i></div><div class="lab"><div class="tok">panelEdge</div><div class="hex">#5A4A35</div><div class="use">평상시 테두리, 구분선</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--accent);color:var(--bg)"><i>불씨</i></div><div class="lab"><div class="tok">accent</div><div class="hex">#E2552B</div><div class="use">화면당 1개 주 행동, 현재 턴, NEW, 치명타</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--accent2);color:var(--bg)"><i>녹청</i></div><div class="lab"><div class="tok">accent2</div><div class="hex">#3E9E8F</div><div class="use">아군·회복·버프·AUTO 켜짐·충족</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--text);color:var(--bg)"><i>뼈</i></div><div class="lab"><div class="tok">text</div><div class="hex">#F0E8D8</div><div class="use">본문 글자 (bg 위 15.9 : 1)</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--textDim);color:var(--bg)"><i>재</i></div><div class="lab"><div class="tok">textDim</div><div class="hex">#A39580</div><div class="use">보조 글자 (panel 위 6.0 : 1)</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--danger)"><i>피</i></div><div class="lab"><div class="tok">danger</div><div class="hex">#C42537</div><div class="use">적 의도, 위험, 파괴적 행동, 미충족</div></div></div>
+      <div class="sw"><div class="chip" style="background:var(--gold);color:var(--bg)"><i>황동</i></div><div class="lab"><div class="tok">gold</div><div class="hex">#CFA54E</div><div class="use">재화·희귀도·보상·선택/포커스 테</div></div></div>
+    </div>
+    <p class="note">불씨(accent)와 피(danger)는 색약에서 비슷해 보일 수 있다. 그래서 위험은 색만으로 말하지 않는다: 위험 버튼은 오른쪽이 깎인 모양 + 왼쪽 띠, 적 의도는 아이콘 + 숫자.</p>
+  </section>
+
+  <!-- 02 TYPE -->
+  <section>
+    <div class="sh"><span class="no">02</span><h2>글꼴</h2><span class="en">fonts · display / body / number</span></div>
+    <div class="type">
+      <div class="role"><b>DISPLAY</b><span>Hahmlet · Hypertype<br>제목, 버튼, 이름표</span><em>OFL-1.1</em></div>
+      <div><div class="spec-d1">잿빛 승강장의 사냥꾼</div><div class="spec-d2">카이 <span>·</span> 출격 <span>·</span> 편성 <span>·</span> 토벌 완료 <span>·</span> 제1장</div></div>
+      <div class="role"><b>BODY</b><span>Asta Sans · 42dot<br>대사, 설명, 캡션</span><em>OFL-1.1</em></div>
+      <div><div class="spec-b">…늦었군. 오늘 밤 토벌은 셋이서 간다. 뒤처지면 내가 업고 뛸 테니, 숨 고르는 소리만 내지 마.</div><div class="spec-b2">흉부가 커진다. 받은 피해의 일부를 되돌린다. — 증강 설명 28px, 대사 34px, 캡션 22px 기준.</div></div>
+      <div class="role"><b>NUMBER</b><span>Big Shoulders · Patric King<br>피해, 능력치, 재화</span><em>OFL-1.1</em></div>
+      <div><div class="spec-n"><span class="crit">3,972</span><span class="heal">+248</span><span class="gold">12,480</span></div><div class="spec-n2">HP 1,250 / 1,480 · ATK 218 · SPD 104 · CRIT 12% · ROUND 03 / 30 · 2×</div></div>
+    </div>
+    <div class="scale">
+      <div><b>96</b><span>title<br>D 900</span></div>
+      <div><b>64</b><span>heading<br>D 800</span></div>
+      <div><b>44</b><span>subheading<br>D 800</span></div>
+      <div><b>40</b><span>nameplate<br>D 800</span></div>
+      <div><b>36</b><span>label<br>D 800</span></div>
+      <div><b>28</b><span>labelSmall<br>D 700</span></div>
+      <div><b>34</b><span>dialogue<br>B 500 ×1.6</span></div>
+      <div><b>28</b><span>body<br>B 400 ×1.5</span></div>
+      <div><b>22</b><span>caption<br>B 500 ×1.4</span></div>
+      <div><b>96</b><span>numberHero<br>N 900</span></div>
+      <div><b>56</b><span>numberLarge<br>N 800</span></div>
+      <div><b>36</b><span>numberStat<br>N 700</span></div>
+      <div><b>26</b><span>numberSmall<br>N 700</span></div>
+    </div>
+    <p class="note">크기는 1920×1080 월드 픽셀. D = display, B = body, N = number. 22px 미만은 쓰지 않는다.</p>
+  </section>
+
+  <!-- 03 BUTTONS -->
+  <section>
+    <div class="sh"><span class="no">03</span><h2>버튼 위계 — 모양이 다르다</h2><span class="en">primary · secondary · ghost · danger · plate</span></div>
+    <div class="btnrow">
+      <div><div class="cap">PRIMARY · BLADE</div><div class="shape">12° 평행사변형, 불씨 면, 어두운 글자, 오른쪽 꺾쇠. 화면당 1개.</div>
+        <div class="stack"><small>NORMAL</small><span class="btn primary t-label" style="height:64px;font-size:26px;padding:0 50px 0 32px">출격<span class="chev" style="width:10px;height:10px;border-width:3px;right:30px"></span></span>
+        <small>PRESSED</small><span class="btn primary t-label pressed" style="height:64px;font-size:26px;padding:0 50px 0 32px">출격<span class="chev" style="width:10px;height:10px;border-width:3px;right:30px"></span></span>
+        <small>DISABLED</small><span class="btn primary t-label disabled" style="height:64px;font-size:26px;padding:0 50px 0 32px">획득<span class="chev" style="width:10px;height:10px;border-width:3px;right:30px"></span></span></div></div>
+      <div><div class="cap">SECONDARY · TAG</div><div class="shape">왼쪽 위 모서리만 깎인 직사각형, 판 면 + 2px 테. 선택 시 황동 테.</div>
+        <div class="stack"><small>NORMAL</small><span class="btn secondary" style="height:56px;width:176px;font-size:22px"><span>편성</span></span>
+        <small>SELECTED / FOCUS</small><span class="btn secondary on focus" style="height:56px;width:176px;font-size:22px"><span>회상</span></span>
+        <small>DISABLED</small><span class="btn secondary disabled" style="height:56px;width:176px;font-size:22px"><span>도감</span></span></div></div>
+      <div><div class="cap">GHOST · UNDERLINE</div><div class="shape">상자 없음. 글자 + 아래 짧은 막대. 로그·스킵·닫기 같은 보조 동작.</div>
+        <div class="stack"><small>NORMAL</small><span class="btn ghost" style="height:44px;font-size:22px">로그</span>
+        <small>ACTIVE</small><span class="btn ghost" style="height:44px;font-size:22px;color:var(--text)">오토</span>
+        <small>PLATE (ICON / TOGGLE)</small><span style="display:flex;gap:10px"><span class="btn plate" style="width:56px;height:56px"><span class="n-small" style="font-size:20px">1×</span></span><span class="btn plate on" style="width:56px;height:56px"><span class="n-small" style="font-size:20px">2×</span></span><span class="btn plate on" style="width:96px;height:56px"><span class="n-small" style="font-size:20px;letter-spacing:.1em">AUTO</span></span></span></div></div>
+      <div><div class="cap">DANGER · NOTCH</div><div class="shape">오른쪽 두 모서리 깎임 + 왼쪽 8px 피 띠. 길게 눌러 확정(600ms).</div>
+        <div class="stack"><small>NORMAL</small><span class="btn danger" style="height:56px;width:196px;font-size:22px"><span>토벌 포기</span></span>
+        <small>HOLDING</small><span class="btn danger" style="height:56px;width:196px;font-size:22px;background:linear-gradient(90deg,var(--danger) 62%,#5a1a22 62%)"><span>토벌 포기</span></span>
+        <small>DISABLED</small><span class="btn danger disabled" style="height:56px;width:196px;font-size:22px"><span>삭제</span></span></div></div>
+    </div>
+  </section>
+
+  <!-- 04 WIREFRAMES -->
+  <section>
+    <div class="sh"><span class="no">04</span><h2>화면 시안 (50%)</h2><span class="en">1920×1080 stage · coordinates = doc §3</span></div>
+
+    <!-- LOBBY -->
+    <div class="shot" id="lobby"><h3>로비 <small>LOBBY · Z FLOW ①→④</small></h3>
+    <div class="viewport"><div class="stage">
+      <div class="r art bgart" style="--x:0;--y:0;--w:1920;--h:1080"></div>
+      <div class="r t-cap dim-t" style="--x:1272;--y:100;--w:576;--h:32;opacity:.6">배경 아트 · 풀블리드 (20:9에서 좌우로 더 보인다)</div>
+      <div class="r art" style="--x:120;--y:40;--w:980;--h:1040;justify-content:flex-end"><span style="text-align:right"><b>메인 캐릭터 스탠딩 (NAI)</b>980 × 1040 · 아래로 잘림 허용</span></div>
+      <div class="r focal" style="--x:480;--y:140;--w:300;--h:280"></div>
+      <div class="r pill" style="--x:72;--y:16;--w:400;--h:64"><span class="n-small dim-t">LV</span><span class="n-stat">27</span><span class="t-labels" style="margin-left:6px">플레이어</span></div>
+      <div class="r pill" style="--x:1544;--y:20;--w:232;--h:56;justify-content:space-between"><span class="coin"></span><span class="n-stat" style="font-size:32px">12,480</span></div>
+      <div class="r btn plate icon-burger" style="--x:1784;--y:16;--w:64;--h:64"><i style="top:20px"></i><i style="top:30px"></i><i style="top:40px"></i></div>
+      <div class="r" style="--x:-40;--y:848;--w:760;--h:168;background:rgba(15,13,11,.78);clip-path:polygon(0 0,100% 0,calc(100% - 36px) 100%,0 100%)"></div>
+      <div class="r slashbar" style="--x:72;--y:848;--w:120;--h:6"></div>
+      <div class="r" style="--x:72;--y:872;--w:560;--h:120">
+        <div style="display:flex;align-items:flex-end;gap:22px"><span class="t-heading" style="font-weight:900;line-height:1">카이</span><span class="t-cap dim-t" style="padding-bottom:8px">토벌대 선봉</span></div>
+        <div style="display:flex;align-items:center;gap:16px;margin-top:16px"><span class="t-cap gold-t">호감도</span><span class="n-stat">34</span><span class="bar" style="width:260px;height:8px"><i style="width:34%;background:var(--gold)"></i></span></div>
+      </div>
+      <div class="r btn frame" style="--x:1272;--y:144;--w:576;--h:216;display:block;padding:26px 32px">
+        <div class="n-small gold-t track">CHAPTER 01</div>
+        <div class="t-sub" style="margin-top:10px">잿빛 승강장</div>
+        <div class="t-body dim-t" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">다음 — 토벌 2 / 3 <span style="display:flex;gap:8px"><i class="diamond full" style="border-color:var(--gold);background:var(--gold)"></i><i class="diamond" style="border-color:var(--gold)"></i><i class="diamond" style="border-color:var(--panelEdge)"></i></span></div>
+      </div>
+      <div class="r btn secondary" style="--x:1272;--y:392;--w:276;--h:120;flex-direction:column;align-items:flex-start;justify-content:center;padding-left:28px"><span class="t-label">편성</span><span class="t-cap dim-t" style="margin-top:10px">3 / 5 편성</span></div>
+      <div class="r btn secondary" style="--x:1572;--y:392;--w:276;--h:120;flex-direction:column;align-items:flex-start;justify-content:center;padding-left:28px"><span class="t-label">회상</span><span class="t-cap dim-t" style="margin-top:10px">새 장면 1</span></div>
+      <div class="r new" style="--x:1748;--y:380;--w:88;--h:34">NEW</div>
+      <div class="r btn secondary" style="--x:1272;--y:528;--w:276;--h:120;flex-direction:column;align-items:flex-start;justify-content:center;padding-left:28px"><span class="t-label">이야기</span><span class="t-cap dim-t" style="margin-top:10px">1장 · 4화</span></div>
+      <div class="r btn secondary disabled" style="--x:1572;--y:528;--w:276;--h:120;flex-direction:column;align-items:flex-start;justify-content:center;padding-left:28px"><span class="t-label">도감</span><span class="t-cap dim-t" style="margin-top:10px">추후 개방</span></div>
+      <div class="r btn primary" style="--x:1368;--y:936;--w:480;--h:104;font-size:40px;justify-content:flex-start;padding-left:64px">출격<span class="sub n-small" style="font-size:24px">토벌 2/3</span><span class="chev"></span></div>
+      <div class="r flow" style="--x:796;--y:140"><span>1</span></div>
+      <div class="r flow" style="--x:648;--y:872"><span>2</span></div>
+      <div class="r flow" style="--x:1212;--y:150"><span>3</span></div>
+      <div class="r flow" style="--x:1300;--y:960"><span>4</span></div>
+    </div></div></div>
+
+    <!-- BATTLE -->
+    <div class="shot" id="battle" style="margin-top:44px"><h3>전투 HUD <small>BATTLE · INTENT ABOVE EVERY ENEMY</small></h3>
+    <div class="viewport"><div class="stage">
+      <div class="r art bgart" style="--x:0;--y:0;--w:1920;--h:1080"></div>
+      <div class="r t-cap dim-t" style="--x:760;--y:818;--w:400;--h:32;text-align:center;opacity:.6">전투 배경 · 풀블리드</div>
+      <div class="r art" style="--x:120;--y:400;--w:220;--h:400"><span><b>아군 3</b></span></div>
+      <div class="r art" style="--x:360;--y:340;--w:220;--h:420"><span><b>아군 2</b></span></div>
+      <div class="r art" style="--x:600;--y:380;--w:220;--h:420;outline:3px solid var(--accent);outline-offset:-3px"><span><b>아군 1 · 행동 중</b></span></div>
+      <div class="r art dim" style="--x:1064;--y:300;--w:224;--h:420"><span><b>적 A</b></span></div>
+      <div class="r art dim" style="--x:1316;--y:260;--w:224;--h:460"><span><b>적 B · 우두머리</b></span></div>
+      <div class="r art dim" style="--x:1568;--y:300;--w:224;--h:420"><span><b>적 C</b></span></div>
+      <!-- intents -->
+      <div class="r plate" style="--x:1100;--y:224;--w:152;--h:56;display:flex;align-items:center;justify-content:center;gap:12px"><span class="sword"></span><span class="n-stat">320</span></div>
+      <div class="r plate" style="--x:1352;--y:184;--w:152;--h:56;display:flex;align-items:center;justify-content:center;gap:8px"><i class="diamond full"></i><i class="diamond full"></i><i class="diamond"></i><span class="n-small dng-t" style="margin-left:6px">1</span></div>
+      <div class="r plate" style="--x:1604;--y:224;--w:152;--h:56;display:flex;align-items:center;justify-content:center;gap:12px"><span class="shield"></span><span class="t-labels dim-t" style="font-size:24px">방어</span></div>
+      <svg class="r" style="--x:0;--y:0;--w:1920;--h:1080;overflow:visible" viewBox="0 0 1920 1080"><line x1="1100" y1="262" x2="760" y2="430" stroke="#C42537" stroke-width="3" stroke-dasharray="14 8"/><rect x="686" y="410" width="48" height="48" fill="none" stroke="#C42537" stroke-width="4" transform="rotate(45 710 434)"/></svg>
+      <!-- enemy hp -->
+      <div class="r" style="--x:1064;--y:736;--w:224;--h:60"><div class="bar" style="height:16px"><i style="width:62%;background:var(--danger)"></i></div><div class="n-small" style="margin-top:8px">1,860<span class="dim-t"> / 3,000</span></div></div>
+      <div class="r" style="--x:1316;--y:736;--w:224;--h:60"><div class="bar" style="height:16px"><i style="width:88%;background:var(--danger)"></i></div><div class="n-small" style="margin-top:8px">7,920<span class="dim-t"> / 9,000</span></div></div>
+      <div class="r" style="--x:1568;--y:736;--w:224;--h:60"><div class="bar" style="height:16px"><i style="width:100%;background:var(--danger)"></i></div><div class="n-small" style="margin-top:8px">3,000<span class="dim-t"> / 3,000</span></div></div>
+      <!-- damage pop -->
+      <div class="r" style="--x:1030;--y:372;--w:320;--h:140;transform:rotate(-6deg)"><div class="n-small acc-t track" style="font-weight:900">CRIT</div><div class="n-hero acc-t" style="text-shadow:0 4px 0 rgba(0,0,0,.6)">1,248</div></div>
+      <!-- timeline -->
+      <div class="r" style="--x:72;--y:16;--w:840;--h:80;display:flex;gap:10px;align-items:flex-end">
+        <div class="chip now" style="width:88px;height:80px;display:flex;align-items:flex-end;padding:6px"><span class="n-small">A1</span></div>
+        <div class="chip enemy" style="width:72px;height:64px;display:flex;align-items:flex-end;padding:6px"><span class="n-small dim-t">B</span></div>
+        <div class="chip" style="width:72px;height:64px;display:flex;align-items:flex-end;padding:6px"><span class="n-small dim-t">A2</span></div>
+        <div class="chip enemy" style="width:72px;height:64px;display:flex;align-items:flex-end;padding:6px"><span class="n-small dim-t">A</span></div>
+        <div class="chip" style="width:72px;height:64px;display:flex;align-items:flex-end;padding:6px"><span class="n-small dim-t">A3</span></div>
+        <div class="chip enemy" style="width:72px;height:64px;display:flex;align-items:flex-end;padding:6px"><span class="n-small dim-t">C</span></div>
+        <span class="n-small dim-t track" style="margin-left:8px;padding-bottom:6px">NEXT ›</span>
+      </div>
+      <div class="r" style="--x:880;--y:12;--w:160;--h:84;text-align:center"><div class="n-large">R03<span class="n-small dim-t"> /30</span></div><div class="n-small dim-t track" style="font-size:20px;margin-top:4px">BATTLE 2/3</div></div>
+      <div class="r plate" style="--x:1400;--y:16;--w:200;--h:64;display:flex"><span style="flex:1;display:flex;align-items:center;justify-content:center" class="n-stat dim-t">1×</span><span style="flex:1;display:flex;align-items:center;justify-content:center;background:var(--gold);color:var(--bg);margin:6px 6px 6px 0" class="n-stat">2×</span></div>
+      <div class="r btn plate on" style="--x:1616;--y:16;--w:152;--h:64"><span class="n-stat track" style="font-size:30px">AUTO</span></div>
+      <div class="r btn plate" style="--x:1784;--y:16;--w:64;--h:64"><span style="display:flex;gap:8px"><i style="width:8px;height:26px;background:var(--text)"></i><i style="width:8px;height:26px;background:var(--text)"></i></span></div>
+      <div class="r" style="--x:72;--y:112;--w:600;--h:56;display:flex;gap:8px">
+        <span class="plate" style="width:48px;height:48px;position:relative"></span><span class="plate" style="width:48px;height:48px;position:relative;background:var(--gold)"></span><span class="plate" style="width:48px;height:48px;position:relative"></span>
+        <span class="t-cap dim-t" style="align-self:center;margin-left:8px">증강 3</span>
+      </div>
+      <!-- ally strip -->
+      <div class="r" style="--x:72;--y:872;--w:1000;--h:168;display:flex;gap:15px">
+        <div class="frame sel" style="width:188px;height:168px;position:relative"><div style="position:absolute;inset:12px 14px 14px 26px"><div class="art" style="height:64px;padding:6px 10px"><span style="font-size:16px">초상</span></div><div class="t-cap" style="margin-top:6px">카이</div><div class="bar" style="height:10px;margin-top:6px"><i style="width:84%;background:var(--accent2)"></i></div><div class="n-small" style="font-size:22px;margin-top:4px">1,250</div></div></div>
+        <div class="frame" style="width:188px;height:168px;position:relative"><div style="position:absolute;inset:12px 14px 14px 26px"><div class="art" style="height:64px;padding:6px 10px"><span style="font-size:16px">초상</span></div><div class="t-cap" style="margin-top:6px">렌</div><div class="bar" style="height:10px;margin-top:6px"><i style="width:22%;background:var(--danger)"></i></div><div class="n-small dng-t" style="font-size:22px;margin-top:4px">198</div></div></div>
+        <div class="frame" style="width:188px;height:168px;position:relative"><div style="position:absolute;inset:12px 14px 14px 26px"><div class="art" style="height:64px;padding:6px 10px"><span style="font-size:16px">초상</span></div><div class="t-cap" style="margin-top:6px">도윤</div><div class="bar" style="height:10px;margin-top:6px"><i style="width:100%;background:var(--accent2)"></i></div><div class="n-small" style="font-size:22px;margin-top:4px">1,480</div></div></div>
+        <div class="hatch" style="width:188px;height:168px;display:flex;align-items:center;justify-content:center;opacity:.6"><span class="t-cap dim-t">빈 자리</span></div>
+        <div class="hatch" style="width:188px;height:168px;display:flex;align-items:center;justify-content:center;opacity:.6"><span class="t-cap dim-t">빈 자리</span></div>
+      </div>
+      <!-- skill panel -->
+      <div class="r" style="--x:1104;--y:872;--w:744;--h:168;display:flex;gap:24px">
+        <div class="frame sel" style="width:232px;height:168px;position:relative"><div style="position:absolute;inset:16px 18px"><div class="plate" style="width:64px;height:64px;position:relative;background:var(--accent)"></div><div class="t-labels" style="margin-top:12px">강타</div><div class="t-cap dim-t" style="margin-top:8px;font-size:20px">단일 · 공격 ×1.2</div></div></div>
+        <div class="frame" style="width:232px;height:168px;position:relative"><div style="position:absolute;inset:16px 18px"><div class="plate" style="width:64px;height:64px;position:relative"></div><div class="t-labels" style="margin-top:12px">방어 태세</div><div class="t-cap dim-t" style="margin-top:8px;font-size:20px">자신 · 방어 +50%</div></div></div>
+        <div class="frame" style="width:232px;height:168px;position:relative"><div style="position:absolute;inset:16px 18px;opacity:.4"><div class="plate" style="width:64px;height:64px;position:relative"></div><div class="t-labels" style="margin-top:12px">분쇄</div><div class="t-cap dim-t" style="margin-top:8px;font-size:20px">전체 · 공격 ×0.7</div></div><div class="n-large" style="position:absolute;right:22px;top:18px;color:var(--text)">2</div></div>
+      </div>
+    </div></div></div>
+
+    <!-- AUGMENT -->
+    <div class="shot" id="augment" style="margin-top:44px"><h3>증강 선택 <small>AUGMENT · PICK 1 OF 3</small></h3>
+    <div class="viewport"><div class="stage">
+      <div class="r art bgart" style="--x:0;--y:0;--w:1920;--h:1080"></div>
+      <div class="r" style="--x:0;--y:0;--w:1920;--h:1080;background:rgba(15,13,11,.8)"></div>
+      <div class="r" style="--x:72;--y:52;--w:1000;--h:140"><div class="t-heading" style="font-weight:900">증강 선택</div><div style="display:flex;gap:16px;align-items:center;margin-top:14px"><span class="slashbar" style="width:56px;height:8px;display:inline-block"></span><span class="n-small gold-t track">BATTLE 1 CLEAR</span><span class="t-cap dim-t">세 개 중 하나를 고른다. 토벌이 끝나면 사라진다.</span></div></div>
+      <div class="r btn ghost" style="--x:1576;--y:64;--w:272;--h:64;font-size:28px">보유 증강 3</div>
+      <!-- card 1 -->
+      <div class="r frame" style="--x:168;--y:216;--w:480;--h:640;opacity:.62">
+        <div style="position:absolute;left:2px;right:24px;top:2px;height:48px;background:var(--panelEdge);display:flex;align-items:center;padding-left:28px;z-index:1"><span class="n-small track" style="color:var(--text)">COMMON</span></div>
+        <div class="plate" style="position:absolute;left:160px;top:88px;width:160px;height:160px;display:flex;align-items:center;justify-content:center"><span class="n-small dim-t" style="font-size:18px">ICON 160</span></div>
+        <div class="t-sub" style="position:absolute;left:32px;right:32px;top:280px;text-align:center">둔부가 커진다</div>
+        <div class="t-body dim-t" style="position:absolute;left:40px;right:40px;top:352px;text-align:center">방어와 체력이 오른다.</div>
+        <div style="position:absolute;left:40px;right:40px;top:470px;border-top:1px solid var(--panelEdge);padding-top:22px;display:grid;gap:14px">
+          <div style="display:flex;justify-content:space-between"><span class="t-body">최대 체력</span><span class="n-stat ac2-t">+5</span></div>
+          <div style="display:flex;justify-content:space-between"><span class="t-body">방어력</span><span class="n-stat ac2-t">+3</span></div></div>
+      </div>
+      <!-- card 2 selected -->
+      <div class="r frame sel" style="--x:720;--y:192;--w:480;--h:640;box-shadow:0 0 0 0">
+        <div style="position:absolute;left:2px;right:24px;top:2px;height:48px;background:var(--gold);display:flex;align-items:center;padding-left:28px;z-index:1"><span class="n-small track" style="color:var(--bg)">RARE</span></div>
+        <div class="plate" style="position:absolute;left:160px;top:88px;width:160px;height:160px;background:var(--gold)"></div>
+        <div class="t-sub" style="position:absolute;left:32px;right:32px;top:280px;text-align:center">흉부가 커진다</div>
+        <div class="t-body dim-t" style="position:absolute;left:40px;right:40px;top:352px;text-align:center">받은 피해의 일부를<br>되돌린다.</div>
+        <div style="position:absolute;left:40px;right:40px;top:470px;border-top:1px solid var(--panelEdge);padding-top:22px;display:grid;gap:14px">
+          <div style="display:flex;justify-content:space-between"><span class="t-body">피해 반사</span><span class="n-stat ac2-t">+15%</span></div>
+          <div style="display:flex;gap:10px;margin-top:8px"><span class="t-cap" style="border:1px solid var(--panelEdge);padding:2px 12px">신체</span><span class="t-cap gold-t" style="border:1px solid var(--gold);padding:2px 12px">신체 2/3</span></div></div>
+      </div>
+      <!-- card 3 -->
+      <div class="r frame" style="--x:1272;--y:216;--w:480;--h:640;opacity:.62">
+        <div style="position:absolute;left:2px;right:24px;top:2px;height:48px;background:var(--panelEdge);display:flex;align-items:center;padding-left:28px;z-index:1"><span class="n-small track" style="color:var(--text)">COMMON</span></div>
+        <div class="plate" style="position:absolute;left:160px;top:88px;width:160px;height:160px;display:flex;align-items:center;justify-content:center"><span class="n-small dim-t" style="font-size:18px">ICON 160</span></div>
+        <div class="t-sub" style="position:absolute;left:32px;right:32px;top:280px;text-align:center">날카로운 날</div>
+        <div class="t-body dim-t" style="position:absolute;left:40px;right:40px;top:352px;text-align:center">공격력이 오른다.</div>
+        <div style="position:absolute;left:40px;right:40px;top:470px;border-top:1px solid var(--panelEdge);padding-top:22px;display:grid;gap:14px">
+          <div style="display:flex;justify-content:space-between"><span class="t-body">공격력</span><span class="n-stat ac2-t">+4</span></div></div>
+      </div>
+      <div class="r t-cap dim-t" style="--x:72;--y:1000;--w:800;--h:32;opacity:.6">전투 화면 위에 bg 80% 막 · 카드는 아래에서 차례로 올라온다 (cardDeal + stagger)</div>
+      <div class="r btn primary" style="--x:1368;--y:936;--w:480;--h:104;font-size:40px;justify-content:flex-start;padding-left:64px">획득<span class="chev"></span></div>
+    </div></div></div>
+
+    <!-- DIALOGUE -->
+    <div class="shot" id="dialogue" style="margin-top:44px"><h3>스토리 · 대사창 <small>STORY / VN</small></h3>
+    <div class="viewport"><div class="stage">
+      <div class="r art bgart" style="--x:0;--y:0;--w:1920;--h:1080;align-items:flex-start"><span>배경 · 풀블리드</span></div>
+      <div class="r art dim" style="--x:160;--y:120;--w:640;--h:960;opacity:.55"><span style="padding-bottom:330px"><b>비화자 스탠딩</b>어둡게 35%</span></div>
+      <div class="r art" style="--x:600;--y:80;--w:720;--h:1000;justify-content:flex-end"><span style="padding-bottom:330px;text-align:right"><b>화자 스탠딩 (NAI)</b>720 × 1000</span></div>
+      <div class="r" style="--x:1288;--y:24;--w:560;--h:64;display:flex;gap:8px;align-items:center">
+        <span class="btn ghost" style="width:112px;height:56px;font-size:26px">로그</span><span class="btn ghost" style="width:112px;height:56px;font-size:26px">오토</span><span class="btn ghost" style="width:112px;height:56px;font-size:26px">스킵</span><span class="btn ghost" style="width:112px;height:56px;font-size:26px">숨김</span></div>
+      <div class="r btn plate icon-burger" style="--x:1784;--y:20;--w:64;--h:64"><i style="top:20px"></i><i style="top:30px"></i><i style="top:40px"></i></div>
+      <div class="r" style="--x:120;--y:756;--w:1680;--h:300;background:rgba(27,24,20,.94);clip-path:polygon(0 0,calc(100% - 28px) 0,100% 28px,100% 100%,0 100%);border-top:2px solid var(--panelEdge)"></div>
+      <div class="r" style="--x:120;--y:756;--w:520;--h:3;background:var(--gold)"></div>
+      <div class="r btn secondary" style="--x:160;--y:716;--w:360;--h:72;justify-content:flex-start;padding-left:40px"><span class="t-name" style="font-weight:900">카이</span><span class="t-cap gold-t" style="margin-left:18px">토벌대 선봉</span></div>
+      <div class="r t-dia" style="--x:200;--y:808;--w:1440;--h:170">늦었군. 오늘 밤 토벌은 셋이서 간다. 뒤처지면 내가 업고 뛸 테니, 숨 고르는 소리만 내지 마. 폐역 지하는 바람이 거꾸로 분다.</div>
+      <div class="r" style="--x:1740;--y:996;--w:28;--h:28;border-right:5px solid var(--gold);border-bottom:5px solid var(--gold);transform:rotate(45deg)"></div>
+    </div></div></div>
+
+    <!-- GALLERY -->
+    <div class="shot" id="gallery" style="margin-top:44px"><h3>회상 갤러리 <small>GALLERY · SEEN / NEW / LOCKED</small></h3>
+    <div class="viewport"><div class="stage">
+      <div class="r" style="--x:0;--y:0;--w:1920;--h:1080;background:var(--bg)"></div>
+      <div class="r" style="--x:0;--y:0;--w:1920;--h:1080;background:repeating-linear-gradient(102deg, rgba(90,74,53,.08) 0 1px, transparent 1px 120px)"></div>
+      <div class="r btn plate" style="--x:72;--y:16;--w:88;--h:64"><span style="width:18px;height:18px;border-left:5px solid var(--text);border-bottom:5px solid var(--text);transform:rotate(45deg);margin-left:8px"></span></div>
+      <div class="r t-sub" style="--x:184;--y:20;--w:600;--h:56;font-weight:900">회상</div>
+      <div class="r pill" style="--x:1544;--y:20;--w:232;--h:56;justify-content:space-between"><span class="coin"></span><span class="n-stat" style="font-size:32px">12,480</span></div>
+      <div class="r btn plate icon-burger" style="--x:1784;--y:16;--w:64;--h:64"><i style="top:20px"></i><i style="top:30px"></i><i style="top:40px"></i></div>
+      <div class="r" style="--x:72;--y:120;--w:1776;--h:64;display:flex;gap:8px;align-items:center">
+        <span class="btn secondary on" style="width:160px;height:64px;font-size:28px"><span style="color:var(--text)">전체</span></span><span class="btn secondary" style="width:160px;height:64px;font-size:28px"><span>카이</span></span><span class="btn secondary" style="width:160px;height:64px;font-size:28px"><span>렌</span></span><span class="btn secondary" style="width:160px;height:64px;font-size:28px"><span>도윤</span></span><span class="btn secondary" style="width:160px;height:64px;font-size:28px"><span>하루</span></span><span class="btn secondary" style="width:160px;height:64px;font-size:28px"><span>진</span></span>
+        <span style="margin-left:auto" class="n-stat">7<span class="dim-t"> / 20</span> <span class="t-cap dim-t">해금</span></span></div>
+      <!-- row 1 -->
+      <div class="r" style="--x:72;--y:216;--w:408;--h:300"><div class="art" style="height:230px"><span><b>장면 썸네일</b>16:9</span></div><div style="display:flex;justify-content:space-between;align-items:center;height:70px"><span class="t-labels">카이 · 첫 토벌</span><span class="check" style="margin-right:12px"></span></div></div>
+      <div class="r" style="--x:528;--y:216;--w:408;--h:300;outline:3px solid var(--gold)"><div class="art" style="height:230px"><span><b>장면 썸네일</b>16:9</span></div><div style="display:flex;justify-content:space-between;align-items:center;height:70px;padding:0 14px"><span class="t-labels">카이 · 1단계</span><span class="t-cap acc-t">미열람</span></div></div>
+      <div class="r new" style="--x:528;--y:216;--w:96;--h:38">NEW</div>
+      <div class="r" style="--x:984;--y:216;--w:408;--h:300"><div class="hatch" style="height:230px;padding:26px 28px;position:relative"><div class="lock" style="position:absolute;right:30px;top:42px"></div><div class="t-cap dim-t track" style="font-family:var(--f-number);font-weight:800">LOCKED · 조건 2</div>
+        <div class="cond" style="margin-top:16px"><i style="background:var(--danger)"></i><div><div class="t-cap">호감도 30 이상</div><div style="display:flex;gap:10px;align-items:center;margin-top:6px"><span class="bar" style="width:200px;height:6px"><i style="width:40%;background:var(--danger)"></i></span><span class="n-small" style="font-size:20px">12 / 30</span></div></div></div>
+        <div class="cond" style="margin-top:12px"><i style="background:var(--accent2)"></i><div class="t-cap dim-t">퀘스트 「폐역 소탕」 완료</div></div></div>
+        <div style="display:flex;align-items:center;height:70px"><span class="t-labels dim-t">렌 · 1단계</span></div></div>
+      <div class="r" style="--x:1440;--y:216;--w:408;--h:300"><div class="hatch" style="height:230px;padding:26px 28px;position:relative"><div class="lock" style="position:absolute;right:30px;top:42px"></div><div class="t-cap dim-t track" style="font-family:var(--f-number);font-weight:800">LOCKED · 조건 1</div>
+        <div class="cond" style="margin-top:16px"><i style="background:var(--danger)"></i><div class="t-cap">이야기 1장 4화 열람</div></div></div>
+        <div style="display:flex;align-items:center;height:70px"><span class="t-labels dim-t">도윤 · 첫 만남</span></div></div>
+      <!-- row 2 -->
+      <div class="r" style="--x:72;--y:548;--w:408;--h:300"><div class="art" style="height:230px"><span><b>장면 썸네일</b></span></div><div style="display:flex;justify-content:space-between;align-items:center;height:70px"><span class="t-labels">렌 · 합류</span><span class="check" style="margin-right:12px"></span></div></div>
+      <div class="r" style="--x:528;--y:548;--w:408;--h:300"><div class="hatch" style="height:230px;padding:26px 28px;position:relative"><div class="lock" style="position:absolute;right:30px;top:42px"></div><div class="t-cap dim-t track" style="font-family:var(--f-number);font-weight:800">LOCKED · 조건 1</div><div class="cond" style="margin-top:16px"><i style="background:var(--danger)"></i><div><div class="t-cap">카이 최대 체력 110 이상</div><div style="display:flex;gap:10px;align-items:center;margin-top:6px"><span class="bar" style="width:200px;height:6px"><i style="width:91%;background:var(--danger)"></i></span><span class="n-small" style="font-size:20px">100 / 110</span></div></div></div></div><div style="display:flex;align-items:center;height:70px"><span class="t-labels dim-t">카이 · 2단계</span></div></div>
+      <div class="r" style="--x:984;--y:548;--w:408;--h:300"><div class="art" style="height:230px"><span><b>장면 썸네일</b></span></div><div style="display:flex;justify-content:space-between;align-items:center;height:70px"><span class="t-labels">하루 · 첫 만남</span><span class="check" style="margin-right:12px"></span></div></div>
+      <div class="r" style="--x:1440;--y:548;--w:408;--h:300"><div class="hatch" style="height:230px;padding:26px 28px;position:relative"><div class="lock" style="position:absolute;right:30px;top:42px"></div><div class="t-cap dim-t track" style="font-family:var(--f-number);font-weight:800">LOCKED · 조건 3</div><div class="cond" style="margin-top:16px"><i style="background:var(--danger)"></i><div class="t-cap">진 호감도 50 이상</div></div><div class="cond" style="margin-top:10px"><i style="background:var(--danger)"></i><div class="t-cap">외 2개 — 눌러서 보기</div></div></div><div style="display:flex;align-items:center;height:70px"><span class="t-labels dim-t">진 · 1단계</span></div></div>
+      <!-- row 3 (clipped: there is more below) -->
+      <div class="r art" style="--x:72;--y:880;--w:408;--h:230"><span><b>다음 줄</b></span></div>
+      <div class="r hatch" style="--x:528;--y:880;--w:408;--h:230"></div>
+      <div class="r art" style="--x:984;--y:880;--w:408;--h:230"></div>
+      <div class="r hatch" style="--x:1440;--y:880;--w:408;--h:230"></div>
+      <div class="r" style="--x:0;--y:1040;--w:1920;--h:40;background:var(--bg)"></div>
+    </div></div></div>
+  </section>
+
+  <!-- 05 SAFE AREA -->
+  <section>
+    <div class="sh"><span class="no">05</span><h2>안전 영역 (R14 · EXPAND)</h2><span class="en">world rect 0,0,1920,1080 = safe</span></div>
+    <div class="safe">
+      <figure><div class="box" style="width:100%;aspect-ratio:20/9"><div class="s" style="left:10%;right:10%;top:-1px;bottom:-1px">SAFE 1920×1080</div></div><figcaption><b>20:9 · 2400×1080</b> — 좌우 240px씩 배경만 보인다. 노치·펀치홀은 이 띠에 떨어진다.</figcaption></figure>
+      <figure><div class="box" style="width:100%;aspect-ratio:16/9"><div class="s" style="inset:-1px">SAFE</div></div><figcaption><b>16:9 · 1920×1080</b> — 기준. 화면 = 안전 영역.</figcaption></figure>
+      <figure><div class="box" style="width:100%;aspect-ratio:4/3"><div class="s" style="left:-1px;right:-1px;top:12.5%;bottom:12.5%">SAFE</div></div><figcaption><b>4:3 · 1920×1440</b> — 위아래 180px씩 배경만 보인다.</figcaption></figure>
+    </div>
+  </section>
+
+  <div class="foot"><span>FUNCH UI Direction v0.1 · docs/ui/ui-direction.md</span><span>Hahmlet · Asta Sans · Big Shoulders — SIL OFL 1.1</span></div>
+</div>
+</body>
+</html>
