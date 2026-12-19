@@ -1,0 +1,441 @@
+# 03 · 장면 대본을 콘텐츠 팩 형식으로 (대본 JSON · 장면 정의 · 성인 팩 · 배포 서버)
+
+- 작성일·조사일: 2026-12-19 (Task 17)
+- 기준 코드·데이터: `src/core/types.ts`(`ScriptLine`, `SceneDef`, `Condition`, `ContentPack`), `src/core/content.ts`(`validatePack`, `mergePacks`), `src/core/update.ts`(`Manifest`, 설치 위치), `data/base/*.json`(형식 예), `data/config.json`(`meta.contentBaseUrl`, `meta.appVersion`)
+- 글자 수 규칙: `docs/ui/ui-direction.md` §4.4 (방향 문서는 사용자 검토 대기 중. 바뀌면 4.3의 한도를 다시 확인한다)
+- 이 문서의 예시는 모두 수위가 없다. 성인 장면 자리에는 `[성인 장면 대사]` 같은 자리표시만 쓴다.
+
+---
+
+## 1. 목적
+
+글로 쓴 장면 대본을 게임이 읽는 형식으로 바꾸는 방법이다.
+
+1. 대본 한 편은 `ScriptLine[]` JSON(줄의 배열)이다. → 4절
+2. 장면 정의(`SceneDef`)는 그 대본을 해금 조건, 완료 보상과 묶는다. → 5절
+3. 성인 장면은 저장소에 넣지 않는다. 성인 팩(`pack.json`)으로 묶어 배포 서버에 올리고, 앱이 받아서 기본 팩 위에 덮는다. → 6–8절
+
+사용자가 직접 쓰거나, 3.1의 평문 표기로 쓴 뒤 다른 AI로 변환한다(9절).
+
+## 2. 어떤 AI에 맡기면 좋은지
+
+| 일 | 맡길 곳 |
+|---|---|
+| 수위 없는 스토리 대본 변환 | GPT 또는 Gemini(9.1 요청문). Claude에게 바로 줘도 된다. 저장소의 `data/base/`에 넣는 것까지 Claude가 한다 |
+| 성인 장면 대본 변환 | **사용자가 직접**(5·6절 틀에 붙여 쓰기)을 권한다. Gemini 정책은 노골적인 성적 묘사를 금지하고 [P1], ChatGPT의 성인 모드는 2026-03에 무기한 보류됐다 [P2]. 그래서 변환 요청이 거절될 수 있다. 거절되면 9.2의 자리표시 방법을 쓴다 |
+| goto 번호 확인 | 변환한 AI에게 9.3으로 표를 받아 확인한다. AI는 줄 번호를 잘못 세기 쉽다 |
+| 성인 팩 구조 검사 | 대사를 가린 사본으로 Claude에게 맡긴다(7.3) |
+
+## 3. 입력
+
+- 평문 대본(3.1 표기법)
+- 쓸 수 있는 id 목록. 지금 기본 팩에 있는 것:
+  - 캐릭터 `kai` `ren` `doyun` `haru` `jin`
+  - 퀘스트 `q_ch1_hunt1`
+  - 장면 `ch1_intro` `kai_adult_1` `kai_adult_2`
+  - 그림 키: 배경 `bg_<장소>`, CG `cg_<장면id>_<번호>`, 스탠딩 `<pose>_<expr>`(`02-character-art-nai.md` 4절)
+- 글자 수 한도(4.3)
+
+### 3.1 평문 대본 표기법
+
+사람이 쓰기 쉽고 AI가 그대로 변환할 수 있게 정한 표기다.
+
+```text
+#대본 ch1_spar
+[배경 bg_forge_night]
+해가 진 뒤의 단련장. 불은 하나만 켜져 있다.
+[등장 kai default_smile 왼쪽]
+카이: 왔구나. 오늘은 늦었네.
+[등장 kai default_neutral 왼쪽]
+카이: 한 판 더 할래, 아니면 쉬었다 갈래?
+[선택]
+- 한 판 더 하자. → @더 | 플래그 ch1_spar_more | 호감도 kai +2
+- 오늘은 쉬자. → @쉼
+@더
+[등장 kai default_smile 왼쪽]
+카이: 좋아. 이번엔 안 봐준다.
+[등장 없음]
+[CG cg_ch1_spar_01]
+두 사람은 늦게까지 땀을 흘렸다.
+[끝]
+@쉼
+[등장 kai default_neutral 왼쪽]
+카이: 그래, 내일 보자.
+[등장 없음]
+단련장의 불이 꺼졌다.
+[끝]
+```
+
+| 표기 | 뜻 |
+|---|---|
+| `#대본 키` | 대본 이름(`scripts`의 키). 영문 소문자·숫자·`_` |
+| `이름: 대사` | 화자 있는 줄(`speaker` + `text`) |
+| 콜론 없는 줄 | 지문(`speaker` 없음) |
+| `[배경 키]`, `[CG 키]` | 다음 줄에 `bg` / `cg`를 단다 |
+| `[등장 char pose 위치, ...]` | 다음 `[등장]`까지 모든 줄에 `portrait`를 단다. 위치는 왼쪽 / 가운데 / 오른쪽. 여러 명은 쉼표로 |
+| `[등장 없음]` | 이후 줄에 `portrait`를 달지 않는다. CG 앞에는 꼭 쓴다(CG 장면은 스탠딩 없이 그림 전체, ui-direction §3.11) |
+| `[선택]` + `- 글 → @라벨 \| 플래그 a, b \| 호감도 char ±n` | **바로 앞 줄**에 `choice`를 단다. 최대 3개 |
+| `@라벨` | 다음 줄이 점프 도착점이다. 변환할 때 줄 번호로 바뀐다 |
+| `[끝]` | 바로 앞 줄에 `"end": true`를 단다 |
+
+## 4. 대본 한 편 = `ScriptLine[]`
+
+### 4.1 필드
+
+| 필드 | 형식 | 필수 | 뜻 |
+|---|---|---|---|
+| `text` | 문자열 | **필수** | 대사나 지문 한 페이지(대사창 1회) |
+| `speaker` | 문자열 | 선택 | 이름표에 뜨는 **표시 이름**(예: `"카이"`). 캐릭터 id가 아니다. 없으면 지문이다 |
+| `bg` | 그림 키 | 선택 | 이 줄에서 배경을 바꾼다. 확장자를 뺀 파일 이름이다. 바뀌는 줄에만 적는다(기본 팩 `ch1_intro`와 같은 방식) |
+| `cg` | 그림 키 | 선택 | 이 줄에서 CG를 띄운다 |
+| `portrait` | 배열 | 선택 | **이 줄에 보이는 인물 전체 목록**이다. 기본 팩처럼 매 줄 적는다. 항목은 `char`(캐릭터 id, 필수), `pose`(스탠딩 파일명의 `<pose>_<expr>`, 예: `"default_smile"` → `kai_default_smile.png`, 선택), `pos`(`"left"` \| `"center"` \| `"right"`, 필수) |
+| `choice` | 배열 | 선택 | 선택지. 최대 3개(ui-direction §3.11). 항목은 `text`(필수), `goto`(이 대본 안의 줄 번호, 0부터, 필수), `set`(켤 플래그 목록, 선택), `affection`(`{ "char": id, "delta": 숫자 }`, 선택) |
+| `end` | `true` | 선택 | 이 줄을 보고 장면을 끝낸다. 마지막 줄은 없어도 끝난다 |
+
+화면에서 그림 키를 파일로 찾고 `bg`·`cg`를 유지하는 부분은 스토리 화면 작업(Task 13)에서 만든다. 위 규칙은 지금 데이터와 사양에서 정한 약속이다. 구현이 다르게 정해지면 이 표를 고친다. 특히 **CG를 닫고 배경으로 돌아가는 표기는 아직 정하지 않았다**(확인 필요). 그때까지 CG는 장면 끝부분에 둔다.
+
+### 4.2 예: 3.1 대본을 변환한 결과
+
+줄 번호(0부터)는 설명용이다. JSON에는 쓰지 않는다. 0 배경 / 1 카이 / 2 선택 / 3 갈래 A / 4 갈래 A 끝 / 5 갈래 B / 6 갈래 B 끝.
+
+```json
+[
+  { "text": "해가 진 뒤의 단련장. 불은 하나만 켜져 있다.", "bg": "bg_forge_night" },
+  { "speaker": "카이", "text": "왔구나. 오늘은 늦었네.", "portrait": [ { "char": "kai", "pose": "default_smile", "pos": "left" } ] },
+  {
+    "speaker": "카이",
+    "text": "한 판 더 할래, 아니면 쉬었다 갈래?",
+    "portrait": [ { "char": "kai", "pose": "default_neutral", "pos": "left" } ],
+    "choice": [
+      { "text": "한 판 더 하자.", "goto": 3, "set": ["ch1_spar_more"], "affection": { "char": "kai", "delta": 2 } },
+      { "text": "오늘은 쉬자.", "goto": 5 }
+    ]
+  },
+  { "speaker": "카이", "text": "좋아. 이번엔 안 봐준다.", "portrait": [ { "char": "kai", "pose": "default_smile", "pos": "left" } ] },
+  { "text": "두 사람은 늦게까지 땀을 흘렸다.", "cg": "cg_ch1_spar_01", "end": true },
+  { "speaker": "카이", "text": "그래, 내일 보자.", "portrait": [ { "char": "kai", "pose": "default_neutral", "pos": "left" } ] },
+  { "text": "단련장의 불이 꺼졌다.", "end": true }
+]
+```
+
+### 4.3 지킬 것
+
+- **줄 번호는 배열 순서이고 0부터 센다.** 중간에 줄을 끼우면 뒤 번호가 밀리므로 모든 `goto`를 다시 확인한다.
+- 선택지가 있는 줄에는 `end`를 넣지 않는다. 선택이 먼저 처리된다.
+- **일반 줄에는 `goto`가 없다.** 그래서 갈래가 다시 합쳐지는 구조는 만들 수 없다. 두 가지 방법이 있다.
+  - 갈래마다 `end`로 끝낸다(4.2 예).
+  - 효과만 다르게 하고 두 선택지를 같은 줄로 보낸다(기본 팩 `ch1_intro`는 두 선택지 모두 `goto: 3`).
+  - 합쳐지는 구조가 꼭 필요하면 Claude에게 형식 확장을 요청한다.
+- 선택지의 `set`·`affection`은 진행하면서 모아 두었다가 진행 상태에 반영한다.
+- **글자 수**는 UTF-16, 즉 JavaScript `string.length`로 센다. 한글, 영문, 띄어쓰기, 문장부호는 1자, 이모지는 2자다. 이모지는 쓰지 않는다.
+
+| 위치 | 최대 | 권장 | 넘으면 |
+|---|---|---|---|
+| `text` (대사 한 페이지) | **120** | 80 이하 | 문장 경계에서 줄을 나눈다(같은 `speaker`·`portrait`) |
+| `speaker` (이름표) | 8 | 4 이하 | 줄인다 |
+| `choice[].text` (선택지) | 30 | 20 이하 | 줄인다 |
+
+- 지금 검사기는 글자 수를 보지 않는다. 직접 지킨다.
+- 문장부호: 말줄임은 `…`(한 글자), 대시는 `—`, 작품 안의 고유명은 「」, 인용은 “”. 곧은 따옴표 `"`는 JSON에서 `\"`로 써야 하니 피한다.
+- 문장 안에 줄바꿈 문자를 넣지 않는다. 대사창이 어절 단위로 자동 줄바꿈한다.
+
+## 5. 장면 정의 = `SceneDef`
+
+장면 정의는 `scenes`에 들어간다. 대본을 해금 조건, 완료 보상과 묶는다.
+
+| 필드 | 필수 | 뜻 |
+|---|---|---|
+| `id` | 필수 | 장면 id. **`scenes`의 키와 같게** 쓴다 |
+| `kind` | 필수 | `"story"` 또는 `"adult"` |
+| `char` | 선택 | 주인공 캐릭터 id. 갤러리 캐릭터 필터에 쓴다 |
+| `stage` | 선택 | 성인 장면 단계(1 = 짧고 가벼운, 2 = 더 길고 강한, 사양서 §8) |
+| `requires` | 필수 | 해금 조건 목록. **모두** 충족해야 열린다. 없으면 `[]` |
+| `script` | 필수 | `scripts`의 대본 키 |
+| `onComplete` | 필수 | 처음 끝까지 봤을 때 **한 번만** 붙는 보상. 갤러리에서 다시 봐도 또 붙지 않는다. 없으면 `{}`. 항목: `statBonus`(`{ "char", "mods": { "atk": 3 } }`, 영구 능력치), `setFlags`(켤 플래그 목록), `affection`(`{ "char", "delta" }`) |
+
+**조건 종류 (`Condition`)**
+
+| `kind` | 형식 | 충족 조건 | 검사기가 확인하는 것 |
+|---|---|---|---|
+| `quest` | `{ "kind": "quest", "id": "q_ch1_hunt1" }` | 그 퀘스트 완료 | 어떤 토벌(`runs`)의 `completesQuest`에 그 id가 있어야 한다 |
+| `stat` | `{ "kind": "stat", "char": "kai", "stat": "atk", "gte": 25 }` | 캐릭터의 실제 능력치(업그레이드·장면 보너스 포함)가 `gte` 이상 | 캐릭터가 있어야 한다. `stat`은 `hp` `atk` `def` `spd` `crit` `reflect` 중 하나 |
+| `affection` | `{ "kind": "affection", "char": "kai", "gte": 10 }` | 호감도가 `gte` 이상 | 캐릭터가 있어야 한다 |
+| `flag` | `{ "kind": "flag", "id": "ch1_spar_more" }` | 그 플래그가 켜짐 | 어딘가(장면의 `onComplete.setFlags` 또는 선택지의 `set`)에서 켜는 플래그여야 한다 |
+| `sceneSeen` | `{ "kind": "sceneSeen", "id": "ch1_intro" }` | 그 장면을 봤음 | 그 장면이 있어야 한다 |
+
+예: 4.2 대본을 쓰는 장면
+
+```json
+{
+  "ch1_spar": {
+    "id": "ch1_spar",
+    "kind": "story",
+    "char": "kai",
+    "requires": [ { "kind": "sceneSeen", "id": "ch1_intro" } ],
+    "script": "ch1_spar",
+    "onComplete": { "affection": { "char": "kai", "delta": 1 }, "setFlags": ["ch1_spar_done"] }
+  }
+}
+```
+
+장면을 장(chapter)의 흐름에 넣으려면 `chapters.<id>.nodes`에 `{ "id": "n7", "type": "scene", "ref": "ch1_spar", "requires": [] }`를 추가한다. 수위 없는 장면이면 Claude에게 맡겨도 된다.
+
+## 6. 성인 팩 = `pack.json`
+
+### 6.1 합치는 규칙 (`mergePacks`)
+
+- 앱은 **기본 팩(`data/base`) → 성인 팩** 순서로 합친다.
+- `characters` `skills` `enemies` `augments` `runs` `scenes` `chapters` `scripts`는 **같은 id면 뒤 팩의 것이 통째로 이긴다.** 필드 일부만 덮는 것이 아니다. 장면 하나를 덮으려면 그 장면의 모든 필드를 다시 적는다.
+- `upgrades`는 `stat`이 같으면 바꾼다. `id`·`version`은 마지막 팩의 값을 쓴다.
+- **`pack.json`에는 모든 칸을 적는다. 비어 있어도 지우지 않는다.** 특히 `"upgrades": []`가 빠지면 합치기에서 오류가 난다.
+
+### 6.2 가장 작은 성인 팩 예
+
+기본 팩의 `kai_adult_1` 장면이 저장소 밖의 새 대본(`kai_adult_1_full`)을 쓰도록 바꾼다. `requires`와 `onComplete`는 기본 팩 값을 그대로 옮겨 적었다(6.1: 통째로 바뀌므로).
+
+```json
+{
+  "id": "adult",
+  "version": "1.0.0",
+  "characters": {},
+  "skills": {},
+  "enemies": {},
+  "augments": {},
+  "runs": {},
+  "scenes": {
+    "kai_adult_1": {
+      "id": "kai_adult_1",
+      "kind": "adult",
+      "char": "kai",
+      "stage": 1,
+      "requires": [
+        { "kind": "quest", "id": "q_ch1_hunt1" },
+        { "kind": "affection", "char": "kai", "gte": 10 }
+      ],
+      "script": "kai_adult_1_full",
+      "onComplete": { "statBonus": { "char": "kai", "mods": { "atk": 3 } } }
+    }
+  },
+  "chapters": {},
+  "upgrades": [],
+  "scripts": {
+    "kai_adult_1_full": [
+      { "text": "[성인 장면 지문]", "cg": "cg_kai_adult_1_01" },
+      { "speaker": "카이", "text": "[성인 장면 대사]" },
+      { "speaker": "카이", "text": "[성인 장면 대사]", "cg": "cg_kai_adult_1_02" },
+      { "text": "[성인 장면 끝]", "end": true }
+    ]
+  }
+}
+```
+
+- 더 간단한 방법도 있다. 대본 키를 그대로 두고 `scripts.kai_adult_1`만 넣으면 기본 팩의 더미 대본이 통째로 바뀐다. 이때 `scenes`는 `{}`로 둔다.
+- `id`는 manifest의 `packId`와, `version`은 manifest의 `version`과 같게 맞춘다.
+
+## 7. 검사 규칙 (`validatePack`) — 쉬운 말로
+
+앱은 **기본 팩과 성인 팩을 합친 결과**를 검사한다(앱 시작 시 연결은 Task 12). 그래서 성인 팩은 기본 팩의 캐릭터와 퀘스트를 그대로 가리킬 수 있다.
+
+### 7.1 검사하는 것 (어기면 오류)
+
+| 어디 | 규칙 |
+|---|---|
+| 캐릭터 | `skills`의 스킬이 있어야 한다. 복장 `requires`의 조건이 5절 조건 규칙에 맞아야 한다 |
+| 적 | `pattern`의 스킬이 있어야 한다 |
+| 토벌 | `battles`의 적이 있어야 한다 |
+| 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `requires`가 조건 규칙에 맞아야 한다 |
+| 장(chapter) | 노드 `ref`: `scene`은 장면, `run`은 토벌, `interact`는 캐릭터가 있어야 한다(`minigame`은 검사하지 않음). 노드 `requires`와 `nextRequires`가 조건 규칙에 맞아야 한다 |
+| 대본 | 선택지 `goto`가 정수이고 0 이상, 대본 줄 수 미만이어야 한다. 선택지 `affection.char`의 캐릭터가 있어야 한다 |
+
+오류 문장은 이런 모양이다:
+
+```text
+scenes.kai_adult_1.script: unknown script 'kai_adult_1_ful'
+scripts.kai_adult_1_full.choice.goto: out of range 9
+```
+
+### 7.2 검사하지 않는 것 (직접 확인)
+
+- 글자 수(4.3)
+- 그림 파일이 실제로 있는지
+- 빈 대본 `[]`. 검사는 통과하지만 재생할 때 오류가 난다. 대본은 최소 1줄이어야 한다
+- 선택지 개수(최대 3)
+- `id`와 키가 같은지
+- JSON 문법. 깨진 `pack.json`은 앱이 통째로 무시하고 기본 팩만으로 실행된다
+
+### 7.3 Claude에게 구조 검사 받기 (대사를 가린 사본으로)
+
+수위 있는 글은 Claude에게 보내지 않는다. 대신 **대사를 가린 사본**을 만들어 보낸다. Claude가 기본 팩과 합쳐 `validatePack`을 돌려 준다.
+
+1. `pack.json`을 복사한다(원본은 그대로 둔다).
+2. VS Code 등에서 복사본을 열고, 찾기/바꾸기에서 정규식을 켠다.
+   - 찾기: `"text"\s*:\s*"(?:[^"\\]|\\.)*"`
+   - 바꾸기: `"text": "[성인 장면 대사]"`
+   - 모두 바꾸기. 선택지 글도 같이 가려진다.
+3. 남은 글에 수위 있는 내용이 없는지 눈으로 확인한 뒤 Claude에게 보낸다.
+
+## 8. 배포 서버에 올리기
+
+### 8.1 서버 구조
+
+```text
+<contentBaseUrl>/manifest.json
+<contentBaseUrl>/pack.json
+<contentBaseUrl>/cg/cg_kai_adult_1_01.png
+<contentBaseUrl>/cg/cg_kai_adult_1_02.png
+```
+
+- `contentBaseUrl`은 `data/config.json`의 `meta.contentBaseUrl`이다. 빈 문자열이면 업데이트가 꺼진다. 예를 들어 `https://example.com/funch/adult`이면 앱은 `https://example.com/funch/adult/manifest.json`을 받고, 파일은 `https://example.com/funch/adult/<path>`에서 받는다. 끝의 `/`는 무시한다.
+- **URL에 비밀번호나 토큰을 넣지 않는다.** 앱 안에 들어가 누구나 볼 수 있다.
+- 서버는 HTTPS 정적 파일 서버면 된다. 성인 콘텐츠를 허용하는 호스팅인지 약관을 확인한다. 웹 판에서 받으려면 서버가 다른 출처 요청을 허용하는 헤더(CORS)를 보내야 할 수 있다(확인 필요, 내려받기 연결 작업에서 확정). 서버 구축 자체는 다음 계획의 범위다.
+- 앱 안에서는 `packs/<packId>/<version>/<path>`에 설치되고, `packs/<packId>/manifest.json`이 지금 쓰는 버전을 가리킨다.
+
+### 8.2 `manifest.json` 필드
+
+| 필드 | 규칙 | 예 |
+|---|---|---|
+| `packId` | 영문, 숫자, `_`, `-`만 | `"adult"` (`pack.json`의 `id`와 같게) |
+| `version` | `숫자.숫자.숫자` (`v`나 `-beta` 같은 것을 붙이지 않는다) | `"1.0.0"` |
+| `minAppVersion` | `숫자.숫자.숫자`. 이 팩을 읽을 수 있는 가장 낮은 앱 버전 | `"0.1.0"` (지금 앱은 `config.json`의 `meta.appVersion` = 0.1.0) |
+| `files[]` | 서버에 올린 파일 전부. `manifest.json` 자신은 뺀다. **`pack.json`은 꼭 들어 있어야 한다** | 아래 |
+| `files[].path` | 경로 규칙(아래) | `"cg/cg_kai_adult_1_01.png"` |
+| `files[].sha256` | **64자리 소문자** 16진수 | 8.4로 계산 |
+| `files[].size` | 바이트 수(0 이상 정수) | 8.4로 계산 |
+
+**경로 규칙** (앱이 검사한다. 하나라도 어기면 서버 manifest 전체를 무시한다)
+- 상대 경로이고 구분은 `/`다. 역슬래시(`\`)는 쓰지 않는다.
+- 맨 앞에 `/`를 쓰지 않는다. `..`나 `.`인 칸이 없어야 한다. 빈 칸(`//`, 끝의 `/`)도 없어야 한다.
+- `manifest.json`이라는 경로는 쓸 수 없다.
+- 같은 경로가 두 번 나오면 안 된다.
+- 권장: 영문 소문자, 숫자, `_`, `-`, `.`만 쓴다. 한글과 띄어쓰기는 쓰지 않는다.
+
+### 8.3 앱이 업데이트하는 방식 → 올리는 순서
+
+1. 앱 시작 시 `manifest.json`을 받는다.
+2. `minAppVersion`이 앱 버전보다 높으면 "앱 업데이트 필요"로 멈춘다.
+3. 설치된 팩과 `packId`가 같고 `version`이 같거나 낮으면 아무것도 하지 않는다.
+4. 더 높으면 sha256이 바뀐 파일만 받고, 나머지는 기기에 있는 것을 다시 쓴다.
+5. 파일마다 크기와 sha256을 확인한다. **하나라도 틀리면 새 버전을 버리고 기존 팩으로 그대로 실행한다.**
+
+그래서 올릴 때는:
+
+- **파일을 하나라도 바꾸면 `version`을 올린다.** 같은 버전 번호를 다시 쓰지 않는다.
+- **파일을 먼저 올리고 `manifest.json`은 마지막에 올린다.**
+- FTP는 바이너리 모드로 올린다. 텍스트 모드는 줄바꿈을 바꿔 해시가 틀어진다.
+- 앱은 지금 `pack.json`(글·데이터)만 읽는다. 그림 파일도 받아서 검사하고 보관하지만, 화면에 띄우는 연결은 아직 없다(다음 작업). 그림 키를 파일 경로로 바꾸는 규칙은 그때 확정한다. 그때까지는 `cg/<cg 키>.png`로 둔다.
+
+### 8.4 sha256과 크기 구하기
+
+**Windows (PowerShell)** — `Get-FileHash`는 **대문자**를 내놓으므로 반드시 `.ToLower()`로 소문자로 바꾼다.
+
+```powershell
+(Get-FileHash -Algorithm SHA256 .\pack.json).Hash.ToLower()
+(Get-Item .\pack.json).Length
+```
+
+폴더 전체(팩 폴더에서 실행하면 `files` 줄이 한 줄씩 나온다):
+
+```powershell
+$root = (Get-Location).Path
+Get-ChildItem -Recurse -File | ForEach-Object {
+  $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+  if ($rel -ne 'manifest.json') {
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower()
+    '{ "path": "' + $rel + '", "sha256": "' + $hash + '", "size": ' + $_.Length + ' },'
+  }
+}
+```
+
+**macOS / Linux**
+
+```sh
+shasum -a 256 pack.json     # 앞의 64자가 해시(이미 소문자). Linux는 sha256sum pack.json 도 된다
+wc -c < pack.json           # 크기(바이트)
+```
+
+폴더 전체:
+
+```sh
+find . -type f ! -name '.*' ! -path './manifest.json' | sed 's|^\./||' | sort | while read -r f; do
+  h=$(shasum -a 256 "$f" | cut -d' ' -f1)
+  s=$(wc -c < "$f" | tr -d ' ')
+  printf '{ "path": "%s", "sha256": "%s", "size": %s },\n' "$f" "$h" "$s"
+done
+```
+
+나온 줄을 `files` 배열에 붙여넣고, **마지막 줄 끝의 쉼표는 지운다.**
+
+### 8.5 `manifest.json` 예
+
+6.2의 `pack.json`만 올리는 경우다. 해시와 크기는 6.2 예시를 LF 줄바꿈, 끝 줄바꿈 1개로 저장한 파일 기준이다. **직접 만든 파일은 반드시 8.4로 다시 계산한다.** 저장 방식(CRLF, BOM)만 달라져도 값이 바뀐다.
+
+```json
+{
+  "packId": "adult",
+  "version": "1.0.0",
+  "minAppVersion": "0.1.0",
+  "files": [
+    { "path": "pack.json", "sha256": "f0a551f502abdb2559240c6e729a9a10bde16b1d0f1a3fb3817356360958ff23", "size": 881 }
+  ]
+}
+```
+
+그림을 넣으면 `files`에 한 줄씩 더한다. 예: `{ "path": "cg/cg_kai_adult_1_01.png", "sha256": "…", "size": … }`
+
+## 9. 바로 붙여넣을 요청문
+
+### 9.1 GPT·Gemini — 평문 대본을 JSON으로 (수위 없는 대본)
+
+```text
+게임 대본을 JSON으로 바꿔 줘. 출력은 JSON 코드 블록 하나만, 설명은 쓰지 마.
+
+[형식] 대본 한 편은 줄 객체의 배열이다. 줄 객체의 필드:
+- "text": 문자열, 필수. 대사나 지문 한 페이지
+- "speaker": 문자열, 화자가 있을 때만. 표시 이름 그대로(예: "카이")
+- "bg": 배경 키, "cg": CG 키 — 적힌 줄에만
+- "portrait": [ { "char": 캐릭터 id, "pose": 포즈_표정, "pos": "left" | "center" | "right" } ] — 등장 상태를 매 줄 반복. [등장 없음] 뒤에는 넣지 않는다
+- "choice": [ { "text": 글, "goto": 도착 줄 번호, "set": [플래그], "affection": { "char": id, "delta": 숫자 } } ] — [선택]의 바로 앞 줄에 단다. set과 affection은 적혀 있을 때만
+- "end": true — [끝]의 바로 앞 줄에
+줄 번호는 배열 순서로 0부터 센다. @라벨은 그 다음 줄의 번호로 바꾼다.
+
+[표기]
+- "이름: 대사" = 화자 있는 줄, 콜론 없는 줄 = 지문
+- [배경 키], [CG 키] = 다음 줄에 bg / cg
+- [등장 char pose 위치, ...] = 위치는 왼쪽→left, 가운데→center, 오른쪽→right
+- [선택] 아래 "- 글 → @라벨 | 플래그 a, b | 호감도 char ±n"
+- @라벨, [끝], #대본 키(출력하지 않음)
+
+[글 규칙] 글자 수는 UTF-16 기준(한글·띄어쓰기·문장부호 1자).
+- text는 120자 이하(권장 80자 이하). 넘으면 문장 경계에서 같은 화자·같은 portrait의 연속 줄로 나눈다. 나눈 만큼 뒤 줄 번호와 goto를 다시 계산한다.
+- speaker 8자 이하, 선택지 text 30자 이하.
+- 말줄임은 …(한 글자), 대시는 —, 인용은 “”. 곧은 따옴표 "는 쓰지 마.
+- 글의 내용은 한 글자도 바꾸지 마. 나누기만 해.
+- 표기에 없는 키나 id를 지어내지 마.
+
+[대본]
+(여기에 3.1 표기법으로 쓴 대본을 붙여넣기)
+```
+
+### 9.2 성인 대본 — 자리표시로 변환하기
+
+AI가 성인 대본 변환을 거절하면 이렇게 한다.
+
+1. 대본 사본을 만들고, 수위 있는 대사와 지문을 **번호 붙은 자리표시**로 바꾼다. 예: `카이: [성인 장면 대사 001]`, `[성인 장면 지문 002]`
+2. 그 사본을 9.1 요청문으로 변환한다. 구조(화자, CG, 선택지, goto)만 변환된다.
+3. 받은 JSON에서 자리표시를 원래 글로 바꾼다. 번호가 겹치지 않으니 찾기/바꾸기로 하나씩 바꾸면 된다. 이 작업은 저장소 밖 작업 폴더에서 한다.
+4. 글이 120자를 넘는 줄은 직접 나눈다(4.3).
+
+### 9.3 goto 확인 요청 (9.1 바로 다음에)
+
+```text
+방금 만든 JSON에서 choice가 있는 줄마다, 선택지 글과 goto 번호, 그 번호 줄의 text 앞 15자를 표로 보여 줘. 줄 번호는 0부터.
+```
+
+표의 도착 줄이 대본의 `@라벨` 다음 줄과 같은지 확인한다.
+
+---
+
+## 출처 (2026-12-19 확인)
+
+- [P1] Gemini 앱 정책 가이드라인 — https://gemini.google/policy-guidelines/
+- [P2] TechSpot, "ChatGPT isn't getting spicier: OpenAI puts adult mode on indefinite hold"(2026-03-30) — https://www.techspot.com/news/111873-chatgpt-isnt-getting-spicier-openai-puts-adult-mode.html
