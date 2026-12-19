@@ -165,7 +165,7 @@ export function intentOf(s: BattleState, enemyUid: string, pack: ContentPack): {
 
 function perform(
   state: BattleState, actorUid: string, skillId: string, targetUid: string | null,
-  pack: ContentPack, rng: () => number, tuning: Tuning, bumpPattern: boolean,
+  pack: ContentPack, rng: () => number, tuning: Tuning,
 ): BattleState {
   if (state.result !== 'ongoing') return state;
   if (state.turnQueue[0] !== actorUid) throw new Error(`not ${actorUid}'s turn`);
@@ -209,7 +209,7 @@ function perform(
     }
   }
   if (actor.side === 'ally' && skill.cooldown > 0) actor.cooldowns[skillId] = skill.cooldown;
-  if (bumpPattern) actor.patternStep += 1;
+  if (actor.side === 'enemy') actor.patternStep += 1;
   advance(s, tuning);
   return s;
 }
@@ -224,7 +224,7 @@ export function act(
   state: BattleState, actorUid: string, skillId: string, targetUid: string | null,
   pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning,
 ): BattleState {
-  return perform(state, actorUid, skillId, targetUid, pack, rng, tuning, false);
+  return perform(state, actorUid, skillId, targetUid, pack, rng, tuning);
 }
 
 /**
@@ -238,7 +238,7 @@ export function autoAct(state: BattleState, pack: ContentPack, rng: () => number
   if (actor.side === 'enemy') {
     const { skill, targets } = intentOf(state, actor.uid, pack);
     const sk = skillOf(pack, skill);
-    return perform(state, actor.uid, skill, sk.target === 'allEnemies' ? null : targets[0] ?? null, pack, rng, tuning, true);
+    return perform(state, actor.uid, skill, sk.target === 'allEnemies' ? null : targets[0] ?? null, pack, rng, tuning);
   }
   const usable = skillsOf(actor, pack).map((id) => skillOf(pack, id)).filter((sk) => (actor.cooldowns[sk.id] ?? 0) === 0);
   const sk = usable.find((x) => x.kind === 'damage') ?? usable[0];
@@ -248,5 +248,5 @@ export function autoAct(state: BattleState, pack: ContentPack, rng: () => number
     return s;
   }
   const targets = pickTargets(state, actor, sk);
-  return perform(state, actor.uid, sk.id, sk.target === 'allEnemies' ? null : targets[0] ?? null, pack, rng, tuning, false);
+  return perform(state, actor.uid, sk.id, sk.target === 'allEnemies' ? null : targets[0] ?? null, pack, rng, tuning);
 }

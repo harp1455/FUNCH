@@ -106,6 +106,25 @@ describe('battle', () => {
     expect(checked).toBeGreaterThan(2);
   });
 
+  it('act on an enemy turn advances its pattern like autoAct', () => {
+    const rng = makeRng(5);
+    let s = startBattle([ally('kai', { def: 50, hp: 9999 }), ally('doyun', { def: 50, hp: 9999 })], ['brute'], pack, rng);
+    const pattern = pack.enemies.brute.pattern;
+    const seen: string[] = [];
+    for (let i = 0; i < 40 && seen.length < 2 && s.result === 'ongoing'; i++) {
+      const head = s.turnQueue[0];
+      if (head.startsWith('e')) {
+        const intent = intentOf(s, head, pack);
+        seen.push(intent.skill);
+        s = act(s, head, intent.skill, intent.targets[0] ?? null, pack, rng);
+      } else s = autoAct(s, pack, rng);
+    }
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBe(pattern[0]);
+    expect(seen[1]).toBe(pattern[1 % pattern.length]);
+    expect(pattern.length).toBeGreaterThan(1);
+  });
+
   it('round limit ends in lose', () => {
     const rng = makeRng(2);
     const tuning = { ...defaultTuning, battleRoundLimit: 1 };
