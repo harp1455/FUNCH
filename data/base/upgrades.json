@@ -1,0 +1,30 @@
+[
+  {
+    "stat": "hp",
+    "perLevel": 10,
+    "costBase": 50,
+    "costGrowth": 1.3,
+    "maxLevel": 10
+  },
+  {
+    "stat": "atk",
+    "perLevel": 2,
+    "costBase": 60,
+    "costGrowth": 1.35,
+    "maxLevel": 10
+  },
+  {
+    "stat": "def",
+    "perLevel": 1,
+    "costBase": 60,
+    "costGrowth": 1.35,
+    "maxLevel": 10
+  },
+  {
+    "stat": "spd",
+    "perLevel": 1,
+    "costBase": 80,
+    "costGrowth": 1.4,
+    "maxLevel": 5
+  }
+]

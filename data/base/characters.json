@@ -1,0 +1,128 @@
+{
+  "kai": {
+    "id": "kai",
+    "name": "카이",
+    "base": {
+      "hp": 100,
+      "atk": 18,
+      "def": 8,
+      "spd": 10,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "skills": [
+      "kai_strike",
+      "kai_guard"
+    ],
+    "outfits": [
+      {
+        "id": "kai_default",
+        "requires": []
+      },
+      {
+        "id": "kai_alt",
+        "requires": [
+          {
+            "kind": "stat",
+            "char": "kai",
+            "stat": "hp",
+            "gte": 110
+          }
+        ]
+      }
+    ],
+    "portrait": "kai_portrait"
+  },
+  "ren": {
+    "id": "ren",
+    "name": "렌",
+    "base": {
+      "hp": 90,
+      "atk": 20,
+      "def": 6,
+      "spd": 12,
+      "crit": 0.1,
+      "reflect": 0
+    },
+    "skills": [
+      "ren_strike",
+      "ren_heal"
+    ],
+    "outfits": [
+      {
+        "id": "ren_default",
+        "requires": []
+      }
+    ],
+    "portrait": "ren_portrait"
+  },
+  "doyun": {
+    "id": "doyun",
+    "name": "도윤",
+    "base": {
+      "hp": 120,
+      "atk": 15,
+      "def": 10,
+      "spd": 8,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "skills": [
+      "doyun_strike",
+      "doyun_guard"
+    ],
+    "outfits": [
+      {
+        "id": "doyun_default",
+        "requires": []
+      }
+    ],
+    "portrait": "doyun_portrait"
+  },
+  "haru": {
+    "id": "haru",
+    "name": "하루",
+    "base": {
+      "hp": 85,
+      "atk": 16,
+      "def": 5,
+      "spd": 14,
+      "crit": 0.08,
+      "reflect": 0
+    },
+    "skills": [
+      "haru_strike",
+      "haru_heal"
+    ],
+    "outfits": [
+      {
+        "id": "haru_default",
+        "requires": []
+      }
+    ],
+    "portrait": "haru_portrait"
+  },
+  "jin": {
+    "id": "jin",
+    "name": "진",
+    "base": {
+      "hp": 105,
+      "atk": 19,
+      "def": 7,
+      "spd": 9,
+      "crit": 0.06,
+      "reflect": 0
+    },
+    "skills": [
+      "jin_strike",
+      "jin_guard"
+    ],
+    "outfits": [
+      {
+        "id": "jin_default",
+        "requires": []
+      }
+    ],
+    "portrait": "jin_portrait"
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "ch1_intro": [
+    {
+      "text": "어느 이른 아침, 마을 어귀.",
+      "bg": "bg_village"
+    },
+    {
+      "speaker": "카이",
+      "text": "오늘은 근처 숲을 둘러볼 생각이야.",
+      "portrait": [
+        {
+          "char": "kai",
+          "pos": "left"
+        }
+      ]
+    },
+    {
+      "speaker": "카이",
+      "text": "같이 가 줄래?",
+      "portrait": [
+        {
+          "char": "kai",
+          "pos": "left"
+        }
+      ],
+      "choice": [
+        {
+          "text": "좋아, 같이 가자.",
+          "goto": 3,
+          "affection": {
+            "char": "kai",
+            "delta": 1
+          }
+        },
+        {
+          "text": "먼저 준비부터 하자.",
+          "goto": 3
+        }
+      ]
+    },
+    {
+      "speaker": "카이",
+      "text": "좋아, 출발하자.",
+      "portrait": [
+        {
+          "char": "kai",
+          "pos": "left"
+        }
+      ]
+    },
+    {
+      "text": "두 사람은 숲으로 향했다.",
+      "end": true
+    }
+  ],
+  "kai_adult_1": [
+    {
+      "text": "[성인 장면 더미 1단계]",
+      "cg": "cg_dummy_1"
+    },
+    {
+      "text": "[성인 장면 더미 1단계 끝]",
+      "end": true
+    }
+  ],
+  "kai_adult_2": [
+    {
+      "text": "[성인 장면 더미 2단계]",
+      "cg": "cg_dummy_2"
+    },
+    {
+      "text": "[성인 장면 더미 2단계 끝]",
+      "end": true
+    }
+  ]
+}

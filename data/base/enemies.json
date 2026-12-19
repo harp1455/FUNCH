@@ -1,0 +1,68 @@
+{
+  "slime": {
+    "id": "slime",
+    "name": "슬라임",
+    "base": {
+      "hp": 40,
+      "atk": 8,
+      "def": 2,
+      "spd": 6,
+      "crit": 0,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite"
+    ]
+  },
+  "wolf": {
+    "id": "wolf",
+    "name": "늑대",
+    "base": {
+      "hp": 55,
+      "atk": 10,
+      "def": 3,
+      "spd": 12,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite",
+      "e_bite",
+      "e_smash"
+    ]
+  },
+  "goblin": {
+    "id": "goblin",
+    "name": "고블린",
+    "base": {
+      "hp": 65,
+      "atk": 11,
+      "def": 4,
+      "spd": 8,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite",
+      "e_brace",
+      "e_smash"
+    ]
+  },
+  "brute": {
+    "id": "brute",
+    "name": "우두머리",
+    "base": {
+      "hp": 110,
+      "atk": 13,
+      "def": 6,
+      "spd": 7,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite",
+      "e_smash",
+      "e_brace"
+    ]
+  }
+}

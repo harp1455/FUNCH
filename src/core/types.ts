@@ -1,0 +1,106 @@
+/** Shared data types for the content pack and core rules. No Phaser imports. */
+
+/** Six combat stats shared by characters, enemies, augments and upgrades. */
+export type StatBlock = { hp: number; atk: number; def: number; spd: number; crit: number; reflect: number };
+
+/** A gate on progression, evaluated against the player's progress. */
+export type Condition =
+  | { kind: 'quest'; id: string }
+  | { kind: 'stat'; char: string; stat: keyof StatBlock; gte: number }
+  | { kind: 'affection'; char: string; gte: number }
+  | { kind: 'flag'; id: string }
+  | { kind: 'sceneSeen'; id: string };
+
+/** A playable character. */
+export type CharacterDef = {
+  id: string;
+  name: string;
+  base: StatBlock;
+  skills: string[];
+  outfits: { id: string; requires: Condition[] }[];
+  portrait: string;
+};
+
+/** A battle skill used by characters and enemies. */
+export type SkillDef = {
+  id: string;
+  name: string;
+  target: 'enemy' | 'allEnemies' | 'ally' | 'self';
+  power: number;
+  kind: 'damage' | 'heal' | 'guard';
+  cooldown: number;
+};
+
+/** An enemy; `pattern` is the list of skill ids it uses in order, repeating. */
+export type EnemyDef = { id: string; name: string; base: StatBlock; pattern: string[] };
+
+/** A between-battle augment choice. */
+export type AugmentDef = {
+  id: string;
+  name: string;
+  text: string;
+  mods: Partial<StatBlock>;
+  tags: string[];
+  rarity: 'common' | 'rare' | 'epic';
+};
+
+/** A hunt run: a list of battles, each a group of enemy ids. */
+export type RunDef = {
+  id: string;
+  battles: string[][];
+  augmentChoices: number;
+  rewards: { exp: number; currency: number };
+  completesQuest?: string;
+};
+
+/** A story or adult scene; `script` is a key of `ContentPack.scripts`. */
+export type SceneDef = {
+  id: string;
+  kind: 'story' | 'adult';
+  char?: string;
+  stage?: number;
+  requires: Condition[];
+  script: string;
+  onComplete: {
+    statBonus?: { char: string; mods: Partial<StatBlock> };
+    setFlags?: string[];
+    affection?: { char: string; delta: number };
+  };
+};
+
+/** A chapter: an ordered node list, plus what unlocks the next chapter. */
+export type ChapterDef = {
+  id: string;
+  title: string;
+  nodes: { id: string; type: 'scene' | 'run' | 'minigame' | 'interact'; ref: string; requires: Condition[] }[];
+  nextRequires: Condition[];
+};
+
+/** A permanent stat upgrade track bought with currency. */
+export type UpgradeDef = { stat: keyof StatBlock; perLevel: number; costBase: number; costGrowth: number; maxLevel: number };
+
+/** One line of a scene script (dialogue, background, portraits, choices). */
+export type ScriptLine = {
+  speaker?: string;
+  text: string;
+  bg?: string;
+  cg?: string;
+  portrait?: { char: string; pose?: string; pos: 'left' | 'center' | 'right' }[];
+  choice?: { text: string; goto: number; set?: string[]; affection?: { char: string; delta: number } }[];
+  end?: boolean;
+};
+
+/** A complete content pack. Packs merge by id; later packs win. */
+export type ContentPack = {
+  id: string;
+  version: string;
+  characters: Record<string, CharacterDef>;
+  skills: Record<string, SkillDef>;
+  enemies: Record<string, EnemyDef>;
+  augments: Record<string, AugmentDef>;
+  runs: Record<string, RunDef>;
+  scenes: Record<string, SceneDef>;
+  chapters: Record<string, ChapterDef>;
+  upgrades: UpgradeDef[];
+  scripts: Record<string, ScriptLine[]>;
+};
