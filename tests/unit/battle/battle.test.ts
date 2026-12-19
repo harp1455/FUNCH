@@ -87,6 +87,41 @@ describe('battle', () => {
     expect(s.log.some((e) => e.t === 'reflect' && e.src === 'a0' && e.dst === 'e0')).toBe(true);
   });
 
+  it('a unit killed by the hit does not reflect it (R31: the dead do nothing)', () => {
+    const rng = makeRng(1);
+    let s = startBattle([{ ...ally('kai', { reflect: 1, crit: 0 }), hp: 1 }], ['slime'], pack, rng);
+    s = act(s, 'a0', 'kai_guard', null, pack, rng); // kai is faster; the slime's bite comes next
+    const slimeHp = s.units[1].hp;
+    s = autoAct(s, pack, rng);
+    expect(s.units[0].hp).toBe(0);
+    expect(s.log.some((e) => e.t === 'reflect')).toBe(false);
+    expect(s.units[1].hp).toBe(slimeHp);
+    expect(s.result).toBe('lose');
+  });
+
+  it('the last ally falling never wins the battle by reflecting into the last enemy (R31)', () => {
+    const rng = makeRng(1);
+    let s = startBattle([{ ...ally('kai', { reflect: 1, crit: 0 }), hp: 1 }], ['slime'], pack, rng);
+    s = act(s, 'a0', 'kai_guard', null, pack, rng);
+    s = structuredClone(s);
+    s.units[1].hp = 1; // one reflected point would finish the slime
+    s = autoAct(s, pack, rng);
+    expect(s.result).toBe('lose');
+    expect(s.units[1].hp).toBe(1);
+  });
+
+  it('an enemy killed by the hit does not reflect it either', () => {
+    const rng = makeRng(1);
+    let s = startBattle([ally('kai', { crit: 0 })], ['slime'], pack, rng);
+    s = structuredClone(s);
+    s.units[1].hp = 1;
+    s.units[1].stats.reflect = 1;
+    s = act(s, 'a0', 'kai_strike', 'e0', pack, rng);
+    expect(s.units[1].hp).toBe(0);
+    expect(s.log.some((e) => e.t === 'reflect')).toBe(false);
+    expect(s.result).toBe('win');
+  });
+
   it('intentOf matches the next autoAct', () => {
     const rng = makeRng(5);
     let s = startBattle([ally('kai', { def: 50 }), ally('doyun', { def: 50 })], ['brute'], pack, rng);

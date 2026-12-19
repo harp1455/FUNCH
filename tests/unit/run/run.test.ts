@@ -66,6 +66,26 @@ describe('run flow', () => {
     expect(() => onBattleEnd(rs, 'win', {}, pack, rng)).toThrow();
   });
 
+  it('a win that leaves no member alive before the last battle ends the run as lost (R31)', () => {
+    const rng = makeRng(1);
+    const rs = onBattleEnd(startRun(RUN, party, pack, rng), 'win', { kai: 0, ren: 0 }, pack, rng);
+    expect(rs).toMatchObject({ status: 'lost', index: 0, offer: [] });
+  });
+
+  it('a win that leaves no member alive in the last battle still wins the run (R31)', () => {
+    const rng = makeRng(1);
+    let rs = startRun(RUN, party, pack, rng);
+    rs = { ...rs, index: runDef.battles.length - 1 };
+    rs = onBattleEnd(rs, 'win', { kai: 0, ren: 0 }, pack, rng);
+    expect(rs.status).toBe('won');
+  });
+
+  it('a win with one member left alive goes on (R31 only stops an empty party)', () => {
+    const rng = makeRng(1);
+    const rs = onBattleEnd(startRun(RUN, party, pack, rng), 'win', { kai: 0, ren: 3 }, pack, rng);
+    expect([rs.status, rs.index]).toEqual(['pick', 1]);
+  });
+
   it('offers only the remaining candidates when fewer than augmentChoices are left', () => {
     const ids = Object.keys(pack.augments).sort();
     const rs0 = startRun(RUN, party, pack, makeRng(1));

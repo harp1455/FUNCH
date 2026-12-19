@@ -217,7 +217,11 @@ function perform(
       const dealt = hit(s, actor, t, raw);
       if (crit) s.log.push({ t: 'crit', src: actor.uid, dst: t.uid });
       defeatCheck(s, t);
-      if (rng() < t.stats.reflect && actor.hp > 0) {
+      // The reflect roll is always drawn (the stream stays the same), but only a target still
+      // standing reflects: a unit the hit killed does nothing (R31), so the last ally falling can
+      // never win the battle by reflecting into the last enemy.
+      const reflects = rng() < t.stats.reflect;
+      if (reflects && t.hp > 0 && actor.hp > 0) {
         const back = Math.max(1, Math.round(dealt * tuning.reflectRatio));
         actor.hp = Math.max(0, actor.hp - back);
         s.log.push({ t: 'reflect', src: t.uid, dst: actor.uid, amount: back });

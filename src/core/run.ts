@@ -68,7 +68,9 @@ export function pickAugment(rs: RunState, augId: string, pack: ContentPack): Run
 /**
  * Applies a battle result. 'lose' ends the run as 'lost'. 'win' carries `hpLeft`
  * (by character id) and either finishes the run ('won' after the last battle)
- * or advances to the next battle and offers augments.
+ * or advances to the next battle and offers augments. A 'win' that leaves no
+ * party member with hp > 0 cannot go on (R31): after the last battle it still
+ * wins the run, before it the run is 'lost' (nobody is left for the next battle).
  * @throws Error unless status is 'battle'.
  */
 export function onBattleEnd(
@@ -78,6 +80,7 @@ export function onBattleEnd(
   if (result === 'lose') return { ...rs, status: 'lost' };
   const next: RunState = { ...rs, partyHp: { ...hpLeft } };
   if (rs.index >= pack.runs[rs.runId].battles.length - 1) return { ...next, status: 'won' };
+  if (!rs.party.some((c) => (next.partyHp[c] ?? 1) > 0)) return { ...next, status: 'lost' };
   return offerAugments({ ...next, index: rs.index + 1 }, pack, rng);
 }
 
