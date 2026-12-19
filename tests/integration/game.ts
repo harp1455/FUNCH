@@ -125,12 +125,35 @@ export async function arrive<S extends BaseState>(page: Page, scene: string): Pr
   return state<S>(page);
 }
 
-/** Clicks the centre of a world rectangle: the canvas shows the view rectangle scaled to its CSS box. */
-export async function tap(page: Page, r: Rect): Promise<void> {
+/** The page point over the centre of a world rectangle: the canvas shows the view rectangle scaled to its CSS box. */
+async function pagePoint(page: Page, r: Rect): Promise<{ x: number; y: number }> {
   const { view } = await state(page);
   const box = (await page.locator('#game').boundingBox())!;
   const s = box.width / view.w;
-  await page.mouse.click(box.x + (r.x + r.w / 2 - view.x) * s, box.y + (r.y + r.h / 2 - view.y) * s);
+  return { x: box.x + (r.x + r.w / 2 - view.x) * s, y: box.y + (r.y + r.h / 2 - view.y) * s };
+}
+
+/** Clicks the centre of a world rectangle. */
+export async function tap(page: Page, r: Rect): Promise<void> {
+  const p = await pagePoint(page, r);
+  await page.mouse.click(p.x, p.y);
+}
+
+/**
+ * Presses the centre of a world rectangle and keeps it pressed until `done()` resolves, then lets
+ * go (a danger button's hold-to-confirm). The game's clock can run slower than the wall clock in
+ * a headless browser, so a hold waits for its effect instead of a fixed time.
+ * @example await hold(page, abandon.rect, () => expect.poll(async () => (await state(page)).scene).toBe('Result'));
+ */
+export async function hold(page: Page, r: Rect, done: () => Promise<unknown>): Promise<void> {
+  const p = await pagePoint(page, r);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  try {
+    await done();
+  } finally {
+    await page.mouse.up();
+  }
 }
 
 /** Every published label and button rect lies inside the 16:9 safe area (docs/ui/ui-direction.md §6 rule 1). */

@@ -3,8 +3,10 @@
 import { params } from './hook';
 import { isSceneKey, type SceneKey } from './scenes/keys';
 
-/** Scenes that have a class registered in main.ts. Later tasks add to it (Run, Battle, Augment, Result: Task 14b). */
-export const IMPLEMENTED_SCENES: readonly SceneKey[] = ['Boot', 'Title', 'Lobby', 'Story', 'Party', 'Gallery', 'UiKit'];
+/** Scenes that have a class registered in main.ts (every scene of the skeleton, Task 14b). */
+export const IMPLEMENTED_SCENES: readonly SceneKey[] = [
+  'Boot', 'Title', 'Lobby', 'Story', 'Party', 'Run', 'Battle', 'Augment', 'Result', 'Gallery', 'UiKit',
+];
 
 /**
  * True when `key` has a registered scene. Screens show a way into an unbuilt scene as
