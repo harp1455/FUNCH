@@ -245,11 +245,13 @@
 | 어디 | 규칙 |
 |---|---|
 | 캐릭터 | `skills`의 스킬이 있어야 한다. 복장 `requires`의 조건이 5절 조건 규칙에 맞아야 한다 |
-| 적 | `pattern`의 스킬이 있어야 한다 |
-| 토벌 | `battles`의 적이 있어야 한다 |
+| 스킬 | `kind`에 맞는 `target`만: `damage`는 `enemy`·`allEnemies`, `heal`·`guard`는 `ally`·`self` |
+| 적 | `pattern`이 비어 있지 않고, 그 스킬이 있어야 한다 |
+| 토벌 | `battles`가 1판 이상, 판마다 적이 1마리 이상이고 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀) |
+| 증강 | `mods`의 능력치는 3개까지(카드의 능력치 줄 수) |
 | 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `requires`가 조건 규칙에 맞아야 한다 |
 | 장(chapter) | 노드 `ref`: `scene`은 장면, `run`은 토벌, `interact`는 캐릭터가 있어야 한다(`minigame`은 검사하지 않음). 노드 `requires`와 `nextRequires`가 조건 규칙에 맞아야 한다 |
-| 대본 | 선택지 `goto`가 정수이고 0 이상, 대본 줄 수 미만이어야 한다. 선택지 `affection.char`의 캐릭터가 있어야 한다 |
+| 대본 | 한 줄의 선택지는 3개까지. 선택지 `goto`가 정수이고 0 이상, 대본 줄 수 미만이어야 한다. 선택지 `affection.char`의 캐릭터가 있어야 한다 |
 
 오류 문장은 이런 모양이다:
 
@@ -263,7 +265,6 @@ scripts.kai_adult_1_full.choice.goto: out of range 9
 - 글자 수(4.3)
 - 그림 파일이 실제로 있는지
 - 빈 대본 `[]`. 검사는 통과하지만 재생할 때 오류가 난다. 대본은 최소 1줄이어야 한다
-- 선택지 개수(최대 3)
 - `id`와 키가 같은지
 - JSON 문법. 깨진 `pack.json`은 앱이 통째로 무시하고 기본 팩만으로 실행된다
 

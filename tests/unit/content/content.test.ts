@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
+import { PACK_LIMITS, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
 import type { ContentPack } from '../../../src/core/types';
 
 /** Builds a test pack as a modified deep copy of the base pack. */
@@ -100,6 +100,67 @@ describe('validatePack', () => {
     }));
     expect(errs).toContain('scripts.ch1_intro.choice.goto: out of range 999');
     expect(errs).toContain("scripts.ch1_intro.choice.affection: unknown character 'ghost'");
+  });
+});
+
+describe('validatePack: what the battle engine and the screens can run', () => {
+  it('reports skills aimed at a target their kind cannot use (damage: enemy/allEnemies; heal, guard: ally/self)', () => {
+    const errs = validatePack(packWith((p) => {
+      p.skills.kai_strike.target = 'ally';
+      p.skills.e_bite.target = 'self';
+      p.skills.ren_heal.target = 'enemy';
+      p.skills.kai_guard.target = 'allEnemies';
+    }));
+    expect(errs).toContain("skills.kai_strike.target: a damage skill cannot target 'ally'");
+    expect(errs).toContain("skills.e_bite.target: a damage skill cannot target 'self'");
+    expect(errs).toContain("skills.ren_heal.target: a heal skill cannot target 'enemy'");
+    expect(errs).toContain("skills.kai_guard.target: a guard skill cannot target 'allEnemies'");
+  });
+
+  it('accepts every target each kind can use', () => {
+    const errs = validatePack(packWith((p) => {
+      p.skills.kai_strike.target = 'allEnemies';
+      p.skills.ren_heal.target = 'self';
+      p.skills.kai_guard.target = 'ally';
+    }));
+    expect(errs).toEqual([]);
+  });
+
+  it('reports an enemy with an empty pattern', () => {
+    const errs = validatePack(packWith((p) => { p.enemies.slime.pattern = []; }));
+    expect(errs).toContain('enemies.slime.pattern: empty');
+  });
+
+  it('reports a run with no battle and a battle with no enemy', () => {
+    const errs = validatePack(packWith((p) => {
+      p.runs.empty_run = { ...p.runs.ch1_hunt1, id: 'empty_run', battles: [], completesQuest: undefined };
+      p.runs.ch1_hunt1.battles[1] = [];
+    }));
+    expect(errs).toContain('runs.empty_run.battles: empty');
+    expect(errs).toContain('runs.ch1_hunt1.battles: battle 1 has no enemy');
+  });
+
+  it('reports augmentChoices outside 0..PACK_LIMITS.augmentChoices (0 skips the pick)', () => {
+    const at = (n: number) => validatePack(packWith((p) => { p.runs.ch1_hunt1.augmentChoices = n; }));
+    expect(at(PACK_LIMITS.augmentChoices + 1)).toContain(`runs.ch1_hunt1.augmentChoices: out of range ${PACK_LIMITS.augmentChoices + 1}`);
+    expect(at(-1)).toContain('runs.ch1_hunt1.augmentChoices: out of range -1');
+    expect(at(1.5)).toContain('runs.ch1_hunt1.augmentChoices: out of range 1.5');
+    expect(at(0)).toEqual([]);
+    expect(at(PACK_LIMITS.augmentChoices)).toEqual([]);
+  });
+
+  it('reports a choice line with more choices than the story screen lays out', () => {
+    const errs = validatePack(packWith((p) => {
+      const c = p.scripts.ch1_intro.find((l) => l.choice)!.choice!;
+      while (c.length <= PACK_LIMITS.choices) c.push({ ...c[0] });
+    }));
+    expect(errs).toContain(`scripts.ch1_intro.choice: ${PACK_LIMITS.choices + 1} choices, at most ${PACK_LIMITS.choices}`);
+  });
+
+  it('reports an augment with more stat mods than its card has rows', () => {
+    const id = Object.keys(loadBasePack().augments)[0];
+    const errs = validatePack(packWith((p) => { p.augments[id].mods = { hp: 1, atk: 1, def: 1, spd: 1 }; }));
+    expect(errs).toContain(`augments.${id}.mods: 4 stats, at most ${PACK_LIMITS.augmentStats}`);
   });
 });
 

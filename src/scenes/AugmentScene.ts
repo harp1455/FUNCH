@@ -22,6 +22,7 @@
 // augment is left (status 'battle'), and the battle goes to the run hub instead. Opened without a
 // pick in progress (a dev address) it goes to the run hub.
 import * as Phaser from 'phaser';
+import { PACK_LIMITS } from '../core/content';
 import { STAT_NAMES, formatStat, tagName } from '../core/labels';
 import { pickAugment } from '../core/run';
 import type { AugmentDef, StatBlock } from '../core/types';
@@ -54,8 +55,8 @@ const CREST = { x: 160, y: 88, size: 160 } as const;
 const NAME = { x: 32, y: 280, w: 416, h: 56 } as const;
 const DESC = { x: 40, y: 352, w: 400, h: 112 } as const;
 const RULE_Y = 470;
-/** Stat rows the card makes room for (§3.9; no augment in the base pack has more). */
-const STAT_ROWS = 3;
+/** Stat rows the card makes room for (§3.9); validatePack rejects an augment with more. */
+const STAT_ROWS = PACK_LIMITS.augmentStats;
 /**
  * The stat rows (§3.9): from y 492, STAT_ROWS of them fit above the card's bottom with the same
  * gap below the last row as between the rule and the first (22): a row step of 42.

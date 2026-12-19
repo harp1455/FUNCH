@@ -226,6 +226,8 @@ function perform(
         actor.hp = Math.max(0, actor.hp - back);
         s.log.push({ t: 'reflect', src: t.uid, dst: actor.uid, amount: back });
         defeatCheck(s, actor);
+        // An attacker the reflect killed stops (R33): the rest of an all-enemies skill misses.
+        if (actor.hp === 0) break;
       }
     } else if (skill.kind === 'heal') {
       // The event carries the hp actually restored (R27): a heal past max hp reports only what fit.
@@ -246,7 +248,9 @@ function perform(
 /**
  * Performs `skillId` for `actorUid` (must be `turnQueue[0]`). `targetUid` is
  * ignored (pass null) for 'allEnemies' and 'self' skills. Returns a new state;
- * a finished battle is returned unchanged.
+ * a finished battle is returned unchanged. A target the hit leaves standing may
+ * reflect; an attacker a reflect kills stops there (R33: the rest of an
+ * all-enemies skill is not hit).
  * @throws Error on wrong turn, foreign skill, skill on cooldown (allies), or invalid target.
  */
 export function act(

@@ -1,4 +1,4 @@
-import type { Condition, ContentPack, UpgradeDef } from './types';
+import type { Condition, ContentPack, SkillDef, UpgradeDef } from './types';
 import manifest from '../../data/base/manifest.json';
 import characters from '../../data/base/characters.json';
 import skills from '../../data/base/skills.json';
@@ -41,8 +41,27 @@ export function mergePacks(packs: ContentPack[]): ContentPack {
 }
 
 /**
- * Checks every cross-reference in a pack. Returns messages formatted
- * `<collection>.<id>.<field>: unknown <kind> '<ref>'`; empty means valid.
+ * What the screens can lay out, which validatePack enforces: the story screen's choice rows
+ * (StoryScene, docs/ui/ui-direction.md §3.11), an augment card's stat rows and the augment cards
+ * dealt per pick (AugmentScene §3.9: one to three cards; a run offering 0 skips the pick).
+ */
+export const PACK_LIMITS = { choices: 3, augmentStats: 3, augmentChoices: 3 } as const;
+
+/**
+ * The targets each skill kind can be aimed at, as the battle engine (battle.ts) plays them: a
+ * damage skill hits the other side (one foe or all of them); a heal or a guard goes to the
+ * actor's own side (the weakest ally, or the actor itself).
+ */
+const TARGETS: Record<SkillDef['kind'], readonly SkillDef['target'][]> = {
+  damage: ['enemy', 'allEnemies'],
+  heal: ['ally', 'self'],
+  guard: ['ally', 'self'],
+};
+
+/**
+ * Checks every cross-reference in a pack, and that the battle engine and the screens can run it
+ * (skill targets per kind, non-empty enemy patterns and run battles, PACK_LIMITS). Returns
+ * messages `<collection>.<id>.<field>: <problem>` (e.g. `unknown <kind> '<ref>'`); empty means valid.
  */
 export function validatePack(p: ContentPack): string[] {
   const errs: string[] = [];
@@ -70,15 +89,29 @@ export function validatePack(p: ContentPack): string[] {
     }
   };
 
+  for (const sk of Object.values(p.skills)) {
+    if (!TARGETS[sk.kind]?.includes(sk.target)) errs.push(`skills.${sk.id}.target: a ${sk.kind} skill cannot target '${sk.target}'`);
+  }
+  for (const a of Object.values(p.augments)) {
+    const n = Object.keys(a.mods).length;
+    if (n > PACK_LIMITS.augmentStats) errs.push(`augments.${a.id}.mods: ${n} stats, at most ${PACK_LIMITS.augmentStats}`);
+  }
   for (const ch of Object.values(p.characters)) {
     for (const s of ch.skills) need(`characters.${ch.id}.skills`, 'skill', s, p.skills);
     for (const o of ch.outfits) checkConds(`characters.${ch.id}.outfits`, o.requires);
   }
   for (const e of Object.values(p.enemies)) {
+    if (e.pattern.length === 0) errs.push(`enemies.${e.id}.pattern: empty`);
     for (const s of e.pattern) need(`enemies.${e.id}.pattern`, 'skill', s, p.skills);
   }
   for (const r of Object.values(p.runs)) {
-    for (const b of r.battles) for (const e of b) need(`runs.${r.id}.battles`, 'enemy', e, p.enemies);
+    if (r.battles.length === 0) errs.push(`runs.${r.id}.battles: empty`);
+    r.battles.forEach((b, i) => {
+      if (b.length === 0) errs.push(`runs.${r.id}.battles: battle ${i} has no enemy`);
+      for (const e of b) need(`runs.${r.id}.battles`, 'enemy', e, p.enemies);
+    });
+    const n = r.augmentChoices;
+    if (!Number.isInteger(n) || n < 0 || n > PACK_LIMITS.augmentChoices) errs.push(`runs.${r.id}.augmentChoices: out of range ${n}`);
   }
   for (const s of Object.values(p.scenes)) {
     const w = `scenes.${s.id}`;
@@ -100,6 +133,8 @@ export function validatePack(p: ContentPack): string[] {
   }
   for (const [id, lines] of Object.entries(p.scripts)) {
     for (const l of lines) {
+      const n = l.choice?.length ?? 0;
+      if (n > PACK_LIMITS.choices) errs.push(`scripts.${id}.choice: ${n} choices, at most ${PACK_LIMITS.choices}`);
       for (const c of l.choice ?? []) {
         if (!Number.isInteger(c.goto) || c.goto < 0 || c.goto >= lines.length) {
           errs.push(`scripts.${id}.choice.goto: out of range ${c.goto}`);

@@ -122,6 +122,19 @@ describe('battle', () => {
     expect(s.result).toBe('win');
   });
 
+  it('an attacker killed by a reflect stops: the rest of an all-enemies skill does not land (R33)', () => {
+    const allSlimes = { ...pack, skills: { ...pack.skills, kai_strike: { ...pack.skills.kai_strike, target: 'allEnemies' as const } } };
+    const rng = makeRng(1);
+    let s = startBattle([{ ...ally('kai', { crit: 0, spd: 99 }), hp: 1 }], ['slime', 'slime'], allSlimes, rng);
+    s = structuredClone(s);
+    for (const e of s.units.filter((u) => u.side === 'enemy')) e.stats.reflect = 1;
+    s = act(s, 'a0', 'kai_strike', null, allSlimes, rng);
+    expect(s.units[0].hp).toBe(0);
+    expect(s.log.filter((e) => e.t === 'damage' && e.src === 'a0').map((e) => e.dst)).toEqual(['e0']);
+    expect(s.units[2].hp).toBe(pack.enemies.slime.base.hp);
+    expect(s.result).toBe('lose');
+  });
+
   it('intentOf matches the next autoAct', () => {
     const rng = makeRng(5);
     let s = startBattle([ally('kai', { def: 50 }), ally('doyun', { def: 50 })], ['brute'], pack, rng);
