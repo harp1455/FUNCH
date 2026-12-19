@@ -1,5 +1,5 @@
-import type { Progress } from './progress';
-import type { ContentPack, ScriptLine } from './types';
+import { completeScene, type Progress } from './progress';
+import type { ContentPack, SceneDef, ScriptLine } from './types';
 
 export type { ScriptLine };
 
@@ -87,4 +87,60 @@ export function applyStory(p: Progress, cur: StoryCursor): Progress {
   const affection = { ...p.affection };
   for (const [char, d] of Object.entries(cur.affectionDelta)) affection[char] = (affection[char] ?? 0) + d;
   return { ...p, flags, affection };
+}
+
+/** What the stage shows at a cursor: the background and CG in effect, and the line's cast. */
+export type Stage = {
+  /** The background key in effect, or null for none. */
+  bg: string | null;
+  /** The CG key in effect, or null when no CG is up. */
+  cg: string | null;
+  /** The current line's standing portraits, left to right as listed; empty when it lists none. */
+  portraits: NonNullable<ScriptLine['portrait']>;
+};
+
+/**
+ * The stage at the cursor (docs/handoff/03-content-pack-format.md §4.1). `bg` and `cg` carry
+ * over from the lines read so far — the cursor's history, so a branch not taken never counts —
+ * until a later line changes them: `"cg": ""` closes the CG, and a line with a `bg` closes it
+ * too (a change of place) unless that line brings its own `cg`; `"bg": ""` clears the
+ * background. `portrait` does not carry over: each line lists its whole cast.
+ * @example const { bg, cg, portraits } = stageAt(cur, pack);
+ */
+export function stageAt(cur: StoryCursor, pack: ContentPack): Stage {
+  const all = lines(cur, pack);
+  let bg: string | null = null;
+  let cg: string | null = null;
+  for (const idx of [...cur.history, cur.i]) {
+    const line = all[idx];
+    if (!line) continue;
+    if (line.bg !== undefined) {
+      bg = line.bg === '' ? null : line.bg;
+      cg = null;
+    }
+    if (line.cg !== undefined) cg = line.cg === '' ? null : line.cg;
+  }
+  return { bg, cg, portraits: [...(current(cur, pack).portrait ?? [])] };
+}
+
+/**
+ * True when the cursor is on the scene's last page: an `end` line, or the script's last line,
+ * without choices (the next advance() returns 'done'). Skip stops here.
+ */
+export function atEnd(cur: StoryCursor, pack: ContentPack): boolean {
+  const line = current(cur, pack);
+  if (line.choice && line.choice.length > 0) return false;
+  return line.end === true || cur.i >= lines(cur, pack).length - 1;
+}
+
+/**
+ * Progress once a scene has played to the end. The first time: the choices' flags and
+ * affection (applyStory), then the scene's onComplete with `seenScenes` (completeScene). A
+ * replay — the scene already in `seenScenes` — changes nothing and returns `p` itself, so a
+ * scene's bonus and its choices count once.
+ * @example if (next === 'done') void commitProgress(this, finishStory(ctx.progress, cur, scene));
+ */
+export function finishStory(p: Progress, cur: StoryCursor, scene: SceneDef): Progress {
+  if (p.seenScenes.includes(scene.id)) return p;
+  return completeScene(applyStory(p, cur), scene);
 }

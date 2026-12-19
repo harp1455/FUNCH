@@ -8,7 +8,8 @@
 //                         fill sweeps across. A plain tap does nothing.
 //   plate     "plate"     octagon (all corners cut), panel face + 2px edge, an icon instead of a
 //                         label (back, menu). Selected: verdigris face. Top-band back/menu buttons.
-// A secondary tile may carry a caption under its label (the lobby's 276x120 menu tiles, §3.5).
+// A secondary tile may carry a caption under its label (the lobby's 276x120 menu tiles, §3.5);
+// a secondary may also set its one-line label to the left (the story's 960x96 choices, §3.11).
 // States: pressed (tapDown: scale 0.96 + brightness +12%, tapUp: Back.easeOut back to 1),
 // disabled (saturation 0, 42% opacity, same shape, input ignored), selected.
 // The face is drawn with Graphics for now; the UI art kit (Task 17, §7.2) replaces `face` with a
@@ -49,6 +50,8 @@ export type ButtonOptions = {
   sub?: string;
   /** Secondary only: a caption line under the label; label and caption then sit left-aligned (menu tiles). */
   caption?: string;
+  /** Secondary only: `left` puts a single-line label at the left padding (story choices, §3.11). Default centred. */
+  align?: 'center' | 'left';
   /** Plate only: the icon drawn on the face (the label is not shown). */
   icon?: PlateIcon;
   /** The theme (injected for tests and re-skins). Defaults to data/theme.json. */
@@ -88,6 +91,7 @@ export class Button extends Phaser.GameObjects.Container {
   private readonly sub?: Phaser.GameObjects.Text;
   private readonly caption?: Phaser.GameObjects.Text;
   private readonly icon?: PlateIcon;
+  private readonly align: 'center' | 'left';
   private readonly hit: Phaser.GameObjects.Zone;
   private isDisabled = false;
   private isSelected = false;
@@ -107,6 +111,7 @@ export class Button extends Phaser.GameObjects.Container {
     const size = defaultSize(this.theme, opts.variant);
     this.faceW = opts.width ?? size.w;
     this.faceH = opts.height ?? size.h;
+    this.align = opts.align ?? 'center';
 
     // Everything visible sits in `inner`, centred on the button, so the press scales from the middle.
     this.inner = scene.add.container(this.faceW / 2, this.faceH / 2);
@@ -264,6 +269,8 @@ export class Button extends Phaser.GameObjects.Container {
       const top = -(this.label.height + s[2] + this.caption.height) / 2;
       this.label.setOrigin(0, 0).setPosition(-w / 2 + s[6], top);
       this.caption.setOrigin(0, 0).setPosition(this.label.x, top + this.label.height + s[2]);
+    } else if (this.variant === 'secondary' && this.align === 'left') {
+      this.label.setOrigin(0, 0.5).setPosition(-w / 2 + s[6], 0);
     } else {
       this.label.setOrigin(0.5).setPosition(0, 0);
     }

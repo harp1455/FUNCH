@@ -14,6 +14,8 @@
 // skip shows each line whole and moves on every skipIntervalMs until toggled off or a tap.
 // Choices are drawn by the story screen (Task 13): a line with `choice` calls onChoices once it
 // is out and then waits — no next mark, no auto, no skip, taps ignored — until show() is called.
+// setPaused(true) holds the box while an overlay (the backlog) covers it: typing, the auto wait
+// and skip stand still and taps are ignored until setPaused(false).
 import * as Phaser from 'phaser';
 import { vecs } from './draw';
 import { defaultTuning, type Tuning } from '../core/tuning';
@@ -56,9 +58,12 @@ export type DialogueBoxState = {
   speaker: string | null;
   complete: boolean;
   waitingChoice: boolean;
+  /** True while the blinking next mark shows (a complete line, no choices, not hidden). */
+  nextMark: boolean;
   auto: boolean;
   skip: boolean;
   hidden: boolean;
+  paused: boolean;
 };
 
 /**
@@ -101,6 +106,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   private autoOn = false;
   private skipOn = false;
   private hiddenOn = false;
+  private pausedOn = false;
 
   /** Makes the box (empty until show()) and adds it to the scene. */
   constructor(scene: Phaser.Scene, theme: Theme, opts: DialogueBoxOptions = {}) {
@@ -182,15 +188,23 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   /** True while the box and its controls are hidden. */
   get hidden(): boolean { return this.hiddenOn; }
 
+  /** True while setPaused(true) holds the box. */
+  get paused(): boolean { return this.pausedOn; }
+
+  /** True while the line's choices are up and the box waits for one to be picked. */
+  get waiting(): boolean { return this.waitingChoice; }
+
   /** A plain summary (for window.game.state and the story screen). */
   status(): DialogueBoxState {
     return {
       speaker: this.current?.speaker ?? null,
       complete: this.isComplete,
       waitingChoice: this.waitingChoice,
+      nextMark: this.mark.visible,
       auto: this.autoOn,
       skip: this.skipOn,
       hidden: this.hiddenOn,
+      paused: this.pausedOn,
     };
   }
 
@@ -215,9 +229,10 @@ export class DialogueBox extends Phaser.GameObjects.Container {
 
   /**
    * What a tap does: brings a hidden box back; stops skip; completes a typing line; otherwise
-   * asks for the next line. Ignored while waiting on choices.
+   * asks for the next line. Ignored while waiting on choices or paused.
    */
   advance(): void {
+    if (this.pausedOn) return;
     if (this.hiddenOn) { this.setHidden(false); return; }
     if (this.skipOn) { this.setSkip(false); return; }
     if (!this.current || this.waitingChoice) return;
@@ -245,6 +260,17 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     if (this.skipOn) { this.autoOn = false; this.completeLine(); }
     this.waited = 0;
     this.syncControls();
+    return this;
+  }
+
+  /**
+   * Holds the box while an overlay covers it (the story screen pauses it while the backlog is
+   * open): typing, the auto wait and skip stand still and taps are ignored; off, all carry on
+   * from where they stopped.
+   * @example box.setPaused(true); log.onClose = () => box.setPaused(false); log.open(lines);
+   */
+  setPaused(on: boolean): this {
+    this.pausedOn = on;
     return this;
   }
 
@@ -280,7 +306,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   // --- internals -----------------------------------------------------------------------------
 
   private tick(_time: number, delta: number): void {
-    if (!this.current || this.hiddenOn) return;
+    if (!this.current || this.hiddenOn || this.pausedOn) return;
     if (!this.isComplete) {
       this.elapsed += delta;
       this.render(this.skipOn ? this.total : charsShown(this.elapsed, this.tuning.textSpeed, this.total));

@@ -1,0 +1,108 @@
+// Shared Playwright helpers for the screen flows (flow.spec.ts, story.spec.ts): opening the
+// single-file build, seeding a save, reading window.game.state and tapping world rectangles.
+// The game runs in real time here (no ?manual=1): the checks poll window.game.state, which each
+// scene publishes, and click world rectangles mapped onto the canvas. Every test starts in a
+// new browser context, so storage starts empty unless the test seeds a save.
+import { expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/** The build's address, with an optional query (no leading `?`). */
+export const build = (query = ''): string => `${pathToFileURL(resolve('dist-single/index.html')).href}${query ? `?${query}` : ''}`;
+/** Where screenshots are kept as evidence. */
+export const EVIDENCE = 'production/qa/evidence';
+/** The 16:9 safe area (docs/ui/ui-direction.md §6). */
+export const SAFE = { x: 0, y: 0, w: 1920, h: 1080 };
+
+const roster = Object.keys(JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, unknown>);
+
+/** A world rectangle. */
+export type Rect = { x: number; y: number; w: number; h: number };
+/** A published button: its touch rect and whether it takes taps. */
+export type Btn = { rect: Rect; enabled: boolean };
+/** window.game.state.progress (src/scenes/ctx.ts progressSummary). */
+export type ProgressSummary = {
+  playerName: string; chapter: string; currency: number; party: string[];
+  affection: Record<string, number>; questsDone: string[]; seenScenes: string[];
+  flags: string[]; sceneBonuses: Record<string, Record<string, number>>;
+};
+/** What every scene's window.game.state carries; each spec adds its scenes' summaries. */
+export type BaseState = {
+  scene: string;
+  view: Rect;
+  progress: ProgressSummary | null;
+  bounds?: { name: string; rect: Rect }[];
+};
+
+/** The save fields a test may override (progress as saved, not the summary). */
+export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBonuses'>> & {
+  affection?: Record<string, number>;
+  sceneBonuses?: Record<string, Record<string, number>>;
+};
+
+/** A whole v2 save (PROGRESS_VERSION 2 is the format under test) for the base pack, with overrides. */
+export function seedSave(over: SaveOverrides = {}): string {
+  const zero = Object.fromEntries(roster.map(id => [id, 0]));
+  return JSON.stringify({
+    version: 2, chapter: 'ch1', questsDone: [], flags: [], seenScenes: [], affection: { ...zero },
+    upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party: [roster[0]], roster, exp: { ...zero }, currency: 0,
+    playerName: '한결', ...over, ...(over.affection ? { affection: { ...zero, ...over.affection } } : {}),
+  });
+}
+
+/**
+ * Writes the save before the game first loads, from another page of the same file:// origin
+ * (data/config.json; open() then goes to the game). Not an init script: one that touches
+ * localStorage at document start sometimes leaves that document with a storage headless
+ * Chromium never keeps, so the seed and everything the game saved are gone after a reload.
+ */
+export async function seed(page: Page, save: string): Promise<void> {
+  await page.goto(pathToFileURL(resolve('data/config.json')).href);
+  await page.evaluate(s => localStorage.setItem('funch.save', s), save);
+}
+
+/** Opens the build at a viewport size, collecting every page error and console error. */
+export async function open(page: Page, query = '', w = 1920, h = 1080): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.setViewportSize({ width: w, height: h });
+  await page.goto(build(query));
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  return errors;
+}
+
+/** window.game.state, typed as the spec's own state shape. */
+export async function state<S extends BaseState>(page: Page): Promise<S> {
+  return page.evaluate(() => window.game!.state as S);
+}
+
+/** Waits until `scene` is active and its summary (state[scene in lower case]) says ready. */
+export async function arrive<S extends BaseState>(page: Page, scene: string): Promise<S> {
+  const key = scene.toLowerCase();
+  await expect.poll(async () => {
+    const s = await state<S & Record<string, unknown>>(page);
+    return s.scene === scene && (s[key] as { ready?: boolean } | undefined)?.ready === true;
+  }, { timeout: 10_000 }).toBe(true);
+  return state<S>(page);
+}
+
+/** Clicks the centre of a world rectangle: the canvas shows the view rectangle scaled to its CSS box. */
+export async function tap(page: Page, r: Rect): Promise<void> {
+  const { view } = await state(page);
+  const box = (await page.locator('#game').boundingBox())!;
+  const s = box.width / view.w;
+  await page.mouse.click(box.x + (r.x + r.w / 2 - view.x) * s, box.y + (r.y + r.h / 2 - view.y) * s);
+}
+
+/** Every published label and button rect lies inside the 16:9 safe area (docs/ui/ui-direction.md §6 rule 1). */
+export function expectInsideSafe(s: BaseState): void {
+  expect(s.bounds?.length ?? 0).toBeGreaterThan(0);
+  for (const { name, rect } of s.bounds!) {
+    expect(rect.x, name).toBeGreaterThanOrEqual(SAFE.x - 0.5);
+    expect(rect.y, name).toBeGreaterThanOrEqual(SAFE.y - 0.5);
+    expect(rect.x + rect.w, name).toBeLessThanOrEqual(SAFE.x + SAFE.w + 0.5);
+    expect(rect.y + rect.h, name).toBeLessThanOrEqual(SAFE.y + SAFE.h + 0.5);
+  }
+}

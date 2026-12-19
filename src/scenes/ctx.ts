@@ -42,6 +42,8 @@ export type ProgressSummary = {
   affection: Record<string, number>;
   questsDone: string[];
   seenScenes: string[];
+  flags: string[];
+  sceneBonuses: Progress['sceneBonuses'];
 };
 
 /**
@@ -82,5 +84,6 @@ export function progressSummary(registry: Phaser.Data.DataManager): ProgressSumm
   return {
     playerName: p.playerName, chapter: p.chapter, currency: p.currency, party: [...p.party],
     affection: { ...p.affection }, questsDone: [...p.questsDone], seenScenes: [...p.seenScenes],
+    flags: [...p.flags], sceneBonuses: structuredClone(p.sceneBonuses),
   };
 }

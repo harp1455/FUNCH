@@ -283,7 +283,8 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 | 백로그 판 | 240 | 96 | 1440 | 888 | 프레임. 줄마다 이름 `labelSmall gold` + 대사 `body`, 세로 스크롤, 닫기 Ghost 오른쪽 위 |
 
 - 시선: 이름표(누가) → 황동선 → 본문(무엇을) → 오른쪽 아래 다음 표시. 컨트롤은 위 오른쪽 구석에 숨듯이.
-- 리듬: 글자 출력 속도는 설정값(이 토큰에 없음). 탭 1번 = 출력 중이면 즉시 전부 표시, 다 나왔으면 다음 페이지. 스탠딩 교체·표정 변경은 **페이지 넘김 순간에만** [16]. 오토는 줄 끝에서 글자 수에 비례해 기다린 후 넘김. 스킵은 기본적으로 읽은 문장만. "숨김"은 대사창과 컨트롤을 모두 감추고 탭하면 복귀(CG 감상용).
+- 리듬: 글자 출력 속도는 설정값(이 토큰에 없음). 탭 1번 = 출력 중이면 즉시 전부 표시, 다 나왔으면 다음 페이지. 스탠딩 교체·표정 변경은 **페이지 넘김 순간에만** [16]. 오토는 줄 끝에서 글자 수에 비례해 기다린 후 넘김. 스킵은 기본적으로 읽은 문장만 — **Task 13에서는 아직 읽음 기록이 없어 모든 문장을 넘기고**, 선택지와 마지막 페이지에서 멈춘다(읽은 문장만은 이후 작업). 오토도 선택지에서 기다린다. "숨김"은 대사창과 컨트롤을 모두 감추고 탭하면 복귀(CG 감상용).
+- Task 13 구현 메모: 선택지가 뜨면 화면을 `bg`로 `scrimAlpha`의 절반만큼 덮어 선택지에 시선을 모은다. 말하는 사람이 무대에 없으면(지문, 주인공) 스탠딩을 모두 밝게 둔다. 메뉴 판은 자리만 잡고 아직 꺼져 있다(설정·로비로 나가기 메뉴는 이후 작업). 백로그가 열려 있는 동안 대사창은 멈춘다(오토 정지, 탭 무시).
 - 성인 장면도 같은 대사창을 쓴다. 저장소에는 `"[성인 장면 더미 1단계]"` 같은 더미 문구만 있고, 실제 글·그림은 배포 서버 팩에서 온다.
 
 ### 3.12 회상 갤러리 (R11: 세 가지 상태 · 미리보기 그림 있음)
@@ -430,7 +431,7 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 
 - `theme.radius` = 2: 깎을 수 없는 작은 요소(막대, 칩)의 모서리. 패널·버튼은 반지름 대신 챔퍼(그림)로 모양을 낸다.
 - `theme.sizes`: `hudHeight` 96(위쪽 띠), `dialogueHeight` 300(대사창), `buttonH` 104(주 버튼 높이·주 행동 최소 높이). Task 11이 버튼 기본 크기를 더했다: `touchMin` 88(3.1절 터치 최소), `primaryW` 480, `secondaryW`×`secondaryH` 280×88, `ghostW`×`ghostH` 112×56, `dangerW`×`dangerH` 248×64(3.2절).
-- `theme.shape`(Task 11): 코드로 그리는 임시 프레임·버튼의 모양과 상태 값. `edge` 2(테 두께), `slantDeg` 12(칼날 기울기), `tagCut` 16, `notchCut` 12, `dangerBand` 8, `frameCut` 22, `frameInset` 8, `frameLineAlpha` 0.22(황동선), `dialogueCut` 28, `dialogueAlpha` 0.94, `scrimAlpha` 0.82(어둠막·재화 칸), `ghostBarW`×`ghostBarH` 26×3, `chevron` 14 / `chevronStroke` 4(꺾쇠), `pressScale` 0.96 / `pressBrighten` 0.12 / `disabledAlpha` 0.42(3.2절 상태). UI 아트 킷 그림이 오면 모양 값은 그림이 대신하고, 크기·상태 값은 그대로 쓴다.
+- `theme.shape`(Task 11): 코드로 그리는 임시 프레임·버튼의 모양과 상태 값. `edge` 2(테 두께), `slantDeg` 12(칼날 기울기), `tagCut` 16, `notchCut` 12, `plateCut` 10(메뉴 판), `dangerBand` 8, `frameCut` 22, `frameInset` 8, `frameLineAlpha` 0.22(황동선), `dialogueCut` 28, `dialogueAlpha` 0.94, `scrimAlpha` 0.82(어둠막·재화 칸), `ghostBarW`×`ghostBarH` 26×3, `chevron` 14 / `chevronStroke` 4(꺾쇠), `pressScale` 0.96 / `pressBrighten` 0.12 / `disabledAlpha` 0.42(3.2절 상태), `standingDim` 0.35(Task 13: 말하지 않는 스탠딩을 배경색 쪽으로 누르는 정도, 3.11절). UI 아트 킷 그림이 오면 모양 값은 그림이 대신하고, 크기·상태 값은 그대로 쓴다.
 - 화면마다 같은 자리(3.1절 CTA 앵커·보조 버튼·재화 칸, 3.11절 대사창·이름표·본문·컨트롤·백로그)는 `src/ui/layout.ts`의 `slots(theme)`가 이 문서 좌표대로 돌려준다(크기는 위 토큰에서).
 
 ### 5.3 `data/theme.json` 형식 (스키마)
@@ -442,7 +443,7 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 | `radius` | 숫자 ≥ 0 | |
 | `space` | 숫자 배열, 1개 이상, 오름차순 | |
 | `sizes.hudHeight` / `dialogueHeight` / `buttonH` / `touchMin` / `primaryW` / `secondaryW` / `secondaryH` / `ghostW` / `ghostH` / `dangerW` / `dangerH` | 숫자 ≥ 1 | |
-| `shape.<18개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`)은 1 이하 |
+| `shape.<20개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`, `standingDim`)은 1 이하 |
 | `text.<13개 토큰>` | `{ font: "display"\|"body"\|"number", weight: 100–900, size: ≥1, lineHeight: ≥0.5 }` | |
 | `motion.<15개 토큰>` | `{ ms: ≥1, ease: Phaser ease 이름 }` | `Cubic.out` 같은 오타는 오류 |
 

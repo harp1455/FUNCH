@@ -1,35 +1,23 @@
 // Playwright: the first screens of the loop (Task 12) — Title with the first-run name entry,
 // the Lobby (chapter nodes, menu, 케어) and the recollection Gallery's three states (R11).
-// The game runs in real time here (no ?manual=1): the checks poll window.game.state, which each
-// scene publishes, and click world rectangles mapped onto the canvas. Every test starts in a
-// new browser context, so storage starts empty unless the test seeds a save.
+// Real time, polling window.game.state (helpers in game.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import {
+  EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedSave, state as stateOf, tap,
+  type BaseState, type Btn, type Rect,
+} from './game';
 
-const build = (query = ''): string => `${pathToFileURL(resolve('dist-single/index.html')).href}${query ? `?${query}` : ''}`;
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as {
   talkAffection: { value: number };
   playerNameMax: { value: number };
 };
 const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { space: number[]; sizes: { touchMin: number } };
-const roster = Object.keys(JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, unknown>);
-const EVIDENCE = 'production/qa/evidence';
-const SAFE = { x: 0, y: 0, w: 1920, h: 1080 };
 /** docs/ui/ui-direction.md §3.1: the top band's menu plate. */
 const MENU = { x: 1784, y: 16, w: 64, h: 64 };
 
-type Rect = { x: number; y: number; w: number; h: number };
-type Btn = { rect: Rect; enabled: boolean };
-type ProgressSummary = {
-  playerName: string; chapter: string; currency: number; party: string[];
-  affection: Record<string, number>; questsDone: string[]; seenScenes: string[];
-};
-type State = {
-  scene: string;
-  view: Rect;
-  progress: ProgressSummary | null;
+type State = BaseState & {
   title?: { ready: boolean; modal: 'name' | null; targets: { start: Rect }; confirm: Btn | null; panel: Rect | null; nameLength: number };
   lobby?: {
     ready: boolean;
@@ -46,59 +34,11 @@ type State = {
     unlocked: number;
     total: number;
   };
-  bounds?: { name: string; rect: Rect }[];
 };
 
-/** A whole v2 save (PROGRESS_VERSION 2 is the format under test) for the base pack, with overrides. */
-function seedSave(over: Partial<ProgressSummary> & { affection?: Record<string, number> } = {}): string {
-  const zero = Object.fromEntries(roster.map(id => [id, 0]));
-  return JSON.stringify({
-    version: 2, chapter: 'ch1', questsDone: [], flags: [], seenScenes: [], affection: { ...zero },
-    upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party: [roster[0]], roster, exp: { ...zero }, currency: 0,
-    playerName: '한결', ...over, ...(over.affection ? { affection: { ...zero, ...over.affection } } : {}),
-  });
-}
-
-/**
- * Writes the save before the game first loads, from another page of the same file:// origin
- * (data/config.json; open() then goes to the game). Not an init script: one that touches
- * localStorage at document start sometimes leaves that document with a storage headless
- * Chromium never keeps, so the seed and everything the game saved are gone after a reload.
- */
-async function seed(page: Page, save: string): Promise<void> {
-  await page.goto(pathToFileURL(resolve('data/config.json')).href);
-  await page.evaluate(s => localStorage.setItem('funch.save', s), save);
-}
-
-/** Opens the build at a viewport size, collecting every page error and console error. */
-async function open(page: Page, query = '', w = 1920, h = 1080): Promise<string[]> {
-  const errors: string[] = [];
-  page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.setViewportSize({ width: w, height: h });
-  await page.goto(build(query));
-  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
-  return errors;
-}
-
-async function state(page: Page): Promise<State> {
-  return page.evaluate(() => window.game!.state as State);
-}
-
+const state = (page: Page): Promise<State> => stateOf<State>(page);
 /** Waits until `scene` is active and has finished its entrance. */
-async function arrive(page: Page, scene: 'Title' | 'Lobby' | 'Gallery'): Promise<State> {
-  const key = scene.toLowerCase() as 'title' | 'lobby' | 'gallery';
-  await expect.poll(async () => { const s = await state(page); return s.scene === scene && s[key]?.ready === true; }, { timeout: 10_000 }).toBe(true);
-  return state(page);
-}
-
-/** Clicks the centre of a world rectangle: the canvas shows the view rectangle scaled to its CSS box. */
-async function tap(page: Page, r: Rect): Promise<void> {
-  const { view } = await state(page);
-  const box = (await page.locator('#game').boundingBox())!;
-  const s = box.width / view.w;
-  await page.mouse.click(box.x + (r.x + r.w / 2 - view.x) * s, box.y + (r.y + r.h / 2 - view.y) * s);
-}
+const arrive = (page: Page, scene: 'Title' | 'Lobby' | 'Gallery'): Promise<State> => arriveAt<State>(page, scene);
 
 /**
  * The menu plate sits in its §3.1 slot: a 64x64 face centred in an 88x88 touch target, its face
@@ -110,17 +50,6 @@ function expectMenuPlate(menu: Btn | undefined, wallet: Rect): void {
   expect(r).toEqual({ x: MENU.x - (touch - MENU.w) / 2, y: MENU.y - (touch - MENU.h) / 2, w: touch, h: touch });
   expect(menu!.enabled).toBe(false);
   expect(MENU.x).toBeGreaterThanOrEqual(wallet.x + wallet.w);
-}
-
-/** Every published label and button rect lies inside the 16:9 safe area (docs/ui/ui-direction.md §6 rule 1). */
-function expectInsideSafe(s: State): void {
-  expect(s.bounds?.length ?? 0).toBeGreaterThan(0);
-  for (const { name, rect } of s.bounds!) {
-    expect(rect.x, name).toBeGreaterThanOrEqual(SAFE.x - 0.5);
-    expect(rect.y, name).toBeGreaterThanOrEqual(SAFE.y - 0.5);
-    expect(rect.x + rect.w, name).toBeLessThanOrEqual(SAFE.x + SAFE.w + 0.5);
-    expect(rect.y + rect.h, name).toBeLessThanOrEqual(SAFE.y + SAFE.h + 0.5);
-  }
 }
 
 test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));

@@ -1,0 +1,327 @@
+// Story — the visual-novel screen (docs/ui/ui-direction.md §3.11, Task 13). Story scenes and adult
+// scenes (the repo holds dummy text only) play here alike, one SceneDef at a time:
+//   start     `{ sceneId, from? }` from the lobby's chapter list or the gallery; with no data, the
+//             address's `?script=<SceneDef id>` (R12). A scene that cannot play warns on the console
+//             and the lobby opens instead — never a crash. Whether a scene is unlocked is the
+//             caller's question (the lobby and gallery offer only playable ones).
+//   stage     background, CG and up to three standings (StoryStage) from core stageAt(): bg and cg
+//             carry over until a line changes them; the speaker stands lit and in front.
+//   window    the DialogueBox with its controls (로그 / 오토 / 스킵 / 숨김) and the menu plate
+//             (disabled until a menu exists). A tap anywhere on the stage is a tap on the window.
+//   names     every line goes through personalizeLine() as it is shown: {{user}} becomes the
+//             player's name and {{title}} the honorific (R24); when the protagonist speaks the name
+//             plate carries the honorific as its title. The scripts stay raw.
+//   choices   Secondary buttons at (480, 300 + 120i, 960 x 96), label left. The stage dims
+//             under them (bg at half the scrim) while the question stays lit in the window; they
+//             deal in (cardDeal, stagger) and take taps after skipGuard; the pick shows gold, the
+//             rest fade, and the story goes on at its goto. Hidden with the window (숨김).
+//   backlog   every line read so far, names filled in; the window is paused while it is open.
+//   auto/skip auto waits at choices; skip stops at choices and on the scene's last page. Skip runs
+//             through every line ("read lines only" needs read tracking: a later task).
+//   end       the first time a scene ends, its choices' flags and affection and its onComplete
+//             (bonus, flags) go into progress and are saved (finishStory); a replay changes
+//             nothing. Then back to the screen it came from.
+import * as Phaser from 'phaser';
+import { characterName } from '../core/labels';
+import { advance, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
+import { PLAYER_SPEAKER, personalizeLine, type PlayerNames } from '../core/text';
+import type { SceneDef, ScriptLine } from '../core/types';
+import { params } from '../hook';
+import { textureResolver } from '../ui/art';
+import { Backlog } from '../ui/Backlog';
+import { Button } from '../ui/Button';
+import { hexToInt } from '../ui/color';
+import { DialogueBox, type Choice } from '../ui/DialogueBox';
+import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
+import { StoryStage, type StageView } from '../ui/StoryStage';
+import type { Theme } from '../ui/theme';
+import { wipeIn, wipeTo } from '../ui/wipe';
+import { commitProgress, getCtx } from './ctx';
+import { publishState } from './hookState';
+import { uiBounds } from './uiBounds';
+
+/** The screens a story returns to. */
+export type StoryFrom = 'Lobby' | 'Gallery';
+
+/** What starts a story: the SceneDef to play and where to go after it (the lobby by default). */
+export type StoryData = { sceneId?: string; from?: StoryFrom };
+
+/** §3.11 choices: left edge, first row, row pitch, size. */
+const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
+/** Draw order: the stage (0), the tap-anywhere zone, the choices' dimmer, the window and menu, choices, the backlog. */
+const DEPTH = { tap: 1, dim: 5, box: 10, choices: 20, backlog: 30 } as const;
+
+/** The story screen. */
+export class StoryScene extends Phaser.Scene {
+  private theme!: Theme;
+  private def!: SceneDef;
+  private cur!: StoryCursor;
+  private from: StoryFrom = 'Lobby';
+  private names: PlayerNames = { name: '', title: '' };
+  private replay = false;
+  private ready = false;
+  private finished = false;
+  private stage!: StoryStage;
+  private box!: DialogueBox;
+  private menu!: Button;
+  private log!: Backlog;
+  private tapZone!: Phaser.GameObjects.Zone;
+  private choiceLayer!: Phaser.GameObjects.Container;
+  private choiceDim!: Phaser.GameObjects.Graphics;
+  private choiceButtons: Button[] = [];
+  private choicesReady = false;
+  private picking = false;
+  private guard: Phaser.Time.TimerEvent | null = null;
+  /** The script line on screen, raw, and as shown (names filled in). */
+  private raw: ScriptLine | null = null;
+  private shown: ScriptLine | null = null;
+  /** The state last published, packed into one number (see signature()). */
+  private sig = -1;
+
+  constructor() { super('Story'); }
+
+  create(data?: StoryData): void {
+    const ctx = getCtx(this), t = this.theme = ctx.theme;
+    this.ready = false;
+    this.finished = false;
+    this.choiceButtons = [];
+    this.choicesReady = false;
+    this.picking = false;
+    this.guard = null;
+    this.raw = null;
+    this.shown = null;
+    this.sig = -1;
+    this.input.enabled = true;
+    centerCamera(this);
+
+    const id = data?.sceneId ?? params.get('script') ?? '';
+    const def = ctx.pack.scenes[id];
+    let cur: StoryCursor | null = null;
+    try {
+      if (def) cur = startStory(def.script, ctx.pack);
+    } catch (e) {
+      console.warn(`story: scene '${id}' cannot start:`, e);
+    }
+    if (!def || !cur) {
+      console.warn(`story: no playable scene '${id}'; opening the lobby instead`);
+      this.scene.start('Lobby');
+      return;
+    }
+    this.def = def;
+    this.cur = cur;
+    this.from = data?.from === 'Gallery' ? 'Gallery' : 'Lobby';
+    this.replay = ctx.progress.seenScenes.includes(def.id);
+    this.names = { name: ctx.progress.playerName, title: ctx.playerTitle };
+
+    this.stage = new StoryStage(this, t, textureResolver(this.textures));
+    // A tap anywhere on the stage counts as a tap on the window (below the window and controls).
+    this.tapZone = this.add.zone(0, 0, 1, 1).setOrigin(0).setInteractive().setDepth(DEPTH.tap);
+    this.tapZone.on('pointerdown', () => this.box.advance());
+    const fit = (): void => { const v = viewArea(this); this.tapZone.setPosition(v.x, v.y).setSize(v.w, v.h); };
+    fit();
+    this.scale.on('resize', fit);
+    this.events.once('shutdown', () => this.scale.off('resize', fit));
+
+    this.box = new DialogueBox(this, t, {
+      tuning: ctx.tuning,
+      titleOf: () => this.plateTitle(),
+      onNext: () => this.next(),
+      onBacklog: () => this.openBacklog(),
+      onChoices: choices => this.showChoices(choices),
+    }).setDepth(DEPTH.box);
+    const m = slots(t).menu;
+    this.menu = new Button(this, m.x, m.y, {
+      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, disabled: true, theme: t, onTap: () => {},
+    }).setName('menu').setDepth(DEPTH.box);
+    this.choiceLayer = this.add.container(0, 0).setDepth(DEPTH.choices);
+    // The stage dims under the choices; the window (above it) keeps the question lit.
+    this.choiceDim = this.add.graphics().setDepth(DEPTH.dim).setVisible(false);
+    const dim = (): void => {
+      const v = viewArea(this);
+      this.choiceDim.clear().fillStyle(hexToInt(t.colors.bg), t.shape.scrimAlpha / 2).fillRect(v.x, v.y, v.w, v.h);
+    };
+    dim();
+    this.scale.on('resize', dim);
+    this.events.once('shutdown', () => this.scale.off('resize', dim));
+    this.log = new Backlog(this, t).setDepth(DEPTH.backlog);
+    this.log.onClose = () => { this.box.setPaused(false); this.publish(); };
+
+    // The first page's stage is up under the wipe; its text starts once the screen is uncovered.
+    this.stage.set(this.stageView(), false);
+    wipeIn(this, t, () => { this.ready = true; this.showLine(); });
+    this.events.on('update', this.watch, this);
+    this.events.once('shutdown', () => this.events.off('update', this.watch, this));
+    this.publish();
+  }
+
+  // --- pages ---------------------------------------------------------------------------------
+
+  /** Shows the cursor's line: stage first (changes only at a page turn), then the text. */
+  private showLine(): void {
+    const pack = getCtx(this).pack;
+    this.clearChoices();
+    this.raw = current(this.cur, pack);
+    this.shown = personalizeLine(this.raw, this.names);
+    this.stage.set(this.stageView(), !this.box.skip);
+    this.box.show(this.shown);
+    // Skip never carries the player out of a scene: it stops on the last page.
+    if (this.box.skip && atEnd(this.cur, pack)) this.box.setSkip(false);
+    this.publish();
+  }
+
+  /** The window asks for the next line (tap, auto or skip; never on a line with choices). */
+  private next(): void {
+    if (!this.ready || this.finished) return;
+    const r = advance(this.cur, getCtx(this).pack);
+    if (r === 'done') { this.finish(); return; }
+    this.cur = r;
+    this.showLine();
+  }
+
+  /** The stage for the cursor: core stageAt() with names, the speaker lit when he stands on stage. */
+  private stageView(): StageView {
+    const pack = getCtx(this).pack;
+    const st = stageAt(this.cur, pack);
+    const speaker = personalizeLine(current(this.cur, pack), this.names).speaker;
+    const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
+    const onStage = speaker !== undefined && cast.some(p => p.name === speaker);
+    return { bg: st.bg, cg: st.cg, portraits: cast.map(p => ({ ...p, lit: !onStage || p.name === speaker })) };
+  }
+
+  /** The name plate's title: the honorific when the protagonist speaks under his own name. */
+  private plateTitle(): string | undefined {
+    return this.raw?.speaker === PLAYER_SPEAKER && this.names.name.trim() !== '' ? this.names.title : undefined;
+  }
+
+  // --- choices -------------------------------------------------------------------------------
+
+  /** Deals the line's choices in; they take taps once skipGuard has passed. */
+  private showChoices(choices: readonly Choice[]): void {
+    this.clearChoices();
+    const t = this.theme, m = t.motion;
+    this.choiceDim.setVisible(true).setAlpha(0);
+    this.tweens.add({ targets: this.choiceDim, alpha: 1, duration: m.panelIn.ms, ease: m.panelIn.ease });
+    this.choiceButtons = choices.map((c, i) => {
+      const y = CHOICE.y + i * CHOICE.pitch;
+      const b = new Button(this, CHOICE.x, y, {
+        label: c.text, variant: 'secondary', width: CHOICE.w, height: CHOICE.h, align: 'left', theme: t, onTap: () => this.choose(i),
+      }).setName(`choice-${i}`);
+      this.choiceLayer.add(b);
+      b.setAlpha(0).setY(y + t.space[5]);
+      this.tweens.add({ targets: b, alpha: 1, y, duration: m.cardDeal.ms, ease: m.cardDeal.ease, delay: i * m.stagger.ms });
+      return b;
+    });
+    this.guard = this.time.delayedCall(m.skipGuard.ms, () => { this.choicesReady = true; this.publish(); });
+    this.publish();
+  }
+
+  /** The player picks choice `i`: it shows gold, the others fade, then the story goes to its goto. */
+  private choose(i: number): void {
+    if (!this.choicesReady || this.picking || this.finished) return;
+    this.picking = true;
+    const out = this.theme.motion.panelOut;
+    const picked = this.choiceButtons[i].setSelected(true);
+    for (const b of this.choiceButtons) {
+      if (b !== picked) this.tweens.add({ targets: b, alpha: 0, duration: out.ms, ease: out.ease });
+    }
+    this.tweens.add({ targets: this.choiceDim, alpha: 0, duration: out.ms, ease: out.ease, delay: out.ms });
+    this.tweens.add({
+      targets: picked, alpha: 0, duration: out.ms, ease: out.ease, delay: out.ms,
+      onComplete: () => {
+        const r = advance(this.cur, getCtx(this).pack, i);
+        if (r === 'done') { this.finish(); return; }
+        this.cur = r;
+        this.showLine();
+      },
+    });
+    this.publish();
+  }
+
+  private clearChoices(): void {
+    this.guard?.remove();
+    this.guard = null;
+    for (const b of this.choiceButtons) { this.tweens.killTweensOf(b); b.destroy(); }
+    this.choiceButtons = [];
+    this.tweens.killTweensOf(this.choiceDim);
+    this.choiceDim.setVisible(false);
+    this.choicesReady = false;
+    this.picking = false;
+  }
+
+  // --- backlog and end -----------------------------------------------------------------------
+
+  /** Opens the backlog with every line read so far, the window paused until it closes. */
+  private openBacklog(): void {
+    if (this.finished || this.log.isOpen) return;
+    this.box.setPaused(true);
+    const read = backlog(this.cur, getCtx(this).pack, this.cur.history.length + 1);
+    this.log.open(read.map(l => personalizeLine(l, this.names)));
+    this.publish();
+  }
+
+  /** The scene has ended: progress takes it the first time (and is saved), then back we go. */
+  private finish(): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.box.setAuto(false).setSkip(false);
+    const ctx = getCtx(this);
+    const next = finishStory(ctx.progress, this.cur, this.def);
+    if (next !== ctx.progress) void commitProgress(this, next);
+    this.publish();
+    wipeTo(this, this.theme, this.from);
+  }
+
+  // --- checks --------------------------------------------------------------------------------
+
+  /** Every frame: choices and the menu hide with the window; the state republishes when it changed. */
+  private watch(): void {
+    const hidden = this.box.hidden;
+    if (this.choiceLayer.visible === hidden) this.choiceLayer.setVisible(!hidden);
+    if (hidden && this.choiceDim.visible) this.choiceDim.setVisible(false);
+    if (!hidden && !this.choiceDim.visible && this.choiceButtons.length > 0) this.choiceDim.setVisible(true);
+    if (this.menu.visible === hidden) this.menu.setVisible(!hidden);
+    if (this.signature() !== this.sig) this.publish();
+  }
+
+  /** What the checks watch, packed into one number so the per-frame comparison allocates nothing. */
+  private signature(): number {
+    const b = this.box;
+    return (b.complete ? 1 : 0) | (b.waiting ? 2 : 0) | (b.auto ? 4 : 0) | (b.skip ? 8 : 0) | (b.hidden ? 16 : 0)
+      | (b.paused ? 32 : 0) | (this.log.isOpen ? 64 : 0) | (this.choicesReady ? 128 : 0) | (this.ready ? 256 : 0)
+      | (this.finished ? 512 : 0) | (this.log.visible ? 1024 : 0) | (this.log.lineCount > 0 ? 2048 : 0) | (this.cur.i << 12);
+  }
+
+  private publish(): void {
+    this.sig = this.signature();
+    const b = this.box, st = b.status(), t = this.theme;
+    const stage = this.stage.view;
+    const rest = (i: number): Rect => ({ x: CHOICE.x, y: CHOICE.y + i * CHOICE.pitch, w: CHOICE.w, h: CHOICE.h });
+    publishState(this, 'story', {
+      ready: this.ready && !this.finished,
+      sceneId: this.def.id,
+      kind: this.def.kind,
+      from: this.from,
+      replay: this.replay,
+      line: this.cur.i,
+      speaker: this.shown?.speaker ?? null,
+      title: this.shown?.speaker ? this.plateTitle() ?? null : null,
+      text: this.shown?.text ?? '',
+      complete: st.complete, waitingChoice: st.waitingChoice, nextMark: st.nextMark,
+      auto: st.auto, skip: st.skip, hidden: st.hidden, paused: st.paused,
+      choices: this.choiceButtons.length > 0 ? this.shown!.choice!.map((c, i) => ({ text: c.text, rect: rest(i) })) : null,
+      choicesReady: this.choicesReady && !this.picking,
+      backlog: { open: this.log.isOpen, visible: this.log.visible, lines: this.log.lineCount, close: this.log.closeBounds() },
+      stage: {
+        bg: stage?.bg ?? null, cg: stage?.cg ?? null,
+        portraits: (stage?.portraits ?? []).map(p => ({ char: p.char, pose: p.pose, pos: p.pos, lit: p.lit })),
+      },
+      targets: {
+        dialogue: slots(t).dialogue,
+        log: b.controlBounds('log'), auto: b.controlBounds('auto'), skip: b.controlBounds('skip'), hide: b.controlBounds('hide'),
+        menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
+      },
+      done: this.finished,
+    });
+    publishState(this, 'bounds', uiBounds(this));
+  }
+}

@@ -119,9 +119,10 @@ export class UiKitScene extends Phaser.Scene {
       titleOf: speaker => TITLES[speaker],
       controlsAt: { x: s.dialogueControls.x, y: s.dialogue.y - sp[5] - t.sizes.ghostH },
       onNext: () => this.nextLine(),
-      onBacklog: () => this.log.open(this.seen),
+      onBacklog: () => { this.box.setPaused(true); this.log.open(this.seen); },
     });
     this.log = new Backlog(this, t);
+    this.log.onClose = () => this.box.setPaused(false);
     this.showLine(0);
 
     this.events.on('update', this.publish, this);

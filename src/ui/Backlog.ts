@@ -2,6 +2,9 @@
 // the DialogueBox's 로그 control. The caller passes the lines it has shown; each entry is the
 // speaker in gold `labelSmall` and the text in `body`, oldest first, opened scrolled to the
 // newest. Wheel or drag scrolls. A dark scrim over the whole view blocks the screen beneath.
+// close() plays panelOut and only then calls onClose; an open() during that motion cancels it
+// (the reopened backlog stays up, and that close never reports), so a screen that pauses while
+// the backlog is open resumes exactly once, when it has really gone.
 // Scrolling moves whole entries in and out of the list window (no masks), so it draws the same
 // on the WebGL and Canvas renderers.
 import * as Phaser from 'phaser';
@@ -27,7 +30,10 @@ type Entry = { objs: Phaser.GameObjects.Text[]; top: number; height: number };
  * box.onBacklog = () => log.open(this.seenLines);
  */
 export class Backlog extends Phaser.GameObjects.Container {
-  /** Called after the backlog closes. */
+  /**
+   * Called once the backlog has closed: after its panelOut motion, and not at all when open()
+   * comes again before that motion ends.
+   */
   onClose?: () => void;
 
   private readonly theme: Theme;
@@ -36,6 +42,7 @@ export class Backlog extends Phaser.GameObjects.Container {
   private readonly blocker: Phaser.GameObjects.Zone;
   private readonly sheet: Phaser.GameObjects.Container;
   private readonly rows: Phaser.GameObjects.Container;
+  private readonly closeButton: Button;
   private readonly win: Rect;
   private entries: Entry[] = [];
   private contentH = 0;
@@ -63,9 +70,9 @@ export class Backlog extends Phaser.GameObjects.Container {
     const panel = new Panel(scene, 0, 0, r.w, r.h, { variant: 'default', theme });
     const c = panel.content();
     const title = addText(scene, theme, 'subheading', BACKLOG_LABELS.title, col.text).setPosition(c.x, c.y);
-    const close = new Button(scene, r.w - c.x - theme.sizes.ghostW, c.y, {
+    const close = this.closeButton = new Button(scene, r.w - c.x - theme.sizes.ghostW, c.y, {
       label: BACKLOG_LABELS.close, variant: 'ghost', onTap: () => this.close(), theme,
-    });
+    }).setName('backlog-close');
     const headerBottom = c.y + theme.text.subheading.size * theme.text.subheading.lineHeight + sp[4];
     const rule = scene.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(c.x, headerBottom, c.w, HAIRLINE);
     this.win = { x: c.x, y: headerBottom + sp[5], w: c.w, h: r.h - c.y - (headerBottom + sp[5]) };
@@ -84,8 +91,12 @@ export class Backlog extends Phaser.GameObjects.Container {
   /** True while the backlog is showing. */
   get isOpen(): boolean { return this.openNow; }
 
-  /** Shows `lines` (oldest first), scrolled to the newest, with a panelIn entrance. */
+  /**
+   * Shows `lines` (oldest first), scrolled to the newest, with a panelIn entrance. Opening
+   * while a close is still playing cancels that close (it neither hides this nor calls onClose).
+   */
   open(lines: readonly ScriptLine[]): this {
+    this.scene.tweens.killTweensOf([this.scrim, this.sheet]);
     this.clearEntries();
     const t = this.theme, col = t.colors, sp = t.space;
     let y = 0;
@@ -122,18 +133,23 @@ export class Backlog extends Phaser.GameObjects.Container {
     return this;
   }
 
-  /** Hides the backlog (panelOut), then calls onClose. */
+  /** Hides the backlog (panelOut), then calls onClose — unless open() comes first. */
   close(): this {
     if (!this.openNow) return this;
     this.openNow = false;
     this.blocker.input!.enabled = false;
     this.dragY = null;
     const m = this.theme.motion.panelOut;
+    this.scene.tweens.killTweensOf([this.scrim, this.sheet]);
     this.scene.tweens.add({
       targets: [this.scrim, this.sheet], alpha: 0, duration: m.ms, ease: m.ease,
-      onComplete: () => { this.setVisible(false); this.clearEntries(); },
+      onComplete: () => {
+        if (this.openNow) return; // reopened meanwhile: open() owns the backlog now
+        this.setVisible(false);
+        this.clearEntries();
+        this.onClose?.();
+      },
     });
-    this.onClose?.();
     return this;
   }
 
@@ -148,6 +164,15 @@ export class Backlog extends Phaser.GameObjects.Container {
   bounds(): Rect {
     return { ...this.rect };
   }
+
+  /** The 닫기 control's world touch rect with the panel at rest (for checks that tap it). */
+  closeBounds(): Rect {
+    const b = this.closeButton.bounds();
+    return { ...b, y: b.y + this.rect.y - this.sheet.y };
+  }
+
+  /** How many lines the open backlog holds (0 when closed). */
+  get lineCount(): number { return this.entries.length; }
 
   /** Places the entries for the current scroll; only entries wholly inside the window show. */
   private layout(): void {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
 import { newProgress } from '../../../src/core/progress';
-import { advance, applyStory, backlog, current, startStory, type StoryCursor } from '../../../src/core/story';
+import {
+  advance, applyStory, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor,
+} from '../../../src/core/story';
 import type { ContentPack, ScriptLine } from '../../../src/core/types';
 
 /** Base pack clone with an extra synthetic script `t`. */
@@ -114,5 +116,122 @@ describe('applyStory', () => {
     expect(out.affection).toEqual({ kai: 5, mia: 1 });
     expect(out.seenScenes).toEqual(p.seenScenes);
     expect(p).toEqual(snapshot);
+  });
+});
+
+/** Walks a cursor through `picks`: a number picks that choice, null moves on. */
+function walk(pack: ContentPack, id: string, picks: (number | null)[]): StoryCursor {
+  let cur = startStory(id, pack);
+  for (const p of picks) cur = step(cur, pack, p ?? undefined);
+  return cur;
+}
+
+describe('stageAt', () => {
+  // 0 bg a / 1 portrait / 2 cg x / 3 plain / 4 cg "" / 5 bg b + cg y / 6 bg c / 7 choice -> 8 or 9 / 8 cg z, end / 9 plain end
+  const STAGED: ScriptLine[] = [
+    { text: '0', bg: 'bg_a' },
+    { speaker: '카이', text: '1', portrait: [{ char: 'kai', pose: 'default_smile', pos: 'left' }, { char: 'ren', pos: 'right' }] },
+    { text: '2', cg: 'cg_x' },
+    { text: '3' },
+    { text: '4', cg: '' },
+    { text: '5', bg: 'bg_b', cg: 'cg_y' },
+    { text: '6', bg: 'bg_c' },
+    { text: '7', choice: [{ text: 'z', goto: 8 }, { text: 'plain', goto: 9 }] },
+    { text: '8', cg: 'cg_z', end: true },
+    { text: '9', end: true },
+  ];
+  const pack = packWithScript(STAGED);
+
+  it('starts with the first line\'s background and no CG or portraits', () => {
+    expect(stageAt(startStory('t', pack), pack)).toEqual({ bg: 'bg_a', cg: null, portraits: [] });
+  });
+
+  it('keeps the background until a line changes it, and lists only the current line\'s portraits', () => {
+    const at1 = walk(pack, 't', [null]);
+    expect(stageAt(at1, pack)).toEqual({ bg: 'bg_a', cg: null, portraits: STAGED[1].portrait });
+    expect(stageAt(walk(pack, 't', [null, null]), pack)).toEqual({ bg: 'bg_a', cg: 'cg_x', portraits: [] });
+  });
+
+  it('keeps a CG up until "cg": "" closes it', () => {
+    expect(stageAt(walk(pack, 't', [null, null, null]), pack).cg).toBe('cg_x');
+    expect(stageAt(walk(pack, 't', [null, null, null, null]), pack)).toMatchObject({ bg: 'bg_a', cg: null });
+  });
+
+  it('a line with a new background closes the CG unless it brings its own', () => {
+    expect(stageAt(walk(pack, 't', [null, null, null, null, null]), pack)).toMatchObject({ bg: 'bg_b', cg: 'cg_y' });
+    expect(stageAt(walk(pack, 't', [null, null, null, null, null, null]), pack)).toMatchObject({ bg: 'bg_c', cg: null });
+  });
+
+  it('follows the lines actually read: a branch not taken never counts', () => {
+    const before = walk(pack, 't', [null, null, null, null, null, null, null]); // at 7
+    expect(stageAt(step(before, pack, 0), pack)).toMatchObject({ bg: 'bg_c', cg: 'cg_z' });
+    expect(stageAt(step(before, pack, 1), pack)).toMatchObject({ bg: 'bg_c', cg: null });
+  });
+
+  it('"bg": "" clears the background', () => {
+    const p = packWithScript([{ text: 'a', bg: 'bg_a' }, { text: 'b', bg: '' }]);
+    expect(stageAt(walk(p, 't', [null]), p).bg).toBeNull();
+  });
+});
+
+describe('atEnd', () => {
+  it('is true on an end line and on the last line, false elsewhere and on a choice line', () => {
+    const pack = packWithScript(BRANCHY);
+    expect(atEnd(startStory('t', pack), pack)).toBe(false);
+    expect(atEnd({ ...startStory('t', pack), i: 1 }, pack)).toBe(false); // choices
+    expect(atEnd({ ...startStory('t', pack), i: 4 }, pack)).toBe(true); // end
+    const last = packWithScript([{ text: 'x' }, { text: 'y' }]);
+    expect(atEnd({ ...startStory('t', last), i: 1 }, last)).toBe(true);
+    const lastChoice = packWithScript([{ text: 'x', choice: [{ text: 'again', goto: 0 }] }]);
+    expect(atEnd(startStory('t', lastChoice), lastChoice)).toBe(false);
+  });
+});
+
+describe('finishStory', () => {
+  const base = loadBasePack();
+
+  it('the first time applies the choices, then the scene\'s onComplete, and marks it seen', () => {
+    const p = { ...newProgress(base), seenScenes: ['ch1_intro'], questsDone: ['q_ch1_hunt1'] };
+    p.affection = { ...p.affection, kai: 10 };
+    const cur: StoryCursor = { ...startStory('kai_adult_1', base), flagsSet: ['f_pick'], affectionDelta: { kai: 2 } };
+    const out = finishStory(p, cur, base.scenes.kai_adult_1);
+    expect(out.seenScenes).toEqual(['ch1_intro', 'kai_adult_1']);
+    expect(out.sceneBonuses).toEqual({ kai: { atk: 3 } });
+    expect(out.flags).toEqual(['f_pick']);
+    expect(out.affection.kai).toBe(12);
+    expect(p.seenScenes).toEqual(['ch1_intro']); // input untouched
+  });
+
+  it('a replay changes nothing: no second bonus, no second choice effects', () => {
+    const p = { ...newProgress(base), seenScenes: ['kai_adult_1'], sceneBonuses: { kai: { atk: 3 } } };
+    const cur: StoryCursor = { ...startStory('kai_adult_1', base), flagsSet: ['f_pick'], affectionDelta: { kai: 2 } };
+    const out = finishStory(p, cur, base.scenes.kai_adult_1);
+    expect(out).toBe(p);
+    expect(out.sceneBonuses).toEqual({ kai: { atk: 3 } });
+  });
+});
+
+describe('base pack ch1_intro', () => {
+  const base = loadBasePack();
+  const script = base.scripts.ch1_intro;
+
+  it('names the protagonist with {{user}} in at least one line and one speaker', () => {
+    expect(script.some((l) => l.text.includes('{{user}}'))).toBe(true);
+    expect(script.some((l) => l.speaker === '{{user}}')).toBe(true);
+  });
+
+  it('its second option sets a flag and raises kai\'s affection, both reaching progress', () => {
+    let cur = startStory('ch1_intro', base);
+    while (!current(cur, base).choice) cur = step(cur, base);
+    const second = current(cur, base).choice![1];
+    expect(second.set?.length).toBeGreaterThan(0);
+    expect(second.affection?.char).toBe('kai');
+    cur = step(cur, base, 1);
+    let next = advance(cur, base);
+    while (next !== 'done') { cur = next; next = advance(cur, base); }
+    const out = finishStory(newProgress(base), cur, base.scenes.ch1_intro);
+    expect(out.flags).toEqual(second.set);
+    expect(out.affection.kai).toBe(second.affection!.delta);
+    expect(out.seenScenes).toEqual(['ch1_intro']);
   });
 });

@@ -3,10 +3,11 @@
 // states: seen (thumbnail + gold check: replay), unlocked but unseen (NEW tag, gold frame that
 // flashes once, "미열람": play), locked (hatched face, lock, "LOCKED · 조건 N" and up to two
 // condition lines — missing ones with a blood dot, met ones with a verdigris dot, numbers with a
-// bar — and a tap opens the full list). Playing goes to Story with { sceneId } once Task 13 has
-// built it; until then the card says "재생 준비 중". The grid scrolls (drag or wheel) when a pack
-// has more rows than fit; the band under y 1040 shows the next row is there. The top band holds
-// the back plate, the title, the wallet and the menu plate (disabled: no menu to open yet).
+// bar — and a tap opens the full list). Playing goes to Story with { sceneId, from: 'Gallery' },
+// which comes back here when the scene ends (a build without Story says "재생 준비 중"). The grid
+// scrolls (drag or wheel) when a pack has more rows than fit; the band under y 1040 shows the next
+// row is there. The top band holds the back plate, the title, the wallet and the menu plate
+// (disabled: no menu to open yet).
 import * as Phaser from 'phaser';
 import { galleryEntries, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
@@ -236,12 +237,12 @@ export class GalleryScene extends Phaser.Scene {
 
   // --- actions -------------------------------------------------------------------------------
 
-  /** Plays a scene in Story (Task 13) — nothing yet while Story is unbuilt (the card says so). */
+  /** Plays a scene in Story, which comes back here when it ends. */
   private play(sceneId: string): void {
     if (this.leaving || this.modal || !isImplemented('Story')) return;
     this.leaving = true;
     this.publish();
-    wipeTo(this, this.theme, 'Story', { sceneId });
+    wipeTo(this, this.theme, 'Story', { sceneId, from: 'Gallery' });
   }
 
   /** The full condition list of a locked scene. */

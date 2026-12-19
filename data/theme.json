@@ -51,7 +51,8 @@
     "chevronStroke": 4,
     "pressScale": 0.96,
     "pressBrighten": 0.12,
-    "disabledAlpha": 0.42
+    "disabledAlpha": 0.42,
+    "standingDim": 0.35
   },
   "text": {
     "title": { "font": "display", "weight": 900, "size": 96, "lineHeight": 1.1 },

@@ -47,18 +47,21 @@ export type SizeToken = (typeof SIZE_KEYS)[number];
 /**
  * Shape token names: the geometry and state looks of the placeholder frames and buttons
  * (doc §3.2, §3.11, §7). The UI art kit (Task 17) replaces the drawn shapes; until then these
- * numbers are the look. Edges, cuts and bars are world px; `slantDeg` is degrees.
+ * numbers are the look. Edges, cuts and bars are world px; `slantDeg` is degrees. `standingDim`
+ * (Task 13) is how far a standing who is not speaking is mixed toward the background colour.
  */
 export const SHAPE_TOKENS = [
   'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
   'dialogueCut', 'dialogueAlpha', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
-  'pressScale', 'pressBrighten', 'disabledAlpha',
+  'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim',
 ] as const;
 /** One shape token name. */
 export type ShapeToken = (typeof SHAPE_TOKENS)[number];
 
 /** Shape tokens that are alphas or scale factors, so must lie in 0..1. */
-const UNIT_SHAPE_TOKENS: readonly ShapeToken[] = ['frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha'];
+const UNIT_SHAPE_TOKENS: readonly ShapeToken[] = [
+  'frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim',
+];
 
 /**
  * The UI theme. `colors`, `fonts`, `radius`, `space` and `sizes` are the plan's Task 10 shape;

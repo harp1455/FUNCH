@@ -6,10 +6,11 @@
     },
     {
       "speaker": "카이",
-      "text": "오늘은 근처 숲을 둘러볼 생각이야.",
+      "text": "왔구나, {{user}}. 오늘은 근처 숲을 둘러볼 생각이야.",
       "portrait": [
         {
           "char": "kai",
+          "pose": "default_smile",
           "pos": "left"
         }
       ]
@@ -20,6 +21,7 @@
       "portrait": [
         {
           "char": "kai",
+          "pose": "default_neutral",
           "pos": "left"
         }
       ],
@@ -34,22 +36,62 @@
         },
         {
           "text": "먼저 준비부터 하자.",
-          "goto": 3
+          "goto": 3,
+          "set": [
+            "ch1_prepared"
+          ],
+          "affection": {
+            "char": "kai",
+            "delta": 2
+          }
         }
       ]
     },
     {
       "speaker": "카이",
-      "text": "좋아, 출발하자.",
+      "text": "좋아. 그럼 출발하자.",
       "portrait": [
         {
           "char": "kai",
+          "pose": "default_smile",
           "pos": "left"
         }
       ]
     },
     {
-      "text": "두 사람은 숲으로 향했다.",
+      "speaker": "렌",
+      "text": "둘이서만 보낼 순 없지. 나도 간다.",
+      "portrait": [
+        {
+          "char": "kai",
+          "pose": "default_neutral",
+          "pos": "left"
+        },
+        {
+          "char": "ren",
+          "pose": "default_neutral",
+          "pos": "right"
+        }
+      ]
+    },
+    {
+      "speaker": "{{user}}",
+      "text": "그럼 셋이서 가자. {{title}} 일지에는 내가 적어 둘게.",
+      "portrait": [
+        {
+          "char": "kai",
+          "pose": "default_neutral",
+          "pos": "left"
+        },
+        {
+          "char": "ren",
+          "pose": "default_smile",
+          "pos": "right"
+        }
+      ]
+    },
+    {
+      "text": "세 사람은 숲으로 향했다.",
       "end": true
     }
   ],
