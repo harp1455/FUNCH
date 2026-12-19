@@ -1,0 +1,53 @@
+// Playwright: the single-file build opened from disk, driven through the
+// game-state hook (src/hook.ts). npm run smoke runs only the @boot test.
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const build = (query: string): string => `${pathToFileURL(resolve('dist-single/index.html')).href}?${query}`;
+
+/** Opens the build and collects every page error and console error. */
+async function open(page: Page, query: string): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(build(query));
+  // Until the game installs its hook, window.game is the canvas (an element's id is a window
+  // property), so wait for the hook itself: a library may start after the page has loaded.
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  return errors;
+}
+
+test('@boot landscape 1920x1080', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const errors = await open(page, 'manual=1');
+  await page.evaluate(() => window.game!.step(3)); // Boot -> Title
+  expect(await page.evaluate(() => window.game!.scene)).toBe('Title');
+  const size = await page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('#game')!;
+    return { w: c.width, h: c.height };
+  });
+  expect(size).toEqual({ w: 1920, h: 1080 });
+  mkdirSync('production/qa/evidence', { recursive: true });
+  await page.screenshot({ path: 'production/qa/evidence/t01-title.png' });
+  expect(errors).toEqual([]);
+});
+
+test('@boot a wide screen keeps the 16:9 safe area centred', async ({ page }) => {
+  await page.setViewportSize({ width: 2400, height: 1080 });
+  const errors = await open(page, 'manual=1');
+  await page.evaluate(() => window.game!.step(3));
+  const s = await page.evaluate(() => window.game!.state as { scene: string; view: { x: number; w: number } });
+  expect(s.scene).toBe('Title');
+  expect(s.view.w).toBeGreaterThan(1920);
+  expect(s.view.x).toBeCloseTo(-(s.view.w - 1920) / 2, 5);
+  expect(errors).toEqual([]);
+});
+
+test('@boot ?scene= falls back to Title for unknown or unbuilt scenes', async ({ page }) => {
+  const errors = await open(page, 'manual=1&scene=Battle');
+  await page.evaluate(() => window.game!.step(3));
+  expect(await page.evaluate(() => window.game!.scene)).toBe('Title');
+  expect(errors).toEqual([]);
+});
