@@ -56,8 +56,9 @@ test('@boot a wide screen keeps the 16:9 safe area centred', async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
-test('@boot ?scene= falls back to Title for unknown or unbuilt scenes', async ({ page }) => {
-  const errors = await open(page, 'manual=1&scene=Battle');
+// Every scene is built since Task 14b, so an unknown key stands in for "no such scene".
+test('@boot ?scene= falls back to Title for an unknown scene', async ({ page }) => {
+  const errors = await open(page, 'manual=1&scene=Nowhere');
   await stepUntil(page, 'Title');
   expect(errors).toEqual([]);
 });
