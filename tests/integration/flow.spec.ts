@@ -6,8 +6,9 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedSave, state as stateOf, tap,
-  type BaseState, type Btn, type Rect,
+  type Btn, type Rect,
 } from './game';
+import type { Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as {
   talkAffection: { value: number };
@@ -17,24 +18,7 @@ const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { 
 /** docs/ui/ui-direction.md §3.1: the top band's menu plate. */
 const MENU = { x: 1784, y: 16, w: 64, h: 64 };
 
-type State = BaseState & {
-  title?: { ready: boolean; modal: 'name' | null; targets: { start: Rect }; confirm: Btn | null; panel: Rect | null; nameLength: number };
-  lobby?: {
-    ready: boolean;
-    featured: { id: string; name: string; affection: number };
-    nodes: { id: string; type: string; ref: string; kind: string; title: string; state: string; missing: string[] }[];
-    buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string }>;
-    wallet: Rect;
-    modal: 'chapter' | null;
-  };
-  gallery?: {
-    ready: boolean;
-    entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; missing: string[] }[];
-    targets: { back: Rect; menu: Btn; wallet: Rect };
-    unlocked: number;
-    total: number;
-  };
-};
+type State = Screens;
 
 const state = (page: Page): Promise<State> => stateOf<State>(page);
 /** Waits until `scene` is active and has finished its entrance. */

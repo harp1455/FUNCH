@@ -1,0 +1,178 @@
+// What each screen publishes in window.game.state (the scenes' publish() in src/scenes/), as the
+// Playwright specs read it: one shape per screen, shared by every spec that visits that screen.
+// Only the fields the checks read are listed; a scene may publish more.
+import type { BaseState, Btn, Rect } from './game';
+
+/** The title screen with the first-run name entry (Task 12). */
+export type TitleView = {
+  ready: boolean;
+  modal: 'name' | null;
+  targets: { start: Rect };
+  confirm: Btn | null;
+  panel: Rect | null;
+  nameLength: number;
+};
+
+/** One chapter node as the lobby lists it, with the conditions it still waits on. */
+export type NodeView = { id: string; type: string; ref: string; kind: string; title: string; state: string; missing: string[] };
+
+/** The lobby (Task 12): featured character, chapter nodes, tiles, 출격 and the chapter list. */
+export type LobbyView = {
+  ready: boolean;
+  featured: { id: string; name: string; affection: number };
+  nodes: NodeView[];
+  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string }>;
+  wallet: Rect;
+  modal: 'chapter' | null;
+  /** Each node row's button while the chapter list is open (an empty object when it is closed). */
+  nodeActions: Record<string, Btn>;
+};
+
+/** The recollection gallery (Task 12, R11): every scene card in one of three states. */
+export type GalleryView = {
+  ready: boolean;
+  entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; missing: string[] }[];
+  targets: { back: Rect; menu: Btn; wallet: Rect; cards: Record<string, Rect> };
+  unlocked: number;
+  total: number;
+};
+
+/** A standing portrait on the story stage. */
+export type Portrait = { char: string; pose: string | null; pos: 'left' | 'center' | 'right'; lit: boolean };
+
+/** The story / visual-novel screen (Task 13). */
+export type StoryView = {
+  ready: boolean;
+  sceneId: string;
+  kind: 'story' | 'adult';
+  from: 'Lobby' | 'Gallery';
+  replay: boolean;
+  line: number;
+  speaker: string | null;
+  title: string | null;
+  text: string;
+  complete: boolean;
+  waitingChoice: boolean;
+  nextMark: boolean;
+  auto: boolean;
+  skip: boolean;
+  hidden: boolean;
+  paused: boolean;
+  choices: { text: string; rect: Rect }[] | null;
+  choicesReady: boolean;
+  backlog: { open: boolean; visible: boolean; lines: number; close: Rect };
+  stage: { bg: string | null; cg: string | null; portraits: Portrait[]; layers: { bg: number; standings: number; cg: number } };
+  targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
+  done: boolean;
+};
+
+/** A character stat as the party screen's detail panel shows it. */
+export type Stat = 'hp' | 'atk' | 'def' | 'spd' | 'crit' | 'reflect';
+/** One stat row of the detail panel: the value, its shown text and the upgrade on offer. */
+export type StatView = { value: number; text: string; level: number; maxLevel: number | null; cost: number | null; gain: number | null; buy: Btn | null };
+
+/** The party screen (Task 14a): slots, the detail panel's stats and upgrades, 편성 완료 / 출격. */
+export type PartyView = {
+  ready: boolean;
+  mode: 'edit' | 'sortie';
+  runId: string | null;
+  max: number;
+  slots: (string | null)[];
+  selected: string;
+  stats: Record<Stat, StatView>;
+  currency: number;
+  power: number;
+  count: string;
+  note: string;
+  cta: Btn & { label: string; sub: string };
+  modal: 'upgrade' | null;
+  confirm: Btn | null;
+  targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
+};
+
+/** The run hub between battles (Task 14b). */
+export type RunView = {
+  ready: boolean;
+  runId: string;
+  title: string;
+  index: number;
+  battles: number;
+  status: 'battle' | 'pick' | 'won' | 'lost';
+  augments: string[];
+  party: { id: string; hp: number; max: number }[];
+  cta: Btn & { label: string };
+  abandon: Btn;
+  targets: { nodes: Rect[]; augments: Rect[] };
+};
+
+/** The battle screen (Task 14b). */
+export type BattleView = {
+  ready: boolean;
+  runId: string;
+  index: number;
+  battles: number;
+  round: number;
+  roundLimit: number;
+  turn: string | null;
+  awaiting: boolean;
+  units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean }[];
+  intents: { uid: string; kind: 'attack' | 'guard' | 'heal'; skill: string; damage: number | null; targets: string[]; badge: Rect; text: string; visible: boolean }[];
+  auto: boolean;
+  speed: number;
+  result: 'ongoing' | 'win' | 'lose';
+  next: 'Augment' | 'Run' | 'Result' | null;
+  /** The turn band on screen now (§3.8 턴 전환 띠), or null. */
+  band: string | null;
+  /** The turn order strip: the acting unit's chip, and how many times a new one came forward (panelIn). */
+  order: { head: string | null; ins: number };
+  fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number; banners: string[] };
+  targets: {
+    auto: Btn; slow: Btn; fast: Btn; pause: Btn;
+    skills: (Btn & { id: string })[];
+    enemies: Record<string, Rect>;
+    allies: Record<string, Rect>;
+  };
+};
+
+/** The augment pick over the paused battle (Task 14b, §3.9). */
+export type AugmentView = {
+  ready: boolean;
+  index: number;
+  candidates: string[];
+  selected: string | null;
+  owned: string[];
+  cards: Rect[];
+  /** Each card's stat rows (§3.9), in world px. */
+  statRows: Rect[];
+  /** The scene drawn under the scrim (the paused battle, §3.9), or null. */
+  over: string | null;
+  cta: Btn;
+};
+
+/** The run's result (Task 14b). */
+export type ResultView = {
+  ready: boolean;
+  outcome: 'won' | 'lost';
+  title: string;
+  exp: Record<string, number>;
+  currency: number;
+  unlocked: string[];
+  cta: Btn & { label: string };
+  retry: Btn;
+};
+
+/** window.game.state with every screen's summary (each present while its scene is up). */
+export type Screens = BaseState & {
+  title?: TitleView;
+  lobby?: LobbyView;
+  gallery?: GalleryView;
+  story?: StoryView;
+  party?: PartyView;
+  run?: RunView;
+  battle?: BattleView;
+  augment?: AugmentView;
+  result?: ResultView;
+};
+
+/** A screen's scene key. */
+export type Screen = 'Title' | 'Lobby' | 'Gallery' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result';

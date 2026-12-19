@@ -9,14 +9,15 @@
 // and 토벌 포기 end in 토벌 실패 with the reduced exp; the turn band and the order chip when the
 // turn changes side; a won battle that leaves nobody standing never soft-locks the run (R31).
 // Losing, short offers and the wipe use a test-only pack (seedPack): nothing of it is in data/.
-// Real time, polling window.game.state (helpers in game.ts).
+// Real time, polling window.game.state (helpers in game.ts, the hunt drivers in play.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap,
-  type BaseState, type Btn, type Rect,
 } from './game';
+import { anyReady, autoFast, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
+import type { Screen, Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale', { value: number }>;
@@ -29,93 +30,8 @@ const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'ut
 const roster = Object.keys(characters);
 const MAX = config.partyMax.value;
 
-type Stat = 'hp' | 'atk' | 'def' | 'spd' | 'crit' | 'reflect';
-type StatView = { value: number; text: string; level: number; maxLevel: number | null; cost: number | null; gain: number | null; buy: Btn | null };
-type State = BaseState & {
-  party?: {
-    ready: boolean;
-    mode: 'edit' | 'sortie';
-    runId: string | null;
-    max: number;
-    slots: (string | null)[];
-    selected: string;
-    stats: Record<Stat, StatView>;
-    currency: number;
-    power: number;
-    count: string;
-    note: string;
-    cta: Btn & { label: string; sub: string };
-    modal: 'upgrade' | null;
-    confirm: Btn | null;
-    targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
-  };
-  lobby?: { ready: boolean; buttons: Record<'party' | 'sortie', Btn> };
-  run?: {
-    ready: boolean;
-    runId: string;
-    title: string;
-    index: number;
-    battles: number;
-    status: 'battle' | 'pick' | 'won' | 'lost';
-    augments: string[];
-    party: { id: string; hp: number; max: number }[];
-    cta: Btn & { label: string };
-    abandon: Btn;
-    targets: { nodes: Rect[]; augments: Rect[] };
-  };
-  battle?: {
-    ready: boolean;
-    runId: string;
-    index: number;
-    battles: number;
-    round: number;
-    roundLimit: number;
-    turn: string | null;
-    awaiting: boolean;
-    units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean }[];
-    intents: { uid: string; kind: 'attack' | 'guard' | 'heal'; skill: string; damage: number | null; targets: string[]; badge: Rect; text: string; visible: boolean }[];
-    auto: boolean;
-    speed: number;
-    result: 'ongoing' | 'win' | 'lose';
-    next: 'Augment' | 'Run' | 'Result' | null;
-    /** The turn band on screen now (§3.8 턴 전환 띠), or null. */
-    band: string | null;
-    /** The turn order strip: the acting unit's chip, and how many times a new one came forward (panelIn). */
-    order: { head: string | null; ins: number };
-    fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number; banners: string[] };
-    targets: {
-      auto: Btn; slow: Btn; fast: Btn; pause: Btn;
-      skills: (Btn & { id: string })[];
-      enemies: Record<string, Rect>;
-      allies: Record<string, Rect>;
-    };
-  };
-  augment?: {
-    ready: boolean;
-    index: number;
-    candidates: string[];
-    selected: string | null;
-    owned: string[];
-    cards: Rect[];
-    /** Each card's stat rows (§3.9), in world px. */
-    statRows: Rect[];
-    /** The scene drawn under the scrim (the paused battle, §3.9), or null. */
-    over: string | null;
-    cta: Btn;
-  };
-  result?: {
-    ready: boolean;
-    outcome: 'won' | 'lost';
-    title: string;
-    exp: Record<string, number>;
-    currency: number;
-    unlocked: string[];
-    cta: Btn & { label: string };
-    retry: Btn;
-  };
-};
+type State = Screens;
 
-type Screen = 'Lobby' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result';
 const state = (page: Page): Promise<State> => stateOf<State>(page);
 const arrive = (page: Page, scene: Screen): Promise<State> => arriveAt<State>(page, scene);
 const party = async (page: Page): Promise<NonNullable<State['party']>> => (await state(page)).party!;
@@ -326,33 +242,6 @@ const testPack = {
   },
 };
 
-/**
- * The augment screen is drawn over the battle it follows (§3.9: the scrim over the battle), which
- * waits paused and won underneath; every card's stat rows end inside the card.
- */
-function expectAugmentOverBattle(s: State): void {
-  const a = s.augment!;
-  expect(a.over).toBe('Battle');
-  expect(s.battle?.result).toBe('win');
-  expect(a.statRows).toHaveLength(a.cards.length);
-  a.statRows.forEach((r, i) => {
-    const c = a.cards[i];
-    expect(r.y, `card ${i} rows top`).toBeGreaterThan(c.y);
-    expect(r.y + r.h, `card ${i} rows bottom`).toBeLessThanOrEqual(c.y + c.h);
-  });
-}
-
-const battle = async (page: Page): Promise<NonNullable<State['battle']>> => (await state(page)).battle!;
-
-/** Waits until one of the run's screens is up and ready; returns the state. */
-async function anyReady(page: Page): Promise<State & { scene: Screen }> {
-  await expect.poll(async () => {
-    const s = await state(page) as State & Record<string, { ready?: boolean } | undefined>;
-    return s[s.scene.toLowerCase()]?.ready === true;
-  }, { timeout: 90_000 }).toBe(true);
-  return state(page) as Promise<State & { scene: Screen }>;
-}
-
 /** Starts recording, in the page, every screen the game shows (checked every 10 ms). */
 async function watchScenes(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -368,77 +257,6 @@ async function watchScenes(page: Page): Promise<void> {
 /** The screens recorded since watchScenes(), in order. */
 const scenesSeen = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { seenScenes: string[] }).seenScenes);
 
-/** Waits until the screen is no longer `from`. */
-async function leave(page: Page, from: Screen, timeout = 15_000): Promise<void> {
-  await expect.poll(async () => (await state(page)).scene, { timeout }).not.toBe(from);
-}
-
-/** AUTO on and 2x speed on the battle screen (each only if not on yet). */
-async function autoFast(page: Page): Promise<void> {
-  let b = await battle(page);
-  if (!b.auto) {
-    await tap(page, b.targets.auto.rect);
-    await expect.poll(async () => (await battle(page)).auto).toBe(true);
-  }
-  b = await battle(page);
-  if (b.speed !== FAST) {
-    await tap(page, b.targets.fast.rect);
-    await expect.poll(async () => (await battle(page)).speed).toBe(FAST);
-  }
-}
-
-/** From the lobby: 출격 → the party screen (sortie) → 출격 → the run hub. */
-async function depart(page: Page): Promise<State> {
-  let s = await arrive(page, 'Lobby');
-  await tap(page, s.lobby!.buttons.sortie.rect);
-  s = await arrive(page, 'Party');
-  expect(s.party!.cta.label).toBe('출격');
-  await tap(page, s.party!.cta.rect);
-  return arrive(page, 'Run');
-}
-
-/**
- * Plays the run from its hub to the result: 다음 전투, every battle on AUTO at 2x, the first card of
- * every pick. Checks each screen's safe area; with `shots`, keeps the hub after the first pick and
- * the first augment screen (card picked) as evidence. Returns the screens in the order seen.
- */
-async function playToResult(page: Page, shots = false): Promise<Screen[]> {
-  const seen: Screen[] = [];
-  for (let step = 0; step < 4 * HUNT.battles.length + 2; step++) {
-    const s = await anyReady(page);
-    seen.push(s.scene);
-    expectInsideSafe(s);
-    if (s.scene === 'Result') return seen;
-    if (s.scene === 'Run') {
-      expect(s.battle).toBeUndefined(); // the battle under the augment pick was stopped, not left paused
-      if (shots && s.run!.index === 1) await page.screenshot({ path: `${EVIDENCE}/t14-run-hub.png` });
-      await tap(page, s.run!.cta.rect);
-      await leave(page, 'Run');
-    } else if (s.scene === 'Battle') {
-      expect(s.battle!.intents.length).toBeGreaterThan(0);
-      await autoFast(page);
-      await leave(page, 'Battle', 90_000);
-    } else if (s.scene === 'Augment') {
-      const a = s.augment!;
-      expectAugmentOverBattle(s);
-      expect(a.candidates).toHaveLength(HUNT.augmentChoices);
-      expect(a.cta.enabled).toBe(false); // nothing picked yet
-      await tap(page, a.cards[0]);
-      await expect.poll(async () => (await state(page)).augment!.selected).toBe(a.candidates[0]);
-      expect((await state(page)).augment!.cta.enabled).toBe(true);
-      if (shots && seen.filter(x => x === 'Augment').length === 1) {
-        await page.waitForTimeout(400); // the lift has settled
-        await page.screenshot({ path: `${EVIDENCE}/t14-run-augment.png` });
-      }
-      await tap(page, (await state(page)).augment!.cta.rect);
-      await leave(page, 'Augment');
-    } else {
-      throw new Error(`unexpected screen ${s.scene}`);
-    }
-  }
-  throw new Error(`the run did not reach the result: ${seen.join(' > ')}`);
-}
-
 test('@run a one-ally run: depart, AUTO battles, an augment after each win, the result, and the lobby with the rewards', async ({ page }) => {
   test.setTimeout(240_000);
   const id = roster[0];
@@ -452,7 +270,7 @@ test('@run a one-ally run: depart, AUTO battles, an augment after each win, the 
   expect(s.run!.abandon.enabled).toBe(true);
   expect(s.run!.targets.nodes).toHaveLength(HUNT.battles.length);
 
-  const seen = await playToResult(page, true);
+  const seen = await playToResult(page, HUNT, 't14-run');
   expect(seen.filter(x => x === 'Battle')).toHaveLength(HUNT.battles.length);
   expect(seen.filter(x => x === 'Augment')).toHaveLength(HUNT.battles.length - 1);
 
@@ -480,7 +298,7 @@ test('@run a full party run wins all battles and pays exp to every member', asyn
   let s = await depart(page);
   expect(s.run!.party.map(m => m.id)).toEqual(team);
 
-  await playToResult(page);
+  await playToResult(page, HUNT);
   s = await state(page);
   expect(s.result).toMatchObject({ outcome: 'won', currency: HUNT.rewards.currency });
   expect(s.result!.exp).toEqual(Object.fromEntries(team.map(c => [c, HUNT.rewards.exp])));

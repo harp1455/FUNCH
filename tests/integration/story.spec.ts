@@ -2,15 +2,17 @@
 // and adult scenes play through it: the player's name in the text (R24), choices that change
 // progress, the backlog pausing auto, skip stopping at choices and at the end, and completion
 // saving the scene as seen — a scene's bonus counting once — and quick page turns leaving no
-// stale picture on stage. Real time (helpers in game.ts), except where a test says it steps the
-// game by hand (?manual=1).
+// stale picture on stage. Real time (helpers in game.ts, the story drivers in play.ts), except
+// where a test says it steps the game by hand (?manual=1).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   EVIDENCE, arrive as arriveAt, build, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap,
-  type BaseState, type Btn, type Rect,
+  type Rect,
 } from './game';
+import { advanceTo, choicesUp, complete, next, settle, story } from './play';
+import type { Screens } from './screens';
 
 type Knob = { value: number };
 /** One game step with ?manual=1 (src/main.ts STEP), in ms. */
@@ -48,89 +50,10 @@ const flipPack = {
   scripts: { [FLIP]: FLIP_LINES },
 };
 
-type Portrait = { char: string; pose: string | null; pos: 'left' | 'center' | 'right'; lit: boolean };
-type StoryState = {
-  ready: boolean;
-  sceneId: string;
-  kind: 'story' | 'adult';
-  from: 'Lobby' | 'Gallery';
-  replay: boolean;
-  line: number;
-  speaker: string | null;
-  title: string | null;
-  text: string;
-  complete: boolean;
-  waitingChoice: boolean;
-  nextMark: boolean;
-  auto: boolean;
-  skip: boolean;
-  hidden: boolean;
-  paused: boolean;
-  choices: { text: string; rect: Rect }[] | null;
-  choicesReady: boolean;
-  backlog: { open: boolean; visible: boolean; lines: number; close: Rect };
-  stage: { bg: string | null; cg: string | null; portraits: Portrait[]; layers: { bg: number; standings: number; cg: number } };
-  targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
-  done: boolean;
-};
-type State = BaseState & {
-  story?: StoryState;
-  lobby?: { ready: boolean; nodes: { id: string; ref: string; state: string }[] };
-  gallery?: {
-    ready: boolean;
-    entries: { id: string; state: 'seen' | 'new' | 'locked'; missing: string[] }[];
-    targets: { cards: Record<string, Rect> };
-  };
-};
+type State = Screens;
 
 const state = (page: Page): Promise<State> => stateOf<State>(page);
 const arrive = (page: Page, scene: 'Story' | 'Lobby' | 'Gallery'): Promise<State> => arriveAt<State>(page, scene);
-const story = async (page: Page): Promise<StoryState> => (await state(page)).story!;
-
-/**
- * Waits until the current line is all out. It types itself out within a second or two; a tap
- * to hurry it would race the typewriter (a line that finished meanwhile takes the tap as "next").
- * The tap that completes a typing line is checked frame by frame in ui-kit.spec.ts.
- */
-async function complete(page: Page): Promise<StoryState> {
-  await expect.poll(async () => (await story(page)).complete).toBe(true);
-  return story(page);
-}
-
-/** Completes the current line, then taps once more: the next line (or the end of the scene). */
-async function next(page: Page): Promise<StoryState> {
-  const s = await complete(page);
-  await tap(page, s.targets.dialogue);
-  await expect.poll(async () => {
-    const now = (await state(page)).story;
-    return now === undefined || now.done || now.line !== s.line;
-  }).toBe(true);
-  return story(page);
-}
-
-/** Waits until the shown choices take taps. */
-async function choicesUp(page: Page): Promise<StoryState> {
-  await expect.poll(async () => (await story(page)).choicesReady, { timeout: 5_000 }).toBe(true);
-  return story(page);
-}
-
-/** Moves on until line `target`, taking the first choice on the way. */
-async function advanceTo(page: Page, target: number): Promise<StoryState> {
-  let s = await story(page);
-  while (s.line !== target) {
-    s = await complete(page);
-    if (s.waitingChoice) {
-      s = await choicesUp(page);
-      const from = s.line;
-      await tap(page, s.choices![0].rect);
-      await expect.poll(async () => (await story(page)).line).not.toBe(from);
-      s = await story(page);
-    } else {
-      s = await next(page);
-    }
-  }
-  return s;
-}
 
 /**
  * Taps several world rects within one page task: synthetic mouse events on the canvas, which
@@ -170,9 +93,6 @@ async function stepUntil(page: Page, ok: (s: State) => boolean): Promise<State> 
   }, { timeout: 15_000, intervals: [50] }).toBe(true);
   return state(page);
 }
-
-/** Lets entrance and fade tweens settle before a screenshot. */
-const settle = (page: Page): Promise<void> => page.waitForTimeout(500);
 
 test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
 
