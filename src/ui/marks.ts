@@ -1,12 +1,14 @@
-// Small drawn marks shared by the lobby and the gallery (docs/ui/ui-direction.md §3.5, §3.12):
-// the ember NEW tag, the lock, the check, the progress diamond and the locked card's hatching.
+// Small drawn marks shared by the screens (docs/ui/ui-direction.md §3.5, §3.7-3.9, §3.12): the
+// ember NEW tag, the lock, the check, the progress diamond, the locked card's hatching, and the
+// run's line icons — sword (attack), shield (guard), cross (heal), crown (the boss node), the
+// augment crest and the dashed targeting line.
 // They are flat shapes and 1-5px strokes, placeholders for the art kit's icon sheet (§7.3, Task
 // 17): when it arrives each function becomes one image, and callers stay the same.
 import type * as Phaser from 'phaser';
 import { hexToInt } from './color';
 import { vecs } from './draw';
 import type { Rect } from './layout';
-import { diagonalSegments, slantOffset } from './shapes';
+import { dashSegments, diagonalSegments, platePoints, slantOffset, type Pt } from './shapes';
 import { addText } from './text';
 import type { Theme } from './theme';
 
@@ -84,4 +86,67 @@ export function drawBar(g: Phaser.GameObjects.Graphics, theme: Theme, r: Rect, r
   g.fillRect(r.x, r.y, r.w, r.h);
   const k = Math.max(0, Math.min(1, ratio));
   if (k > 0) g.fillStyle(hexToInt(color)).fillRect(r.x, r.y, Math.round(r.w * k), r.h);
+}
+
+/** The line icons of the run screens (§7.3 placeholders: square-ended strokes, one colour). */
+export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown';
+
+/**
+ * A line icon `size` px square centred at (cx, cy), stroked `chevronStroke` wide in `color`:
+ * sword = attack, shield = guard, cross = heal, crown = the boss (doc §3.7, §3.8).
+ * @example drawIcon(g, theme, 'sword', 1124, 252, 32, theme.colors.danger)
+ */
+export function drawIcon(g: Phaser.GameObjects.Graphics, theme: Theme, icon: LineIcon, cx: number, cy: number, size: number, color: string): void {
+  const h = size / 2, k = theme.shape.chevronStroke;
+  const P = (x: number, y: number): Pt => ({ x: cx + x * h, y: cy + y * h });
+  g.lineStyle(k, hexToInt(color));
+  g.fillStyle(hexToInt(color));
+  switch (icon) {
+    case 'sword': {
+      // A blade on the diagonal, a cross guard, the grip and a square pommel at its end.
+      const line = (a: Pt, b: Pt): void => { g.lineBetween(a.x, a.y, b.x, b.y); };
+      line(P(-0.35, 0.35), P(0.85, -0.85));
+      line(P(-0.65, 0.05), P(-0.05, 0.65));
+      line(P(-0.35, 0.35), P(-0.7, 0.7));
+      const pommel = P(-0.8, 0.8);
+      g.fillRect(pommel.x - k, pommel.y - k, 2 * k, 2 * k);
+      break;
+    }
+    case 'shield':
+      g.strokePoints(vecs([P(-0.75, -0.85), P(0.75, -0.85), P(0.75, 0.05), P(0, 0.9), P(-0.75, 0.05)]), true, true);
+      g.lineBetween(P(0, -0.85).x, P(0, -0.85).y, P(0, 0.9).x, P(0, 0.9).y);
+      break;
+    case 'cross': {
+      const a = 0.28 * h;
+      g.fillRect(cx - a, cy - 0.85 * h, 2 * a, 1.7 * h);
+      g.fillRect(cx - 0.85 * h, cy - a, 1.7 * h, 2 * a);
+      break;
+    }
+    case 'crown':
+      g.strokePoints(vecs([P(-0.85, 0.6), P(-0.85, -0.55), P(-0.4, -0.05), P(0, -0.8), P(0.4, -0.05), P(0.85, -0.55), P(0.85, 0.6)]), true, true);
+      g.lineBetween(P(-0.85, 0.3).x, P(-0.85, 0.3).y, P(0.85, 0.3).x, P(0.85, 0.3).y);
+      break;
+  }
+}
+
+/**
+ * An augment's crest (placeholder for the art kit's augment icons, §7.3): an octagon in the
+ * rarity colour with a dark face and a diamond in the middle, `size` px square, top-left (x, y).
+ * @example drawCrest(g, theme, 72, 112, 48, rarityColor(theme, 'rare'))
+ */
+export function drawCrest(g: Phaser.GameObjects.Graphics, theme: Theme, x: number, y: number, size: number, color: string): void {
+  const cut = size * 0.22, e = theme.shape.edge;
+  const at = (pts: Pt[]): Pt[] => pts.map(p => ({ x: p.x + x, y: p.y + y }));
+  g.fillStyle(hexToInt(color)).fillPoints(vecs(at(platePoints(size, size, cut))), true);
+  g.fillStyle(hexToInt(theme.colors.bg)).fillPoints(vecs(at(platePoints(size - 2 * e, size - 2 * e, cut).map(p => ({ x: p.x + e, y: p.y + e })))), true);
+  drawDiamond(g, theme, x + size / 2, y + size / 2, size * 0.24, color, true);
+}
+
+/**
+ * A dashed line from `a` to `b` (§3.8 targeting line: `danger` 3px, 14 on / 8 off).
+ * @example drawDashed(g, { x: 1176, y: 280 }, { x: 710, y: 380 }, 3, 14, 8, theme.colors.danger)
+ */
+export function drawDashed(g: Phaser.GameObjects.Graphics, a: Pt, b: Pt, width: number, dash: number, gap: number, color: string): void {
+  g.lineStyle(width, hexToInt(color));
+  for (const s of dashSegments(a, b, dash, gap)) g.lineBetween(s.a.x, s.a.y, s.b.x, s.b.y);
 }

@@ -1,8 +1,8 @@
 // Vitest: the placeholder frame and button outlines of docs/ui/ui-direction.md §3.2 and §7.
 import { describe, expect, it } from 'vitest';
 import {
-  bladePoints, chevronPoints, clipLeftOf, diagonalSegments, dialoguePoints, framePoints, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, wellPoints,
-  type Pt,
+  bladePoints, chevronPoints, clipLeftOf, dashSegments, diagonalSegments, dialoguePoints, framePoints, insetPolygon, notchPoints, platePoints,
+  slantOffset, tagPoints, wellPoints, type Pt,
 } from '../../../src/ui/shapes';
 
 const near = (a: Pt[], b: Pt[]): void => {
@@ -161,5 +161,25 @@ describe('clipLeftOf', () => {
   it('returns the whole polygon right of it, nothing left of it', () => {
     expect(clipLeftOf(tagPoints(10, 10, 2), 50)).toHaveLength(5);
     expect(clipLeftOf(tagPoints(10, 10, 2), -1)).toEqual([]);
+  });
+});
+
+describe('dashSegments', () => {
+  it('lays dash, gap, dash along the line and cuts the last dash at the end', () => {
+    expect(dashSegments({ x: 0, y: 0 }, { x: 30, y: 0 }, 14, 8)).toEqual([
+      { a: { x: 0, y: 0 }, b: { x: 14, y: 0 } },
+      { a: { x: 22, y: 0 }, b: { x: 30, y: 0 } },
+    ]);
+  });
+
+  it('follows a slanted line', () => {
+    const segs = dashSegments({ x: 0, y: 0 }, { x: 0, y: -44 }, 14, 8);
+    expect(segs).toHaveLength(2);
+    expect(segs[1].a.y).toBeCloseTo(-22);
+    expect(segs[1].b.y).toBeCloseTo(-36);
+  });
+
+  it('is empty for a zero-length line', () => {
+    expect(dashSegments({ x: 5, y: 5 }, { x: 5, y: 5 }, 14, 8)).toEqual([]);
   });
 });

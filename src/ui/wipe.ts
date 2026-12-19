@@ -26,6 +26,8 @@ function slab(scene: Phaser.Scene, theme: Theme): { g: Phaser.GameObjects.Graphi
 /**
  * Covers the view from the left, then starts scene `key` (with `data`) under the cover.
  * Input on the leaving scene is switched off at once, so a second tap cannot start a second wipe.
+ * No `data` starts the scene with `{}`: Phaser keeps a scene's last start data when it is given
+ * none, so a screen opened once with `{ runId }` would otherwise see that run again.
  * @example wipeTo(this, theme, 'Lobby');
  */
 export function wipeTo(scene: Phaser.Scene, theme: Theme, key: string, data?: object): void {
@@ -33,7 +35,7 @@ export function wipeTo(scene: Phaser.Scene, theme: Theme, key: string, data?: ob
   const { g, travel } = slab(scene, theme);
   g.x = -travel;
   const m = theme.motion.sceneWipe;
-  scene.tweens.add({ targets: g, x: 0, duration: m.ms, ease: m.ease, onComplete: () => scene.scene.start(key, data) });
+  scene.tweens.add({ targets: g, x: 0, duration: m.ms, ease: m.ease, onComplete: () => scene.scene.start(key, data ?? {}) });
 }
 
 /**

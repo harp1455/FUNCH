@@ -137,3 +137,18 @@ export function clipLeftOf(points: readonly Pt[], x: number): Pt[] {
 
 /** The width of a hairline rule (doc §1.3: code draws flat faces and 1-2px lines only). */
 export const HAIRLINE = 1;
+
+/**
+ * The dashes of a dashed line from `a` to `b`: `dash` px on, `gap` px off, from `a`; the last
+ * dash is cut at `b`. Empty for a zero-length line.
+ * @example dashSegments({ x: 0, y: 0 }, { x: 30, y: 0 }, 14, 8) // [0→14, 22→30]
+ */
+export function dashSegments(a: Pt, b: Pt, dash: number, gap: number): Segment[] {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (len === 0 || dash <= 0) return [];
+  const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+  const at = (d: number): Pt => ({ x: a.x + ux * d, y: a.y + uy * d });
+  const out: Segment[] = [];
+  for (let d = 0; d < len; d += dash + Math.max(0, gap)) out.push({ a: at(d), b: at(Math.min(len, d + dash)) });
+  return out;
+}

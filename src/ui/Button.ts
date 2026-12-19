@@ -6,8 +6,9 @@
 //   danger    "notch"     both right corners cut, 8px blood band on the left, 2px blood edge;
 //                         confirms only after a hold (config dangerHoldMs, 600 ms) while the
 //                         fill sweeps across. A plain tap does nothing.
-//   plate     "plate"     octagon (all corners cut), panel face + 2px edge, an icon instead of a
-//                         label (back, menu). Selected: verdigris face. Top-band back/menu buttons.
+//   plate     "plate"     octagon (all corners cut), panel face + 2px edge, an icon (back, menu,
+//                         pause) or, given no icon, a short label (AUTO, 1×). Selected: verdigris
+//                         face (or the given selectedColor: the battle's lit speed half is gold).
 // A secondary tile may carry a caption under its label (the lobby's 276x120 menu tiles, §3.5);
 // a secondary may also set its one-line label to the left (the story's 960x96 choices, §3.11).
 // States: pressed (tapDown: scale 0.96 + brightness +12%, tapUp: Back.easeOut back to 1),
@@ -24,13 +25,13 @@ import {
 } from './shapes';
 import { addText } from './text';
 import { holdProgress } from './timing';
-import { loadTheme, type Theme } from './theme';
+import { loadTheme, type ColorToken, type Theme } from './theme';
 
 /** The five button variants, each a different shape. */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plate';
 
 /** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
-export type PlateIcon = 'back' | 'menu';
+export type PlateIcon = 'back' | 'menu' | 'pause';
 
 /** What a Button shows and does. */
 export type ButtonOptions = {
@@ -52,8 +53,10 @@ export type ButtonOptions = {
   caption?: string;
   /** Secondary only: `left` puts a single-line label at the left padding (story choices, §3.11). Default centred. */
   align?: 'center' | 'left';
-  /** Plate only: the icon drawn on the face (the label is not shown). */
+  /** Plate only: the icon drawn on the face (the label is then not shown). Without one the plate shows its label. */
   icon?: PlateIcon;
+  /** Plate only: the face colour when selected (default `accent2`). */
+  selectedColor?: ColorToken;
   /** The theme (injected for tests and re-skins). Defaults to data/theme.json. */
   theme?: Theme;
   /** The tuning (danger hold time). Defaults to data/config.json. */
@@ -91,6 +94,7 @@ export class Button extends Phaser.GameObjects.Container {
   private readonly sub?: Phaser.GameObjects.Text;
   private readonly caption?: Phaser.GameObjects.Text;
   private readonly icon?: PlateIcon;
+  private readonly selectedColor: ColorToken;
   private readonly align: 'center' | 'left';
   private readonly hit: Phaser.GameObjects.Zone;
   private isDisabled = false;
@@ -123,9 +127,10 @@ export class Button extends Phaser.GameObjects.Container {
     if (opts.variant === 'primary' && opts.sub) this.sub = addText(scene, t, 'numberSmall', opts.sub, t.colors.bg);
     if (tile) this.caption = addText(scene, t, 'caption', opts.caption ?? '', t.colors.textDim);
     if (opts.variant === 'ghost') this.label.setStroke(t.colors.bg, t.shape.edge * 2); // legible over art (§3.2)
+    this.selectedColor = opts.selectedColor ?? 'accent2';
     if (opts.variant === 'plate') {
-      this.icon = opts.icon ?? 'back';
-      this.label.setVisible(false);
+      this.icon = opts.icon;
+      this.label.setVisible(this.icon === undefined);
     }
     this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : []), ...(this.caption ? [this.caption] : [])]);
     this.placeLabel();
@@ -305,22 +310,28 @@ export class Button extends Phaser.GameObjects.Container {
       }
       case 'plate': {
         const outer = platePoints(w, h, sh.plateCut);
-        const on = this.isSelected;
-        g.fillStyle(hexToInt(this.c(on ? col.accent2 : col.panelEdge)));
+        const on = this.isSelected, lit = col[this.selectedColor];
+        g.fillStyle(hexToInt(this.c(on ? lit : col.panelEdge)));
         g.fillPoints(vecs(at(outer)), true);
-        g.fillStyle(hexToInt(this.c(on ? col.accent2 : col.panel)));
+        g.fillStyle(hexToInt(this.c(on ? lit : col.panel)));
         g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
         // The icon (§7.3 placeholder), centred on the face: a chevron "‹" for back; for menu three
-        // square-ended bars, two chevron arms wide, spanning the back chevron's height (±d).
+        // square-ended bars, two chevron arms wide, spanning the back chevron's height (±d); for
+        // pause two upright bars as tall as the menu's stack.
         const ink = hexToInt(this.c(on ? col.bg : col.text));
         const d = sh.chevron / Math.SQRT2;
-        g.lineStyle(sh.chevronStroke, ink);
+        const stroke = sh.chevronStroke;
+        g.lineStyle(stroke, ink);
         if (this.icon === 'back') g.strokePoints(vecs(chevronPoints(-d / 2, 0, sh.chevron, 'left')), false);
         if (this.icon === 'menu') {
-          const stroke = sh.chevronStroke;
           g.fillStyle(ink);
           for (const y of [-d, 0, d]) g.fillRect(-sh.chevron, y - stroke / 2, 2 * sh.chevron, stroke);
         }
+        if (this.icon === 'pause') {
+          g.fillStyle(ink);
+          for (const x of [-d / 2, d / 2]) g.fillRect(x - stroke / 2, -d - stroke / 2, stroke, 2 * d + stroke);
+        }
+        this.label.setColor(this.c(on ? col.bg : col.text));
         break;
       }
       case 'ghost': {

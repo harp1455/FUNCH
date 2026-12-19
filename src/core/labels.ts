@@ -4,12 +4,36 @@
 // extra text fields. Pure: no Phaser.
 import { conditionMet } from './conditions';
 import type { Progress } from './progress';
-import type { Condition, ContentPack, StatBlock } from './types';
+import type { AugmentDef, Condition, ContentPack, SkillDef, StatBlock } from './types';
 
 /** Korean stat names as the conditions print them. */
 export const STAT_NAMES: Record<keyof StatBlock, string> = {
   hp: '최대 체력', atk: '공격력', def: '방어력', spd: '속도', crit: '치명타율', reflect: '반사율',
 };
+
+/**
+ * Korean names of the augment tags the base pack uses (the pack has no tag names of its own yet;
+ * an unknown tag shows as its id).
+ */
+const TAG_NAMES: Record<string, string> = {
+  body: '신체', weapon: '무기', armor: '방어구', agility: '민첩', luck: '행운',
+};
+
+/** An augment tag's display name, e.g. "신체"; the tag itself when unnamed. */
+export function tagName(tag: string): string {
+  return TAG_NAMES[tag] ?? tag;
+}
+
+const TARGET_NAMES: Record<SkillDef['target'], string> = { enemy: '적 1명', allEnemies: '적 전체', ally: '아군 1명', self: '자신' };
+const KIND_NAMES: Record<SkillDef['kind'], string> = { damage: '피해', heal: '회복', guard: '방어' };
+
+/**
+ * A skill's one-line effect for the battle's skill board (§3.8): whom it reaches and what it does.
+ * @example skillEffect(pack.skills.ren_heal) // '아군 1명 · 회복'
+ */
+export function skillEffect(skill: SkillDef): string {
+  return `${TARGET_NAMES[skill.target]} · ${KIND_NAMES[skill.kind]}`;
+}
 
 /** Stats stored as a 0..1 fraction and shown as a percentage. */
 const PERCENT_STATS: readonly (keyof StatBlock)[] = ['crit', 'reflect'];
@@ -144,4 +168,13 @@ export function describeCondition(
  */
 export function formatCondition(v: ConditionView): string {
   return !v.met && v.progress ? `${v.text} (현재 ${v.progress.current})` : v.text;
+}
+
+/**
+ * An augment's stat changes as one line in mod order, e.g. "공격력 +3 · 속도 +2".
+ * @example modsLine(pack.augments.war_cry) // '공격력 +3 · 속도 +2'
+ */
+export function modsLine(a: Pick<AugmentDef, 'mods'>): string {
+  return (Object.entries(a.mods) as [keyof StatBlock, number][])
+    .map(([k, v]) => `${STAT_NAMES[k]} ${v >= 0 ? '+' : ''}${formatStat(k, v)}`).join(' · ');
 }

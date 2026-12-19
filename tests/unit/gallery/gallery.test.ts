@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
 import { evaluate } from '../../../src/core/conditions';
 import { galleryEntries, galleryHasNew, newlyUnlocked, nextAffectionGoal } from '../../../src/core/gallery';
-import { describeCondition, formatCondition, questTitle, sceneTitle } from '../../../src/core/labels';
+import { describeCondition, formatCondition, modsLine, questTitle, sceneTitle, skillEffect, tagName } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
 import type { Condition, ContentPack, StatBlock } from '../../../src/core/types';
@@ -181,5 +181,27 @@ describe('newlyUnlocked', () => {
   it('is empty when nothing changed state', () => {
     const p = newProgress(pack);
     expect(newlyUnlocked(entries(p), entries({ ...p, questsDone: ['q_ch1_hunt1'] }))).toEqual([]);
+  });
+});
+
+describe('tagName / skillEffect', () => {
+  it('names the base pack augment tags in Korean and falls back to the id', () => {
+    expect(tagName('body')).toBe('신체');
+    expect(tagName('weapon')).toBe('무기');
+    expect(tagName('made_up')).toBe('made_up');
+  });
+
+  it('says whom a skill reaches and what it does', () => {
+    expect(skillEffect(pack.skills.kai_strike)).toBe('적 1명 · 피해');
+    expect(skillEffect(pack.skills.ren_heal)).toBe('아군 1명 · 회복');
+    expect(skillEffect(pack.skills.kai_guard)).toBe('자신 · 방어');
+    expect(skillEffect({ ...pack.skills.kai_strike, target: 'allEnemies' })).toBe('적 전체 · 피해');
+  });
+});
+
+describe('modsLine', () => {
+  it('lists an augment stat changes in mod order, percentages for crit and reflect', () => {
+    expect(modsLine(pack.augments.war_cry)).toBe('공격력 +3 · 속도 +2');
+    expect(modsLine({ mods: { crit: 0.08, hp: -5 } })).toBe('치명타율 +8% · 최대 체력 -5');
   });
 });

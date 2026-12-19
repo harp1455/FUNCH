@@ -1,5 +1,6 @@
 // What every scene shares, kept in the game's registry under 'ctx' (BootScene puts it there):
-// the merged content pack, the player's progress, the save store and the theme and tuning.
+// the merged content pack, the player's progress, the save store, the theme and tuning, and the
+// seeded random stream.
 // Scenes read it with getCtx() and change progress only through commitProgress(), which swaps
 // the registry copy and saves — a failed save is logged once and play goes on.
 import type * as Phaser from 'phaser';
@@ -31,6 +32,13 @@ export type GameCtx = {
   appVersion: string;
   /** True when the save could not be read at boot: it was backed up and a new game started. */
   recovered: boolean;
+  /** The game's seed: the address's ?seed=<n>, else data/config.json `seed`. */
+  seed: number;
+  /**
+   * The one seeded random stream (core/rng.ts, from `seed`) every game rule draws from — run
+   * starts, battles, augment offers. Never Math.random; the same seed and the same play repeat.
+   */
+  rng: () => number;
 };
 
 /** A summary of progress for window.game.state (plain data, copied). */
