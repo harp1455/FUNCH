@@ -64,10 +64,58 @@ async function sha256Hex(data: Uint8Array): Promise<string> {
   return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const PACK_ID_RE = /^[A-Za-z0-9_-]+$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const VERSION_RE = /^\d+\.\d+\.\d+$/;
+
+function isSafePath(path: unknown): path is string {
+  if (typeof path !== 'string' || path === '' || path === MANIFEST_NAME) return false;
+  if (path.startsWith('/') || path.includes('\\')) return false;
+  return path.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
 /**
- * Download the planned files into `staging/<packId>/`, verify sha256 and size, then move them to
- * `packs/<packId>/` and write the manifest last (the commit marker). Any failure removes the staged
- * files and returns 'failed'; installed files are untouched until verification has passed. Never throws.
+ * Structural and safety validation of a manifest from the server or the pointer file: packId
+ * `[A-Za-z0-9_-]+`, numeric 3-part versions, relative unique file paths (no `..`, no leading `/`,
+ * no backslash, not `manifest.json`), lowercase 64-hex sha256, non-negative integer size.
+ */
+export function isManifest(v: unknown): v is Manifest {
+  if (typeof v !== 'object' || v === null) return false;
+  const m = v as Record<string, unknown>;
+  if (typeof m.packId !== 'string' || !PACK_ID_RE.test(m.packId)) return false;
+  if (typeof m.version !== 'string' || !VERSION_RE.test(m.version)) return false;
+  if (typeof m.minAppVersion !== 'string' || !VERSION_RE.test(m.minAppVersion)) return false;
+  if (!Array.isArray(m.files)) return false;
+  const seen = new Set<string>();
+  for (const f of m.files) {
+    const e = f as Record<string, unknown> | null;
+    if (typeof e !== 'object' || e === null) return false;
+    if (!isSafePath(e.path) || seen.has(e.path)) return false;
+    seen.add(e.path);
+    if (typeof e.sha256 !== 'string' || !SHA256_RE.test(e.sha256)) return false;
+    if (typeof e.size !== 'number' || !Number.isInteger(e.size) || e.size < 0) return false;
+  }
+  return true;
+}
+
+/** Store path of `path` inside the installed (or to-be-installed) version of `manifest`: `packs/<packId>/<version>/<path>`. */
+export function installedPath(manifest: Manifest, path: string): string {
+  return `packs/${manifest.packId}/${manifest.version}/${path}`;
+}
+
+async function verified(data: Uint8Array | null, entry: ManifestFile): Promise<boolean> {
+  return data !== null && data.length === entry.size && (await sha256Hex(data)) === entry.sha256;
+}
+
+/**
+ * Install remote version V under `packs/<packId>/<V>/` (the version dir is the staging area; nothing
+ * references it until commit). Files in `plan.files` are fetched; the others are copied from the
+ * currently installed version when they still verify, else fetched. Every file is checked against its
+ * manifest size and sha256. Commit = writing the remote manifest to the pointer
+ * `packs/<packId>/manifest.json` LAST; after that the old version's files are removed (best effort).
+ * Any failure before the pointer write removes what was written under the new version dir and returns
+ * 'failed', leaving the old pointer and old files untouched. An invalid manifest, or one whose version
+ * equals the installed one, fails without writes. Never throws.
  */
 export async function applyUpdate(
   plan: UpdatePlan,
@@ -76,29 +124,35 @@ export async function applyUpdate(
   store: FileStore,
 ): Promise<'ok' | 'failed'> {
   if (plan.action !== 'download') return 'ok';
-  const staged: string[] = [];
+  if (!isManifest(remote)) return 'failed';
+  const written: string[] = [];
+  let current: Manifest | null = null;
   try {
-    for (const path of plan.files) {
-      const entry = remote.files.find((f) => f.path === path);
-      if (!entry) throw new Error(`not in manifest: ${path}`);
-      const data = await fetchFile(path);
-      if (data.length !== entry.size || (await sha256Hex(data)) !== entry.sha256) {
-        throw new Error(`verification failed: ${path}`);
+    current = await readLocalManifest(store, remote.packId);
+    if (current !== null && current.version === remote.version) return 'failed';
+    const toFetch = new Set(plan.files);
+    for (const path of toFetch) if (!remote.files.some((f) => f.path === path)) return 'failed';
+    for (const entry of remote.files) {
+      let data: Uint8Array | null = null;
+      if (!toFetch.has(entry.path) && current !== null) {
+        const old = current.files.find((f) => f.path === entry.path);
+        if (old) {
+          const local = await store.read(installedPath(current, entry.path));
+          if (local !== null && (await verified(local, entry))) data = local;
+        }
       }
-      const dest = `staging/${remote.packId}/${path}`;
-      staged.push(dest);
+      if (data === null) {
+        const fetched = await fetchFile(entry.path);
+        if (!(await verified(fetched, entry))) throw new Error(`verification failed: ${entry.path}`);
+        data = fetched;
+      }
+      const dest = installedPath(remote, entry.path);
+      written.push(dest);
       await store.write(dest, data);
     }
-    for (const path of plan.files) {
-      await store.rename(`staging/${remote.packId}/${path}`, `packs/${remote.packId}/${path}`);
-    }
-    await store.write(
-      `packs/${remote.packId}/${MANIFEST_NAME}`,
-      new TextEncoder().encode(JSON.stringify(remote)),
-    );
-    return 'ok';
+    await store.write(pointerPath(remote.packId), new TextEncoder().encode(JSON.stringify(remote)));
   } catch {
-    for (const p of staged) {
+    for (const p of written) {
       try {
         await store.remove(p);
       } catch {
@@ -107,28 +161,20 @@ export async function applyUpdate(
     }
     return 'failed';
   }
+  if (current !== null) {
+    for (const f of current.files) {
+      try {
+        await store.remove(installedPath(current, f.path));
+      } catch {
+        /* best effort: the pointer already names the new version */
+      }
+    }
+  }
+  return 'ok';
 }
 
-function isManifest(v: unknown): v is Manifest {
-  if (typeof v !== 'object' || v === null) return false;
-  const m = v as Record<string, unknown>;
-  return (
-    typeof m.packId === 'string' &&
-    m.packId.length > 0 &&
-    typeof m.version === 'string' &&
-    typeof m.minAppVersion === 'string' &&
-    Array.isArray(m.files) &&
-    m.files.every((f) => {
-      const e = f as Record<string, unknown> | null;
-      return (
-        typeof e === 'object' &&
-        e !== null &&
-        typeof e.path === 'string' &&
-        typeof e.sha256 === 'string' &&
-        typeof e.size === 'number'
-      );
-    })
-  );
+function pointerPath(packId: string): string {
+  return `packs/${packId}/${MANIFEST_NAME}`;
 }
 
 async function readJson(store: FileStore, path: string): Promise<unknown> {
@@ -140,16 +186,30 @@ async function readJson(store: FileStore, path: string): Promise<unknown> {
   }
 }
 
-/** Installed manifest of `packId`, or null when missing or unparsable. */
+/** Installed pointer manifest of `packId` (`packs/<packId>/manifest.json`), or null when missing, unparsable or invalid. */
 export async function readLocalManifest(store: FileStore, packId: string): Promise<Manifest | null> {
-  const v = await readJson(store, `packs/${packId}/${MANIFEST_NAME}`);
-  return isManifest(v) ? v : null;
+  const v = await readJson(store, pointerPath(packId));
+  return isManifest(v) && v.packId === packId ? v : null;
 }
 
-/** Installed content pack (`packs/<packId>/pack.json`), or null when missing or unparsable. */
+/**
+ * Installed content pack: reads the pointer manifest, then `packs/<packId>/<version>/pack.json`, and
+ * checks it against the manifest's sha256 for `pack.json`. Missing, mismatching or unparsable -> null.
+ * The result is NOT validated against `validatePack`; the caller must validate it.
+ */
 export async function loadInstalledPack(store: FileStore, packId: string): Promise<ContentPack | null> {
-  const v = await readJson(store, `packs/${packId}/${PACK_FILE}`);
-  return typeof v === 'object' && v !== null ? (v as ContentPack) : null;
+  const manifest = await readLocalManifest(store, packId);
+  const entry = manifest?.files.find((f) => f.path === PACK_FILE);
+  if (!manifest || !entry) return null;
+  try {
+    const bytes = await store.read(installedPath(manifest, PACK_FILE));
+    if (bytes === null) return null;
+    if (!(await verified(bytes, entry))) return null;
+    const v: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return typeof v === 'object' && v !== null ? (v as ContentPack) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -171,8 +231,6 @@ export async function updateContent(opts: {
       const parsed: unknown = JSON.parse(new TextDecoder().decode(await opts.fetchBytes(`${root}/${MANIFEST_NAME}`)));
       if (!isManifest(parsed)) return 'offline';
       remote = parsed;
-      parseVersion(remote.version);
-      parseVersion(remote.minAppVersion);
     } catch {
       return 'offline';
     }

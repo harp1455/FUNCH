@@ -77,7 +77,7 @@ export function indexedDbStore(dbName = 'funch-files'): FileStore {
 /** Native FileStore on `@capacitor/filesystem` (Directory.Data), content stored as base64. */
 export function capacitorFileStore(): FileStore {
   const directory = Directory.Data;
-  return {
+  const store: FileStore = {
     async read(path) {
       try {
         const r = await Filesystem.readFile({ path, directory });
@@ -97,22 +97,14 @@ export function capacitorFileStore(): FileStore {
       }
     },
     async rename(from, to) {
-      const slash = to.lastIndexOf('/');
-      if (slash > 0) {
-        try {
-          await Filesystem.mkdir({ path: to.slice(0, slash), directory, recursive: true });
-        } catch {
-          /* already exists */
-        }
-      }
-      try {
-        await Filesystem.deleteFile({ path: to, directory });
-      } catch {
-        /* nothing to replace */
-      }
-      await Filesystem.rename({ from, to, directory, toDirectory: directory });
+      // Copy then delete the source: the target is overwritten by one write and never deleted first.
+      const data = await store.read(from);
+      if (data === null) throw new Error(`rename: missing ${from}`);
+      await store.write(to, data);
+      await store.remove(from);
     },
   };
+  return store;
 }
 
 /** Capacitor FileStore on a native platform, IndexedDB otherwise. */
