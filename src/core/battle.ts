@@ -13,7 +13,10 @@ export type Unit = {
   patternStep: number;
 };
 
-/** One logged battle event. `guard` events have dst = src. */
+/**
+ * One logged battle event. `guard` events have dst = src. `amount` is the damage dealt to `dst`
+ * (damage, reflect) or the hp it actually regained (heal: capped at max hp, so 0 on a full unit).
+ */
 export type BattleEvent = {
   t: 'damage' | 'heal' | 'guard' | 'reflect' | 'crit' | 'defeat' | 'turn';
   src: string;
@@ -201,9 +204,10 @@ function perform(
         defeatCheck(s, actor);
       }
     } else if (skill.kind === 'heal') {
-      const amount = Math.round(skill.power * actor.stats.atk);
-      t.hp = Math.min(t.stats.hp, t.hp + amount);
-      s.log.push({ t: 'heal', src: actor.uid, dst: t.uid, amount });
+      // The event carries the hp actually restored (R27): a heal past max hp reports only what fit.
+      const before = t.hp;
+      t.hp = Math.min(t.stats.hp, t.hp + Math.round(skill.power * actor.stats.atk));
+      s.log.push({ t: 'heal', src: actor.uid, dst: t.uid, amount: t.hp - before });
     } else {
       t.guard = true;
       s.log.push({ t: 'guard', src: actor.uid, dst: t.uid });

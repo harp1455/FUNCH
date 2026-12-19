@@ -148,6 +148,35 @@ describe('battle', () => {
     expect(() => act(s, 'e0', 'e_bite', 'a0', pack, rng)).toThrow();
   });
 
+  it('a heal event reports the hp actually restored, capped at max hp (R27)', () => {
+    const rng = makeRng(1);
+    const kai = pack.characters.kai.base;
+    const heal = Math.round(pack.skills.ren_heal.power * pack.characters.ren.base.atk);
+    const missing = heal - 3; // less missing than the heal would restore: the heal is capped
+    let s = startBattle([{ ...ally('kai'), hp: kai.hp - missing }, ally('ren')], ['slime'], pack, rng);
+    expect(s.turnQueue[0]).toBe('a1');
+    s = act(s, 'a1', 'ren_heal', 'a0', pack, rng);
+    const ev = s.log.find((e) => e.t === 'heal');
+    expect(s.units[0].hp).toBe(kai.hp);
+    expect(ev?.amount).toBe(missing);
+  });
+
+  it('a heal on a full-hp ally reports 0 restored', () => {
+    const rng = makeRng(1);
+    let s = startBattle([ally('kai'), ally('ren')], ['slime'], pack, rng);
+    s = act(s, 'a1', 'ren_heal', 'a0', pack, rng);
+    expect(s.log.find((e) => e.t === 'heal')?.amount).toBe(0);
+  });
+
+  it('an uncapped heal reports the whole heal', () => {
+    const rng = makeRng(1);
+    const heal = Math.round(pack.skills.ren_heal.power * pack.characters.ren.base.atk);
+    let s = startBattle([{ ...ally('kai'), hp: 10 }, ally('ren')], ['slime'], pack, rng);
+    s = act(s, 'a1', 'ren_heal', 'a0', pack, rng);
+    expect(s.log.find((e) => e.t === 'heal')?.amount).toBe(heal);
+    expect(s.units[0].hp).toBe(10 + heal);
+  });
+
   it('does not mutate its input and freezes after the result', () => {
     const rng = makeRng(9);
     const s0 = startBattle([ally('kai')], ['slime'], pack, rng);
