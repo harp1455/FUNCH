@@ -1,0 +1,170 @@
+import { describe, it, expect } from 'vitest';
+import { makeRng } from '../../../src/core/rng';
+import { loadBasePack } from '../../../src/core/content';
+import { newProgress } from '../../../src/core/progress';
+import { defaultTuning } from '../../../src/core/tuning';
+import { effectiveStats } from '../../../src/core/stats';
+import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, alliesFor } from '../../../src/core/run';
+import type { RunState } from '../../../src/core/run';
+import type { StatBlock } from '../../../src/core/types';
+
+const pack = loadBasePack();
+const RUN = 'ch1_hunt1';
+const runDef = pack.runs[RUN];
+const party = ['kai', 'ren'];
+const hpAll = (rs: RunState) => Object.fromEntries(rs.party.map((c) => [c, 10]));
+
+/** Plays a won run to the end, always picking the first offered augment. */
+function playWin(seed = 1): RunState {
+  const rng = makeRng(seed);
+  let rs = startRun(RUN, party, pack, rng);
+  for (let i = 0; i < runDef.battles.length; i++) {
+    rs = onBattleEnd(rs, 'win', hpAll(rs), pack, rng);
+    if (rs.status === 'pick') rs = pickAugment(rs, rs.offer[0], pack);
+  }
+  return rs;
+}
+
+describe('run flow', () => {
+  it('starts in battle 0 with empty state', () => {
+    const rs = startRun(RUN, party, pack, makeRng(1));
+    expect(rs).toMatchObject({ runId: RUN, index: 0, augments: [], mods: {}, offer: [], party, partyHp: {}, status: 'battle' });
+  });
+
+  it('runs battle -> pick -> battle -> pick -> battle -> won', () => {
+    const rng = makeRng(2);
+    let rs = startRun(RUN, party, pack, rng);
+    expect(rs.status).toBe('battle');
+    rs = onBattleEnd(rs, 'win', hpAll(rs), pack, rng);
+    expect([rs.status, rs.index, rs.offer.length]).toEqual(['pick', 1, runDef.augmentChoices]);
+    rs = pickAugment(rs, rs.offer[0], pack);
+    expect([rs.status, rs.offer.length]).toEqual(['battle', 0]);
+    rs = onBattleEnd(rs, 'win', hpAll(rs), pack, rng);
+    expect([rs.status, rs.index]).toEqual(['pick', 2]);
+    rs = pickAugment(rs, rs.offer[0], pack);
+    rs = onBattleEnd(rs, 'win', hpAll(rs), pack, rng);
+    expect(rs.status).toBe('won');
+    expect(rs.augments).toHaveLength(2);
+  });
+
+  it('accumulates mods across two picks', () => {
+    const rs = playWin(3);
+    const expected: Partial<StatBlock> = {};
+    for (const id of rs.augments) {
+      for (const [k, v] of Object.entries(pack.augments[id].mods) as [keyof StatBlock, number][]) {
+        expected[k] = (expected[k] ?? 0) + v;
+      }
+    }
+    expect(rs.mods).toEqual(expected);
+    expect(Object.keys(expected).length).toBeGreaterThan(0);
+  });
+
+  it('a loss ends the run as lost', () => {
+    const rng = makeRng(1);
+    const rs = onBattleEnd(startRun(RUN, party, pack, rng), 'lose', {}, pack, rng);
+    expect(rs.status).toBe('lost');
+    expect(() => onBattleEnd(rs, 'win', {}, pack, rng)).toThrow();
+  });
+
+  it('offers only the remaining candidates when fewer than augmentChoices are left', () => {
+    const ids = Object.keys(pack.augments).sort();
+    const rs0 = startRun(RUN, party, pack, makeRng(1));
+    const rs = offerAugments({ ...rs0, augments: ids.slice(0, ids.length - 2) }, pack, makeRng(1));
+    expect(rs.status).toBe('pick');
+    expect([...rs.offer].sort()).toEqual(ids.slice(-2));
+  });
+
+  it('skips the pick when no augments are left', () => {
+    const ids = Object.keys(pack.augments);
+    const rs0 = startRun(RUN, party, pack, makeRng(1));
+    const rs = offerAugments({ ...rs0, augments: ids }, pack, makeRng(1));
+    expect(rs.status).toBe('battle');
+    expect(rs.offer).toEqual([]);
+  });
+
+  it('throws on a pick outside the offer or outside the pick state', () => {
+    const rng = makeRng(1);
+    let rs = startRun(RUN, party, pack, rng);
+    expect(() => pickAugment(rs, Object.keys(pack.augments)[0], pack)).toThrow();
+    rs = onBattleEnd(rs, 'win', hpAll(rs), pack, rng);
+    const outside = Object.keys(pack.augments).find((id) => !rs.offer.includes(id))!;
+    expect(() => pickAugment(rs, outside, pack)).toThrow();
+  });
+
+  it('offers are deterministic per seed, unique and exclude owned augments', () => {
+    const a = playWin(7);
+    const b = playWin(7);
+    expect(a).toEqual(b);
+    const rs0 = startRun(RUN, party, pack, makeRng(5));
+    const o1 = offerAugments(rs0, pack, makeRng(5));
+    const o2 = offerAugments(rs0, pack, makeRng(5));
+    expect(o1.offer).toEqual(o2.offer);
+    expect(new Set(o1.offer).size).toBe(o1.offer.length);
+    const owned = o1.offer[0];
+    const o3 = offerAugments({ ...rs0, augments: [owned] }, pack, makeRng(5));
+    expect(o3.offer).not.toContain(owned);
+  });
+
+  it('rejects bad parties and unknown ids', () => {
+    const rng = makeRng(1);
+    expect(() => startRun(RUN, Array(defaultTuning.partyMax + 1).fill('kai'), pack, rng)).toThrow();
+    expect(() => startRun(RUN, [], pack, rng)).toThrow();
+    expect(() => startRun(RUN, ['nobody'], pack, rng)).toThrow();
+    expect(() => startRun('nope', party, pack, rng)).toThrow();
+  });
+
+  it('does not mutate its inputs', () => {
+    const rng = makeRng(1);
+    const rs = startRun(RUN, party, pack, rng);
+    const snap = structuredClone(rs);
+    onBattleEnd(rs, 'win', hpAll(rs), pack, rng);
+    expect(rs).toEqual(snap);
+  });
+});
+
+describe('finishRun', () => {
+  it('won: pays currency, exp to each party member, records the quest once', () => {
+    const p = newProgress(pack);
+    const rs = playWin(1);
+    const out = finishRun(rs, p, pack);
+    expect(out.currency).toBe(p.currency + runDef.rewards.currency);
+    for (const c of party) expect(out.exp[c]).toBe(p.exp[c] + runDef.rewards.exp);
+    expect(out.exp.haru).toBe(p.exp.haru);
+    expect(out.questsDone).toEqual([runDef.completesQuest]);
+    expect(finishRun(rs, out, pack).questsDone).toEqual([runDef.completesQuest]);
+    expect(p.currency).toBe(0);
+    expect(JSON.stringify(out)).not.toMatch(/augment/i);
+    expect(Object.keys(out).sort()).toEqual(Object.keys(p).sort());
+  });
+
+  it('lost: floor(exp * loseExpRatio), no currency, no quest', () => {
+    const p = newProgress(pack);
+    const rng = makeRng(1);
+    const rs = onBattleEnd(startRun(RUN, party, pack, rng), 'lose', {}, pack, rng);
+    const out = finishRun(rs, p, pack);
+    const gain = Math.floor(runDef.rewards.exp * defaultTuning.loseExpRatio);
+    for (const c of party) expect(out.exp[c]).toBe(p.exp[c] + gain);
+    expect(out.currency).toBe(p.currency);
+    expect(out.questsDone).toEqual([]);
+  });
+
+  it('throws unless the run is over', () => {
+    expect(() => finishRun(startRun(RUN, party, pack, makeRng(1)), newProgress(pack), pack)).toThrow();
+  });
+});
+
+describe('alliesFor', () => {
+  it('excludes 0-hp members, uses carried hp and run mods', () => {
+    const p = newProgress(pack);
+    const rs0: RunState = { ...startRun(RUN, party, pack, makeRng(1)), mods: { atk: 3 }, partyHp: { kai: 0, ren: 4 } };
+    expect(alliesFor(rs0, p, pack).map((a) => a.defId)).toEqual(['ren']);
+    const a = alliesFor(rs0, p, pack)[0];
+    expect(a.hp).toBe(4);
+    expect(a.stats).toEqual(effectiveStats('ren', p, pack, { atk: 3 }));
+    const fresh: RunState = { ...rs0, partyHp: {} };
+    const all = alliesFor(fresh, p, pack);
+    expect(all.map((x) => x.defId)).toEqual(party);
+    expect(all[0].hp).toBe(all[0].stats.hp);
+  });
+});
+

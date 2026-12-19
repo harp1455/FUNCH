@@ -10,10 +10,14 @@ export type Tuning = {
   reflectRatio: number;
   /** Battle is lost when the round counter would exceed this. */
   battleRoundLimit: number;
+  /** Fraction of a run's exp reward granted on a lost run. */
+  loseExpRatio: number;
+  /** Maximum party/ally size. */
+  partyMax: number;
 };
 
 type Entry = { value: number };
-type ConfigLike = { meta: { startChapter: string }; critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry };
+type ConfigLike = { meta: { startChapter: string }; critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
 export function tuningFrom(cfg: ConfigLike): Tuning {
@@ -22,6 +26,8 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     critMultiplier: (cfg.critMultiplier ?? config.critMultiplier).value,
     reflectRatio: (cfg.reflectRatio ?? config.reflectRatio).value,
     battleRoundLimit: (cfg.battleRoundLimit ?? config.battleRoundLimit).value,
+    loseExpRatio: (cfg.loseExpRatio ?? config.loseExpRatio).value,
+    partyMax: (cfg.partyMax ?? config.partyMax).value,
   };
 }
 

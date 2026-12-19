@@ -116,15 +116,16 @@ function defeatCheck(s: BattleState, u: Unit): void {
 /**
  * Starts a battle: allies `a0..` and enemies `e0..` in the given order, round 1.
  * `hp` defaults to `stats.hp`.
- * @throws Error unless there are 1 to 5 allies; on unknown character or enemy ids.
+ * @throws Error unless there are 1 to `tuning.partyMax` allies; on unknown character or enemy ids.
  */
 export function startBattle(
   allies: { defId: string; stats: StatBlock; hp?: number }[],
   enemyIds: string[],
   pack: ContentPack,
   _rng: () => number,
+  tuning: Tuning = defaultTuning,
 ): BattleState {
-  if (allies.length < 1 || allies.length > 5) throw new Error(`allies must be 1-5, got ${allies.length}`);
+  if (allies.length < 1 || allies.length > tuning.partyMax) throw new Error(`allies must be 1-${tuning.partyMax}, got ${allies.length}`);
   const units: Unit[] = [];
   allies.forEach((a, i) => {
     if (!pack.characters[a.defId]) throw new Error(`unknown character: ${a.defId}`);

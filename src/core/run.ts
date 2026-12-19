@@ -1,0 +1,116 @@
+import type { ContentPack, StatBlock } from './types';
+import type { Progress } from './progress';
+import { defaultTuning, type Tuning } from './tuning';
+import { effectiveStats } from './stats';
+
+/** State of one hunt run in progress. Plain JSON-serialisable data; not part of `Progress`. */
+export type RunState = {
+  runId: string;
+  /** Index of the current battle in the run's `battles`. */
+  index: number;
+  augments: string[];
+  /** Sum of the picked augments' mods per stat. */
+  mods: Partial<StatBlock>;
+  /** Augment ids currently on offer (non-empty only while `status` is 'pick'). */
+  offer: string[];
+  party: string[];
+  /** Carried hp by character id; a missing key means full hp. */
+  partyHp: Record<string, number>;
+  status: 'battle' | 'pick' | 'won' | 'lost';
+};
+
+/**
+ * Starts a run at battle 0.
+ * @throws Error on unknown run or character, or a party size outside 1..`tuning.partyMax`.
+ */
+export function startRun(
+  runId: string, party: string[], pack: ContentPack, _rng: () => number, tuning: Tuning = defaultTuning,
+): RunState {
+  if (!pack.runs[runId]) throw new Error(`unknown run: ${runId}`);
+  if (party.length < 1 || party.length > tuning.partyMax) {
+    throw new Error(`party must be 1-${tuning.partyMax}, got ${party.length}`);
+  }
+  for (const c of party) if (!pack.characters[c]) throw new Error(`unknown character: ${c}`);
+  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, status: 'battle' };
+}
+
+/**
+ * Offers up to the run's `augmentChoices` augments not yet owned, sampled
+ * uniformly without replacement (candidates sorted by id first, so the result
+ * depends only on the rng). Status becomes 'pick'; with no candidates left the
+ * offer is empty and status is 'battle' (pick skipped).
+ */
+export function offerAugments(rs: RunState, pack: ContentPack, rng: () => number): RunState {
+  const pool = Object.keys(pack.augments).filter((id) => !rs.augments.includes(id)).sort();
+  const n = Math.min(pack.runs[rs.runId].augmentChoices, pool.length);
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(rng() * (pool.length - i));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const offer = pool.slice(0, n);
+  return { ...rs, offer, status: offer.length > 0 ? 'pick' : 'battle' };
+}
+
+/**
+ * Takes an offered augment: records it, adds its mods into `rs.mods`, clears the offer.
+ * @throws Error unless status is 'pick' and `augId` is in the offer.
+ */
+export function pickAugment(rs: RunState, augId: string, pack: ContentPack): RunState {
+  if (rs.status !== 'pick') throw new Error(`cannot pick in status ${rs.status}`);
+  if (!rs.offer.includes(augId)) throw new Error(`augment not on offer: ${augId}`);
+  const mods = { ...rs.mods };
+  for (const [k, v] of Object.entries(pack.augments[augId].mods) as [keyof StatBlock, number][]) {
+    mods[k] = (mods[k] ?? 0) + v;
+  }
+  return { ...rs, augments: [...rs.augments, augId], mods, offer: [], status: 'battle' };
+}
+
+/**
+ * Applies a battle result. 'lose' ends the run as 'lost'. 'win' carries `hpLeft`
+ * (by character id) and either finishes the run ('won' after the last battle)
+ * or advances to the next battle and offers augments.
+ * @throws Error unless status is 'battle'.
+ */
+export function onBattleEnd(
+  rs: RunState, result: 'win' | 'lose', hpLeft: Record<string, number>, pack: ContentPack, rng: () => number,
+): RunState {
+  if (rs.status !== 'battle') throw new Error(`cannot end a battle in status ${rs.status}`);
+  if (result === 'lose') return { ...rs, status: 'lost' };
+  const next: RunState = { ...rs, partyHp: { ...hpLeft } };
+  if (rs.index >= pack.runs[rs.runId].battles.length - 1) return { ...next, status: 'won' };
+  return offerAugments({ ...next, index: rs.index + 1 }, pack, rng);
+}
+
+/**
+ * Settles a finished run into a new Progress (inputs untouched; augments are
+ * dropped). Won: currency, exp per party member, quest recorded once. Lost:
+ * each member gets floor(exp x `tuning.loseExpRatio`) only.
+ * @throws Error unless status is 'won' or 'lost'.
+ */
+export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: Tuning = defaultTuning): Progress {
+  if (rs.status !== 'won' && rs.status !== 'lost') throw new Error(`run not finished: ${rs.status}`);
+  const { rewards, completesQuest } = pack.runs[rs.runId];
+  const out = structuredClone(p);
+  const won = rs.status === 'won';
+  const exp = won ? rewards.exp : Math.floor(rewards.exp * tuning.loseExpRatio);
+  for (const c of rs.party) out.exp[c] = (out.exp[c] ?? 0) + exp;
+  if (won) {
+    out.currency += rewards.currency;
+    if (completesQuest && !out.questsDone.includes(completesQuest)) out.questsDone.push(completesQuest);
+  }
+  return out;
+}
+
+/**
+ * Battle-ready allies: party members still alive (carried hp > 0, or no entry),
+ * in party order, with stats including run mods. Augment hp mods raise max hp
+ * but do not heal current hp (a carried hp stays as is).
+ */
+export function alliesFor(rs: RunState, p: Progress, pack: ContentPack): { defId: string; stats: StatBlock; hp: number }[] {
+  return rs.party
+    .filter((c) => (rs.partyHp[c] ?? 1) > 0)
+    .map((c) => {
+      const stats = effectiveStats(c, p, pack, rs.mods);
+      return { defId: c, stats, hp: rs.partyHp[c] ?? stats.hp };
+    });
+}
