@@ -34,4 +34,15 @@ describe('publishState / readHookState', () => {
     shutdown();
     expect(readHookState(scene.registry)).toEqual({ lobby: { ok: true } });
   });
+
+  it('keeps a key another scene published since when the first one shuts down (a scene over a paused one)', () => {
+    const registry = new Map<string, unknown>();
+    const under = fakeScene(registry), over = fakeScene(registry);
+    publishState(under.scene, 'bounds', ['battle']);
+    publishState(over.scene, 'bounds', ['augment']);
+    under.shutdown();
+    expect(readHookState(registry as unknown as Phaser.Data.DataManager)).toEqual({ bounds: ['augment'] });
+    over.shutdown();
+    expect(readHookState(registry as unknown as Phaser.Data.DataManager)).toEqual({});
+  });
 });

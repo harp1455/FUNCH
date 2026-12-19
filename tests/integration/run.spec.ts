@@ -4,10 +4,11 @@
 // cannot be completed, and 출격 from the lobby on to the run.
 // @run — the run itself (§3.7-3.10, Task 14b), with ?seed=1 so every run plays the same: the run
 // hub between battles, the battle (enemy intent badges, AUTO, 1x/2x, number popups), the augment
-// pick (3 cards, fewer when the run offers fewer, skipped at 0) and the result (exp per member,
-// currency, unlocks) back to the lobby with the rewards saved; a lost run and 토벌 포기 end in
-// 토벌 실패 with the reduced exp. Losing and short offers use a test-only pack (seedPack): nothing
-// of it is in data/.
+// pick over the paused battle (3 cards, fewer when the run offers fewer, skipped at 0) and the
+// result (exp per member, currency, unlocks) back to the lobby with the rewards saved; a lost run
+// and 토벌 포기 end in 토벌 실패 with the reduced exp; the turn band and the order chip when the
+// turn changes side; a won battle that leaves nobody standing never soft-locks the run (R31).
+// Losing, short offers and the wipe use a test-only pack (seedPack): nothing of it is in data/.
 // Real time, polling window.game.state (helpers in game.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -77,7 +78,11 @@ type State = BaseState & {
     speed: number;
     result: 'ongoing' | 'win' | 'lose';
     next: 'Augment' | 'Run' | 'Result' | null;
-    fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number };
+    /** The turn band on screen now (§3.8 턴 전환 띠), or null. */
+    band: string | null;
+    /** The turn order strip: the acting unit's chip, and how many times a new one came forward (panelIn). */
+    order: { head: string | null; ins: number };
+    fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number; banners: string[] };
     targets: {
       auto: Btn; slow: Btn; fast: Btn; pause: Btn;
       skills: (Btn & { id: string })[];
@@ -92,6 +97,10 @@ type State = BaseState & {
     selected: string | null;
     owned: string[];
     cards: Rect[];
+    /** Each card's stat rows (§3.9), in world px. */
+    statRows: Rect[];
+    /** The scene drawn under the scrim (the paused battle, §3.9), or null. */
+    over: string | null;
     cta: Btn;
   };
   result?: {
@@ -290,21 +299,48 @@ const loseExp = (exp: number): number => Math.floor(exp * config.loseExpRatio.va
 
 /**
  * A test-only pack (seedPack): a wall no party beats, a dummy any party beats in one hit, and runs
- * made of them — one to lose, one that offers two augments, one that offers none. Dummy text only.
+ * made of them — one to lose, one that offers two augments, one that offers none. And the R31
+ * wipe: a one-hp ally that reflects every hit, against a one-hp enemy that strikes first and kills
+ * it — under the old rules the reflect killed the enemy too and the battle was "won" with nobody
+ * left for the next one. Dummy text only.
  */
 const testPack = {
-  id: 'test_run', version: '0.1.4',
-  characters: {}, skills: {}, augments: {}, scenes: {}, scripts: {}, chapters: {}, upgrades: [],
+  id: 'test_run', version: '0.1.5',
+  skills: {}, augments: {}, scenes: {}, scripts: {}, chapters: {}, upgrades: [],
+  characters: {
+    test_mirror: {
+      id: 'test_mirror', name: '[시험 거울]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 1 },
+      skills: ['kai_strike'], outfits: [], portrait: 'test_portrait',
+    },
+  },
   enemies: {
     test_wall: { id: 'test_wall', name: '[시험 벽]', base: { hp: 9999, atk: 999, def: 999, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_dummy: { id: 'test_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    test_glass: { id: 'test_glass', name: '[시험 유리]', base: { hp: 1, atk: 99, def: 0, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
   },
   runs: {
     test_lose: { id: 'test_lose', battles: [['test_wall']], augmentChoices: 3, rewards: { exp: 60, currency: 100 } },
     test_two: { id: 'test_two', battles: [['test_dummy'], ['test_dummy']], augmentChoices: 2, rewards: { exp: 10, currency: 10 } },
     test_none: { id: 'test_none', battles: [['test_dummy'], ['test_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_wipe: { id: 'test_wipe', battles: [['test_glass'], ['test_dummy']], augmentChoices: 3, rewards: { exp: 10, currency: 10 } },
   },
 };
+
+/**
+ * The augment screen is drawn over the battle it follows (§3.9: the scrim over the battle), which
+ * waits paused and won underneath; every card's stat rows end inside the card.
+ */
+function expectAugmentOverBattle(s: State): void {
+  const a = s.augment!;
+  expect(a.over).toBe('Battle');
+  expect(s.battle?.result).toBe('win');
+  expect(a.statRows).toHaveLength(a.cards.length);
+  a.statRows.forEach((r, i) => {
+    const c = a.cards[i];
+    expect(r.y, `card ${i} rows top`).toBeGreaterThan(c.y);
+    expect(r.y + r.h, `card ${i} rows bottom`).toBeLessThanOrEqual(c.y + c.h);
+  });
+}
 
 const battle = async (page: Page): Promise<NonNullable<State['battle']>> => (await state(page)).battle!;
 
@@ -374,6 +410,7 @@ async function playToResult(page: Page, shots = false): Promise<Screen[]> {
     expectInsideSafe(s);
     if (s.scene === 'Result') return seen;
     if (s.scene === 'Run') {
+      expect(s.battle).toBeUndefined(); // the battle under the augment pick was stopped, not left paused
       if (shots && s.run!.index === 1) await page.screenshot({ path: `${EVIDENCE}/t14-run-hub.png` });
       await tap(page, s.run!.cta.rect);
       await leave(page, 'Run');
@@ -383,6 +420,7 @@ async function playToResult(page: Page, shots = false): Promise<Screen[]> {
       await leave(page, 'Battle', 90_000);
     } else if (s.scene === 'Augment') {
       const a = s.augment!;
+      expectAugmentOverBattle(s);
       expect(a.candidates).toHaveLength(HUNT.augmentChoices);
       expect(a.cta.enabled).toBe(false); // nothing picked yet
       await tap(page, a.cards[0]);
@@ -558,6 +596,7 @@ test('@run the augment screen lays out as many cards as the run offers; the same
   const a = s.augment!;
   expect(a.candidates).toHaveLength(testPack.runs.test_two.augmentChoices);
   expect(a.cards.map(r => r.x)).toEqual([444, 996]); // doc §3.9: two cards at 444 · 996
+  expectAugmentOverBattle(s);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/t14-run-augment-two.png` });
   await tap(page, a.cards[1]);
@@ -565,6 +604,7 @@ test('@run the augment screen lays out as many cards as the run offers; the same
   await tap(page, a.cards[1]);
   s = await arrive(page, 'Run');
   expect(s.run).toMatchObject({ index: 1, augments: [a.candidates[1]], status: 'battle' });
+  expect(s.battle).toBeUndefined();
   expect(errors).toEqual([]);
 });
 
@@ -582,6 +622,50 @@ test('@run a run that offers no augment goes from the won battle straight back t
   s = await arrive(page, 'Run');
   expect(s.run).toMatchObject({ index: 1, augments: [], status: 'battle' });
   expect(await scenesSeen(page)).toEqual(['Run', 'Battle', 'Run']);
+  expect(errors).toEqual([]);
+});
+
+test('@run the turn band shows when the turn passes to the enemies and back; the next actor chip comes forward', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  expect(b.fx.banners).toEqual(['전투 개시']);
+  const ins = b.order.ins;
+  await tap(page, b.targets.auto.rect);
+  // One ally against a slime that outlives its first hit: the turn goes to the slime and back.
+  await expect.poll(async () => (await battle(page)).band, { intervals: [30], timeout: 30_000 }).toBe('적의 차례');
+  await page.screenshot({ path: `${EVIDENCE}/t14-run-battle-turn.png` });
+  await expect.poll(async () => (await battle(page)).fx.banners, { timeout: 30_000 }).toContain('아군의 차례');
+  b = await battle(page);
+  expect(b.fx.banners.slice(0, 3)).toEqual(['전투 개시', '적의 차례', '아군의 차례']);
+  expect(b.order.ins).toBeGreaterThan(ins);
+  expect(errors).toEqual([]);
+});
+
+test('@run a won battle that leaves nobody standing never soft-locks the run: it ends as 토벌 실패 (R31)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: ['test_mirror'] }));
+  const errors = await open(page, 'scene=Run&run=test_wipe&seed=1');
+  await watchScenes(page);
+  // Whatever the rules let through, the run must reach its result: play every screen it shows
+  // (the battles need no input: the enemy strikes first and the only ally falls). A battle that
+  // opened with nobody to fight would throw in create() and hang here (BattleScene guards it).
+  let s = await anyReady(page);
+  for (let step = 0; step < 12 && s.scene !== 'Result'; step++) {
+    if (s.scene === 'Run') await tap(page, s.run!.cta.rect);
+    else if (s.scene === 'Augment') {
+      await tap(page, s.augment!.cards[0]);
+      await tap(page, s.augment!.cards[0]);
+    }
+    await leave(page, s.scene, 30_000);
+    s = await anyReady(page);
+  }
+  expect(s.scene).toBe('Result');
+  expect(s.result).toMatchObject({ outcome: 'lost', title: '토벌 실패', currency: 0 });
+  expect((await scenesSeen(page)).at(-1)).toBe('Result');
   expect(errors).toEqual([]);
 });
 

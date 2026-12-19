@@ -12,13 +12,21 @@
 //             turns, and every turn with AUTO on, play by core autoAct after config battleTurnGapMs.
 //   rhythm    the actor lunges (config fxLungePx, motion panelIn), the hit lands: hit-stop
 //             (motion hitStop), a light camera shake, sparks and the number popups (battleFx),
-//             the bars move; then it steps back (motion panelOut). 2× divides every battle effect
-//             time by config battleFastScale; button presses keep their pace (§3.8).
+//             the bars move; then it steps back (motion panelOut), and the next actor's chip comes
+//             forward in the order strip (motion panelIn). When the turn passes to the other side
+//             the 12° 턴 전환 띠 crosses the field first — 적의 차례, or 아군의 차례 when it comes
+//             back (the fight opens on the player's side, so an enemy moving first gets 적의 차례
+//             right after 전투 개시). 2× divides every battle effect time by config
+//             battleFastScale; button presses keep their pace (§3.8).
 //   pause     the pause plate holds the fight at the next action (the one under way finishes) and
 //             greys the field until it is pressed again; the augment descriptions hold it too.
 //   end       a won battle carries every member's hp (core hpAfterBattle — the fallen as 0) into
 //             onBattleEnd; the run goes on to the augment pick, the run hub (nothing left to
 //             offer) or the result after the last battle; a lost battle ends the run (result).
+//             The augment pick opens over this screen (§3.9): the battle stays drawn, paused,
+//             under the pick's scrim, and the pick stops it when it leaves.
+//   guard     a run whose party has nobody left standing never opens a battle (R31): it is
+//             settled as lost and the result opens (startBattle with no ally would throw).
 // Started without a run in progress (?scene=Battle) it begins the default run's first battle.
 import * as Phaser from 'phaser';
 import { act, autoAct, startBattle, type BattleState, type Unit } from '../core/battle';
@@ -112,6 +120,12 @@ export class BattleScene extends Phaser.Scene {
   private veil!: Phaser.GameObjects.Container;
   private modal: Modal | null = null;
   private gapTimer: Phaser.Time.TimerEvent | null = null;
+  /** The side whose turn it is, as the turn band last announced it. */
+  private side: Unit['side'] = 'ally';
+  /** The unit whose chip leads the order strip, and how many times a new one came forward. */
+  private orderHead: string | null = null;
+  private chipIns = 0;
+  private headChip: Phaser.GameObjects.Container | null = null;
 
   constructor() { super('Battle'); }
 
@@ -130,6 +144,10 @@ export class BattleScene extends Phaser.Scene {
     this.figures = new Map();
     this.badges = new Map();
     this.cards = [];
+    this.side = 'ally';
+    this.orderHead = null;
+    this.chipIns = 0;
+    this.headChip = null;
     this.input.enabled = true;
     centerCamera(this);
 
@@ -143,6 +161,14 @@ export class BattleScene extends Phaser.Scene {
     const rs = session.rs, def = ctx.pack.runs[rs.runId];
     this.index = rs.index;
     const allies = alliesFor(rs, ctx.progress, ctx.pack);
+    if (allies.length === 0) {
+      // R31: nobody in the party is left standing. A battle never starts empty (startBattle
+      // would throw and the screen would hang): the run is settled as lost and the result opens.
+      setRun(this, { ...session, rs: onBattleEnd(rs, 'lose', {}, ctx.pack, ctx.rng) });
+      this.leaving = true;
+      wipeTo(this, t, 'Result');
+      return;
+    }
     this.state = startBattle(allies, def.battles[rs.index], ctx.pack, ctx.rng, ctx.tuning);
     if (allies.length > ALLY_SLOTS.length) console.warn(`battle: ${allies.length} allies, the field has ${ALLY_SLOTS.length} slots`);
 
@@ -377,15 +403,21 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  /** The turn order strip: the actor's chip big with an ember band, then the queue, then "NEXT ›". */
+  /**
+   * The turn order strip: the actor's chip big with an ember band, then the queue, then "NEXT ›".
+   * When a new unit leads it, its chip comes forward (§3.8: motion panelIn, from space[5] below).
+   */
   private paintOrder(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space;
+    if (this.headChip) this.tweens.killTweensOf(this.headChip);
+    this.headChip = null;
     this.order.removeAll(true);
     const q = this.state.result === 'ongoing' ? this.state.turnQueue : [];
     let x = ORDER.x;
     const bottom = ORDER.y + ORDER.h;
     const room = Math.floor((ORDER.w - ORDER.nowW - sp[8] - sp[8]) / (ORDER.chipW + sp[2])) + 1;
-    q.slice(0, room).forEach((uid, i) => {
+    let chip: Phaser.GameObjects.Container | null = null;
+    for (const [i, uid] of q.slice(0, room).entries()) {
       const u = this.unit(uid), now = i === 0;
       const w = now ? ORDER.nowW : ORDER.chipW, h = now ? ORDER.nowH : ORDER.chipH;
       const g = this.add.graphics();
@@ -395,10 +427,24 @@ export class BattleScene extends Phaser.Scene {
       g.fillStyle(hexToInt(now ? col.accent : u.side === 'enemy' ? col.danger : col.panelEdge)).fillRect(x, bottom - h, w, ORDER.band);
       const name = u.side === 'ally' ? characterName(ctx.pack, u.defId) : ctx.pack.enemies[u.defId].name;
       const label = addText(this, t, 'caption', name, now ? col.text : col.textDim).setOrigin(0.5).setPosition(x + w / 2, bottom - h / 2 + ORDER.band / 2);
-      this.order.add([g, label]);
+      if (now) {
+        chip = this.add.container(0, 0, [g, label]);
+        this.order.add(chip);
+      } else {
+        this.order.add([g, label]);
+      }
       x += w + sp[2];
-    });
+    }
+    this.headChip = chip;
     if (q.length > 0) this.order.add(addText(this, t, 'numberSmall', 'NEXT ›', col.textDim).setOrigin(0, 0.5).setPosition(x + sp[2], bottom - ORDER.chipH / 2));
+    const head = q[0] ?? null;
+    if (head === this.orderHead) return;
+    this.orderHead = head;
+    if (!chip) return;
+    const m = t.motion.panelIn;
+    chip.setY(sp[5]).setAlpha(0);
+    this.tweens.add({ targets: chip, y: 0, alpha: 1, duration: this.fx.ms(m.ms), ease: m.ease });
+    this.chipIns += 1;
   }
 
   /** The skill board: the acting ally's skills (or the next ally's, dimmed, while others act). */
@@ -422,6 +468,7 @@ export class BattleScene extends Phaser.Scene {
     const ctx = getCtx(this), s = this.state;
     if (s.result !== 'ongoing') return this.finish();
     const actor = this.unit(s.turnQueue[0]);
+    if (actor.side !== this.side) return this.turnBand(actor.side);
     const usable = actor.side === 'ally'
       ? ctx.pack.characters[actor.defId].skills.filter(id => (actor.cooldowns[id] ?? 0) === 0) : [];
     if (actor.side === 'ally' && !this.session.auto && usable.length > 0) {
@@ -437,6 +484,22 @@ export class BattleScene extends Phaser.Scene {
       this.gapTimer = null;
       if (this.paused || this.modal || this.leaving) return;
       this.play(autoAct(this.state, ctx.pack, ctx.rng, ctx.tuning));
+    });
+    this.publish();
+  }
+
+  /** The 턴 전환 띠 (§3.8): the turn passes to `side`; the fight goes on once the band has left. */
+  private turnBand(side: Unit['side']): void {
+    const col = this.theme.colors, enemy = side === 'enemy';
+    this.side = side;
+    this.busy = true;
+    this.awaiting = false;
+    this.armed = null;
+    this.refresh();
+    this.fx.banner(enemy ? '적의 차례' : '아군의 차례', enemy ? col.danger : col.accent, () => {
+      this.busy = false;
+      this.next();
+      this.publish();
     });
     this.publish();
   }
@@ -505,8 +568,20 @@ export class BattleScene extends Phaser.Scene {
     this.fx.banner(won ? '승리' : '패배', won ? t.colors.gold : t.colors.danger, () => {
       this.leaving = true;
       this.publish();
-      wipeTo(this, t, this.nextScene!);
+      if (this.nextScene === 'Augment') this.openAugment();
+      else wipeTo(this, t, this.nextScene!);
     });
+  }
+
+  /**
+   * §3.9: the augment pick opens over this battle. The battle stays drawn under the pick's scrim,
+   * paused (no updates, no input); the pick stops it when it leaves (AugmentScene).
+   */
+  private openAugment(): void {
+    this.input.enabled = false;
+    this.scene.launch('Augment', { over: this.scene.key });
+    this.scene.bringToTop('Augment');
+    this.scene.pause();
   }
 
   // --- input ---------------------------------------------------------------------------------
@@ -609,6 +684,8 @@ export class BattleScene extends Phaser.Scene {
       speed: this.speed(),
       result: s.result,
       next: this.nextScene,
+      band: this.fx ? this.fx.band : null,
+      order: { head: this.orderHead, ins: this.chipIns },
       fx: this.fx ? structuredClone(this.fx.counts) : null,
       targets: {
         auto: btn(this.autoBtn), slow: btn(this.slow), fast: btn(this.fast), pause: btn(this.pauseBtn),

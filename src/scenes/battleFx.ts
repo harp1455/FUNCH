@@ -23,13 +23,18 @@ const SPARK = 'fx-spark';
 /** §3.8: the banner band's top and height in the safe area. */
 const BANNER = { y: 456, h: 120 } as const;
 
-/** What the effects have shown so far (published for the checks). */
-export type FxCounts = { popups: Record<PopupStyle, number>; live: number; shakes: number; bursts: number };
+/**
+ * What the effects have shown so far (published for the checks): popups by style, the popups on
+ * screen now (`live`), shakes, spark bursts, and the text of every band shown, in order.
+ */
+export type FxCounts = { popups: Record<PopupStyle, number>; live: number; shakes: number; bursts: number; banners: string[] };
 
 /** The battle's effects, bound to one scene. */
 export class BattleFx {
   /** What has been shown; `live` is the number of popups on screen now. */
-  readonly counts: FxCounts = { popups: { normal: 0, crit: 0, heal: 0, reflect: 0 }, live: 0, shakes: 0, bursts: 0 };
+  readonly counts: FxCounts = { popups: { normal: 0, crit: 0, heal: 0, reflect: 0 }, live: 0, shakes: 0, bursts: 0, banners: [] };
+  /** The text of the band on screen now, or null. */
+  band: string | null = null;
   private readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparkIndex = 0;
 
@@ -118,8 +123,9 @@ export class BattleFx {
   }
 
   /**
-   * The slanted band across the whole view at §3.8's line with `text` (heading): it slides in
-   * over motion bannerSlash, holds as long again, and leaves over motion panelOut; then `done`.
+   * The slanted band across the whole view at §3.8's line with `text` (heading) — the 턴 전환 띠
+   * (전투 개시, 적의 차례, 아군의 차례) and the 승리 / 패배 band: it slides in over motion
+   * bannerSlash, holds as long again, and leaves over motion panelOut; then `done`.
    */
   banner(text: string, color: string, done: () => void): void {
     const t = this.theme, v = viewArea(this.scene), lean = slantOffset(BANNER.h, t.shape.slantDeg);
@@ -131,13 +137,16 @@ export class BattleFx {
     g.fillStyle(hexToInt(color)).fillRect(v.x, BANNER.y, v.w, t.space[1]).fillRect(v.x, BANNER.y + BANNER.h - t.space[1], v.w, t.space[1]);
     const label = addText(this.scene, t, 'heading', text, t.colors.text).setOrigin(0.5).setPosition(v.x + v.w / 2, BANNER.y + BANNER.h / 2);
     band.add([g, label]);
+    this.counts.banners.push(text);
+    this.band = text;
+    this.onChange();
     const inn = t.motion.bannerSlash, out = t.motion.panelOut;
     band.x = -v.w;
     this.scene.tweens.add({
       targets: band, x: 0, duration: this.ms(inn.ms), ease: inn.ease,
       onComplete: () => this.scene.tweens.add({
         targets: band, x: v.w, alpha: 0, duration: this.ms(out.ms), ease: out.ease, delay: this.ms(inn.ms),
-        onComplete: () => { band.destroy(); done(); },
+        onComplete: () => { band.destroy(); this.band = null; this.onChange(); done(); },
       }),
     });
   }

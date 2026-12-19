@@ -11,18 +11,27 @@ export function readHookState(registry: Phaser.Data.DataManager): Record<string,
   return (registry.get(HOOK_STATE_KEY) as Record<string, unknown> | undefined) ?? {};
 }
 
+/** The registry key that records which scene published each summary last. */
+const OWNERS_KEY = 'hookStateOwners';
+
 /**
  * Publishes `value` (plain data) as `window.game.state[key]` until the scene shuts down.
- * Call again with a new value whenever it changes.
+ * Call again with a new value whenever it changes. Two scenes can be up at once (the augment pick
+ * over the paused battle) and publish the same key: the key goes with the scene that published
+ * it last, so a scene shutting down never takes away a summary another scene has published since.
  * @example publishState(this, 'uiKit', { buttons: 4, taps });
  */
 export function publishState(scene: Phaser.Scene, key: string, value: unknown): void {
-  const first = !(key in readHookState(scene.registry));
+  const owners = (scene.registry.get(OWNERS_KEY) as Record<string, Phaser.Scene> | undefined) ?? {};
   scene.registry.set(HOOK_STATE_KEY, { ...readHookState(scene.registry), [key]: value });
-  if (first) {
-    scene.events.once('shutdown', () => {
-      const { [key]: _gone, ...rest } = readHookState(scene.registry);
-      scene.registry.set(HOOK_STATE_KEY, rest);
-    });
-  }
+  if (owners[key] === scene) return;
+  scene.registry.set(OWNERS_KEY, { ...owners, [key]: scene });
+  scene.events.once('shutdown', () => {
+    const now = (scene.registry.get(OWNERS_KEY) as Record<string, Phaser.Scene> | undefined) ?? {};
+    if (now[key] !== scene) return;
+    const { [key]: _gone, ...rest } = readHookState(scene.registry);
+    const { [key]: _owner, ...others } = now;
+    scene.registry.set(HOOK_STATE_KEY, rest);
+    scene.registry.set(OWNERS_KEY, others);
+  });
 }

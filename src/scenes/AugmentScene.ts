@@ -3,13 +3,19 @@
 // data's order (core offerAugments), never sorted by rarity.
 //   title     "증강 선택" with the ember slash, "BATTLE n CLEAR" and what the pick does.
 //   보유 증강   a ghost top right opens the descriptions of the augments taken so far.
+//   over      the screen is drawn over the battle it follows (§3.9: the scrim over the battle):
+//             BattleScene launches it with { over: 'Battle' } and waits paused underneath; this
+//             screen stops that battle when it leaves. Opened alone (a dev address) it has its own
+//             backdrop and wipe.
 //   cards     the run's offer, 480×640 each: three at 168 · 720 · 1272, two at 444 · 996, one at
 //             720 (rowXs). A card: the rarity band (common panelEdge / rare gold / epic ember) with
-//             its tag chips — a tag the run already holds shows its count in brass (synergy to
-//             come) —, the crest, the name, the description, a rule and one row per stat change.
+//             its tag chips on the band's right (R32: a tag the run already holds shows
+//             "<tag> <count>" with a brass edge — no "/3" until synergy thresholds exist —, else
+//             the tag alone), the crest, the name, the description, a rule and one row per stat
+//             change, up to three rows inside the card (§3.9).
 //             A tap selects a card (it lifts 24 with a gold edge; the others dim to 62%); a
 //             second tap on the selected card takes it, as 획득 does.
-//   rhythm    the scrim fades in, the cards deal up from below one after another (cardDeal +
+//   rhythm    the scrim fades in (panelIn), the cards deal up from below one after another (cardDeal +
 //             stagger), taps are ignored for motion skipGuard, the taken card flies off toward
 //             the run's augment row (panelOut), then the run hub.
 // The screen is never shown with nothing to pick: core onBattleEnd skips the pick when no
@@ -48,14 +54,24 @@ const CREST = { x: 160, y: 88, size: 160 } as const;
 const NAME = { x: 32, y: 280, w: 416, h: 56 } as const;
 const DESC = { x: 40, y: 352, w: 400, h: 112 } as const;
 const RULE_Y = 470;
-const STATS = { x: 40, y: 492, w: 400, pitch: 50 } as const;
+/** Stat rows the card makes room for (§3.9; no augment in the base pack has more). */
+const STAT_ROWS = 3;
+/**
+ * The stat rows (§3.9): from y 492, STAT_ROWS of them fit above the card's bottom with the same
+ * gap below the last row as between the rule and the first (22): a row step of 42.
+ */
+const STATS_Y = 492;
+const STATS = { x: 40, y: STATS_Y, w: 400, pitch: (CARD.h - STATS_Y - (STATS_Y - RULE_Y)) / STAT_ROWS } as const;
 /** §3.9: the selected card lifts this far; the others drop to this opacity. */
 const LIFT = 24;
 const DIM = 0.62;
 const RARITY_LABEL: Record<AugmentDef['rarity'], string> = { common: 'COMMON', rare: 'RARE', epic: 'EPIC' };
 
-/** One card on screen. */
-type CardView = { id: string; box: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect };
+/**
+ * One card on screen: `box` moves (deal, lift, fly-off) and holds an opaque card-shaped backing
+ * under `face`, which dims — so a dimmed card shows the night, never the battle under the scrim.
+ */
+type CardView = { id: string; box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect };
 
 /** The augment pick. */
 export class AugmentScene extends Phaser.Scene {
@@ -70,11 +86,18 @@ export class AugmentScene extends Phaser.Scene {
   private cta!: Button;
   private owned!: Button;
   private modal: Modal | null = null;
+  /** The scene drawn underneath (the paused battle), stopped when this screen leaves; null alone. */
+  private over: string | null = null;
 
   constructor() { super('Augment'); }
 
-  create(): void {
+  create(data?: { over?: string }): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    this.over = data?.over ?? null;
+    if (this.over) {
+      const under = this.over;
+      this.events.once('shutdown', () => this.scene.stop(under));
+    }
     this.ready = false;
     this.leaving = false;
     this.armed = false;
@@ -92,8 +115,9 @@ export class AugmentScene extends Phaser.Scene {
     this.session = session;
     const rs = session.rs;
 
-    // The scrim over the field (§3.9: the battle screen under 80% night).
-    addBackdrop(this, t);
+    // The scrim over the field (§3.9: the battle screen under 80% night). Opened alone, the
+    // screen has no battle under it and draws the backdrop itself.
+    if (!this.over) addBackdrop(this, t);
     const v = viewArea(this);
     const scrim = this.add.graphics().fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(v.x, v.y, v.w, v.h);
 
@@ -132,7 +156,8 @@ export class AugmentScene extends Phaser.Scene {
     });
     const dealt = mo.panelIn.ms + (this.cards.length - 1) * mo.stagger.ms + mo.cardDeal.ms;
     this.time.delayedCall(Math.max(dealt, mo.skipGuard.ms), () => { this.armed = true; this.ready = true; this.publish(); });
-    wipeIn(this, t);
+    // Over the battle the scrim's fade is the entrance; alone, the screen wipes in.
+    if (!this.over) wipeIn(this, t);
     this.publish();
   }
 
@@ -187,8 +212,10 @@ export class AugmentScene extends Phaser.Scene {
     });
     const hit = this.add.zone(0, 0, CARD.w, CARD.h).setInteractive({ useHandCursor: true });
     hit.on('pointerup', () => this.tapCard(id));
-    box.add([edge, face, rarity, ...chips, crest, name, desc, rule, ...rows, hit]);
-    const view = { id, box, edge, rect };
+    const backing = this.add.graphics().fillStyle(hexToInt(col.bg)).fillPoints(vecs(outer), true);
+    const front = this.add.container(0, 0, [edge, face, rarity, ...chips, crest, name, desc, rule, ...rows]);
+    box.add([backing, front, hit]);
+    const view = { id, box, face: front, edge, rect };
     this.paintEdge(view);
     return view;
   }
@@ -211,10 +238,9 @@ export class AugmentScene extends Phaser.Scene {
     for (const c of this.cards) {
       const on = c.id === id;
       this.paintEdge(c);
-      this.tweens.killTweensOf(c.box);
-      this.tweens.add({
-        targets: c.box, y: c.rect.y + c.rect.h / 2 - (on ? LIFT : 0), alpha: on ? 1 : DIM, duration: m.ms, ease: m.ease,
-      });
+      this.tweens.killTweensOf([c.box, c.face]);
+      this.tweens.add({ targets: c.box, y: c.rect.y + c.rect.h / 2 - (on ? LIFT : 0), duration: m.ms, ease: m.ease });
+      this.tweens.add({ targets: c.face, alpha: on ? 1 : DIM, duration: m.ms, ease: m.ease });
     }
     this.cta.setDisabled(false);
     this.publish();
@@ -230,7 +256,7 @@ export class AugmentScene extends Phaser.Scene {
     this.publish();
     const card = this.cards.find(c => c.id === this.selected)!;
     const out = t.motion.panelOut;
-    this.tweens.killTweensOf(card.box);
+    this.tweens.killTweensOf([card.box, card.face]);
     this.tweens.add({
       targets: card.box, x: t.space[9], y: t.space[11], scale: t.shape.disabledAlpha, alpha: 0, duration: out.ms, ease: out.ease,
       onComplete: () => wipeTo(this, t, 'Run'),
@@ -259,6 +285,11 @@ export class AugmentScene extends Phaser.Scene {
       selected: this.selected,
       owned: [...rs.augments],
       cards: this.cards.map(c => ({ ...c.rect })),
+      statRows: this.cards.map(c => ({
+        x: c.rect.x + STATS.x, y: c.rect.y + STATS.y, w: STATS.w,
+        h: Object.keys(getCtx(this).pack.augments[c.id].mods).length * STATS.pitch,
+      })),
+      over: this.over,
       cta: btn(this.cta),
       ownedButton: btn(this.owned),
       modal: this.modal ? 'owned' : null,
