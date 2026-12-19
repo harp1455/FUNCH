@@ -10,3 +10,49 @@
 #   date: 2026-01-31
 #   ships: true               # false for a file only the build uses
 #   placeholder: true         # until it is replaced, with _ph before the extension; leave the line out otherwise
+
+# --- Fonts (Task 10, docs/ui/ui-direction.md section 4). Converted TTF -> WOFF2 with fontTools 4.69.1
+# (TTFont flavor=woff2): format conversion only, no glyphs removed, names unchanged. None of the
+# three declares a Reserved Font Name, so the converted files keep their names under OFL-1.1.
+- path: assets/fonts/hahmlet_variable.woff2
+  origin: licensed
+  tool: "fontTools 4.69.1 TTF->WOFF2 conversion of Hahmlet[wght].ttf (wght 100-900)"
+  source: {vendor: "Hypertype (Minjoo Ham, Mark Frömberg)", product: "Hahmlet 1.002", url: "https://github.com/google/fonts/tree/main/ofl/hahmlet"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: true
+- path: assets/fonts/asta_sans_variable.woff2
+  origin: licensed
+  tool: "fontTools 4.69.1 TTF->WOFF2 conversion of AstaSans[wght].ttf (wght 300-800; formerly 42dot Sans)"
+  source: {vendor: "42dot", product: "Asta Sans 1.000", url: "https://github.com/google/fonts/tree/main/ofl/astasans"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: true
+- path: assets/fonts/big_shoulders_variable.woff2
+  origin: licensed
+  tool: "fontTools 4.69.1 TTF->WOFF2 conversion of BigShoulders[opsz,wght].ttf (opsz 10-72, wght 100-900)"
+  source: {vendor: "Patric King (XO Type Co.)", product: "Big Shoulders 2.002", url: "https://github.com/google/fonts/tree/main/ofl/bigshoulders"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: true
+- path: assets/fonts/LICENSES/hahmlet_ofl.txt
+  origin: licensed
+  tool: "downloaded unchanged (OFL.txt)"
+  source: {vendor: "Hypertype", product: "Hahmlet licence text", url: "https://github.com/google/fonts/blob/main/ofl/hahmlet/OFL.txt"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: false
+- path: assets/fonts/LICENSES/asta_sans_ofl.txt
+  origin: licensed
+  tool: "downloaded unchanged (OFL.txt)"
+  source: {vendor: "42dot", product: "Asta Sans licence text", url: "https://github.com/google/fonts/blob/main/ofl/astasans/OFL.txt"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: false
+- path: assets/fonts/LICENSES/big_shoulders_ofl.txt
+  origin: licensed
+  tool: "downloaded unchanged (OFL.txt)"
+  source: {vendor: "Patric King (XO Type Co.)", product: "Big Shoulders licence text", url: "https://github.com/google/fonts/blob/main/ofl/bigshoulders/OFL.txt"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-19
+  ships: false
