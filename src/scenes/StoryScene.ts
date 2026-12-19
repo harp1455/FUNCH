@@ -77,6 +77,8 @@ export class StoryScene extends Phaser.Scene {
   private shown: ScriptLine | null = null;
   /** The state last published, packed into one number (see signature()). */
   private sig = -1;
+  /** The stage's layer counts last published (StoryStage.layerKey): a fade's end changes them between pages. */
+  private stageSig = -1;
 
   constructor() { super('Story'); }
 
@@ -91,6 +93,7 @@ export class StoryScene extends Phaser.Scene {
     this.raw = null;
     this.shown = null;
     this.sig = -1;
+    this.stageSig = -1;
     this.input.enabled = true;
     centerCamera(this);
 
@@ -280,7 +283,7 @@ export class StoryScene extends Phaser.Scene {
     if (hidden && this.choiceDim.visible) this.choiceDim.setVisible(false);
     if (!hidden && !this.choiceDim.visible && this.choiceButtons.length > 0) this.choiceDim.setVisible(true);
     if (this.menu.visible === hidden) this.menu.setVisible(!hidden);
-    if (this.signature() !== this.sig) this.publish();
+    if (this.signature() !== this.sig || this.stage.layerKey !== this.stageSig) this.publish();
   }
 
   /** What the checks watch, packed into one number so the per-frame comparison allocates nothing. */
@@ -293,6 +296,7 @@ export class StoryScene extends Phaser.Scene {
 
   private publish(): void {
     this.sig = this.signature();
+    this.stageSig = this.stage.layerKey;
     const b = this.box, st = b.status(), t = this.theme;
     const stage = this.stage.view;
     const rest = (i: number): Rect => ({ x: CHOICE.x, y: CHOICE.y + i * CHOICE.pitch, w: CHOICE.w, h: CHOICE.h });
@@ -314,6 +318,7 @@ export class StoryScene extends Phaser.Scene {
       stage: {
         bg: stage?.bg ?? null, cg: stage?.cg ?? null,
         portraits: (stage?.portraits ?? []).map(p => ({ char: p.char, pose: p.pose, pos: p.pos, lit: p.lit })),
+        layers: this.stage.layerCounts,
       },
       targets: {
         dialogue: slots(t).dialogue,

@@ -1,21 +1,52 @@
 // Playwright: the story / visual-novel screen (Task 13, docs/ui/ui-direction.md §3.11). Story
 // and adult scenes play through it: the player's name in the text (R24), choices that change
 // progress, the backlog pausing auto, skip stopping at choices and at the end, and completion
-// saving the scene as seen — a scene's bonus counting once. Real time (helpers in game.ts).
+// saving the scene as seen — a scene's bonus counting once — and quick page turns leaving no
+// stale picture on stage. Real time (helpers in game.ts), except where a test says it steps the
+// game by hand (?manual=1).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  EVIDENCE, arrive as arriveAt, build, expectInsideSafe, open, seed, seedSave, state as stateOf, tap,
+  EVIDENCE, arrive as arriveAt, build, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap,
   type BaseState, type Btn, type Rect,
 } from './game';
 
 type Knob = { value: number };
+/** One game step with ?manual=1 (src/main.ts STEP), in ms. */
+const STEP_MS = 1000 / 60;
+const motion = (JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { motion: { panelIn: { ms: number } } }).motion;
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
-  'textSpeed' | 'autoWaitBaseMs' | 'autoWaitPerCharMs', Knob> & { meta: { playerTitle: string } };
+  'textSpeed' | 'autoWaitBaseMs' | 'autoWaitPerCharMs' | 'skipIntervalMs', Knob> & { meta: { playerTitle: string } };
 const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, { text: string; choice?: { text: string; set?: string[]; affection?: { char: string; delta: number } }[] }[]>;
 const INTRO = scripts.ch1_intro;
 const CHOICE_LINE = INTRO.findIndex(l => l.choice);
+
+/**
+ * A test-only scene for quick picture changes, installed with seedPack() as if the content
+ * update had downloaded it: it is in no data/ pack. Plain dummy text. Lines 1-3 change the
+ * background, 4-6 show three CGs in a row, 7 closes the CG, 8-9 change the background again.
+ */
+const FLIP = 'test_stage_flip';
+const FLIP_LINES = [
+  { text: '[무대 시험 0]', bg: 'bg_test_1' },
+  { text: '[무대 시험 1]', bg: 'bg_test_2' },
+  { text: '[무대 시험 2]', bg: 'bg_test_3' },
+  { text: '[무대 시험 3]', bg: 'bg_test_4' },
+  { text: '[무대 시험 4]', cg: 'cg_test_1' },
+  { text: '[무대 시험 5]', cg: 'cg_test_2' },
+  { text: '[무대 시험 6]', cg: 'cg_test_3' },
+  { text: '[무대 시험 7]', cg: '' },
+  { text: '[무대 시험 8]', bg: 'bg_test_5' },
+  { text: '[무대 시험 9]', bg: 'bg_test_6' },
+  { text: '[무대 시험 끝]' },
+];
+const flipPack = {
+  id: 'test_stage', version: '0.1.1',
+  characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
+  scenes: { [FLIP]: { id: FLIP, kind: 'story', requires: [], script: FLIP, onComplete: {} } },
+  scripts: { [FLIP]: FLIP_LINES },
+};
 
 type Portrait = { char: string; pose: string | null; pos: 'left' | 'center' | 'right'; lit: boolean };
 type StoryState = {
@@ -38,7 +69,7 @@ type StoryState = {
   choices: { text: string; rect: Rect }[] | null;
   choicesReady: boolean;
   backlog: { open: boolean; visible: boolean; lines: number; close: Rect };
-  stage: { bg: string | null; cg: string | null; portraits: Portrait[] };
+  stage: { bg: string | null; cg: string | null; portraits: Portrait[]; layers: { bg: number; standings: number; cg: number } };
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
   done: boolean;
 };
@@ -105,20 +136,39 @@ async function advanceTo(page: Page, target: number): Promise<StoryState> {
  * Taps several world rects within one page task: synthetic mouse events on the canvas, which
  * Phaser handles as they arrive, so no frame (and no tween time) passes between the taps.
  * (page.mouse waits on the renderer for each event, about a frame each in headless Chromium.)
+ * With ?manual=1 and `steps` > 0, that many game steps run right after the taps in the same task,
+ * after one step just before them: Phaser 4 times tweens by the wall clock, and that step restarts
+ * it, so a tween a tap starts sees only the wall time the taps and steps take. Returns that time (ms).
  */
-async function tapsAtOnce(page: Page, rects: Rect[]): Promise<void> {
+async function tapsAtOnce(page: Page, rects: Rect[], steps = 0): Promise<number> {
   const { view } = await state(page);
   const box = (await page.locator('#game').boundingBox())!;
   const k = box.width / view.w;
   const points = rects.map(r => ({ x: box.x + (r.x + r.w / 2 - view.x) * k, y: box.y + (r.y + r.h / 2 - view.y) * k }));
-  await page.evaluate(pts => {
+  return page.evaluate(({ pts, n }) => {
+    if (n > 0) window.game!.step(1);
+    const t0 = performance.now();
     const canvas = document.querySelector('#game')!;
     for (const p of pts) {
       for (const type of ['mousemove', 'mousedown', 'mouseup']) {
         canvas.dispatchEvent(new MouseEvent(type, { clientX: p.x, clientY: p.y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
       }
     }
-  }, points);
+    if (n > 0) window.game!.step(n);
+    return performance.now() - t0;
+  }, { pts: points, n: steps });
+}
+
+/**
+ * With ?manual=1 only window.game.step() moves the game: steps it, in short real-time waits so
+ * the wall-clock tweens move too, until `ok` holds for the state.
+ */
+async function stepUntil(page: Page, ok: (s: State) => boolean): Promise<State> {
+  await expect.poll(async () => {
+    await page.evaluate(() => window.game!.step(4));
+    return ok(await state(page));
+  }, { timeout: 15_000, intervals: [50] }).toBe(true);
+  return state(page);
 }
 
 /** Lets entrance and fade tweens settle before a screenshot. */
@@ -131,7 +181,7 @@ test('@story ch1_intro from the address shows the player name, takes the second 
   const errors = await open(page, 'scene=Story&script=ch1_intro');
   let s = (await arrive(page, 'Story')).story!;
   expect(s).toMatchObject({ sceneId: 'ch1_intro', kind: 'story', from: 'Lobby', replay: false, line: 0, speaker: null, choices: null, done: false });
-  expect(s.stage).toEqual({ bg: 'bg_village', cg: null, portraits: [] });
+  expect(s.stage).toMatchObject({ bg: 'bg_village', cg: null, portraits: [] });
   expect(s.targets.menu.enabled).toBe(false);
 
   // Line 1: {{user}} in the text becomes the saved name; the background carries over.
@@ -139,7 +189,7 @@ test('@story ch1_intro from the address shows the player name, takes the second 
   expect(s).toMatchObject({ line: 1, speaker: '카이' });
   s = await complete(page);
   expect(s.text).toBe('왔구나, 한결. 오늘은 근처 숲을 둘러볼 생각이야.');
-  expect(s.stage).toEqual({ bg: 'bg_village', cg: null, portraits: [{ char: 'kai', pose: 'default_smile', pos: 'left', lit: true }] });
+  expect(s.stage).toMatchObject({ bg: 'bg_village', cg: null, portraits: [{ char: 'kai', pose: 'default_smile', pos: 'left', lit: true }] });
 
   // The choice line: once it is out the choices show and the next mark does not.
   s = await next(page);
@@ -275,7 +325,7 @@ test('@story an adult scene plays from the gallery, its bonus applies once and a
     await tap(page, gs.gallery!.targets.cards.kai_adult_1);
     let s = (await arrive(page, 'Story')).story!;
     expect(s).toMatchObject({ sceneId: 'kai_adult_1', kind: 'adult', from: 'Gallery' });
-    expect(s.stage).toEqual({ bg: null, cg: 'cg_dummy_1', portraits: [] });
+    expect(s.stage).toMatchObject({ bg: null, cg: 'cg_dummy_1', portraits: [] });
     s = await complete(page);
     expect(s.text).toBe(scripts.kai_adult_1[0].text);
     return state(page);
@@ -320,6 +370,58 @@ test('@story a 20:9 screen keeps text and controls inside the safe area while th
   expect(st.view.w).toBe(2400);
   expectInsideSafe(st);
   await page.screenshot({ path: `${EVIDENCE}/t13-story-2400x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@story pictures changed faster than they fade leave one background, and a closed CG leaves none', async ({ page }) => {
+  await seedPack(page, flipPack);
+  await seed(page, seedSave());
+  const errors = await open(page, `scene=Story&script=${FLIP}`);
+  let s = (await arrive(page, 'Story')).story!;
+  expect(s.stage).toMatchObject({ bg: 'bg_test_1', cg: null, layers: { bg: 1, standings: 0, cg: 0 } });
+
+  // Three new backgrounds in one frame: each tap pair completes a line and turns the page.
+  s = await complete(page);
+  await tapsAtOnce(page, Array<Rect>(5).fill(s.targets.dialogue));
+  await expect.poll(async () => (await story(page)).line).toBe(3);
+  await settle(page);
+  expect((await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: null, layers: { bg: 1, cg: 0 } });
+
+  // Three CGs in one frame, then the CG closes: no earlier CG is left over the background.
+  s = await complete(page);
+  await tapsAtOnce(page, Array<Rect>(5).fill(s.targets.dialogue));
+  await expect.poll(async () => (await story(page)).line).toBe(6);
+  await settle(page);
+  expect((await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: 'cg_test_3', layers: { bg: 1, cg: 1 } });
+  s = await next(page);
+  expect(s.line).toBe(7);
+  await settle(page);
+  expect((await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: null, layers: { bg: 1, cg: 0 } });
+  await page.screenshot({ path: `${EVIDENCE}/t13-stage-cg-closed.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@story skip turned on while a new background fades in leaves only the last background', async ({ page }) => {
+  // Manual mode: skip's interval runs on game steps, the fade on the wall clock, so the test
+  // decides that skip's first page comes inside the fade (in real time it comes too late).
+  await seedPack(page, flipPack);
+  await seed(page, seedSave());
+  const errors = await open(page, `manual=1&scene=Story&script=${FLIP}`);
+  const s = (await stepUntil(page, st => st.scene === 'Story' && st.story?.ready === true && st.story.complete)).story!;
+  expect(s.stage).toMatchObject({ bg: 'bg_test_1', layers: { bg: 1 } });
+
+  // The page turns (bg_test_2 starts fading in) and skip starts; then a little more game time than
+  // skip's interval brings skip's first page (bg_test_3, at once) in a few ms of wall time.
+  const steps = Math.ceil(config.skipIntervalMs.value / STEP_MS) + 1;
+  const wallMs = await tapsAtOnce(page, [s.targets.dialogue, s.targets.skip], steps);
+  expect(wallMs).toBeLessThan(motion.panelIn.ms);
+  expect((await story(page)).stage.bg).toBe('bg_test_3');
+
+  // Skip runs on to the last line; once every tween has had its time, one background is left.
+  await stepUntil(page, st => st.story!.line === FLIP_LINES.length - 1 && !st.story!.skip);
+  await page.waitForTimeout(500);
+  const end = (await stepUntil(page, () => true)).story!;
+  expect(end.stage).toMatchObject({ bg: 'bg_test_6', cg: null, layers: { bg: 1, cg: 0 } });
   expect(errors).toEqual([]);
 });
 

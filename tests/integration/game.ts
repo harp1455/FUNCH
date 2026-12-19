@@ -1,9 +1,11 @@
 // Shared Playwright helpers for the screen flows (flow.spec.ts, story.spec.ts): opening the
-// single-file build, seeding a save, reading window.game.state and tapping world rectangles.
+// single-file build, seeding a save or a test content pack, reading window.game.state and tapping
+// world rectangles.
 // The game runs in real time here (no ?manual=1): the checks poll window.game.state, which each
 // scene publishes, and click world rectangles mapped onto the canvas. Every test starts in a
 // new browser context, so storage starts empty unless the test seeds a save.
 import { expect, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -16,6 +18,7 @@ export const EVIDENCE = 'production/qa/evidence';
 export const SAFE = { x: 0, y: 0, w: 1920, h: 1080 };
 
 const roster = Object.keys(JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, unknown>);
+const meta = (JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { meta: { appVersion: string; contentPackId: string } }).meta;
 
 /** A world rectangle. */
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -60,6 +63,40 @@ export function seedSave(over: SaveOverrides = {}): string {
 export async function seed(page: Page, save: string): Promise<void> {
   await page.goto(pathToFileURL(resolve('data/config.json')).href);
   await page.evaluate(s => localStorage.setItem('funch.save', s), save);
+}
+
+/**
+ * Installs `pack` (a content pack with every collection, e.g. a test-only scene) as if the
+ * content update had downloaded it, before the game first loads: the pointer manifest at
+ * `packs/<contentPackId>/manifest.json` and the pack at `packs/<contentPackId>/<version>/pack.json`
+ * (src/core/update.ts) in the web file store, IndexedDB `funch-files` / `files`
+ * (src/platform/fileStore.ts). Boot merges it over the base pack when the merge validates, else
+ * boots with the base pack alone. Written from another page of the same origin, as seed() does.
+ * The pack lives only in this browser context; nothing of it is in data/.
+ */
+export async function seedPack(page: Page, pack: { version: string }): Promise<void> {
+  const bytes = Buffer.from(JSON.stringify(pack), 'utf8');
+  const manifest = {
+    packId: meta.contentPackId, version: pack.version, minAppVersion: meta.appVersion,
+    files: [{ path: 'pack.json', sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }],
+  };
+  const files: [string, number[]][] = [
+    [`packs/${meta.contentPackId}/${pack.version}/pack.json`, [...bytes]],
+    [`packs/${meta.contentPackId}/manifest.json`, [...Buffer.from(JSON.stringify(manifest), 'utf8')]],
+  ];
+  await page.goto(pathToFileURL(resolve('data/config.json')).href);
+  await page.evaluate(entries => new Promise<void>((done, fail) => {
+    const req = indexedDB.open('funch-files', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('files');
+    req.onerror = () => fail(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('files', 'readwrite');
+      for (const [path, data] of entries) tx.objectStore('files').put(new Uint8Array(data), path);
+      tx.oncomplete = () => { db.close(); done(); };
+      tx.onerror = () => fail(tx.error);
+    };
+  }), files);
 }
 
 /** Opens the build at a viewport size, collecting every page error and console error. */

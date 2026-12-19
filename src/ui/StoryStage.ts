@@ -105,6 +105,16 @@ export class StoryStage extends Phaser.GameObjects.Container {
   /** What the stage shows now, or null before the first set(). */
   get view(): StageView | null { return this.current; }
 
+  /** How many pictures each layer holds now, those still fading out included (published for the checks). */
+  get layerCounts(): { bg: number; standings: number; cg: number } {
+    return { bg: this.bgLayer.length, standings: this.standLayer.length, cg: this.cgLayer.length };
+  }
+
+  /** layerCounts packed into one number (8 bits a layer), so a per-frame change check allocates nothing. */
+  get layerKey(): number {
+    return this.bgLayer.length | (this.standLayer.length << 8) | (this.cgLayer.length << 16);
+  }
+
   /**
    * Shows a page's stage. Only what changed moves: with `animate`, pictures and standings that
    * come or go fade (panelIn / panelOut); without it (skip), everything changes at once.
@@ -147,11 +157,22 @@ export class StoryStage extends Phaser.GameObjects.Container {
 
   // --- pieces --------------------------------------------------------------------------------
 
-  /** Puts `next` over `old`: `next` fades in and then `old` goes; with no `next`, `old` fades out. */
+  /**
+   * Puts `next` over `old`: `next` fades in and then `old` goes; with no `next`, `old` fades out.
+   * `old` may still be fading in over the pictures before it, whose drop waits on that fade's
+   * onComplete — which killTweensOf never fires. So `old` is shown whole at once and every other
+   * picture in the layer goes now: all of them lie under `old`, so nothing visible is lost and
+   * no picture is left behind, however fast the pages turn. (Without `old`, the layer holds only
+   * pictures fading out, and each of those drops itself.)
+   */
   private putPiece(layer: Phaser.GameObjects.Container, old: Piece | null, next: Piece | null, animate: boolean): Piece | null {
     const m = this.theme.motion, tw = this.scene.tweens;
     const drop = (p: Piece): void => { this.pieces.delete(p); tw.killTweensOf(p.root); p.root.destroy(); };
-    if (old) tw.killTweensOf(old.root);
+    if (old) {
+      tw.killTweensOf(old.root);
+      old.root.setAlpha(1);
+      for (const p of this.pieces) if (p !== old && p.root.parentContainer === layer) drop(p);
+    }
     if (next) {
       layer.add(next.root);
       if (animate && old) {
