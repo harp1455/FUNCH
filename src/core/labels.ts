@@ -93,6 +93,14 @@ function amount(stat: keyof StatBlock | null, v: number): string {
   return stat && PERCENT_STATS.includes(stat) ? `${Math.round(v * 100)}%` : String(v);
 }
 
+/**
+ * A stat value as the UI shows it: crit and reflect as a whole percentage, the rest as they are.
+ * @example formatStat('crit', 0.05) // '5%'
+ */
+export function formatStat(stat: keyof StatBlock, v: number): string {
+  return amount(stat, v);
+}
+
 function numeric(current: number, target: number, stat: keyof StatBlock | null): ConditionView['progress'] {
   const ratio = target <= 0 ? 1 : Math.max(0, Math.min(1, current / target));
   return { ratio, current: amount(stat, current), target: amount(stat, target) };

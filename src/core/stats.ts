@@ -2,7 +2,8 @@ import type { ContentPack, StatBlock, UpgradeDef } from './types';
 import type { Progress } from './progress';
 import { evaluate } from './conditions';
 
-const STAT_KEYS: (keyof StatBlock)[] = ['hp', 'atk', 'def', 'spd', 'crit', 'reflect'];
+/** The six stats, in the order the UI lists them. */
+export const STAT_KEYS: readonly (keyof StatBlock)[] = ['hp', 'atk', 'def', 'spd', 'crit', 'reflect'];
 
 /**
  * A character's effective stats: base + sum(level x perLevel) + scene bonuses

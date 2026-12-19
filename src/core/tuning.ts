@@ -1,4 +1,5 @@
 import config from '../../data/config.json';
+import type { StatBlock } from './types';
 
 /** Numeric/string knobs read from `data/config.json`. */
 export type Tuning = {
@@ -32,6 +33,11 @@ export type Tuning = {
   talkAffection: number;
   /** Name entry: the longest player name, in UTF-16 code units (`string.length`). */
   playerNameMax: number;
+  /**
+   * Party screen: what one point of each stat adds to 전투력 (combat power, a display rating —
+   * battles never read it). From config powerHp, powerAtk, powerDef, powerSpd, powerCrit, powerReflect.
+   */
+  powerWeights: StatBlock;
 };
 
 type Entry = { value: number };
@@ -40,6 +46,7 @@ type ConfigLike = {
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
+  powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -60,6 +67,14 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     packLoadTimeoutMs: (cfg.packLoadTimeoutMs ?? config.packLoadTimeoutMs).value,
     talkAffection: (cfg.talkAffection ?? config.talkAffection).value,
     playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,
+    powerWeights: {
+      hp: (cfg.powerHp ?? config.powerHp).value,
+      atk: (cfg.powerAtk ?? config.powerAtk).value,
+      def: (cfg.powerDef ?? config.powerDef).value,
+      spd: (cfg.powerSpd ?? config.powerSpd).value,
+      crit: (cfg.powerCrit ?? config.powerCrit).value,
+      reflect: (cfg.powerReflect ?? config.powerReflect).value,
+    },
   };
 }
 

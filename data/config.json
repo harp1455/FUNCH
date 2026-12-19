@@ -16,6 +16,12 @@
   "packLoadTimeoutMs": { "value": 3000, "min": 500, "max": 10000, "step": 500 },
   "talkAffection": { "value": 5, "min": 0, "max": 50, "step": 1 },
   "playerNameMax": { "value": 8, "min": 1, "max": 16, "step": 1 },
+  "powerHp": { "value": 1, "min": 0, "max": 10, "step": 0.1 },
+  "powerAtk": { "value": 5, "min": 0, "max": 50, "step": 0.5 },
+  "powerDef": { "value": 4, "min": 0, "max": 50, "step": 0.5 },
+  "powerSpd": { "value": 3, "min": 0, "max": 50, "step": 0.5 },
+  "powerCrit": { "value": 200, "min": 0, "max": 2000, "step": 10 },
+  "powerReflect": { "value": 200, "min": 0, "max": 2000, "step": 10 },
   "meta": {
     "appVersion": "0.1.0",
     "contentBaseUrl": "",
