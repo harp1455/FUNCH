@@ -1,24 +1,210 @@
-// Title: a temporary screen, an empty background and the game's name. Real UI arrives with the theme.
+// Title (docs/ui/ui-direction.md §3.4): full-bleed key art (a placeholder slab and silhouette
+// until the art arrives), the logo, a blinking "touch the screen" line, the adult notice and the
+// version. A tap anywhere starts: on a first run (no player name yet, R24) the name entry opens
+// — a real HTML input in an inset well, so Korean IME and phone keyboards work — and confirming
+// a valid name saves it and goes on to the Lobby. Rhythm: wipe in → logo panelIn → prompt blink;
+// a tap reacts at once (tapDown) and wipes to the Lobby.
 import * as Phaser from 'phaser';
-import config from '../../data/config.json';
-import { SAFE, centerCamera, viewArea } from '../ui/layout';
+import { normalizePlayerName } from '../core/progress';
+import { addBackdrop, drawBust } from '../ui/backdrop';
+import { Button } from '../ui/Button';
+import { hexToInt, mix } from '../ui/color';
+import { vecs } from '../ui/draw';
+import { SAFE, centerCamera, type Rect } from '../ui/layout';
+import { Modal } from '../ui/Modal';
+import { Panel } from '../ui/Panel';
+import { slantOffset } from '../ui/shapes';
+import { addText } from '../ui/text';
+import { TextField } from '../ui/TextField';
+import type { Theme } from '../ui/theme';
+import { wipeIn, wipeTo } from '../ui/wipe';
+import { commitProgress, getCtx } from './ctx';
+import { publishState } from './hookState';
+import { uiBounds } from './uiBounds';
 
-// Temporary: fonts are chosen in Task 10 (data/theme.json). Until then, a serif stack rather than bare sans-serif.
-const TEMP_FONT = "'Noto Serif CJK KR', 'Noto Serif KR', 'Hiragino Mincho ProN', Georgia, serif";
+// §3.4 layout (world px).
+const LOGO = { x: 120, y: 180, w: 840, h: 320 } as const;
+const SUBTITLE_Y = 516;
+const PROMPT = { x: 660, y: 872, w: 600, h: 56 } as const;
+const ADULT_NOTICE_Y = 1000;
+const VERSION = { x: 72, y: 1016 } as const;
+/** The key-art slot: from here to the view's right edge, its left edge leaning 12°. */
+const KEY_ART_X = 900;
+/** The name entry popup: high on the screen, so a phone keyboard rising from below leaves it visible. */
+const NAME_MODAL = { x: 480, y: 112, w: 960 } as const;
+/** The popup's primary button (§3.2: 360x104 in popups). */
+const POPUP_PRIMARY_W = 360;
 
-/** The title screen. */
+/** The title screen, with the first-run name entry. */
 export class TitleScene extends Phaser.Scene {
+  private theme!: Theme;
+  private ready = false;
+  private leaving = false;
+  private modal: Modal | null = null;
+  private field: TextField | null = null;
+  private confirm: Button | null = null;
+  private counter: Phaser.GameObjects.Text | null = null;
+  private hint: Phaser.GameObjects.Text | null = null;
+  private prompt!: Phaser.GameObjects.Text;
+
   constructor() { super('Title'); }
 
   create(): void {
+    const ctx = getCtx(this);
+    const t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    this.ready = false;
+    this.leaving = false;
+    this.modal = null;
+    this.field = null;
+    this.confirm = null;
+    this.input.enabled = true;
     centerCamera(this);
-    const v = viewArea(this);
-    this.add.rectangle(v.x, v.y, v.w, v.h, 0x14171f).setOrigin(0);
-    this.add.text(SAFE.w / 2, SAFE.h / 2 - 40, 'FUNCH', {
-      fontFamily: TEMP_FONT, fontSize: '160px', color: '#e8e2d0',
-    }).setOrigin(0.5);
-    this.add.text(SAFE.w / 2, SAFE.h - 60, `v${config.meta.appVersion}`, {
-      fontFamily: TEMP_FONT, fontSize: '28px', color: '#7d8190',
-    }).setOrigin(0.5);
+
+    // Key art: a slab from KEY_ART_X to beyond the view's right edge, a bust standing in it.
+    const art = mix(col.bg, col.panelEdge, 0.16), figure = mix(col.bg, col.panelEdge, 0.3);
+    addBackdrop(this, t, (g, v) => {
+      const lean = slantOffset(v.h, t.shape.slantDeg);
+      g.fillStyle(hexToInt(art));
+      g.fillPoints(vecs([
+        { x: KEY_ART_X + lean, y: v.y }, { x: v.x + v.w, y: v.y }, { x: v.x + v.w, y: v.y + v.h }, { x: KEY_ART_X - lean, y: v.y + v.h },
+      ]), true);
+      drawBust(g, { x: 1060, y: 60, w: 820, h: 1020 }, figure);
+    });
+    addText(this, t, 'caption', '키 아트 자리 · 풀블리드', col.textDim).setOrigin(1, 1).setPosition(SAFE.w - sp[9], SAFE.h - sp[9]).setAlpha(0.6);
+
+    // Logo block: the wordmark (placeholder until the logo art, §7) scaled into the logo slot,
+    // the ember 12° bar under it, then the subtitle.
+    const logo = this.add.container(0, 0);
+    const word = addText(this, t, 'title', 'FUNCH', col.text);
+    const k = Math.min(LOGO.w / word.width, (LOGO.h - sp[7]) / word.height);
+    word.setScale(k).setResolution(Math.ceil(k)).setPosition(LOGO.x - sp[2], LOGO.y);
+    const barY = LOGO.y + word.height * k + sp[2], barH = sp[2], barW = sp[11];
+    const bar = this.add.graphics().fillStyle(hexToInt(col.accent)).fillPoints(vecs([
+      { x: LOGO.x + slantOffset(barH, t.shape.slantDeg), y: barY }, { x: LOGO.x + barW, y: barY },
+      { x: LOGO.x + barW - slantOffset(barH, t.shape.slantDeg), y: barY + barH }, { x: LOGO.x, y: barY + barH },
+    ]), true);
+    const sub = addText(this, t, 'caption', '현대 판타지 수집형 RPG · 비주얼 노벨', col.textDim).setPosition(LOGO.x, SUBTITLE_Y);
+    logo.add([word, bar, sub]);
+
+    this.prompt = addText(this, t, 'labelSmall', '화면을 터치하세요', col.text)
+      .setOrigin(0.5).setPosition(PROMPT.x + PROMPT.w / 2, PROMPT.y + PROMPT.h / 2).setAlpha(0);
+    addText(this, t, 'caption', '성인 전용 · 18+', col.textDim).setOrigin(0.5, 0).setPosition(SAFE.w / 2, ADULT_NOTICE_Y);
+    addText(this, t, 'numberSmall', `VER ${ctx.appVersion}`, col.textDim).setPosition(VERSION.x, VERSION.y);
+    if (ctx.recovered) {
+      addText(this, t, 'caption', '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.', col.danger)
+        .setOrigin(0.5, 0).setPosition(SAFE.w / 2, PROMPT.y - sp[8]);
+    }
+
+    // Tap anywhere: a zone over the whole safe area, below everything that can be pressed.
+    const start = this.add.zone(SAFE.x, SAFE.y, SAFE.w, SAFE.h).setOrigin(0).setInteractive();
+    start.on('pointerup', () => this.onStart());
+
+    // Rhythm: wipe in, the logo rises in (panelIn), then the prompt starts to blink.
+    const m = t.motion;
+    logo.setAlpha(0).setY(sp[5]);
+    wipeIn(this, t, () => {
+      this.tweens.add({
+        targets: logo, alpha: 1, y: 0, duration: m.panelIn.ms, ease: m.panelIn.ease,
+        onComplete: () => {
+          this.tweens.add({ targets: this.prompt, alpha: { from: 1, to: 0.25 }, duration: m.blink.ms / 2, ease: m.blink.ease, yoyo: true, repeat: -1 });
+          this.ready = true;
+          this.publish();
+        },
+      });
+    });
+    this.publish();
+  }
+
+  /** A tap on the screen: open the name entry on a first run, else go to the Lobby. */
+  private onStart(): void {
+    if (!this.ready || this.leaving || this.modal) return;
+    const t = this.theme;
+    this.tweens.add({ targets: this.prompt, scale: t.shape.pressScale, duration: t.motion.tapDown.ms, ease: t.motion.tapDown.ease, yoyo: true });
+    if (getCtx(this).progress.playerName === '') this.openNameEntry();
+    else this.leave();
+  }
+
+  private leave(): void {
+    this.leaving = true;
+    this.publish();
+    wipeTo(this, this.theme, 'Lobby');
+  }
+
+  /** The first-run name entry (R24): title, a hint, the input well with a counter, and 결정. */
+  private openNameEntry(): void {
+    const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, max = ctx.tuning.playerNameMax;
+    const line = (token: keyof Theme['text']): number => Math.round(t.text[token].size * t.text[token].lineHeight);
+    const wellH = t.sizes.buttonH;
+    const h = 2 * sp[6] + line('subheading') + sp[5] + line('caption') + sp[4] + wellH + sp[7] + t.sizes.buttonH;
+    const rect: Rect = { ...NAME_MODAL, h };
+    const modal = this.modal = new Modal(this, rect, {
+      title: `${ctx.playerTitle}의 이름`, theme: t,
+      onClose: () => { this.modal = null; this.confirm = null; this.publish(); },
+    });
+    modal.closeButton?.setName('close');
+    const b = modal.contentRect();
+    const help = addText(this, t, 'caption', `이야기 속에서 불릴 이름입니다. 최대 ${max}자.`, col.textDim).setPosition(b.x, b.y);
+    const wellY = help.y + help.height + sp[4];
+    const well = new Panel(this, b.x, wellY, b.w, wellH, { variant: 'inset', theme: t });
+    const wc = well.content();
+    this.counter = addText(this, t, 'numberSmall', `0 / ${max}`, col.textDim).setOrigin(1, 0.5).setPosition(wc.x + wc.w, wellH / 2);
+    this.hint = addText(this, t, 'body', '이름 입력', col.textDim).setOrigin(0, 0.5).setPosition(wc.x, wellH / 2).setAlpha(0.6);
+    well.add([this.counter, this.hint]);
+    const confirm = this.confirm = new Button(this, 0, 0, {
+      label: '결정', variant: 'primary', width: POPUP_PRIMARY_W, disabled: true, theme: t, onTap: () => this.confirmName(),
+    });
+    confirm.setName('confirm').setPosition(b.x + b.w - confirm.w, wellY + wellH + sp[7]);
+    modal.panel.add([help, well, confirm]);
+
+    // The HTML input goes in once the panel has settled where it will stay.
+    const fieldRect: Rect = {
+      x: rect.x + well.x + wc.x, y: rect.y + wellY + sp[2], w: wc.w - this.counter.width - sp[5], h: wellH - 2 * sp[2],
+    };
+    this.time.delayedCall(t.motion.panelIn.ms, () => {
+      if (this.modal !== modal || modal.closing) return;
+      this.field = new TextField(this, fieldRect, {
+        id: 'player-name', maxLength: max, token: 'subheading', theme: t,
+        onInput: () => this.onNameInput(), onSubmit: () => this.confirmName(),
+      });
+      this.field.focus();
+      this.publish();
+    });
+    const dropField = (): void => { this.field?.destroy(); this.field = null; };
+    modal.once('closing', dropField);
+    modal.once('destroy', dropField);
+    this.publish();
+  }
+
+  private onNameInput(): void {
+    const max = getCtx(this).tuning.playerNameMax, value = this.field?.value ?? '';
+    this.counter?.setText(`${value.length} / ${max}`).setColor(value.length > max ? this.theme.colors.danger : this.theme.colors.textDim);
+    this.hint?.setVisible(value === '');
+    this.confirm?.setDisabled(normalizePlayerName(value, max) === null);
+    this.publish();
+  }
+
+  /** Saves a valid name and leaves for the Lobby; an invalid one does nothing (the button is off). */
+  private confirmName(): void {
+    if (!this.field || this.leaving) return;
+    const ctx = getCtx(this);
+    const name = normalizePlayerName(this.field.value, ctx.tuning.playerNameMax);
+    if (name === null) return;
+    void commitProgress(this, { ...ctx.progress, playerName: name });
+    this.field.destroy();
+    this.field = null;
+    this.leave();
+  }
+
+  private publish(): void {
+    const c = this.confirm;
+    publishState(this, 'title', {
+      ready: this.ready && !this.leaving,
+      modal: this.modal ? 'name' : null,
+      targets: { start: { x: SAFE.w / 2 - PROMPT.w / 2, y: PROMPT.y, w: PROMPT.w, h: PROMPT.h } },
+      confirm: c ? { rect: c.bounds(), enabled: !c.disabled } : null,
+      panel: this.modal ? this.modal.bounds() : null,
+      nameLength: this.field?.value.length ?? 0,
+    });
+    publishState(this, 'bounds', uiBounds(this));
   }
 }

@@ -19,11 +19,22 @@ async function open(page: Page, query: string): Promise<string[]> {
   return errors;
 }
 
+/**
+ * Steps the game until `scene` is active. Boot loads the content pack and the save before it
+ * starts the first screen, and that work is asynchronous (IndexedDB, storage), so it finishes
+ * between steps rather than within a fixed number of them.
+ */
+async function stepUntil(page: Page, scene: string): Promise<void> {
+  await expect.poll(async () => {
+    await page.evaluate(() => window.game!.step(1));
+    return page.evaluate(() => window.game!.scene);
+  }).toBe(scene);
+}
+
 test('@boot landscape 1920x1080', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   const errors = await open(page, 'manual=1');
-  await page.evaluate(() => window.game!.step(3)); // Boot -> Title
-  expect(await page.evaluate(() => window.game!.scene)).toBe('Title');
+  await stepUntil(page, 'Title'); // Boot -> Title
   const size = await page.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>('#game')!;
     return { w: c.width, h: c.height };
@@ -37,7 +48,7 @@ test('@boot landscape 1920x1080', async ({ page }) => {
 test('@boot a wide screen keeps the 16:9 safe area centred', async ({ page }) => {
   await page.setViewportSize({ width: 2400, height: 1080 });
   const errors = await open(page, 'manual=1');
-  await page.evaluate(() => window.game!.step(3));
+  await stepUntil(page, 'Title');
   const s = await page.evaluate(() => window.game!.state as { scene: string; view: { x: number; w: number } });
   expect(s.scene).toBe('Title');
   expect(s.view.w).toBeGreaterThan(1920);
@@ -47,7 +58,6 @@ test('@boot a wide screen keeps the 16:9 safe area centred', async ({ page }) =>
 
 test('@boot ?scene= falls back to Title for unknown or unbuilt scenes', async ({ page }) => {
   const errors = await open(page, 'manual=1&scene=Battle');
-  await page.evaluate(() => window.game!.step(3));
-  expect(await page.evaluate(() => window.game!.scene)).toBe('Title');
+  await stepUntil(page, 'Title');
   expect(errors).toEqual([]);
 });

@@ -1,0 +1,140 @@
+// Plain-Korean names for things the data only knows by id: scenes, quests and unlock conditions
+// (docs/ui/ui-direction.md §3.12: "조건을 숨기지 않는다" — a locked thing says what it needs).
+// Everything is derived from the pack, so a new pack's scenes and quests read right with no
+// extra text fields. Pure: no Phaser.
+import type { Progress } from './progress';
+import type { Condition, ContentPack, StatBlock } from './types';
+
+/** Korean stat names as the conditions print them. */
+export const STAT_NAMES: Record<keyof StatBlock, string> = {
+  hp: '최대 체력', atk: '공격력', def: '방어력', spd: '속도', crit: '치명타율', reflect: '반사율',
+};
+
+/** Stats stored as a 0..1 fraction and shown as a percentage. */
+const PERCENT_STATS: readonly (keyof StatBlock)[] = ['crit', 'reflect'];
+
+/** A condition as the UI shows it. */
+export type ConditionView = {
+  /** The condition in plain Korean, e.g. "카이 호감도 10 이상". */
+  text: string;
+  /** True when the progress meets it. */
+  met: boolean;
+  /** Numeric conditions only: how far along (0..1) and both values as shown ("5", "10%"). */
+  progress?: { ratio: number; current: string; target: string };
+};
+
+/** A character's display name, or the id when the pack has no such character. */
+export function characterName(pack: ContentPack, id: string): string {
+  return pack.characters[id]?.name ?? id;
+}
+
+/** The chapter whose nodes reference `ref` with node type `type`, and the 1-based position among that type's nodes. */
+function chapterSlot(pack: ContentPack, type: 'scene' | 'run', ref: string, only?: (r: string) => boolean): { title: string; n: number; of: number } | null {
+  for (const ch of Object.values(pack.chapters)) {
+    const refs = ch.nodes.filter((nd) => nd.type === type && (!only || only(nd.ref))).map((nd) => nd.ref);
+    const i = refs.indexOf(ref);
+    if (i >= 0) return { title: ch.title, n: i + 1, of: refs.length };
+  }
+  return null;
+}
+
+/**
+ * A scene's title: an adult scene is "<character> · <stage>단계"; a story scene is
+ * "<chapter title> <n>화" by its place among the chapter's story scenes; otherwise the id.
+ * @example sceneTitle(pack, 'kai_adult_1') // '카이 · 1단계'
+ */
+export function sceneTitle(pack: ContentPack, sceneId: string): string {
+  const s = pack.scenes[sceneId];
+  if (!s) return sceneId;
+  if (s.kind === 'adult' && s.char && s.stage !== undefined) return `${characterName(pack, s.char)} · ${s.stage}단계`;
+  const slot = chapterSlot(pack, 'scene', sceneId, (r) => pack.scenes[r]?.kind === 'story');
+  return slot ? `${slot.title} ${slot.n}화` : sceneId;
+}
+
+/**
+ * A run's title: "<chapter title> 토벌", numbered when the chapter has more than one run.
+ * Falls back to the run id when no chapter lists it.
+ * @example runTitle(pack, 'ch1_hunt1') // '제1장 토벌'
+ */
+export function runTitle(pack: ContentPack, runId: string): string {
+  const slot = chapterSlot(pack, 'run', runId);
+  if (!slot) return runId;
+  return slot.of > 1 ? `${slot.title} 토벌 ${slot.n}` : `${slot.title} 토벌`;
+}
+
+/**
+ * A quest's title: the title of the run that completes it, else the quest id.
+ * @example questTitle(pack, 'q_ch1_hunt1') // '제1장 토벌'
+ */
+export function questTitle(pack: ContentPack, questId: string): string {
+  const run = Object.values(pack.runs).find((r) => r.completesQuest === questId);
+  return run ? runTitle(pack, run.id) : questId;
+}
+
+/** "이야기: …" or "회상: …" for a scene, by its kind. */
+function sceneRef(pack: ContentPack, sceneId: string): string {
+  return `${pack.scenes[sceneId]?.kind === 'adult' ? '회상' : '이야기'}: ${sceneTitle(pack, sceneId)}`;
+}
+
+/** Where a flag comes from, in words: the scene that sets it, or the scene whose choice sets it. */
+function flagText(pack: ContentPack, flag: string): string {
+  const setter = Object.values(pack.scenes).find((s) => s.onComplete.setFlags?.includes(flag));
+  if (setter) return `${sceneRef(pack, setter.id)} 열람`;
+  for (const [scriptId, lines] of Object.entries(pack.scripts)) {
+    if (!lines.some((l) => l.choice?.some((c) => c.set?.includes(flag)))) continue;
+    const scene = Object.values(pack.scenes).find((s) => s.script === scriptId);
+    if (scene) return `${sceneRef(pack, scene.id)}의 선택`;
+  }
+  return `조건: ${flag}`;
+}
+
+function amount(stat: keyof StatBlock | null, v: number): string {
+  return stat && PERCENT_STATS.includes(stat) ? `${Math.round(v * 100)}%` : String(v);
+}
+
+function numeric(current: number, target: number, stat: keyof StatBlock | null): ConditionView['progress'] {
+  const ratio = target <= 0 ? 1 : Math.max(0, Math.min(1, current / target));
+  return { ratio, current: amount(stat, current), target: amount(stat, target) };
+}
+
+/**
+ * One condition in plain Korean with whether it is met, and for affection and stat conditions
+ * the progress toward it. Quest and scene names come from the pack (see questTitle, sceneTitle).
+ * @example describeCondition({ kind: 'affection', char: 'kai', gte: 10 }, pack, p, statsOf)
+ *          // { text: '카이 호감도 10 이상', met: false, progress: { ratio: 0.5, current: '5', target: '10' } }
+ */
+export function describeCondition(
+  c: Condition,
+  pack: ContentPack,
+  p: Progress,
+  statsOf: (char: string) => StatBlock,
+): ConditionView {
+  switch (c.kind) {
+    case 'quest':
+      return { text: `퀘스트: ${questTitle(pack, c.id)} 완료`, met: p.questsDone.includes(c.id) };
+    case 'flag':
+      return { text: flagText(pack, c.id), met: p.flags.includes(c.id) };
+    case 'sceneSeen':
+      return { text: `${sceneRef(pack, c.id)} 열람`, met: p.seenScenes.includes(c.id) };
+    case 'affection': {
+      const cur = p.affection[c.char] ?? 0;
+      return { text: `${characterName(pack, c.char)} 호감도 ${c.gte} 이상`, met: cur >= c.gte, progress: numeric(cur, c.gte, null) };
+    }
+    case 'stat': {
+      const cur = c.char in pack.characters ? statsOf(c.char)[c.stat] : 0;
+      return {
+        text: `${characterName(pack, c.char)} ${STAT_NAMES[c.stat]} ${amount(c.stat, c.gte)} 이상`,
+        met: cur >= c.gte,
+        progress: numeric(cur, c.gte, c.stat),
+      };
+    }
+  }
+}
+
+/**
+ * A condition as one line of text: an unmet numeric condition ends with its current value.
+ * @example formatCondition(view) // '카이 호감도 10 이상 (현재 5)'
+ */
+export function formatCondition(v: ConditionView): string {
+  return !v.met && v.progress ? `${v.text} (현재 ${v.progress.current})` : v.text;
+}

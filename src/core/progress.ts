@@ -1,8 +1,11 @@
 import type { ContentPack, SceneDef, StatBlock } from './types';
 import { defaultTuning, type Tuning } from './tuning';
 
-/** Schema version of `Progress`; the save layer aliases this as its save version. */
-export const PROGRESS_VERSION = 1;
+/**
+ * Schema version of `Progress`; the save layer aliases this as its save version.
+ * v2 added `playerName` (R24: the protagonist is a blank character the player names).
+ */
+export const PROGRESS_VERSION = 2;
 
 /** All persistent player progress. Plain JSON-serialisable data. */
 export type Progress = {
@@ -19,6 +22,8 @@ export type Progress = {
   roster: string[];
   exp: Record<string, number>;
   currency: number;
+  /** The name the player gave the protagonist; '' until the title's name entry is confirmed. */
+  playerName: string;
 };
 
 /**
@@ -42,6 +47,7 @@ export function newProgress(pack: ContentPack, tuning: Tuning = defaultTuning): 
     roster,
     exp: {},
     currency: 0,
+    playerName: '',
   };
   for (const id of roster) {
     p.affection[id] = 0;
@@ -71,4 +77,22 @@ export function completeScene(p: Progress, scene: SceneDef): Progress {
   for (const f of setFlags ?? []) if (!out.flags.includes(f)) out.flags.push(f);
   if (affection) out.affection[affection.char] = (out.affection[affection.char] ?? 0) + affection.delta;
   return out;
+}
+
+/**
+ * Adds `delta` affection to one character without mutating `p` (a missing entry counts as 0).
+ * The lobby's 케어 (care) uses it with `tuning.talkAffection`.
+ */
+export function addAffection(p: Progress, char: string, delta: number): Progress {
+  return { ...p, affection: { ...p.affection, [char]: (p.affection[char] ?? 0) + delta } };
+}
+
+/**
+ * The name entry's rule: the input trimmed, or null when that is empty or longer than `max`
+ * UTF-16 code units (`string.length`, as the global constraints count text).
+ * @example normalizePlayerName('  한결 ', tuning.playerNameMax) // '한결'
+ */
+export function normalizePlayerName(raw: string, max: number): string | null {
+  const name = raw.trim();
+  return name.length === 0 || name.length > max ? null : name;
 }

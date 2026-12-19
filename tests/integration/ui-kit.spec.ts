@@ -37,7 +37,10 @@ async function openKit(page: Page, w: number, h: number): Promise<string[]> {
   await page.setViewportSize({ width: w, height: h });
   await page.goto(build('manual=1&scene=UiKit'));
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
-  await step(page, 3); // Boot -> UiKit
+  // Boot -> UiKit: Boot's loading is asynchronous, so step until UiKit is up, then once more
+  // (UiKit has then run two updates, as it did when Boot handed over synchronously).
+  await expect.poll(async () => { await step(page, 1); return (await kit(page)).scene; }).toBe('UiKit');
+  await step(page, 1);
   return errors;
 }
 

@@ -1,11 +1,14 @@
-// The page: loads the bundled fonts, then boots Phaser in landscape (Boot -> Title). The rules live in core/;
+// The page: loads the bundled fonts, then boots Phaser in landscape (Boot -> Title -> Lobby, Gallery). The rules live in core/;
 // what the checks drive is in hook.ts. With ?manual=1 Phaser's loop sleeps and
 // window.game.step() moves it one step at a time.
 
 import * as Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
+import { GalleryScene } from './scenes/GalleryScene';
+import { LobbyScene } from './scenes/LobbyScene';
 import { TitleScene } from './scenes/TitleScene';
 import { UiKitScene } from './scenes/UiKitScene';
+import { progressSummary } from './scenes/ctx';
 import { readHookState } from './scenes/hookState';
 import { clock, install, manual } from './hook';
 import { defaultTuning } from './core/tuning';
@@ -43,7 +46,8 @@ function start(): void {
     input: { keyboard: false },
     audio: { noAudio: true },
     banner: false,
-    scene: [BootScene, TitleScene, UiKitScene],
+    // Keep in step with IMPLEMENTED_SCENES (src/startup.ts).
+    scene: [BootScene, TitleScene, LobbyScene, GalleryScene, UiKitScene],
   });
 
   /** The scene the player is looking at: the first active scene that is not Boot, else Boot. */
@@ -66,7 +70,10 @@ function start(): void {
       get scene() { return activeScene(); },
       get state() {
         const s = game.scale.gameSize;
-        return { ...readHookState(game.registry), scene: activeScene(), view: computeViewArea(s.width, s.height) };
+        return {
+          ...readHookState(game.registry), scene: activeScene(), view: computeViewArea(s.width, s.height),
+          progress: progressSummary(game.registry),
+        };
       },
       press(code: string) { hit.add(code); },
       hold(code: string, on: boolean) { if (on) down.add(code); else down.delete(code); },

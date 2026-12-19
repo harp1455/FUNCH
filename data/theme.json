@@ -28,13 +28,16 @@
     "ghostW": 112,
     "ghostH": 56,
     "dangerW": 248,
-    "dangerH": 64
+    "dangerH": 64,
+    "plateW": 88,
+    "plateH": 64
   },
   "shape": {
     "edge": 2,
     "slantDeg": 12,
     "tagCut": 16,
     "notchCut": 12,
+    "plateCut": 10,
     "dangerBand": 8,
     "frameCut": 22,
     "frameInset": 8,

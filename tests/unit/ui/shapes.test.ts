@@ -1,7 +1,7 @@
 // Vitest: the placeholder frame and button outlines of docs/ui/ui-direction.md §3.2 and §7.
 import { describe, expect, it } from 'vitest';
 import {
-  bladePoints, chevronPoints, clipLeftOf, dialoguePoints, framePoints, insetPolygon, notchPoints, slantOffset, tagPoints, wellPoints,
+  bladePoints, chevronPoints, clipLeftOf, diagonalSegments, dialoguePoints, framePoints, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, wellPoints,
   type Pt,
 } from '../../../src/ui/shapes';
 
@@ -72,6 +72,43 @@ describe('chevronPoints', () => {
     expect(b.y).toBeLessThan(0);
     expect(a.x).toBeLessThan(0);
     expect(b.x).toBeGreaterThan(0);
+  });
+});
+
+describe('chevronPoints: left', () => {
+  it('mirrors right: the tip is the leftmost point', () => {
+    const [a, tip, b] = chevronPoints(50, 20, 10, 'left');
+    expect(tip).toEqual({ x: 50, y: 20 });
+    expect(a.x).toBeCloseTo(50 + 10 / Math.SQRT2, 6);
+    expect(a.y).toBeCloseTo(20 - 10 / Math.SQRT2, 6);
+    expect(b.x).toBeCloseTo(50 + 10 / Math.SQRT2, 6);
+    expect(b.y).toBeCloseTo(20 + 10 / Math.SQRT2, 6);
+  });
+});
+
+describe('platePoints', () => {
+  it('cuts all four corners by the same amount (an octagon)', () => {
+    expect(platePoints(88, 64, 10)).toEqual([
+      { x: 10, y: 0 }, { x: 78, y: 0 }, { x: 88, y: 10 }, { x: 88, y: 54 },
+      { x: 78, y: 64 }, { x: 10, y: 64 }, { x: 0, y: 54 }, { x: 0, y: 10 },
+    ]);
+  });
+});
+
+describe('diagonalSegments', () => {
+  it('fills a rect with 45 degree hatch lines, each clipped to the rect', () => {
+    const segs = diagonalSegments(30, 20, 10);
+    expect(segs).toEqual([
+      { a: { x: 0, y: 10 }, b: { x: 10, y: 0 } },
+      { a: { x: 0, y: 20 }, b: { x: 20, y: 0 } },
+      { a: { x: 10, y: 20 }, b: { x: 30, y: 0 } },
+      { a: { x: 20, y: 20 }, b: { x: 30, y: 10 } },
+    ]);
+  });
+
+  it('gives no lines for an empty rect or a pitch of 0', () => {
+    expect(diagonalSegments(0, 20, 10)).toEqual([]);
+    expect(diagonalSegments(30, 20, 0)).toEqual([]);
   });
 });
 

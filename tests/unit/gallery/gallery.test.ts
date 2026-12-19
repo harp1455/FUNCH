@@ -1,0 +1,133 @@
+// Vitest: plain-Korean condition text (docs/ui/ui-direction.md §3.12) and the gallery's three
+// states (R11): seen, unlocked-but-unseen (NEW), locked with the missing conditions listed.
+import { describe, expect, it } from 'vitest';
+import { loadBasePack } from '../../../src/core/content';
+import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../../../src/core/gallery';
+import { describeCondition, formatCondition, questTitle, sceneTitle } from '../../../src/core/labels';
+import { newProgress, type Progress } from '../../../src/core/progress';
+import { effectiveStats } from '../../../src/core/stats';
+import type { Condition, ContentPack } from '../../../src/core/types';
+
+const pack = loadBasePack();
+const statsFor = (pk: ContentPack, p: Progress) => (char: string) => effectiveStats(char, p, pk);
+const describe1 = (c: Condition, p: Progress = newProgress(pack), pk: ContentPack = pack) =>
+  describeCondition(c, pk, p, statsFor(pk, p));
+
+describe('sceneTitle / questTitle', () => {
+  it('names an adult scene by its character and stage', () => {
+    expect(sceneTitle(pack, 'kai_adult_1')).toBe('카이 · 1단계');
+  });
+
+  it('names a story scene by its chapter and episode number', () => {
+    expect(sceneTitle(pack, 'ch1_intro')).toBe('제1장 1화');
+  });
+
+  it('names a quest by the chapter whose run completes it', () => {
+    expect(questTitle(pack, 'q_ch1_hunt1')).toBe('제1장 토벌');
+  });
+
+  it('numbers the runs when a chapter has more than one', () => {
+    const pk = structuredClone(pack);
+    pk.runs.ch1_hunt2 = { ...structuredClone(pk.runs.ch1_hunt1), id: 'ch1_hunt2', completesQuest: 'q_ch1_hunt2' };
+    pk.chapters.ch1.nodes.push({ id: 'n9', type: 'run', ref: 'ch1_hunt2', requires: [] });
+    expect(questTitle(pk, 'q_ch1_hunt1')).toBe('제1장 토벌 1');
+    expect(questTitle(pk, 'q_ch1_hunt2')).toBe('제1장 토벌 2');
+  });
+
+  it('falls back to the id when the data says nothing more', () => {
+    expect(questTitle(pack, 'q_unknown')).toBe('q_unknown');
+    expect(sceneTitle(pack, 'nope')).toBe('nope');
+  });
+});
+
+describe('describeCondition / formatCondition', () => {
+  it('writes a quest condition in plain Korean', () => {
+    const v = describe1({ kind: 'quest', id: 'q_ch1_hunt1' });
+    expect(v).toEqual({ text: '퀘스트: 제1장 토벌 완료', met: false });
+    expect(formatCondition(v)).toBe('퀘스트: 제1장 토벌 완료');
+  });
+
+  it('writes an affection condition with the current value while unmet', () => {
+    const p = { ...newProgress(pack), affection: { ...newProgress(pack).affection, kai: 5 } };
+    const v = describe1({ kind: 'affection', char: 'kai', gte: 10 }, p);
+    expect(v).toEqual({ text: '카이 호감도 10 이상', met: false, progress: { ratio: 0.5, current: '5', target: '10' } });
+    expect(formatCondition(v)).toBe('카이 호감도 10 이상 (현재 5)');
+  });
+
+  it('drops the current value once a numeric condition is met', () => {
+    const p = { ...newProgress(pack), affection: { ...newProgress(pack).affection, kai: 12 } };
+    const v = describe1({ kind: 'affection', char: 'kai', gte: 10 }, p);
+    expect(v.met).toBe(true);
+    expect(v.progress?.ratio).toBe(1);
+    expect(formatCondition(v)).toBe('카이 호감도 10 이상');
+  });
+
+  it('names stats in Korean, and crit and reflect as percentages', () => {
+    expect(formatCondition(describe1({ kind: 'stat', char: 'kai', stat: 'atk', gte: 25 }))).toBe('카이 공격력 25 이상 (현재 18)');
+    expect(formatCondition(describe1({ kind: 'stat', char: 'kai', stat: 'hp', gte: 110 }))).toBe('카이 최대 체력 110 이상 (현재 100)');
+    expect(formatCondition(describe1({ kind: 'stat', char: 'kai', stat: 'crit', gte: 0.1 }))).toBe('카이 치명타율 10% 이상 (현재 5%)');
+  });
+
+  it('writes a seen-scene condition with the scene title', () => {
+    expect(describe1({ kind: 'sceneSeen', id: 'kai_adult_1' }).text).toBe('회상: 카이 · 1단계 열람');
+    expect(describe1({ kind: 'sceneSeen', id: 'ch1_intro' }).text).toBe('이야기: 제1장 1화 열람');
+  });
+
+  it('writes a flag condition from the scene or choice that sets it', () => {
+    const pk = structuredClone(pack);
+    pk.scenes.ch1_intro.onComplete.setFlags = ['met_kai'];
+    const choice = pk.scripts.ch1_intro.find((l) => l.choice)!.choice!;
+    choice[0].set = ['said_yes'];
+    expect(describe1({ kind: 'flag', id: 'met_kai' }, newProgress(pk), pk).text).toBe('이야기: 제1장 1화 열람');
+    expect(describe1({ kind: 'flag', id: 'said_yes' }, newProgress(pk), pk).text).toBe('이야기: 제1장 1화의 선택');
+    expect(describe1({ kind: 'flag', id: 'orphan' }, newProgress(pk), pk).text).toBe('조건: orphan');
+  });
+});
+
+describe('galleryEntries', () => {
+  it('lists every adult scene, grouped by character in roster order, then by stage', () => {
+    const ids = galleryEntries(pack, newProgress(pack), statsFor(pack, newProgress(pack))).map((e) => e.id);
+    expect(ids).toEqual(['kai_adult_1', 'kai_adult_2']);
+  });
+
+  it('locks a scene on a fresh save and lists what is missing', () => {
+    const p = newProgress(pack);
+    const e = galleryEntries(pack, p, statsFor(pack, p)).find((x) => x.id === 'kai_adult_1')!;
+    expect(e.state).toBe('locked');
+    expect(e.title).toBe('카이 · 1단계');
+    expect(e.char).toBe('kai');
+    expect(e.conditions.filter((c) => !c.met).map(formatCondition)).toEqual([
+      '퀘스트: 제1장 토벌 완료',
+      '카이 호감도 10 이상 (현재 0)',
+    ]);
+  });
+
+  it('marks a scene NEW once its conditions are met and it has not been seen', () => {
+    const base = newProgress(pack);
+    const p = { ...base, questsDone: ['q_ch1_hunt1'], affection: { ...base.affection, kai: 10 } };
+    const entries = galleryEntries(pack, p, statsFor(pack, p));
+    expect(entries.find((x) => x.id === 'kai_adult_1')!.state).toBe('new');
+    expect(galleryHasNew(entries)).toBe(true);
+  });
+
+  it('marks a seen scene seen, whatever its conditions now say', () => {
+    const p = { ...newProgress(pack), seenScenes: ['kai_adult_1'] };
+    const entries = galleryEntries(pack, p, statsFor(pack, p));
+    expect(entries.find((x) => x.id === 'kai_adult_1')!.state).toBe('seen');
+    expect(galleryHasNew(entries)).toBe(false);
+  });
+});
+
+describe('nextAffectionGoal', () => {
+  it('is the lowest affection threshold above the current value', () => {
+    const p = newProgress(pack);
+    expect(nextAffectionGoal(pack, p, 'kai')).toBe(10);
+  });
+
+  it('is null when no scene asks for more affection', () => {
+    const base = newProgress(pack);
+    const p = { ...base, affection: { ...base.affection, kai: 10 } };
+    expect(nextAffectionGoal(pack, p, 'kai')).toBeNull();
+    expect(nextAffectionGoal(pack, base, 'ren')).toBeNull();
+  });
+});

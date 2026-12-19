@@ -64,6 +64,17 @@ export class Panel extends Phaser.GameObjects.Container {
     scene.add.existing(this);
   }
 
+  /**
+   * Moves the panel. Phaser's Transform has a fourth position axis named `w` that its
+   * setPosition() resets to 0; on a Panel `w` is the width, so it is kept.
+   */
+  override setPosition(x?: number, y?: number, z?: number): this {
+    const w = this.w;
+    super.setPosition(x, y, z);
+    (this as { w: number }).w = w;
+    return this;
+  }
+
   /** True when drawn with the gold (selected / acting) edge. */
   get selected(): boolean { return this.isSelected; }
 

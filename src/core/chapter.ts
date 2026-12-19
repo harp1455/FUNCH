@@ -1,0 +1,66 @@
+// The current chapter as the lobby shows it (docs/ui/ui-direction.md §3.5): each node with its
+// kind, title and state, and the next node on the main path. Pure: no Phaser.
+import { evaluate } from './conditions';
+import { characterName, describeCondition, runTitle, sceneTitle, type ConditionView } from './labels';
+import type { Progress } from './progress';
+import type { ChapterDef, Condition, ContentPack, StatBlock } from './types';
+
+/** A node's state: finished, playable now, or waiting on conditions. */
+export type NodeState = 'done' | 'open' | 'locked';
+
+/** One chapter node as the lobby lists it. */
+export type NodeView = {
+  id: string;
+  type: ChapterDef['nodes'][number]['type'];
+  /** What the node points at: a SceneDef id, a RunDef id, a character id (interact) or a minigame id. */
+  ref: string;
+  /** Short kind label: 이야기 / 회상 / 토벌 / 케어 / 미니게임. */
+  kind: string;
+  /** Display title, e.g. "제1장 1화", "제1장 토벌", "카이 케어". */
+  title: string;
+  state: NodeState;
+  /** The node's conditions (and, for a scene node, the scene's own), met or not, in data order. */
+  conditions: ConditionView[];
+};
+
+/**
+ * Every node of `p.chapter` in order. A scene node is done once seen and a run node once its
+ * quest is done; care and minigame nodes repeat, so they are never done. A node that is not
+ * done is open when its conditions — the node's `requires` plus, for a scene node, the scene's
+ * own `requires` — are all met, else locked. An unknown chapter gives an empty list.
+ * @example chapterNodes(pack, progress, c => effectiveStats(c, progress, pack))
+ */
+export function chapterNodes(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock): NodeView[] {
+  const ch = pack.chapters[p.chapter];
+  if (!ch) return [];
+  return ch.nodes.map((n) => {
+    const scene = n.type === 'scene' ? pack.scenes[n.ref] : undefined;
+    const conds: Condition[] = [...n.requires, ...(scene?.requires ?? [])];
+    const quest = n.type === 'run' ? pack.runs[n.ref]?.completesQuest : undefined;
+    const done = n.type === 'scene' ? p.seenScenes.includes(n.ref) : quest !== undefined && p.questsDone.includes(quest);
+    const state: NodeState = done ? 'done' : evaluate(conds, p, statsOf).ok ? 'open' : 'locked';
+    return {
+      id: n.id, type: n.type, ref: n.ref, ...labelsOf(pack, n.type, n.ref), state,
+      conditions: conds.map((c) => describeCondition(c, pack, p, statsOf)),
+    };
+  });
+}
+
+function labelsOf(pack: ContentPack, type: NodeView['type'], ref: string): { kind: string; title: string } {
+  switch (type) {
+    case 'scene': return { kind: pack.scenes[ref]?.kind === 'adult' ? '회상' : '이야기', title: sceneTitle(pack, ref) };
+    case 'run': return { kind: '토벌', title: runTitle(pack, ref) };
+    case 'interact': return { kind: '케어', title: `${characterName(pack, ref)} 케어` };
+    case 'minigame': return { kind: '미니게임', title: '미니게임' };
+  }
+}
+
+/** The first scene or run node that is not done (the lobby's "다음 —" line), or null when all are. */
+export function nextNode(nodes: readonly NodeView[]): NodeView | null {
+  return nodes.find((n) => (n.type === 'scene' || n.type === 'run') && n.state !== 'done') ?? null;
+}
+
+/** The chapter's 1-based position in the pack ("CHAPTER 01"), or 0 when the pack has no such chapter. */
+export function chapterNumber(pack: ContentPack, chapterId: string): number {
+  return Object.keys(pack.chapters).indexOf(chapterId) + 1;
+}

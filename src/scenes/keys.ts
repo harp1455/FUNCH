@@ -1,5 +1,6 @@
 // Every scene the finished game has, plus the dev-only UiKit gallery. Only the ones in
-// IMPLEMENTED_SCENES exist yet.
+// IMPLEMENTED_SCENES (src/startup.ts) exist yet; screens show a way into any other one as
+// "준비 중" and disabled (isImplemented), so a scene a later task adds lights up by itself.
 
 /** The key of a scene, used by `?scene=` and by `window.game.scene`. */
 export type SceneKey =

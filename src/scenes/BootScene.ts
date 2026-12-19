@@ -1,12 +1,61 @@
-// Boot: the first scene. It will load data and assets (later tasks), then starts the first screen.
+// Boot: the first scene. It loads what every screen shares (R10/R20, R24) and puts it in the
+// registry as the GameCtx, then starts the first screen:
+//   1. content — the base pack, merged with the installed pack only when the merge validates
+//      (a bad or slow pack boots with the base pack and a console warning);
+//   2. a background update check when config meta.contentBaseUrl is set — never awaited, never
+//      fatal, its result logged; a new pack applies on the next launch;
+//   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered).
+// Nothing is drawn: the page is black until the first screen wipes in.
 import * as Phaser from 'phaser';
+import config from '../../data/config.json';
+import { loadContent } from '../core/boot';
+import { loadBasePack } from '../core/content';
+import { createSaver, loadSave } from '../core/save';
+import { defaultTuning } from '../core/tuning';
+import { loadInstalledPack, updateContent } from '../core/update';
+import { defaultFileStore } from '../platform/fileStore';
+import { defaultStore } from '../platform/storage';
 import { startSceneFromAddress } from '../startup';
+import { loadTheme } from '../ui/theme';
+import { CTX_KEY, type GameCtx } from './ctx';
 
-/** Loads what the game needs, then hands over to the scene `?scene=` asked for (Title by default). */
+/** Fetches a URL's bytes for the update check; a non-2xx answer is an error. */
+async function fetchBytes(url: string): Promise<Uint8Array> {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Loads the shared game context, then hands over to the scene `?scene=` asked for (Title by default). */
 export class BootScene extends Phaser.Scene {
   constructor() { super('Boot'); }
 
   create(): void {
+    void this.boot();
+  }
+
+  private async boot(): Promise<void> {
+    const tuning = defaultTuning;
+    const { appVersion, contentBaseUrl, contentPackId, playerTitle } = config.meta;
+    const files = defaultFileStore();
+    const pack = await loadContent({
+      base: loadBasePack(),
+      loadInstalled: () => loadInstalledPack(files, contentPackId),
+      timeoutMs: tuning.packLoadTimeoutMs,
+      warn: (...args) => console.warn(...args),
+    });
+    if (contentBaseUrl !== '') {
+      void updateContent({ baseUrl: contentBaseUrl, appVersion, fetchBytes, store: files, localPackId: contentPackId })
+        .then(result => console.info(`content update: ${result}${result === 'updated' ? ' (applies on next launch)' : ''}`));
+    }
+    const store = defaultStore();
+    const { progress, recovered } = await loadSave(store, pack);
+    if (recovered) console.warn('save: the save could not be read; it was backed up and a new game started');
+    const ctx: GameCtx = {
+      pack, progress, store, save: createSaver(store), theme: loadTheme(), tuning,
+      playerTitle, appVersion, recovered,
+    };
+    this.registry.set(CTX_KEY, ctx);
     this.scene.start(startSceneFromAddress());
   }
 }

@@ -26,6 +26,12 @@ export type Tuning = {
   dangerHoldMs: number;
   /** Boot: the longest wait in ms for the bundled fonts before drawing with the fallback stack. */
   fontLoadTimeoutMs: number;
+  /** Boot: the longest wait in ms for the installed content pack before booting with the base pack. */
+  packLoadTimeoutMs: number;
+  /** Lobby: affection one tap of 케어 (care) adds to the featured character; no daily limit. */
+  talkAffection: number;
+  /** Name entry: the longest player name, in UTF-16 code units (`string.length`). */
+  playerNameMax: number;
 };
 
 type Entry = { value: number };
@@ -33,7 +39,7 @@ type ConfigLike = {
   meta: { startChapter: string };
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
-  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry;
+  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -51,6 +57,9 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     skipIntervalMs: (cfg.skipIntervalMs ?? config.skipIntervalMs).value,
     dangerHoldMs: (cfg.dangerHoldMs ?? config.dangerHoldMs).value,
     fontLoadTimeoutMs: (cfg.fontLoadTimeoutMs ?? config.fontLoadTimeoutMs).value,
+    packLoadTimeoutMs: (cfg.packLoadTimeoutMs ?? config.packLoadTimeoutMs).value,
+    talkAffection: (cfg.talkAffection ?? config.talkAffection).value,
+    playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,
   };
 }
 

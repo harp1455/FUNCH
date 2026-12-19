@@ -1,4 +1,4 @@
-// Button: the four variants of docs/ui/ui-direction.md §3.2. Hierarchy is told by SHAPE, not by
+// Button: the five variants of docs/ui/ui-direction.md §3.2. Hierarchy is told by SHAPE, not by
 // colour alone (§1.3):
 //   primary   "blade"     12° parallelogram, ember face, dark label, chevron. One per screen.
 //   secondary "tag"       top-left corner cut, panel face + 2px edge (gold when selected).
@@ -6,6 +6,9 @@
 //   danger    "notch"     both right corners cut, 8px blood band on the left, 2px blood edge;
 //                         confirms only after a hold (config dangerHoldMs, 600 ms) while the
 //                         fill sweeps across. A plain tap does nothing.
+//   plate     "plate"     octagon (all corners cut), panel face + 2px edge, an icon instead of a
+//                         label (back). Selected: verdigris face. Top-band back/menu buttons.
+// A secondary tile may carry a caption under its label (the lobby's 276x120 menu tiles, §3.5).
 // States: pressed (tapDown: scale 0.96 + brightness +12%, tapUp: Back.easeOut back to 1),
 // disabled (saturation 0, 42% opacity, same shape, input ignored), selected.
 // The face is drawn with Graphics for now; the UI art kit (Task 17, §7.2) replaces `face` with a
@@ -16,14 +19,17 @@ import { defaultTuning, type Tuning } from '../core/tuning';
 import { brighten, desaturate, hexToInt } from './color';
 import type { Rect } from './layout';
 import {
-  bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, slantOffset, tagPoints, type Pt,
+  bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, type Pt,
 } from './shapes';
 import { addText } from './text';
 import { holdProgress } from './timing';
 import { loadTheme, type Theme } from './theme';
 
-/** The four button variants, each a different shape. */
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+/** The five button variants, each a different shape. */
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plate';
+
+/** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
+export type PlateIcon = 'back';
 
 /** What a Button shows and does. */
 export type ButtonOptions = {
@@ -41,6 +47,10 @@ export type ButtonOptions = {
   height?: number;
   /** Primary only: a short number-font note after the label, e.g. "2/3". */
   sub?: string;
+  /** Secondary only: a caption line under the label; label and caption then sit left-aligned (menu tiles). */
+  caption?: string;
+  /** Plate only: the icon drawn on the face (the label is not shown). */
+  icon?: PlateIcon;
   /** The theme (injected for tests and re-skins). Defaults to data/theme.json. */
   theme?: Theme;
   /** The tuning (danger hold time). Defaults to data/config.json. */
@@ -73,6 +83,8 @@ export class Button extends Phaser.GameObjects.Container {
   private readonly face: Phaser.GameObjects.Graphics;
   private readonly label: Phaser.GameObjects.Text;
   private readonly sub?: Phaser.GameObjects.Text;
+  private readonly caption?: Phaser.GameObjects.Text;
+  private readonly icon?: PlateIcon;
   private readonly hit: Phaser.GameObjects.Zone;
   private isDisabled = false;
   private isSelected = false;
@@ -97,11 +109,17 @@ export class Button extends Phaser.GameObjects.Container {
     this.inner = scene.add.container(this.w / 2, this.h / 2);
     this.face = scene.add.graphics();
     const t = this.theme;
-    const token = opts.variant === 'primary' ? 'label' : 'labelSmall';
+    const tile = opts.variant === 'secondary' && opts.caption !== undefined;
+    const token = opts.variant === 'primary' || tile ? 'label' : 'labelSmall';
     this.label = addText(scene, t, token, opts.label, t.colors.text);
     if (opts.variant === 'primary' && opts.sub) this.sub = addText(scene, t, 'numberSmall', opts.sub, t.colors.bg);
+    if (tile) this.caption = addText(scene, t, 'caption', opts.caption ?? '', t.colors.textDim);
     if (opts.variant === 'ghost') this.label.setStroke(t.colors.bg, t.shape.edge * 2); // legible over art (§3.2)
-    this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : [])]);
+    if (opts.variant === 'plate') {
+      this.icon = opts.icon ?? 'back';
+      this.label.setVisible(false);
+    }
+    this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : []), ...(this.caption ? [this.caption] : [])]);
     this.placeLabel();
 
     // The touch target: the face, grown to at least touchMin each way (§3.1), centred on it.
@@ -120,6 +138,17 @@ export class Button extends Phaser.GameObjects.Container {
       this.once('destroy', () => scene.events.off('update', this.tick, this));
     }
     this.setDisabled(opts.disabled ?? false);
+  }
+
+  /**
+   * Moves the button. Phaser's Transform has a fourth position axis named `w` that its
+   * setPosition() resets to 0; on a Button `w` is the face width, so it is kept.
+   */
+  override setPosition(x?: number, y?: number, z?: number): this {
+    const w = this.w;
+    super.setPosition(x, y, z);
+    (this as { w: number }).w = w;
+    return this;
   }
 
   /** True while the button ignores taps. */
@@ -142,6 +171,14 @@ export class Button extends Phaser.GameObjects.Container {
   setSelected(on: boolean): this {
     this.isSelected = on;
     this.draw();
+    return this;
+  }
+
+  /** Changes a tile's caption line (secondary buttons made with a `caption`; ignored otherwise). */
+  setCaption(text: string): this {
+    if (!this.caption) return this;
+    this.caption.setText(text);
+    this.placeLabel();
     return this;
   }
 
@@ -230,6 +267,11 @@ export class Button extends Phaser.GameObjects.Container {
     } else if (this.variant === 'danger') {
       const band = this.theme.shape.dangerBand;
       this.label.setOrigin(0.5).setPosition(band / 2, 0);
+    } else if (this.caption) {
+      // Menu tile: label over caption, left-aligned, the pair centred top to bottom (§3.5).
+      const top = -(this.label.height + s[2] + this.caption.height) / 2;
+      this.label.setOrigin(0, 0).setPosition(-w / 2 + s[6], top);
+      this.caption.setOrigin(0, 0).setPosition(this.label.x, top + this.label.height + s[2]);
     } else {
       this.label.setOrigin(0.5).setPosition(0, 0);
     }
@@ -259,6 +301,21 @@ export class Button extends Phaser.GameObjects.Container {
         g.fillStyle(hexToInt(this.c(col.panel)));
         g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
         this.label.setColor(this.c(col.text));
+        this.caption?.setColor(this.c(col.textDim));
+        break;
+      }
+      case 'plate': {
+        const outer = platePoints(w, h, sh.plateCut);
+        const on = this.isSelected;
+        g.fillStyle(hexToInt(this.c(on ? col.accent2 : col.panelEdge)));
+        g.fillPoints(vecs(at(outer)), true);
+        g.fillStyle(hexToInt(this.c(on ? col.accent2 : col.panel)));
+        g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
+        // The icon (§7.3 placeholder): a chevron "‹" for back, centred on the face.
+        const ink = hexToInt(this.c(on ? col.bg : col.text));
+        const d = sh.chevron / Math.SQRT2;
+        g.lineStyle(sh.chevronStroke, ink);
+        if (this.icon === 'back') g.strokePoints(vecs(chevronPoints(-d / 2, 0, sh.chevron, 'left')), false);
         break;
       }
       case 'ghost': {
@@ -298,5 +355,6 @@ function defaultSize(t: Theme, v: ButtonVariant): { w: number; h: number } {
     case 'secondary': return { w: s.secondaryW, h: s.secondaryH };
     case 'ghost': return { w: s.ghostW, h: s.ghostH };
     case 'danger': return { w: s.dangerW, h: s.dangerH };
+    case 'plate': return { w: s.plateW, h: s.plateH };
   }
 }

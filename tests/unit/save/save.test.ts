@@ -5,6 +5,7 @@ import {
   SAVE_CORRUPT_KEY,
   SAVE_KEY,
   SAVE_VERSION,
+  createSaver,
   loadSave,
   serialize,
   writeSave,
@@ -77,6 +78,21 @@ describe('save', () => {
     }
   });
 
+  it('migrates version 1 to 2: adds an empty playerName and keeps everything else', async () => {
+    const { playerName: _n, ...v1 } = { ...newProgress(pack), version: 1, currency: 9, questsDone: ['q_ch1_hunt1'] };
+    const store = memoryStore({ [SAVE_KEY]: JSON.stringify(v1) });
+    const r = await loadSave(store, pack);
+    expect(r.recovered).toBe(false);
+    expect(r.progress).toEqual({ ...v1, version: 2, playerName: '' });
+    expect(store.data.has(SAVE_CORRUPT_KEY)).toBe(false);
+  });
+
+  it('treats a non-string playerName as unreadable', async () => {
+    const raw = JSON.stringify({ ...newProgress(pack), playerName: 7 });
+    const r = await loadSave(memoryStore({ [SAVE_KEY]: raw }), pack);
+    expect(r.recovered).toBe(true);
+  });
+
   it('removes character ids that are not in the pack', async () => {
     const base = newProgress(pack);
     const p = { ...base, party: [...base.party, 'ghost'], roster: [...base.roster, 'ghost'] };
@@ -109,5 +125,35 @@ describe('save', () => {
     const r = await loadSave(store, pack);
     expect(r).toEqual({ progress: newProgress(pack), recovered: true });
     expect(store.data.size).toBe(0);
+  });
+});
+
+describe('createSaver', () => {
+  it('writes each progress in call order', async () => {
+    const store = memoryStore();
+    const save = createSaver(store, () => {});
+    const a = { ...newProgress(pack), currency: 1 };
+    const b = { ...newProgress(pack), currency: 2 };
+    await Promise.all([save(a), save(b)]);
+    expect(store.data.get(SAVE_KEY)).toBe(serialize(b));
+  });
+
+  it('resolves false on a failed write, warns only once, and keeps saving afterwards', async () => {
+    const store = memoryStore();
+    let fail = true;
+    const set = store.set.bind(store);
+    store.set = async (k, v) => {
+      if (fail) throw new Error('QuotaExceededError');
+      await set(k, v);
+    };
+    const warnings: unknown[] = [];
+    const save = createSaver(store, (...args) => warnings.push(args));
+    expect(await save(newProgress(pack))).toBe(false);
+    expect(await save(newProgress(pack))).toBe(false);
+    expect(warnings).toHaveLength(1);
+    fail = false;
+    const p = { ...newProgress(pack), currency: 3 };
+    expect(await save(p)).toBe(true);
+    expect(store.data.get(SAVE_KEY)).toBe(serialize(p));
   });
 });

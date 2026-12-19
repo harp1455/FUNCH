@@ -36,10 +36,10 @@ export type MotionToken = (typeof MOTION_TOKENS)[number];
 /** A motion timing: duration in ms and a Phaser ease name (e.g. `Cubic.easeOut`). */
 export type Motion = { ms: number; ease: string };
 
-/** Size token names: screen bands and the default size of each button variant (doc §3.1-3.2). */
+/** Size token names: screen bands and the default size of each button variant, plate included (doc §3.1-3.2). */
 export const SIZE_KEYS = [
   'hudHeight', 'dialogueHeight', 'buttonH', 'touchMin',
-  'primaryW', 'secondaryW', 'secondaryH', 'ghostW', 'ghostH', 'dangerW', 'dangerH',
+  'primaryW', 'secondaryW', 'secondaryH', 'ghostW', 'ghostH', 'dangerW', 'dangerH', 'plateW', 'plateH',
 ] as const;
 /** One size token name. */
 export type SizeToken = (typeof SIZE_KEYS)[number];
@@ -50,7 +50,7 @@ export type SizeToken = (typeof SIZE_KEYS)[number];
  * numbers are the look. Edges, cuts and bars are world px; `slantDeg` is degrees.
  */
 export const SHAPE_TOKENS = [
-  'edge', 'slantDeg', 'tagCut', 'notchCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
+  'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
   'dialogueCut', 'dialogueAlpha', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
   'pressScale', 'pressBrighten', 'disabledAlpha',
 ] as const;

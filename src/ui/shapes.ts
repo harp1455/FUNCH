@@ -47,16 +47,44 @@ export function dialoguePoints(w: number, h: number, cut: number): Pt[] {
   return [{ x: 0, y: 0 }, { x: w - cut, y: 0 }, { x: w, y: cut }, { x: w, y: h }, { x: 0, y: h }];
 }
 
+/** Plate: a rectangle with all four corners cut by `cut` (an octagon). @example platePoints(88, 64, 10) */
+export function platePoints(w: number, h: number, cut: number): Pt[] {
+  return [
+    { x: cut, y: 0 }, { x: w - cut, y: 0 }, { x: w, y: cut }, { x: w, y: h - cut },
+    { x: w - cut, y: h }, { x: cut, y: h }, { x: 0, y: h - cut }, { x: 0, y: cut },
+  ];
+}
+
 /**
  * A chevron's three points (arm, tip, arm) with 45° arms of length `arm`, for strokePoints.
- * `right` is the blade's "›"; `down` is the dialogue's next mark.
+ * `right` is the blade's "›"; `left` is the back plate's "‹"; `down` is the dialogue's next mark.
  * @example g.strokePoints(chevronPoints(440, 52, 14, 'right'))
  */
-export function chevronPoints(tipX: number, tipY: number, arm: number, dir: 'right' | 'down'): Pt[] {
+export function chevronPoints(tipX: number, tipY: number, arm: number, dir: 'right' | 'left' | 'down'): Pt[] {
   const d = arm / Math.SQRT2;
-  return dir === 'right'
-    ? [{ x: tipX - d, y: tipY - d }, { x: tipX, y: tipY }, { x: tipX - d, y: tipY + d }]
-    : [{ x: tipX - d, y: tipY - d }, { x: tipX, y: tipY }, { x: tipX + d, y: tipY - d }];
+  switch (dir) {
+    case 'right': return [{ x: tipX - d, y: tipY - d }, { x: tipX, y: tipY }, { x: tipX - d, y: tipY + d }];
+    case 'left': return [{ x: tipX + d, y: tipY - d }, { x: tipX, y: tipY }, { x: tipX + d, y: tipY + d }];
+    case 'down': return [{ x: tipX - d, y: tipY - d }, { x: tipX, y: tipY }, { x: tipX + d, y: tipY - d }];
+  }
+}
+
+/** A line segment from `a` to `b`. */
+export type Segment = { a: Pt; b: Pt };
+
+/**
+ * Hatching for a `w` x `h` rect from its top-left: 45° lines ("/") every `pitch` along the
+ * edges, each clipped to the rect. The locked gallery card's faint diagonal fill (§3.12).
+ * @example for (const s of diagonalSegments(408, 230, 14)) g.lineBetween(s.a.x, s.a.y, s.b.x, s.b.y);
+ */
+export function diagonalSegments(w: number, h: number, pitch: number): Segment[] {
+  const out: Segment[] = [];
+  if (w <= 0 || h <= 0 || pitch <= 0) return out;
+  for (let k = pitch; k < w + h; k += pitch) {
+    const x0 = Math.max(0, k - h), x1 = Math.min(w, k);
+    out.push({ a: { x: x0, y: k - x0 }, b: { x: x1, y: k - x1 } });
+  }
+  return out;
 }
 
 /**

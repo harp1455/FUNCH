@@ -20,6 +20,8 @@ type Raw = Record<string, unknown>;
 const migrations: Record<number, (raw: Raw, pack: ContentPack) => Raw> = {
   // v0 (no version field): fill any missing fields from fresh defaults.
   0: (raw, pack) => ({ ...newProgress(pack), ...raw, version: 1 }),
+  // v1 -> v2: the player-named protagonist (R24). A v1 save has no name yet, so the title asks.
+  1: (raw) => ({ ...raw, playerName: typeof raw.playerName === 'string' ? raw.playerName : '', version: 2 }),
 };
 
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
@@ -42,7 +44,8 @@ function isProgress(v: Raw): v is Progress {
     isStrArr(v.party) &&
     isStrArr(v.roster) &&
     isRecordOf(v.exp, (x) => typeof x === 'number') &&
-    typeof v.currency === 'number'
+    typeof v.currency === 'number' &&
+    typeof v.playerName === 'string'
   );
 }
 
@@ -67,6 +70,38 @@ export function serialize(p: Progress): string {
 /** Writes the progress to the main save key. */
 export async function writeSave(store: KeyValueStore, p: Progress): Promise<void> {
   await store.set(SAVE_KEY, serialize(p));
+}
+
+/**
+ * A save function for the scenes. Writes run one after another in call order (the last call's
+ * progress is what ends up stored), and a failed write never rejects: it resolves `false`, and
+ * the first failure is reported through `warn` (later ones stay quiet) so play goes on — a full
+ * or private-mode localStorage must not crash the game.
+ * @example const save = createSaver(defaultStore()); await save(next);
+ */
+export function createSaver(
+  store: KeyValueStore,
+  warn: (...args: unknown[]) => void = console.warn,
+): (p: Progress) => Promise<boolean> {
+  let queue: Promise<unknown> = Promise.resolve();
+  let warned = false;
+  return (p) => {
+    const text = serialize(p);
+    const run = queue.then(async () => {
+      try {
+        await store.set(SAVE_KEY, text);
+        return true;
+      } catch (e) {
+        if (!warned) {
+          warned = true;
+          warn('save: could not write the save; playing on without saving', e);
+        }
+        return false;
+      }
+    });
+    queue = run;
+    return run;
+  };
 }
 
 /**

@@ -28,6 +28,7 @@ describe('loadTheme', () => {
     expect([sizes.secondaryW, sizes.secondaryH]).toEqual([280, 88]);
     expect([sizes.dangerW, sizes.dangerH]).toEqual([248, 64]);
     expect(sizes.touchMin).toBe(88);
+    expect([sizes.plateW, sizes.plateH]).toEqual([88, 64]);
   });
 
   it('gives a fresh object each call, so a caller cannot change the shared theme', () => {

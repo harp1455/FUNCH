@@ -30,12 +30,14 @@ const TITLES: Record<string, string> = { 카이: '토벌대 선봉', 렌: '토�
 const START_CURRENCY = 12480;
 const TAP_REWARD = 1200;
 
-type Taps = Record<ButtonVariant, number>;
+/** The four variants this gallery shows (the plate lives in the top bands of real screens). */
+type KitVariant = Exclude<ButtonVariant, 'plate'>;
+type Taps = Record<KitVariant, number>;
 
 /** The UI kit gallery. */
 export class UiKitScene extends Phaser.Scene {
   private theme!: Theme;
-  private buttons!: Record<ButtonVariant, Button>;
+  private buttons!: Record<KitVariant, Button>;
   private registered: Button[] = [];
   private taps: Taps = { primary: 0, secondary: 0, ghost: 0, danger: 0 };
   private panels!: { default: Panel; selected: Panel; inset: Panel };
@@ -72,7 +74,7 @@ export class UiKitScene extends Phaser.Scene {
     // 01 Buttons: one row, centred on one line, each with what it is above it.
     const mid = 208 + t.sizes.buttonH / 2;
     this.section('01', '버튼 — 모양이 위계다', 112);
-    const place = (variant: ButtonVariant, x: number, label: string, note: string, onTap: () => void): Button => {
+    const place = (variant: KitVariant, x: number, label: string, note: string, onTap: () => void): Button => {
       this.label('caption', note, col.textDim, x, 168);
       const b = new Button(this, x, 0, { label, variant, onTap, theme: t, ...(variant === 'primary' ? { sub: '토벌 2/3' } : {}) });
       b.setY(mid - b.h / 2);
@@ -213,7 +215,7 @@ export class UiKitScene extends Phaser.Scene {
     this.readout.secondary.setText(formatNumber(this.taps.secondary));
     this.readout.danger.setText(formatNumber(this.taps.danger));
     const bounds: { name: string; rect: Rect }[] = [
-      ...(Object.keys(b) as ButtonVariant[]).map(k => ({ name: `button.${k}`, rect: b[k].bounds() })),
+      ...(Object.keys(b) as KitVariant[]).map(k => ({ name: `button.${k}`, rect: b[k].bounds() })),
       { name: 'panel.default', rect: this.panels.default.bounds() },
       { name: 'panel.selected', rect: this.panels.selected.bounds() },
       { name: 'panel.inset', rect: this.panels.inset.bounds() },
