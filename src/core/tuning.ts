@@ -1,14 +1,28 @@
 import config from '../../data/config.json';
 
-/** Numeric/string knobs read from `data/config.json`. Later tasks add numeric fields. */
+/** Numeric/string knobs read from `data/config.json`. */
 export type Tuning = {
   /** Chapter id a new game starts in. */
   startChapter: string;
+  /** Extra damage multiplier on a crit: damage uses `1 + critMultiplier`. */
+  critMultiplier: number;
+  /** Fraction of taken damage reflected to the attacker. */
+  reflectRatio: number;
+  /** Battle is lost when the round counter would exceed this. */
+  battleRoundLimit: number;
 };
 
-/** Builds a `Tuning` from a config-shaped object (pure; used by tests to inject values). */
-export function tuningFrom(cfg: { meta: { startChapter: string } }): Tuning {
-  return { startChapter: cfg.meta.startChapter };
+type Entry = { value: number };
+type ConfigLike = { meta: { startChapter: string }; critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry };
+
+/** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
+export function tuningFrom(cfg: ConfigLike): Tuning {
+  return {
+    startChapter: cfg.meta.startChapter,
+    critMultiplier: (cfg.critMultiplier ?? config.critMultiplier).value,
+    reflectRatio: (cfg.reflectRatio ?? config.reflectRatio).value,
+    battleRoundLimit: (cfg.battleRoundLimit ?? config.battleRoundLimit).value,
+  };
 }
 
 /** Tuning built from the shipped `data/config.json`. */

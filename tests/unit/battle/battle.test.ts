@@ -1,0 +1,141 @@
+import { describe, it, expect } from 'vitest';
+import { makeRng } from '../../../src/core/rng';
+import { loadBasePack } from '../../../src/core/content';
+import { defaultTuning } from '../../../src/core/tuning';
+import { startBattle, act, autoAct, intentOf } from '../../../src/core/battle';
+import type { BattleState } from '../../../src/core/battle';
+import type { StatBlock } from '../../../src/core/types';
+
+const pack = loadBasePack();
+const ally = (defId: string, over: Partial<StatBlock> = {}) => ({
+  defId,
+  stats: { ...pack.characters[defId].base, ...over },
+});
+const run = (s: BattleState, rng: () => number, tuning = defaultTuning, max = 200) => {
+  let n = 0;
+  while (s.result === 'ongoing' && n++ < max) s = autoAct(s, pack, rng, tuning);
+  return { s, n };
+};
+
+describe('rng', () => {
+  it('is deterministic per seed and within [0,1)', () => {
+    const a = makeRng(7), b = makeRng(7);
+    for (let i = 0; i < 50; i++) {
+      const v = a();
+      expect(v).toBe(b());
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(1);
+    }
+  });
+});
+
+describe('battle', () => {
+  it('same seed twice gives identical logs', () => {
+    const go = () => {
+      const rng = makeRng(42);
+      return run(startBattle([ally('kai'), ally('ren')], ['wolf', 'goblin'], pack, rng), rng).s;
+    };
+    expect(go().log).toEqual(go().log);
+  });
+
+  it('higher spd acts first', () => {
+    const rng = makeRng(1);
+    const s = startBattle([ally('kai'), ally('haru')], ['wolf'], pack, rng);
+    expect(s.turnQueue).toEqual(['a1', 'e0', 'a0']);
+    expect(s.log[0]).toMatchObject({ t: 'turn', src: 'a1' });
+  });
+
+  it('1 ally vs 1 enemy ends within 200 autoAct calls', () => {
+    const rng = makeRng(3);
+    const { s, n } = run(startBattle([ally('kai')], ['brute'], pack, rng), rng);
+    expect(s.result).not.toBe('ongoing');
+    expect(n).toBeLessThanOrEqual(200);
+  });
+
+  it('rejects bad rosters', () => {
+    const rng = makeRng(1);
+    const six = ['kai', 'ren', 'doyun', 'haru', 'jin', 'kai'].map((d) => ally(d));
+    expect(() => startBattle(six, ['slime'], pack, rng)).toThrow();
+    expect(() => startBattle([], ['slime'], pack, rng)).toThrow();
+    expect(() => startBattle([ally('kai')], ['nope'], pack, rng)).toThrow();
+    expect(() => startBattle([{ defId: 'nope', stats: ally('kai').stats }], ['slime'], pack, rng)).toThrow();
+  });
+
+  it('accepts an optional starting hp', () => {
+    const s = startBattle([{ ...ally('kai'), hp: 5 }], ['slime'], pack, makeRng(1));
+    expect(s.units[0].hp).toBe(5);
+  });
+
+  it('guard halves the next hit and then clears', () => {
+    const rng = makeRng(1);
+    let s = startBattle([ally('kai', { def: 0, crit: 0 })], ['slime'], pack, rng);
+    s = act(s, 'a0', 'kai_guard', null, pack, rng);
+    expect(s.units[0].guard).toBe(true);
+    const slime = pack.enemies.slime.base;
+    const raw = Math.max(1, Math.round(pack.skills.e_bite.power * slime.atk));
+    s = autoAct(s, pack, rng);
+    const hit = s.log.find((e) => e.t === 'damage' && e.src === 'e0');
+    expect(hit?.amount).toBe(Math.max(1, Math.round(raw / 2)));
+    expect(s.units[0].guard).toBe(false);
+  });
+
+  it('reflect=1 returns damage to the attacker', () => {
+    const rng = makeRng(1);
+    let s = startBattle([ally('kai', { reflect: 1, crit: 0 })], ['slime'], pack, rng);
+    s = act(s, 'a0', 'kai_strike', 'e0', pack, rng);
+    s = autoAct(s, pack, rng);
+    expect(s.log.some((e) => e.t === 'reflect' && e.src === 'a0' && e.dst === 'e0')).toBe(true);
+  });
+
+  it('intentOf matches the next autoAct', () => {
+    const rng = makeRng(5);
+    let s = startBattle([ally('kai', { def: 50 }), ally('doyun', { def: 50 })], ['brute'], pack, rng);
+    let checked = 0;
+    for (let i = 0; i < 60 && s.result === 'ongoing'; i++) {
+      const head = s.turnQueue[0];
+      if (head.startsWith('e')) {
+        const intent = intentOf(s, head, pack);
+        const from = s.log.length;
+        s = autoAct(s, pack, rng);
+        const evs = s.log.slice(from).filter((e) => e.src === head && ['damage', 'heal', 'guard'].includes(e.t));
+        expect(evs.map((e) => e.t)).toEqual(evs.map(() => pack.skills[intent.skill].kind));
+        expect(evs.map((e) => e.dst)).toEqual(intent.targets);
+        checked++;
+      } else s = autoAct(s, pack, rng);
+    }
+    expect(checked).toBeGreaterThan(2);
+  });
+
+  it('round limit ends in lose', () => {
+    const rng = makeRng(2);
+    const tuning = { ...defaultTuning, battleRoundLimit: 1 };
+    const { s } = run(startBattle([ally('kai')], ['brute'], pack, rng), rng, tuning);
+    expect(s.result).toBe('lose');
+    expect(s.units[0].hp).toBeGreaterThan(0);
+  });
+
+  it('skill on cooldown throws', () => {
+    const rng = makeRng(1);
+    let s = startBattle([ally('kai')], ['slime'], pack, rng);
+    s = act(s, 'a0', 'kai_guard', null, pack, rng);
+    s = autoAct(s, pack, rng);
+    expect(s.turnQueue[0]).toBe('a0');
+    expect(() => act(s, 'a0', 'kai_guard', null, pack, rng)).toThrow();
+  });
+
+  it('acting out of turn throws', () => {
+    const rng = makeRng(1);
+    const s = startBattle([ally('kai')], ['slime'], pack, rng);
+    expect(() => act(s, 'e0', 'e_bite', 'a0', pack, rng)).toThrow();
+  });
+
+  it('does not mutate its input and freezes after the result', () => {
+    const rng = makeRng(9);
+    const s0 = startBattle([ally('kai')], ['slime'], pack, rng);
+    const snap = JSON.stringify(s0);
+    autoAct(s0, pack, rng);
+    expect(JSON.stringify(s0)).toBe(snap);
+    const { s } = run(s0, rng);
+    expect(autoAct(s, pack, rng)).toBe(s);
+  });
+});

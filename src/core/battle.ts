@@ -1,0 +1,252 @@
+import type { ContentPack, SkillDef, StatBlock } from './types';
+import { defaultTuning, type Tuning } from './tuning';
+
+/** A combatant. `patternStep` is the enemy's pattern pointer (0 for allies). */
+export type Unit = {
+  uid: string;
+  defId: string;
+  side: 'ally' | 'enemy';
+  stats: StatBlock;
+  hp: number;
+  cooldowns: Record<string, number>;
+  guard: boolean;
+  patternStep: number;
+};
+
+/** One logged battle event. `guard` events have dst = src. */
+export type BattleEvent = {
+  t: 'damage' | 'heal' | 'guard' | 'reflect' | 'crit' | 'defeat' | 'turn';
+  src: string;
+  dst?: string;
+  amount?: number;
+};
+
+/** Full battle state. `turnQueue[0]` is the current actor. */
+export type BattleState = {
+  units: Unit[];
+  turnQueue: string[];
+  round: number;
+  log: BattleEvent[];
+  result: 'ongoing' | 'win' | 'lose';
+};
+
+const unitOf = (s: BattleState, uid: string): Unit => {
+  const u = s.units.find((x) => x.uid === uid);
+  if (!u) throw new Error(`unknown unit: ${uid}`);
+  return u;
+};
+const alive = (s: BattleState, side?: Unit['side']): Unit[] =>
+  s.units.filter((u) => u.hp > 0 && (side === undefined || u.side === side));
+const skillOf = (pack: ContentPack, id: string): SkillDef => {
+  const sk = pack.skills[id];
+  if (!sk) throw new Error(`unknown skill: ${id}`);
+  return sk;
+};
+const skillsOf = (u: Unit, pack: ContentPack): string[] =>
+  u.side === 'ally' ? pack.characters[u.defId].skills : pack.enemies[u.defId].pattern;
+
+/** First unit (in unit order, so ties go to the lowest uid) minimizing `key`. */
+function lowest(list: Unit[], key: (u: Unit) => number): Unit {
+  return list.reduce((best, u) => (key(u) < key(best) ? u : best));
+}
+
+/** Targets a unit's skill would hit, shared by `intentOf` and `autoAct`. */
+function pickTargets(s: BattleState, actor: Unit, skill: SkillDef): string[] {
+  if (skill.kind === 'damage') {
+    const foes = alive(s, actor.side === 'ally' ? 'enemy' : 'ally');
+    if (foes.length === 0) return [];
+    return skill.target === 'allEnemies' ? foes.map((u) => u.uid) : [lowest(foes, (u) => u.hp).uid];
+  }
+  if (skill.target === 'ally') {
+    return [lowest(alive(s, actor.side), (u) => u.hp / u.stats.hp).uid];
+  }
+  return [actor.uid];
+}
+
+function rebuildQueue(s: BattleState): string[] {
+  return alive(s)
+    .sort((a, b) => b.stats.spd - a.stats.spd || (a.side === b.side ? 0 : a.side === 'ally' ? -1 : 1))
+    .map((u) => u.uid);
+}
+
+function checkResult(s: BattleState): void {
+  if (alive(s, 'enemy').length === 0) s.result = 'win';
+  else if (alive(s, 'ally').length === 0) s.result = 'lose';
+}
+
+function beginTurn(s: BattleState): void {
+  const u = unitOf(s, s.turnQueue[0]);
+  s.log.push({ t: 'turn', src: u.uid });
+  for (const k of Object.keys(u.cooldowns)) u.cooldowns[k] = Math.max(0, u.cooldowns[k] - 1);
+}
+
+/** Removes the finished actor, skips the dead, rolls the round over, and starts the next turn. */
+function advance(s: BattleState, tuning: Tuning): void {
+  s.turnQueue.shift();
+  s.turnQueue = s.turnQueue.filter((uid) => unitOf(s, uid).hp > 0);
+  checkResult(s);
+  if (s.result !== 'ongoing') return;
+  if (s.turnQueue.length === 0) {
+    s.round += 1;
+    if (s.round > tuning.battleRoundLimit) {
+      s.result = 'lose';
+      return;
+    }
+    s.turnQueue = rebuildQueue(s);
+  }
+  beginTurn(s);
+}
+
+/** Applies damage to `dst` (guard halving, defeat event). Returns the final amount. */
+function hit(s: BattleState, src: Unit, dst: Unit, raw: number): number {
+  let amount = Math.max(1, raw);
+  if (dst.guard) {
+    amount = Math.max(1, Math.round(amount / 2));
+    dst.guard = false;
+  }
+  dst.hp = Math.max(0, dst.hp - amount);
+  s.log.push({ t: 'damage', src: src.uid, dst: dst.uid, amount });
+  return amount;
+}
+
+function defeatCheck(s: BattleState, u: Unit): void {
+  if (u.hp === 0) s.log.push({ t: 'defeat', src: u.uid });
+}
+
+/**
+ * Starts a battle: allies `a0..` and enemies `e0..` in the given order, round 1.
+ * `hp` defaults to `stats.hp`.
+ * @throws Error unless there are 1 to 5 allies; on unknown character or enemy ids.
+ */
+export function startBattle(
+  allies: { defId: string; stats: StatBlock; hp?: number }[],
+  enemyIds: string[],
+  pack: ContentPack,
+  _rng: () => number,
+): BattleState {
+  if (allies.length < 1 || allies.length > 5) throw new Error(`allies must be 1-5, got ${allies.length}`);
+  const units: Unit[] = [];
+  allies.forEach((a, i) => {
+    if (!pack.characters[a.defId]) throw new Error(`unknown character: ${a.defId}`);
+    units.push({
+      uid: `a${i}`, defId: a.defId, side: 'ally', stats: { ...a.stats },
+      hp: a.hp ?? a.stats.hp, cooldowns: {}, guard: false, patternStep: 0,
+    });
+  });
+  enemyIds.forEach((id, i) => {
+    const e = pack.enemies[id];
+    if (!e) throw new Error(`unknown enemy: ${id}`);
+    units.push({
+      uid: `e${i}`, defId: id, side: 'enemy', stats: { ...e.base },
+      hp: e.base.hp, cooldowns: {}, guard: false, patternStep: 0,
+    });
+  });
+  const s: BattleState = { units, turnQueue: [], round: 1, log: [], result: 'ongoing' };
+  checkResult(s);
+  if (s.result === 'ongoing') {
+    s.turnQueue = rebuildQueue(s);
+    beginTurn(s);
+  }
+  return s;
+}
+
+/**
+ * Preview of an enemy's next action: its next pattern skill and the targets it
+ * would hit in the current state. Same targeting as `autoAct`.
+ * @throws Error on a non-enemy uid.
+ */
+export function intentOf(s: BattleState, enemyUid: string, pack: ContentPack): { skill: string; targets: string[] } {
+  const u = unitOf(s, enemyUid);
+  if (u.side !== 'enemy') throw new Error(`not an enemy: ${enemyUid}`);
+  const pattern = pack.enemies[u.defId].pattern;
+  const skill = pattern[u.patternStep % pattern.length];
+  return { skill, targets: pickTargets(s, u, skillOf(pack, skill)) };
+}
+
+function perform(
+  state: BattleState, actorUid: string, skillId: string, targetUid: string | null,
+  pack: ContentPack, rng: () => number, tuning: Tuning, bumpPattern: boolean,
+): BattleState {
+  if (state.result !== 'ongoing') return state;
+  if (state.turnQueue[0] !== actorUid) throw new Error(`not ${actorUid}'s turn`);
+  const s = structuredClone(state);
+  const actor = unitOf(s, actorUid);
+  if (!skillsOf(actor, pack).includes(skillId)) throw new Error(`${actorUid} has no skill ${skillId}`);
+  const skill = skillOf(pack, skillId);
+  if (actor.side === 'ally' && (actor.cooldowns[skillId] ?? 0) > 0) throw new Error(`${skillId} is on cooldown`);
+
+  let targets: Unit[];
+  if (skill.target === 'allEnemies') targets = alive(s, actor.side === 'ally' ? 'enemy' : 'ally');
+  else if (skill.target === 'self') targets = [actor];
+  else {
+    if (targetUid === null) throw new Error('target required');
+    const t = unitOf(s, targetUid);
+    const want = skill.target === 'enemy' ? (actor.side === 'ally' ? 'enemy' : 'ally') : actor.side;
+    if (t.hp <= 0 || t.side !== want) throw new Error(`invalid target ${targetUid}`);
+    targets = [t];
+  }
+
+  for (const t of targets) {
+    if (skill.kind === 'damage') {
+      const crit = rng() < actor.stats.crit;
+      const raw = Math.round(skill.power * actor.stats.atk * (crit ? 1 + tuning.critMultiplier : 1) - t.stats.def);
+      const dealt = hit(s, actor, t, raw);
+      if (crit) s.log.push({ t: 'crit', src: actor.uid, dst: t.uid });
+      defeatCheck(s, t);
+      if (rng() < t.stats.reflect && actor.hp > 0) {
+        const back = Math.max(1, Math.round(dealt * tuning.reflectRatio));
+        actor.hp = Math.max(0, actor.hp - back);
+        s.log.push({ t: 'reflect', src: t.uid, dst: actor.uid, amount: back });
+        defeatCheck(s, actor);
+      }
+    } else if (skill.kind === 'heal') {
+      const amount = Math.round(skill.power * actor.stats.atk);
+      t.hp = Math.min(t.stats.hp, t.hp + amount);
+      s.log.push({ t: 'heal', src: actor.uid, dst: t.uid, amount });
+    } else {
+      t.guard = true;
+      s.log.push({ t: 'guard', src: actor.uid, dst: t.uid });
+    }
+  }
+  if (actor.side === 'ally' && skill.cooldown > 0) actor.cooldowns[skillId] = skill.cooldown;
+  if (bumpPattern) actor.patternStep += 1;
+  advance(s, tuning);
+  return s;
+}
+
+/**
+ * Performs `skillId` for `actorUid` (must be `turnQueue[0]`). `targetUid` is
+ * ignored (pass null) for 'allEnemies' and 'self' skills. Returns a new state;
+ * a finished battle is returned unchanged.
+ * @throws Error on wrong turn, foreign skill, skill on cooldown (allies), or invalid target.
+ */
+export function act(
+  state: BattleState, actorUid: string, skillId: string, targetUid: string | null,
+  pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning,
+): BattleState {
+  return perform(state, actorUid, skillId, targetUid, pack, rng, tuning, false);
+}
+
+/**
+ * Plays the current actor automatically. Enemies follow their pattern (cooldowns
+ * ignored); allies use the first usable damage skill on the lowest-hp enemy, else
+ * the first usable skill, else pass.
+ */
+export function autoAct(state: BattleState, pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning): BattleState {
+  if (state.result !== 'ongoing') return state;
+  const actor = unitOf(state, state.turnQueue[0]);
+  if (actor.side === 'enemy') {
+    const { skill, targets } = intentOf(state, actor.uid, pack);
+    const sk = skillOf(pack, skill);
+    return perform(state, actor.uid, skill, sk.target === 'allEnemies' ? null : targets[0] ?? null, pack, rng, tuning, true);
+  }
+  const usable = skillsOf(actor, pack).map((id) => skillOf(pack, id)).filter((sk) => (actor.cooldowns[sk.id] ?? 0) === 0);
+  const sk = usable.find((x) => x.kind === 'damage') ?? usable[0];
+  if (!sk) {
+    const s = structuredClone(state);
+    advance(s, tuning);
+    return s;
+  }
+  const targets = pickTargets(state, actor, sk);
+  return perform(state, actor.uid, sk.id, sk.target === 'allEnemies' ? null : targets[0] ?? null, pack, rng, tuning, false);
+}
