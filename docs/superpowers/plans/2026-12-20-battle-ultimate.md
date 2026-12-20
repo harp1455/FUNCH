@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task.
 
-**Goal:** 전투에 필살기(게이지 → 컷인 연출 → 강한 일격)를 넣어 전투의 볼거리와 선택을 늘린다.
+**Goal:** 먼저 전투 화면의 끊김·어색함을 다듬고(사용자 피드백 2026-12-20: "전투파트 애니메이션이 끊기고 어색해요", 캐릭터 움직임만이 아니라 화면의 모든 요소), 그 위에 필살기(게이지 → 컷인 연출 → 강한 일격)를 넣어 전투의 볼거리와 선택을 늘린다.
 
 **Architecture:** 게이지·사용 규칙은 순수 코어(`src/core/battle.ts`, `run.ts`, `content.ts`)에 두고 Vitest로 검증한다. 화면(`src/scenes/BattleScene.ts`와 부품)은 코어 상태를 그리고, 연출 수치는 `data/config.json`·`data/theme.json`에서 읽는다.
 
@@ -28,10 +28,22 @@
 1. 게이지가 차지 않았는데 필살기가 나가는 길이 없다 (코어 오류 + 화면 비활성화, 일시정지·팝업 중 차단).
 2. 필살기가 전투를 멈추게 하지 않는다 (컷인 중 탭 건너뛰기, 2× 배속, AUTO, 전투 종료 직전 사용).
 3. 기존 전투 테스트·한 바퀴 테스트(`@loop`)가 그대로 통과한다 (시드 1의 결과가 바뀌면 원인을 밝힌다).
+4. 다듬기는 게임 규칙(코어)을 바꾸지 않는다: 화면·연출만. 측정 수치로 개선을 보인다.
 
 ---
 
-### Task 1: 필살기 게이지와 컷인
+### Task 1: 전투 화면 끊김·어색함 다듬기
+
+**Files:** Modify `src/scenes/BattleScene.ts` and its parts (`SkillBoard.ts`, `AllyCard.ts`, `battleFx.ts`, …), `src/ui/*` where the findings point, `data/config.json`, `data/theme.json`, `docs/ui/ui-direction.md` §3.3/§3.8; Create `tools/perf/` (repeatable frame-time measurement); Test `tests/unit/**`, `tests/integration/run.spec.ts`
+
+입력: 측정·진단 보고서 `.superpowers/sdd/2026-12-20-battle-ultimate/battle-feel-findings.md` (CPU 4×·6× 감속 측정, 원인 P1–P9, 동작 문제 C1–C8, 수정 순서 §6).
+
+- [ ] **Step 1 (측정 도구):** 보고서의 측정 방법(rAF 프레임 기록, CDP CPU 감속 4×·6×, 2400×1080 고해상도 터치, 캔버스 픽셀만 줄이는 모드)을 `tools/perf/`의 재실행 가능한 스크립트로 옮기고 지금 수치를 기록한다(기준선).
+- [ ] **Step 2 (성능):** 보고서 §6 순서대로 P1+P2(행동 순서 줄 재사용, 바뀌지 않은 글자 다시 그리지 않기) → P3(타격 프레임에 몰린 작업 분산) → P4+P7(정적 도형 텍스처로 굽기, 숫자 BitmapText 등) → 나머지 P. 각 단계마다 측정 → Commit.
+- [ ] **Step 3 (동작):** C1(타격: 예비 동작 → 빠른 돌진 → 진짜 히트스톱 → 대상 반응 → 복귀), C3/C4(죽은 시간 줄이기: 적 차례 띠·대기), C2+C6(HUD가 타격 박자에 두 단계로 반응, 튀는 상태에 전환 넣기), 나머지 C. 모든 값은 config/theme 토큰. §3.3/§3.8 문서 갱신.
+- [ ] **Step 4:** 측정 다시(목표: 6×에서 타격 프레임 대부분 33ms 이하, 적 1회 행동 시간 크게 단축) → 기존 전 태그 e2e·단위·tsc 통과 → 스크린샷 → Commit. 수치 전후 비교를 보고서에 남긴다.
+
+### Task 2: 필살기 게이지와 컷인
 
 **Files:** Modify `src/core/types.ts`, `src/core/battle.ts`, `src/core/run.ts`, `src/core/content.ts`, `src/core/tuning.ts`, `src/scenes/BattleScene.ts` (+ 전투 부품), `data/base/characters.json`, `data/base/skills.json`, `data/config.json`, `data/theme.json`, `docs/ui/ui-direction.md` §3.8, `docs/handoff/02-character-art-nai.md`; Test `tests/unit/battle/*`, `tests/unit/run/*`, `tests/unit/content/*`, `tests/integration/run.spec.ts`
 
