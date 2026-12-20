@@ -50,11 +50,14 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
-      # The certificate the APK is signed with: the same SHA-256 on every build once the key is set.
+      # The certificate the APK is signed with: the same "certificate SHA-256 digest" on every build
+      # once the key is set (android/signing/README.md). The whole output is printed (a certificate
+      # is public); the step fails only when the APK does not verify. apksigner's wording changes
+      # between build-tools ("Signer #1 certificate" before, "V3.0 Signer: certificate" now).
       - name: Show the signing certificate
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
-          "$apksigner" verify --print-certs android/app/build/outputs/apk/debug/*.apk | grep -E 'Signer #1 certificate (DN|SHA-256)'
+          "$apksigner" verify --print-certs android/app/build/outputs/apk/debug/*.apk
 
       - uses: actions/upload-artifact@v7
         with:
