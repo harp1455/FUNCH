@@ -64,6 +64,10 @@ test('@flow a new player names the protagonist on the title and reaches the lobb
   // Button keeps its face width, faceW: Phaser's setPosition resets a `w` axis of its own).
   const { panel, confirm } = s.title!;
   expect(confirm!.rect.x + confirm!.rect.w).toBe(panel!.x + panel!.w - theme.space[6]);
+  // A landscape phone keyboard covers about the bottom 55-60 % of the screen (the page keeps its
+  // size under it), so the whole popup, input and 결정 included, stays in the top 40 %.
+  expect(panel!.y + panel!.h).toBeLessThanOrEqual(1080 * 0.4);
+  expect(confirm!.rect.y + confirm!.rect.h).toBeLessThanOrEqual(1080 * 0.4);
   await page.screenshot({ path: `${EVIDENCE}/t12-name.png` });
 
   await tap(page, s.title!.confirm!.rect);

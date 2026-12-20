@@ -30,7 +30,11 @@ const ADULT_NOTICE_Y = 1000;
 const VERSION = { x: 72, y: 1016 } as const;
 /** The key-art slot: from here to the view's right edge, its left edge leaning 12°. */
 const KEY_ART_X = 900;
-/** The name entry popup: high on the screen, so a phone keyboard rising from below leaves it visible. */
+/**
+ * The name entry popup: high on the screen with 결정 beside the input, so all of it stays in the
+ * top 40 % of the view. A landscape phone keyboard covers the bottom 55-60 % and the page keeps its
+ * size under it (AndroidManifest adjustNothing).
+ */
 const NAME_MODAL = { x: 480, y: 112, w: 960 } as const;
 /** The popup's primary button (§3.2: 360x104 in popups). */
 const POPUP_PRIMARY_W = 360;
@@ -135,7 +139,7 @@ export class TitleScene extends Phaser.Scene {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, max = ctx.tuning.playerNameMax;
     const line = (token: keyof Theme['text']): number => Math.round(t.text[token].size * t.text[token].lineHeight);
     const wellH = t.sizes.buttonH;
-    const h = 2 * sp[6] + line('subheading') + sp[5] + line('caption') + sp[4] + wellH + sp[7] + t.sizes.buttonH;
+    const h = 2 * sp[6] + line('subheading') + sp[5] + line('caption') + sp[4] + wellH;
     const rect: Rect = { ...NAME_MODAL, h };
     const modal = this.modal = new Modal(this, rect, {
       title: `${ctx.playerTitle}의 이름`, theme: t,
@@ -145,7 +149,7 @@ export class TitleScene extends Phaser.Scene {
     const b = modal.contentRect();
     const help = addText(this, t, 'caption', `이야기 속에서 불릴 이름입니다. 최대 ${max}자.`, col.textDim).setPosition(b.x, b.y);
     const wellY = help.y + help.height + sp[4];
-    const well = new Panel(this, b.x, wellY, b.w, wellH, { variant: 'inset', theme: t });
+    const well = new Panel(this, b.x, wellY, b.w - POPUP_PRIMARY_W - sp[5], wellH, { variant: 'inset', theme: t });
     const wc = well.content();
     this.counter = addText(this, t, 'numberSmall', `0 / ${max}`, col.textDim).setOrigin(1, 0.5).setPosition(wc.x + wc.w, wellH / 2);
     this.hint = addText(this, t, 'body', '이름 입력', col.textDim).setOrigin(0, 0.5).setPosition(wc.x, wellH / 2).setAlpha(0.6);
@@ -153,7 +157,7 @@ export class TitleScene extends Phaser.Scene {
     const confirm = this.confirm = new Button(this, 0, 0, {
       label: '결정', variant: 'primary', width: POPUP_PRIMARY_W, disabled: true, theme: t, onTap: () => this.confirmName(),
     });
-    confirm.setName('confirm').setPosition(b.x + b.w - confirm.faceW, wellY + wellH + sp[7]);
+    confirm.setName('confirm').setPosition(b.x + b.w - confirm.faceW, wellY + (wellH - confirm.faceH) / 2);
     modal.panel.add([help, well, confirm]);
 
     // The HTML input goes in once the panel has settled where it will stay.
