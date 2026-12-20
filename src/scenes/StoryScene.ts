@@ -181,11 +181,15 @@ export class StoryScene extends Phaser.Scene {
     this.showLine();
   }
 
-  /** The stage for the cursor: core stageAt() with names, the speaker lit when he stands on stage. */
+  /**
+   * The stage for the cursor: core stageAt() with names, the speaker lit when he stands on stage.
+   * The script's own speaker is compared, before the names are filled in: a player who named the
+   * protagonist like a character on stage does not light that character on his own lines.
+   */
   private stageView(): StageView {
     const pack = getCtx(this).pack;
     const st = stageAt(this.cur, pack);
-    const speaker = personalizeLine(current(this.cur, pack), this.names).speaker;
+    const speaker = current(this.cur, pack).speaker;
     const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
     const onStage = speaker !== undefined && cast.some(p => p.name === speaker);
     return { bg: st.bg, cg: st.cg, portraits: cast.map(p => ({ ...p, lit: !onStage || p.name === speaker })) };

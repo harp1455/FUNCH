@@ -40,6 +40,7 @@ test('@boot landscape 1920x1080', async ({ page }) => {
     return { w: c.width, h: c.height };
   });
   expect(size).toEqual({ w: 1920, h: 1080 });
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe('ko'); // the game's text is Korean
   mkdirSync('production/qa/evidence', { recursive: true });
   await page.screenshot({ path: 'production/qa/evidence/t01-title.png' });
   expect(errors).toEqual([]);
@@ -80,4 +81,24 @@ test('@boot ?seed= picks the seed; without it every launch draws a fresh one (R3
   expect(seeds[0]).toBe(7);
   expect(Number.isInteger(seeds[1]) && Number.isInteger(seeds[2])).toBe(true);
   expect(seeds[1]).not.toBe(seeds[2]); // config seed 0: a new seed each launch
+});
+
+test('@boot a failure while booting shows a plain error line instead of a black screen', async ({ page }) => {
+  // Fault injection, test only: picking the launch seed (R30) throws inside Boot.
+  await page.addInitScript(() => {
+    crypto.getRandomValues = () => { throw new Error('test fault'); };
+  });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const errors = await open(page, 'manual=1');
+  await expect.poll(async () => {
+    await page.evaluate(() => window.game!.step(1));
+    return page.evaluate(() => (window.game!.state as { boot?: { error: string } }).boot?.error ?? null);
+  }).not.toBeNull();
+  await page.evaluate(() => window.game!.step(2));
+  expect(await page.evaluate(() => window.game!.scene)).toBe('Boot');
+  mkdirSync('production/qa/evidence', { recursive: true });
+  await page.screenshot({ path: 'production/qa/evidence/final-boot-error.png' });
+  // Logged once as a boot error; nothing escaped uncaught.
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toMatch(/^boot: /);
 });

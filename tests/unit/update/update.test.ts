@@ -355,6 +355,22 @@ describe('updateContent', () => {
     expect(await updateContent(opts)).toBe('none');
   });
 
+  it('a server pack whose packId is not the one the game loads -> wrongPack, nothing installed or fetched', async () => {
+    const store = memStore();
+    const r = await build('1.0.0', { 'pack.json': JSON.stringify({ hello: 'pack' }) });
+    r.manifest = { ...r.manifest, packId: 'other' };
+    const fetched: string[] = [];
+    const fetchBytes = async (url: string) => {
+      fetched.push(url);
+      return server(r)(url);
+    };
+    const res = await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes, localPackId: 'adult' });
+    expect(res).toBe('wrongPack');
+    expect(fetched).toEqual(['https://cdn.example/funch/manifest.json']);
+    expect(store.files.size).toBe(0);
+    expect(await loadInstalledPack(store, 'other')).toBeNull();
+  });
+
   it('failed download -> failed', async () => {
     const r = await build('1.0.0', { 'pack.json': '{}', 'a.bin': 'A' });
     delete r.bytes['a.bin'];

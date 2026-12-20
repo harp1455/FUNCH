@@ -8,6 +8,10 @@ on:
   push:
   workflow_dispatch:
 
+# Least privilege: the job only reads the repository. The artifact upload does not use GITHUB_TOKEN.
+permissions:
+  contents: read
+
 jobs:
   debug-apk:
     runs-on: ubuntu-latest

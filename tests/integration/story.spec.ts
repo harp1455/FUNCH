@@ -20,7 +20,10 @@ const STEP_MS = 1000 / 60;
 const motion = (JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { motion: { panelIn: { ms: number } } }).motion;
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'textSpeed' | 'autoWaitBaseMs' | 'autoWaitPerCharMs' | 'skipIntervalMs', Knob> & { meta: { playerTitle: string } };
-const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, { text: string; choice?: { text: string; set?: string[]; affection?: { char: string; delta: number } }[] }[]>;
+const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, {
+  text: string; speaker?: string; portrait?: { char: string }[];
+  choice?: { text: string; set?: string[]; affection?: { char: string; delta: number } }[];
+}[]>;
 const INTRO = scripts.ch1_intro;
 const CHOICE_LINE = INTRO.findIndex(l => l.choice);
 
@@ -134,6 +137,21 @@ test('@story ch1_intro from the address shows the player name, takes the second 
     const p = (await arrive(page, 'Lobby')).progress!;
     return [p.seenScenes.includes('ch1_intro'), p.flags, p.affection.kai];
   }, { timeout: 20_000 }).toEqual([true, pick.set, pick.affection!.delta]);
+  expect(errors).toEqual([]);
+});
+
+test('@story a player named like a character on stage lights nobody when the protagonist speaks', async ({ page }) => {
+  const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string }>;
+  const own = INTRO.findIndex(l => l.speaker === '{{user}}');
+  const name = characters[INTRO[own].portrait![0].char].name; // someone standing on stage then
+  await seed(page, seedSave({ playerName: name }));
+  const errors = await open(page, 'scene=Story&script=ch1_intro');
+  await arrive(page, 'Story');
+  await advanceTo(page, own);
+  const s = await complete(page);
+  expect(s.speaker).toBe(name);
+  expect(s.stage.portraits.length).toBeGreaterThan(1);
+  expect(s.stage.portraits.every(p => p.lit)).toBe(true); // the protagonist is not on stage
   expect(errors).toEqual([]);
 });
 

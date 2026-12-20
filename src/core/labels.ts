@@ -4,7 +4,7 @@
 // extra text fields. Pure: no Phaser.
 import { conditionMet } from './conditions';
 import type { Progress } from './progress';
-import type { AugmentDef, Condition, ContentPack, SkillDef, StatBlock } from './types';
+import type { AugmentDef, Condition, ContentPack, RunDef, SkillDef, StatBlock } from './types';
 
 /** Korean stat names as the conditions print them. */
 export const STAT_NAMES: Record<keyof StatBlock, string> = {
@@ -85,6 +85,16 @@ export function runTitle(pack: ContentPack, runId: string): string {
   const slot = chapterSlot(pack, 'run', runId);
   if (!slot) return runId;
   return slot.of > 1 ? `${slot.title} 토벌 ${slot.n}` : `${slot.title} 토벌`;
+}
+
+/**
+ * What a run is, for its chapter node: "토벌 <n>판", with " · 판 사이 증강" when an augment is
+ * picked between its battles (more than one battle and augmentChoices > 0).
+ * @example runSummary(pack.runs.ch1_hunt1) // '토벌 3판 · 판 사이 증강'
+ */
+export function runSummary(run: Pick<RunDef, 'battles' | 'augmentChoices'>): string {
+  const n = run.battles.length;
+  return n > 1 && run.augmentChoices > 0 ? `토벌 ${n}판 · 판 사이 증강` : `토벌 ${n}판`;
 }
 
 /**

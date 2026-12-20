@@ -11,7 +11,7 @@
 import * as Phaser from 'phaser';
 import { chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
-import { characterName, formatCondition } from '../core/labels';
+import { characterName, formatCondition, runSummary } from '../core/labels';
 import { addAffection } from '../core/progress';
 import { isImplemented } from '../startup';
 import { addBackdrop, drawBust } from '../ui/backdrop';
@@ -317,7 +317,7 @@ export class LobbyScene extends Phaser.Scene {
   private openText(n: NodeView): string {
     switch (n.type) {
       case 'scene': return n.kind === '회상' ? '회상 장면' : '이야기 장면';
-      case 'run': return '토벌 3판 · 판 사이 증강';
+      case 'run': return runSummary(getCtx(this).pack.runs[n.ref]);
       case 'interact': return `호감도 +${getCtx(this).tuning.talkAffection}`;
       case 'minigame': return '준비 중';
     }

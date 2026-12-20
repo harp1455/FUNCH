@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
 import { evaluate } from '../../../src/core/conditions';
 import { galleryEntries, galleryHasNew, newlyUnlocked, nextAffectionGoal } from '../../../src/core/gallery';
-import { describeCondition, formatCondition, modsLine, questTitle, sceneTitle, skillEffect, tagName } from '../../../src/core/labels';
+import { describeCondition, formatCondition, modsLine, questTitle, runSummary, sceneTitle, skillEffect, tagName } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
 import type { Condition, ContentPack, StatBlock } from '../../../src/core/types';
@@ -13,6 +13,18 @@ const pack = loadBasePack();
 const statsFor = (pk: ContentPack, p: Progress) => (char: string) => effectiveStats(char, p, pk);
 const describe1 = (c: Condition, p: Progress = newProgress(pack), pk: ContentPack = pack) =>
   describeCondition(c, pk, p, statsFor(pk, p));
+
+describe('runSummary', () => {
+  it('counts the run\'s battles from the data and names the augment pick between them', () => {
+    expect(runSummary(pack.runs.ch1_hunt1)).toBe(`토벌 ${pack.runs.ch1_hunt1.battles.length}판 · 판 사이 증강`);
+    expect(runSummary({ battles: [['slime'], ['wolf']], augmentChoices: 3 })).toBe('토벌 2판 · 판 사이 증강');
+  });
+
+  it('leaves out the augment pick when there is none (one battle, or no augment offered)', () => {
+    expect(runSummary({ battles: [['slime']], augmentChoices: 3 })).toBe('토벌 1판');
+    expect(runSummary({ battles: [['slime'], ['wolf']], augmentChoices: 0 })).toBe('토벌 2판');
+  });
+});
 
 describe('sceneTitle / questTitle', () => {
   it('names an adult scene by its character and stage', () => {

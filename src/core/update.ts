@@ -26,8 +26,11 @@ export interface FileStore {
   rename(from: string, to: string): Promise<void>;
 }
 
-/** Outcome of {@link updateContent}. */
-export type UpdateResult = 'disabled' | 'none' | 'updated' | 'needAppUpdate' | 'failed' | 'offline';
+/**
+ * Outcome of {@link updateContent}. 'wrongPack': the server's manifest names another pack than the
+ * one the game loads (`localPackId`), so nothing was installed.
+ */
+export type UpdateResult = 'disabled' | 'none' | 'updated' | 'needAppUpdate' | 'failed' | 'offline' | 'wrongPack';
 
 const MANIFEST_NAME = 'manifest.json';
 const PACK_FILE = 'pack.json';
@@ -214,7 +217,10 @@ export async function loadInstalledPack(store: FileStore, packId: string): Promi
 
 /**
  * Check the distribution server and install a newer pack if there is one.
- * Empty `baseUrl` disables updates; an unreachable or malformed remote manifest yields 'offline'. Never throws.
+ * Empty `baseUrl` disables updates; an unreachable or malformed remote manifest yields 'offline'.
+ * With `localPackId` (the pack the game loads, config meta.contentPackId), a remote manifest for
+ * another packId is refused as 'wrongPack' before anything is fetched or written: installed under
+ * the other id it would never be loaded. Never throws.
  */
 export async function updateContent(opts: {
   baseUrl: string;
@@ -234,6 +240,7 @@ export async function updateContent(opts: {
     } catch {
       return 'offline';
     }
+    if (opts.localPackId !== undefined && remote.packId !== opts.localPackId) return 'wrongPack';
     const local = await readLocalManifest(opts.store, opts.localPackId ?? remote.packId);
     const plan = planUpdate(local, remote, opts.appVersion);
     if (plan.action === 'needAppUpdate') return 'needAppUpdate';
