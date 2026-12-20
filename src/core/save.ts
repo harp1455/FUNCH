@@ -50,15 +50,21 @@ function isProgress(v: Raw): v is Progress {
 }
 
 /**
- * Drops character ids missing from the pack out of `party` and `roster`
- * (per-character records are left as they are) and refills an empty party
- * with the first roster member.
+ * Fits a loaded save to the booted pack.
+ * - `roster` keeps every saved id, also ones this pack does not know: the pack that has them may
+ *   be missing only at this boot (a bad download boots with the base pack), so they are never
+ *   dropped for good. Every pack character the roster lacks is appended, in pack order (R4: the
+ *   skeleton's roster is every pack character). Readers use only the ids the pack knows.
+ * - `party` keeps only ids the pack knows (the player picks again), refilled with the first roster
+ *   member the pack knows when that leaves it empty.
+ * Per-character records (affection, exp, …) are left as they are.
  */
 function sanitize(p: Progress, pack: ContentPack): Progress {
   const known = (id: string): boolean => id in pack.characters;
-  const roster = p.roster.filter(known);
+  const roster = [...p.roster, ...Object.keys(pack.characters).filter((id) => !p.roster.includes(id))];
   let party = p.party.filter(known);
-  if (party.length === 0 && roster.length > 0) party = [roster[0]];
+  const first = roster.find(known);
+  if (party.length === 0 && first !== undefined) party = [first];
   return { ...p, roster, party };
 }
 

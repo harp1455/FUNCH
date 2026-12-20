@@ -70,7 +70,7 @@ export class LobbyScene extends Phaser.Scene {
     this.list = null;
     this.input.enabled = true;
     const p = ctx.progress;
-    this.featured = p.party[0] ?? p.roster[0] ?? Object.keys(ctx.pack.characters)[0] ?? '';
+    this.featured = p.party[0] ?? p.roster.find(id => id in ctx.pack.characters) ?? Object.keys(ctx.pack.characters)[0] ?? '';
     centerCamera(this);
     // The room's background art slot (협회 숙소), full bleed: a shade lighter than the night, so
     // the name band's scrim reads over it as it will over the art.

@@ -93,20 +93,28 @@ describe('save', () => {
     expect(r.recovered).toBe(true);
   });
 
-  it('removes character ids that are not in the pack', async () => {
+  it('drops party ids the pack does not know but keeps them in the roster (a pack missing at this boot can come back)', async () => {
     const base = newProgress(pack);
     const p = { ...base, party: [...base.party, 'ghost'], roster: [...base.roster, 'ghost'] };
     const r = await loadSave(memoryStore({ [SAVE_KEY]: serialize(p) }), pack);
     expect(r.recovered).toBe(false);
     expect(r.progress.party).toEqual(base.party);
-    expect(r.progress.roster).toEqual(base.roster);
+    expect(r.progress.roster).toEqual([...base.roster, 'ghost']);
   });
 
-  it('falls back to the first roster member when the party empties', async () => {
+  it('adds the pack characters a saved roster lacks, in pack order, after the saved ones', async () => {
     const base = newProgress(pack);
-    const p = { ...base, party: ['ghost'] };
+    const [first, second, ...rest] = base.roster;
+    const p = { ...base, roster: [second, 'ghost', first] };
     const r = await loadSave(memoryStore({ [SAVE_KEY]: serialize(p) }), pack);
-    expect(r.progress.party).toEqual([base.roster[0]]);
+    expect(r.progress.roster).toEqual([second, 'ghost', first, ...rest]);
+  });
+
+  it('refills an empty party with the first roster member the pack knows', async () => {
+    const base = newProgress(pack);
+    const p = { ...base, party: ['ghost'], roster: ['ghost', ...base.roster.slice(1)] };
+    const r = await loadSave(memoryStore({ [SAVE_KEY]: serialize(p) }), pack);
+    expect(r.progress.party).toEqual([base.roster[1]]);
   });
 
   it('treats a future version as unreadable', async () => {
