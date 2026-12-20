@@ -1,0 +1,99 @@
+# FUNCH 대본 편집 앱 (tools/script-editor): tests, then the web build to GitHub Pages and a
+# signed debug APK to the "script-editor-latest" release (a direct download link for the phone).
+# The app holds no scripts: they live on each device. No secrets are used.
+# Spec: docs/superpowers/specs/2026-12-20-script-editor-design.md §8
+name: script-editor
+
+on:
+  push:
+    branches: [main, claude/project-thread-44ywed]
+    paths:
+      - 'tools/script-editor/**'
+      - '.github/workflows/script-editor.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: script-editor-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: tools/script-editor
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/script-editor/package-lock.json
+      - run: npm ci
+      - run: npm run test:unit
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: tools/script-editor/dist
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+  apk:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to update the release asset
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/script-editor/package-lock.json
+      # Capacitor 9's Android template compiles with Java 21.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap add android
+      - run: npx cap sync android
+      # A fixed signing key, so a new APK installs over the old one and keeps the scripts.
+      - run: mkdir -p ~/.android && cp android-signing/debug.keystore ~/.android/debug.keystore
+      - name: Assemble debug APK
+        working-directory: tools/script-editor/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Publish to the script-editor-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk funch-script-editor.apk
+          NOTES="FUNCH 대본 편집 앱 최신 APK. 빌드: ${GITHUB_SHA::7} (${GITHUB_REF_NAME}), $(date -u +%Y-%m-%dT%H:%MZ). 덮어 설치하면 대본이 그대로 남습니다."
+          if gh release view script-editor-latest >/dev/null 2>&1; then
+            gh release upload script-editor-latest funch-script-editor.apk --clobber
+            gh release edit script-editor-latest --notes "$NOTES"
+          else
+            gh release create script-editor-latest funch-script-editor.apk --prerelease \
+              --title "FUNCH 대본 편집 앱 (최신)" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: funch-script-editor-apk
+          path: tools/script-editor/funch-script-editor.apk
+          if-no-files-found: error
