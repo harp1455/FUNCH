@@ -73,3 +73,17 @@ export function shakeOffset(k: number, amp: number, swings: number): { x: number
   const fade = amp * Math.max(0, 1 - k), a = Math.PI * swings * k;
   return { x: Math.round(fade * Math.sin(a)) || 0, y: Math.round(fade * 0.5 * Math.sin(a * 1.5)) || 0 };
 }
+
+/**
+ * A number counting from `from` to `to` at eased progress `k` (0..1), in at most `steps` whole
+ * steps (each step a re-render of a text, so the count stays cheap): the first step shows as soon
+ * as k > 0, and k = 1 is exactly `to`.
+ * @example countValue(120, 104, 0.5, 8) // 112
+ */
+export function countValue(from: number, to: number, k: number, steps: number): number {
+  const d = Math.abs(to - from);
+  if (k <= 0 || d === 0) return from;
+  if (k >= 1) return to;
+  const size = Math.max(1, Math.ceil(d / Math.max(1, steps)));
+  return from + Math.sign(to - from) * Math.min(d, Math.ceil((k * d) / size) * size);
+}

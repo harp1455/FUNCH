@@ -86,6 +86,23 @@ export type BattleTuning = {
   tweenLagSkipMs: number;
   /** Turn-order strip: the scale a chip that newly leads the strip grows from (motion chipLead). */
   chipLeadScale: number;
+  /**
+   * The HUD's hit beat: a struck bar's ghost holds this long (ms) before it drains (motion
+   * hpDrain), and its number counts to the new hp in at most hpCountSteps steps (motion hpCount).
+   */
+  hpGhostHoldMs: number;
+  hpCountSteps: number;
+  /** A struck ally's card flinches sideways this far (world px) in this many half-swings (motion flinch). */
+  flinchPx: number;
+  flinchSwings: number;
+  /** The skill board's swap to the next ally: cells drop this far (px) going out (boardOut) and rise this far coming in (panelIn). */
+  boardOutPx: number;
+  boardInPx: number;
+  /** While the player's turn waits, the usable skill cells pulse to this scale (motion turnPulse). */
+  turnPulseScale: number;
+  /** An intent badge grows in from this scale (badgeIn); a changed number punches from numberPunchScale (numberPunch). */
+  badgeInScale: number;
+  numberPunchScale: number;
 };
 
 type Entry = { value: number };
@@ -99,7 +116,8 @@ type ConfigLike = {
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
   fxPopupRise?: Entry; fxPopupTiltDeg?: Entry; fxParticleCount?: Entry; fxParticleLifeMs?: Entry; fxParticleSpeed?: Entry;
   fxLungePx?: Entry; fxChipLeadScale?: Entry; fxWindUpPx?: Entry; fxKnockbackPx?: Entry; fxKoSinkPx?: Entry;
-  fxReadyScale?: Entry; fxPunchScale?: Entry; fxPunchCritScale?: Entry; fxTweenMaxLagMs?: Entry; fxTweenLagSkipMs?: Entry;
+  fxReadyScale?: Entry; fxPunchScale?: Entry; fxPunchCritScale?: Entry; fxTweenMaxLagMs?: Entry; fxHpGhostHoldMs?: Entry; fxHpCountSteps?: Entry; fxFlinchPx?: Entry; fxFlinchSwings?: Entry;
+  fxBoardOutPx?: Entry; fxBoardInPx?: Entry; fxTurnPulseScale?: Entry; fxBadgeInScale?: Entry; fxNumberPunchScale?: Entry; fxTweenLagSkipMs?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -152,6 +170,15 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       punchCritScale: (cfg.fxPunchCritScale ?? config.fxPunchCritScale).value,
       tweenMaxLagMs: (cfg.fxTweenMaxLagMs ?? config.fxTweenMaxLagMs).value,
       tweenLagSkipMs: (cfg.fxTweenLagSkipMs ?? config.fxTweenLagSkipMs).value,
+      hpGhostHoldMs: (cfg.fxHpGhostHoldMs ?? config.fxHpGhostHoldMs).value,
+      hpCountSteps: (cfg.fxHpCountSteps ?? config.fxHpCountSteps).value,
+      flinchPx: (cfg.fxFlinchPx ?? config.fxFlinchPx).value,
+      flinchSwings: (cfg.fxFlinchSwings ?? config.fxFlinchSwings).value,
+      boardOutPx: (cfg.fxBoardOutPx ?? config.fxBoardOutPx).value,
+      boardInPx: (cfg.fxBoardInPx ?? config.fxBoardInPx).value,
+      turnPulseScale: (cfg.fxTurnPulseScale ?? config.fxTurnPulseScale).value,
+      badgeInScale: (cfg.fxBadgeInScale ?? config.fxBadgeInScale).value,
+      numberPunchScale: (cfg.fxNumberPunchScale ?? config.fxNumberPunchScale).value,
     },
   };
 }

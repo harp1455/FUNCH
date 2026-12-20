@@ -2,7 +2,7 @@
 // view, and how the turn-order strip's chips move when the queue advances (P1/P2 of the battle
 // feel findings). Pure: no Phaser.
 import { describe, expect, it } from 'vitest';
-import { actionBeats, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
+import { actionBeats, countValue, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
 
 describe('sameView', () => {
   it('is true for two views with the same fields', () => {
@@ -75,5 +75,30 @@ describe('shakeOffset', () => {
 
   it('is the same every time for the same moment (no randomness)', () => {
     expect(shakeOffset(0.3, 14, 4)).toEqual(shakeOffset(0.3, 14, 4));
+  });
+});
+
+describe('countValue', () => {
+  it('starts at from and ends exactly at to', () => {
+    expect(countValue(120, 104, 0, 8)).toBe(120);
+    expect(countValue(120, 104, 1, 8)).toBe(104);
+  });
+
+  it('moves in at most `steps` whole-number steps', () => {
+    const seen = new Set<number>();
+    for (let i = 0; i <= 100; i++) seen.add(countValue(100, 0, i / 100, 8));
+    expect(seen.size).toBeLessThanOrEqual(9); // from, 7 steps between, to
+    for (const v of seen) expect(Number.isInteger(v)).toBe(true);
+  });
+
+  it('counts up for a heal and never passes the end', () => {
+    const a = countValue(10, 30, 0.5, 4);
+    expect(a).toBeGreaterThanOrEqual(10);
+    expect(a).toBeLessThanOrEqual(30);
+    expect(countValue(10, 30, 0.99, 4)).toBeLessThanOrEqual(30);
+  });
+
+  it('shows the end at once for a change smaller than a step', () => {
+    expect(countValue(5, 4, 0.5, 8)).toBe(4);
   });
 });

@@ -58,6 +58,15 @@ describe('tuning: battle pacing and hit effects', () => {
       punchCritScale: config.fxPunchCritScale.value,
       tweenMaxLagMs: config.fxTweenMaxLagMs.value,
       tweenLagSkipMs: config.fxTweenLagSkipMs.value,
+      hpGhostHoldMs: config.fxHpGhostHoldMs.value,
+      hpCountSteps: config.fxHpCountSteps.value,
+      flinchPx: config.fxFlinchPx.value,
+      flinchSwings: config.fxFlinchSwings.value,
+      boardOutPx: config.fxBoardOutPx.value,
+      boardInPx: config.fxBoardInPx.value,
+      turnPulseScale: config.fxTurnPulseScale.value,
+      badgeInScale: config.fxBadgeInScale.value,
+      numberPunchScale: config.fxNumberPunchScale.value,
     });
   });
 
@@ -69,7 +78,8 @@ describe('tuning: battle pacing and hit effects', () => {
     for (const k of ['battleFastScale', 'battleTurnGapMs', 'battleLowHpRatio', 'fxShakeMs', 'fxShakeCritMs', 'fxShakePx', 'fxShakeCritPx',
       'fxShakeSwings', 'fxPopupRise', 'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx',
       'fxChipLeadScale', 'fxWindUpPx', 'fxKnockbackPx', 'fxKoSinkPx', 'fxReadyScale', 'fxPunchScale', 'fxPunchCritScale',
-      'fxTweenMaxLagMs', 'fxTweenLagSkipMs'] as const) {
+      'fxTweenMaxLagMs', 'fxTweenLagSkipMs', 'fxHpGhostHoldMs', 'fxHpCountSteps', 'fxFlinchPx', 'fxFlinchSwings', 'fxBoardOutPx',
+      'fxBoardInPx', 'fxTurnPulseScale', 'fxBadgeInScale', 'fxNumberPunchScale'] as const) {
       const e = config[k];
       expect(e.value, k).toBeGreaterThanOrEqual(e.min);
       expect(e.value, k).toBeLessThanOrEqual(e.max);

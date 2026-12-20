@@ -31,7 +31,8 @@ export const MOTION_TOKENS = [
   'skipGuard', 'hitStop', 'damagePop', 'countUp', 'rewardReveal', 'blink', 'idleBreath',
   // The battle feel pass (docs/ui/ui-direction.md §3.3, §3.8).
   'chipLead', 'staggerTight', 'windUp', 'strike', 'settle', 'knockback', 'recover', 'hitFlash', 'damagePunch',
-  'popupRise', 'bandIn', 'bandHold', 'ready', 'koSink',
+  'popupRise', 'bandIn', 'bandHold', 'ready', 'koSink', 'hpDrain', 'hpCount', 'flinch', 'boardOut', 'dim', 'turnPulse',
+  'badgeIn', 'numberPunch', 'aimIn',
 ] as const;
 /** One motion token name. */
 export type MotionToken = (typeof MOTION_TOKENS)[number];

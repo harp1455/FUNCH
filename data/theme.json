@@ -98,6 +98,15 @@
     "bandIn": { "ms": 280, "ease": "Quart.easeOut" },
     "bandHold": { "ms": 160, "ease": "Linear" },
     "ready": { "ms": 120, "ease": "Back.easeOut" },
-    "koSink": { "ms": 360, "ease": "Cubic.easeIn" }
+    "koSink": { "ms": 360, "ease": "Cubic.easeIn" },
+    "hpDrain": { "ms": 360, "ease": "Cubic.easeOut" },
+    "hpCount": { "ms": 300, "ease": "Quart.easeOut" },
+    "flinch": { "ms": 120, "ease": "Linear" },
+    "boardOut": { "ms": 120, "ease": "Cubic.easeIn" },
+    "dim": { "ms": 160, "ease": "Cubic.easeOut" },
+    "turnPulse": { "ms": 900, "ease": "Sine.easeInOut" },
+    "badgeIn": { "ms": 200, "ease": "Back.easeOut" },
+    "numberPunch": { "ms": 160, "ease": "Back.easeOut" },
+    "aimIn": { "ms": 200, "ease": "Cubic.easeOut" }
   }
 }

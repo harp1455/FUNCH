@@ -51,13 +51,14 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, viewArea, type Rect } from '../ui/layout';
-import { drawBar, drawCrest, drawDashed, drawDiamond, drawIcon } from '../ui/marks';
+import { drawCrest, drawDashed, drawDiamond, drawIcon } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
 import { insetPolygon, platePoints, tagPoints } from '../ui/shapes';
-import { addText, formatNumber, setTextColor } from '../ui/text';
+import { addText, setTextColor } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { AllyCard, rarityColor } from './AllyCard';
+import { HpMeter, type MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx } from './battleFx';
 import { actionBeats } from './battleRhythm';
@@ -98,8 +99,8 @@ const AIM = { width: 3, dash: 14, gap: 8, sight: 12 } as const;
 /** Draw order: the field, then the HUD, the pause veil, the controls above the veil. */
 const DEPTH = { hud: 10, veil: 900, controls: 950 } as const;
 
-/** An enemy's bar and number under it; `shown` is the hp they were last drawn for (an unchanged bar is not redrawn). */
-type EnemyBar = { g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; slot: Rect; shown: number | null };
+/** An enemy's hp bar and number under it (an HpMeter: a hit drains the bar and counts the number). */
+type EnemyBar = { meter: HpMeter };
 
 /** The battle screen. */
 export class BattleScene extends Phaser.Scene {
@@ -122,7 +123,7 @@ export class BattleScene extends Phaser.Scene {
   private figures = new Map<string, UnitFigure>();
   private bars = new Map<string, EnemyBar>();
   /** Each enemy's intent badge; `drawn` is what its plate was last drawn for (kind), so an unchanged plate is kept. */
-  private badges = new Map<string, { box: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; rect: Rect; drawn: string }>();
+  private badges = new Map<string, { box: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; rect: Rect; drawn: string; shown: boolean }>();
   private aim!: Phaser.GameObjects.Graphics;
   /** What the targeting lines were last drawn for, so unchanged lines are kept. */
   private aimDrawn = '';
@@ -149,6 +150,8 @@ export class BattleScene extends Phaser.Scene {
   private publishDue = false;
   /** The side whose turn it is, as the turn band last announced it. */
   private side: Unit['side'] = 'ally';
+  /** The actor the HUD last showed (the hit beat keeps it; the settle beat moves it on). */
+  private shownActor: string | null = null;
 
   constructor() { super('Battle'); }
 
@@ -173,6 +176,7 @@ export class BattleScene extends Phaser.Scene {
     this.publishDue = false;
     this.cards = [];
     this.side = 'ally';
+    this.shownActor = null;
     this.aimDrawn = '';
     this.input.enabled = true;
     centerCamera(this);
@@ -217,7 +221,10 @@ export class BattleScene extends Phaser.Scene {
     this.makeTopBand();
     this.makeAugmentRow();
     this.makeAllyRow();
-    this.board = new SkillBoard(this, t, SKILLS, SKILLS.cells, id => this.tapSkill(id));
+    const knobs = ctx.tuning.battle;
+    this.board = new SkillBoard(this, t, SKILLS, SKILLS.cells, id => this.tapSkill(id), {
+      pace: ms => this.fx.ms(ms), outPx: knobs.boardOutPx, inPx: knobs.boardInPx, pulseScale: knobs.turnPulseScale,
+    });
     this.makeVeil();
     this.refresh();
     if (this.broken) return;
@@ -257,10 +264,10 @@ export class BattleScene extends Phaser.Scene {
       const fig = new UnitFigure(this, t, u.uid, u.side, slot, name, this.fx.field, () => this.tapUnit(u.uid));
       if (u.hp <= 0) fig.setDown();
       if (u.side === 'enemy') {
-        const g = this.add.graphics().setDepth(DEPTH.hud);
         const text = addText(this, t, 'numberSmall', '', col.text).setOrigin(1, 0).setPosition(slot.x + slot.w, ENEMY_HP.y + ENEMY_HP.h + sp[1]).setDepth(DEPTH.hud);
         addText(this, t, 'caption', name, col.textDim).setOrigin(0, 0).setPosition(slot.x, ENEMY_HP.y + ENEMY_HP.h + sp[1]).setDepth(DEPTH.hud);
-        this.bars.set(u.uid, { g, text, slot, shown: null });
+        const meter = new HpMeter(this, t, { x: slot.x, y: ENEMY_HP.y, w: slot.w, h: ENEMY_HP.h }, text, null, DEPTH.hud);
+        this.bars.set(u.uid, { meter });
         this.makeBadge(u.uid, slot);
       }
       this.figures.set(u.uid, fig);
@@ -271,11 +278,11 @@ export class BattleScene extends Phaser.Scene {
   private makeBadge(uid: string, slot: Rect): void {
     const t = this.theme, col = t.colors;
     const rect = { x: slot.x + BADGE.dx, y: slot.y + BADGE.dy, w: BADGE.w, h: BADGE.h };
-    const box = this.add.container(rect.x, rect.y).setDepth(DEPTH.hud);
+    const box = this.add.container(rect.x, rect.y).setDepth(DEPTH.hud).setVisible(false);
     const g = this.add.graphics();
     const text = addText(this, t, 'numberStat', '', col.danger).setOrigin(0, 0.5).setPosition(BADGE.h, BADGE.h / 2);
     box.add([g, text]);
-    this.badges.set(uid, { box, g, text, rect, drawn: '' });
+    this.badges.set(uid, { box, g, text, rect, drawn: '', shown: false });
   }
 
   /** The top band: turn order, round, speed toggle, AUTO, pause. */
@@ -317,7 +324,7 @@ export class BattleScene extends Phaser.Scene {
     const ctx = getCtx(this), t = this.theme, max = ctx.tuning.partyMax;
     const w = (ALLY_ROW.w - (max - 1) * ALLY_ROW.gap) / max;
     for (let i = 0; i < max; i++) {
-      const card = new AllyCard(this, t, ALLY_ROW.x + i * (w + ALLY_ROW.gap), ALLY_ROW.y, w, ALLY_ROW.h, ctx.tuning.battle.lowHpRatio).setDepth(DEPTH.hud);
+      const card = new AllyCard(this, t, ALLY_ROW.x + i * (w + ALLY_ROW.gap), ALLY_ROW.y, w, ALLY_ROW.h, ctx.tuning.battle.lowHpRatio, this.meterPace()).setDepth(DEPTH.hud);
       this.cards.push(card);
     }
   }
@@ -342,35 +349,34 @@ export class BattleScene extends Phaser.Scene {
     return this.session.fast ? getCtx(this).tuning.battle.fastScale : 1;
   }
 
-  /** Re-reads the battle state into every readout. */
-  private refresh(): void {
-    const ctx = getCtx(this), t = this.theme, col = t.colors, s = this.state;
-    // Enemy bars and numbers (a fallen unit's figure sinks when its hit plays: play()).
+  /** How an hp readout plays a change at the battle's speed (HpMeter, AllyCard). */
+  private meterPace(): MeterPace {
+    const knobs = getCtx(this).tuning.battle;
+    return { pace: ms => this.fx.ms(ms), holdMs: knobs.hpGhostHoldMs, steps: knobs.hpCountSteps };
+  }
+
+  /**
+   * The hit beat (§3.8 two-beat HUD): only what the hit changed — the enemy bars drain and their
+   * numbers count, the ally cards' bars and numbers too; who acts next is left as it was.
+   */
+  private refreshHp(): void {
     for (const [uid, b] of this.bars) {
       const u = this.unit(uid);
-      if (b.shown === u.hp) continue;
-      b.shown = u.hp;
-      b.g.clear();
-      drawBar(b.g, t, { x: b.slot.x, y: ENEMY_HP.y, w: b.slot.w, h: ENEMY_HP.h }, u.hp / u.stats.hp, col.danger);
-      b.text.setText(`${formatNumber(u.hp)} / ${formatNumber(u.stats.hp)}`);
+      b.meter.set(u.hp, u.stats.hp, this.theme.colors.danger, this.ready ? this.meterPace() : null);
     }
+    this.paintCards(this.shownActor);
+  }
+
+  /** Re-reads the battle state into every readout: the hit beat's readouts and the turn's advance (the settle beat). */
+  private refresh(): void {
+    const t = this.theme, s = this.state;
+    this.shownActor = s.result === 'ongoing' ? s.turnQueue[0] ?? null : null;
+    this.refreshHp();
     this.paintIntents();
     this.paintOrder();
     this.roundText.setText(`R${String(s.round).padStart(2, '0')}`);
     // "/30" after the round, on its baseline, smaller.
     this.roundLimit.setPosition(this.roundText.x + this.roundText.width + t.space[1], this.roundText.y + t.text.numberLarge.size - t.text.numberSmall.size);
-    // Ally cards: the party in run order; members who fell in an earlier battle show 0.
-    const actor = s.turnQueue[0] ?? null;
-    this.session.rs.party.forEach((id, i) => {
-      const u = s.units.find(x => x.side === 'ally' && x.defId === id);
-      const card = this.cards[i];
-      if (!card) return;
-      card.show({
-        name: characterName(ctx.pack, id), hp: u?.hp ?? 0, max: u?.stats.hp ?? ctx.pack.characters[id].base.hp,
-        guard: u?.guard, acting: u !== undefined && u.uid === actor && s.result === 'ongoing',
-      });
-    });
-    for (let i = this.session.rs.party.length; i < this.cards.length; i++) this.cards[i].show(null);
     this.paintBoard();
     this.slow.setSelected(!this.session.fast);
     this.fast.setSelected(this.session.fast);
@@ -379,21 +385,36 @@ export class BattleScene extends Phaser.Scene {
     this.veil.setVisible(this.paused);
   }
 
-  /** Intent badges and the dashed lines to their targets (living enemies, ongoing battle). */
+  /** Ally cards: the party in run order (members who fell in an earlier battle show 0); `actor`'s card has risen. */
+  private paintCards(actor: string | null): void {
+    const ctx = getCtx(this), s = this.state;
+    this.session.rs.party.forEach((id, i) => {
+      const u = s.units.find(x => x.side === 'ally' && x.defId === id);
+      const card = this.cards[i];
+      if (!card) return;
+      card.show({
+        name: characterName(ctx.pack, id), hp: u?.hp ?? 0, max: u?.stats.hp ?? ctx.pack.characters[id].base.hp,
+        guard: u?.guard, acting: u !== undefined && u.uid === actor,
+      });
+    });
+    for (let i = this.session.rs.party.length; i < this.cards.length; i++) this.cards[i].show(null);
+  }
+
+  /**
+   * Intent badges and the dashed lines to their targets (living enemies, ongoing battle). Once the
+   * fight runs a badge grows in (badgeIn from config fxBadgeInScale) and leaves (panelOut), a changed
+   * number punches (numberPunch from fxNumberPunchScale), and changed lines fade in (aimIn).
+   */
   private paintIntents(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sh = t.shape;
     // The lines to draw, as a key: the badges' targets and the armed skill's sights.
     const lines: { from: Rect; to: string }[] = [];
+    const m = t.motion, knobs = ctx.tuning.battle, moving = this.ready;
     for (const [uid, b] of this.badges) {
       const u = this.unit(uid);
-      const show = u.hp > 0 && this.state.result === 'ongoing';
-      b.box.setVisible(show);
-      if (!show) continue;
-      const iv = this.intent(uid);
-      if (!iv) {
-        b.box.setVisible(false);
-        continue;
-      }
+      const iv = u.hp > 0 && this.state.result === 'ongoing' ? this.intent(uid) : null;
+      this.showBadge(b, iv !== null, moving);
+      if (!iv) continue;
       const edge = iv.kind === 'attack' ? col.danger : iv.kind === 'heal' ? col.accent2 : col.panelEdge;
       if (b.drawn !== iv.kind) {
         const g = b.g, outer = platePoints(BADGE.w, BADGE.h, sh.plateCut);
@@ -403,7 +424,13 @@ export class BattleScene extends Phaser.Scene {
         g.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
         drawIcon(g, t, iv.kind === 'attack' ? 'sword' : iv.kind === 'heal' ? 'cross' : 'shield', BADGE.h / 2, BADGE.h / 2, BADGE.h / 2, edge === col.panelEdge ? col.text : edge);
       }
-      b.text.setText(iv.kind === 'attack' ? String(iv.damage ?? '') : iv.kind === 'heal' ? '회복' : '방어');
+      const word = iv.kind === 'attack' ? String(iv.damage ?? '') : iv.kind === 'heal' ? '회복' : '방어';
+      if (moving && b.text.text !== '' && b.text.text !== word) {
+        this.tweens.killTweensOf(b.text);
+        b.text.setScale(knobs.numberPunchScale);
+        this.tweens.add({ targets: b.text, scale: 1, duration: this.fx.ms(m.numberPunch.ms), ease: m.numberPunch.ease });
+      }
+      b.text.setText(word);
       setTextColor(b.text, iv.kind === 'attack' ? col.danger : col.text);
       // The targeting line: from under the badge to the head of each ally it aims at.
       if (iv.kind === 'attack') for (const target of iv.targets) if (this.figures.has(target)) lines.push({ from: b.rect, to: target });
@@ -413,6 +440,9 @@ export class BattleScene extends Phaser.Scene {
     if (key === this.aimDrawn) return;
     this.aimDrawn = key;
     this.aim.clear();
+    this.tweens.killTweensOf(this.aim);
+    this.aim.setAlpha(moving ? 0 : 1);
+    if (moving) this.tweens.add({ targets: this.aim, alpha: 1, duration: this.fx.ms(m.aimIn.ms), ease: m.aimIn.ease });
     for (const { from, to } of lines) {
       const f = this.figures.get(to)!;
       // The sight sits on the slot's top edge, over the head and under the name label.
@@ -424,6 +454,24 @@ export class BattleScene extends Phaser.Scene {
     for (const uid of sights) {
       const f = this.figures.get(uid)!;
       drawDiamond(this.aim, t, f.slot.x + f.slot.w / 2, f.slot.y + f.slot.h / 2, AIM.sight * 2, col.gold, false);
+    }
+  }
+
+  /** A badge comes (grows in over badgeIn) or goes (fades over panelOut); before the fight runs it just shows or hides. */
+  private showBadge(b: { box: Phaser.GameObjects.Container; shown: boolean }, on: boolean, moving: boolean): void {
+    if (on === b.shown) return;
+    b.shown = on;
+    const m = this.theme.motion, box = b.box;
+    this.tweens.killTweensOf(box);
+    if (!moving) {
+      box.setVisible(on).setAlpha(1).setScale(1);
+      return;
+    }
+    if (on) {
+      box.setVisible(true).setAlpha(0).setScale(getCtx(this).tuning.battle.badgeInScale);
+      this.tweens.add({ targets: box, alpha: 1, scale: 1, duration: this.fx.ms(m.badgeIn.ms), ease: m.badgeIn.ease });
+    } else {
+      this.tweens.add({ targets: box, alpha: 0, duration: this.fx.ms(m.panelOut.ms), ease: m.panelOut.ease, onComplete: () => box.setVisible(false) });
     }
   }
 
@@ -442,12 +490,12 @@ export class BattleScene extends Phaser.Scene {
     const ctx = getCtx(this), s = this.state;
     const actor = s.turnQueue[0] ? this.unit(s.turnQueue[0]) : null;
     const shown = actor?.side === 'ally' ? actor : s.turnQueue.map(uid => this.unit(uid)).find(u => u.side === 'ally') ?? null;
-    if (!shown) return this.board.show([]);
+    if (!shown) return this.board.show([], this.ready);
     const mine = shown === actor && this.awaiting && !this.paused;
     this.board.show(ctx.pack.characters[shown.defId].skills.map(id => {
       const cd = shown.cooldowns[id] ?? 0;
       return { skill: ctx.pack.skills[id], cooldown: cd, enabled: mine && cd === 0, armed: this.armed === id };
-    }));
+    }), this.ready);
   }
 
   // --- the turn loop -------------------------------------------------------------------------
@@ -564,22 +612,31 @@ export class BattleScene extends Phaser.Scene {
       if (f !== fig) struck.add(f);
     });
     if (popups.some(p => p.style !== 'heal')) this.fx.shake(popups.some(p => p.style === 'crit'));
-    // The HUD catches up on the next frame, inside the hold (P3: the hit's frame stays light).
+    // The hit beat of the HUD comes on the next frame, inside the hold (P3: the hit's frame stays
+    // light): only the hp readouts move, and a struck ally's card flinches.
+    const hurt = new Set(popups.filter(p => p.style !== 'heal').map(p => this.unit(p.dst)).filter(u => u.side === 'ally').map(u => u.defId));
     this.time.delayedCall(0, () => {
-      this.refresh();
+      this.refreshHp();
+      this.session.rs.party.forEach((id, i) => { if (hurt.has(id)) this.cards[i]?.flinch(knobs.flinchPx, knobs.flinchSwings); });
       this.publish();
     });
     this.fx.freeze([fig.box, ...[...struck].map(f => f.box)], beats.hitStop, () => {
+      // The settle beat: the turn moves on in the HUD (strip, cards, board, intents).
+      this.refresh();
       // Every unit now at 0 hp falls; a struck one that stands is knocked back.
+      let fell = false;
       for (const f of this.figures.values()) {
-        if (!f.down && this.unit(f.uid).hp <= 0) f.fall(knobs.koSinkPx, ms);
+        if (f.down || this.unit(f.uid).hp > 0) continue;
+        f.fall(knobs.koSinkPx, ms);
+        fell = true;
       }
       for (const f of struck) if (!f.down) f.knockback(f.side === 'ally' ? -1 : 1, knobs.knockbackPx, ms);
       if (!fig.down) {
         const home = fig.home;
         this.tweens.add({ targets: fig.box, x: home.x, y: home.y, scale: 1, duration: ms(m.settle.ms), ease: m.settle.ease });
       }
-      this.fx.wait(beats.release - beats.impact - beats.hitStop, () => {
+      // The loop goes on once the actor is home (and a fallen unit has sunk: the 승리 band waits for the KO).
+      this.fx.wait(Math.max(beats.release - beats.impact - beats.hitStop, fell ? ms(m.koSink.ms) : 0), () => {
         this.busy = false;
         this.next();
         this.publish();
