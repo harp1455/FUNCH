@@ -236,6 +236,8 @@ const testPack = {
     test_dummy: { id: 'test_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_glass: { id: 'test_glass', name: '[시험 유리]', base: { hp: 1, atk: 99, def: 0, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 150, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // Outlives three of kai's strikes even if all crit (3 x 27), and falls to the ultimate after them (3 x 18 + 54).
+    test_stake: { id: 'test_stake', name: '[시험 말뚝]', base: { hp: 100, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
   },
   runs: {
     test_lose: { id: 'test_lose', battles: [['test_wall']], augmentChoices: 3, rewards: { exp: 60, currency: 100 } },
@@ -243,6 +245,7 @@ const testPack = {
     test_none: { id: 'test_none', battles: [['test_dummy'], ['test_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     test_wipe: { id: 'test_wipe', battles: [['test_glass'], ['test_dummy']], augmentChoices: 3, rewards: { exp: 10, currency: 10 } },
     test_ult: { id: 'test_ult', battles: [['test_post'], ['test_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_ult_last: { id: 'test_ult_last', battles: [['test_stake']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
   },
 };
 
@@ -793,6 +796,33 @@ test('@run AUTO uses a full gauge ultimate by itself and plays the cut-in throug
   b = (await arrive(page, 'Battle')).battle!;
   expect(b.index).toBe(1);
   expect(b.ultimate.carried).toEqual({ [KAI]: left });
+  expect(errors).toEqual([]);
+});
+
+test('@run at 2x an ultimate that lands the last hit plays its cut-in through and the battle ends as after any last hit', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [KAI] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult_last&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  await expect.poll(async () => (await battle(page)).speed).toBe(2);
+  b = await strikeUntilCharged(page);
+  const ult = characters[KAI].ultimate, foe = b.units.find(u => u.side === 'enemy')!;
+  expect(foe.hp).toBeGreaterThan(0);
+  expect(foe.hp).toBeLessThanOrEqual(skills[ult].power * characters[KAI].base.atk - testPack.enemies.test_stake.base.def);
+  await tap(page, b.targets.ult!.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(ult);
+  await tap(page, b.targets.enemies[foe.uid]);
+  // Nobody taps: the cut-in runs through (at 2x, in half its time), its hit fells the stake, and
+  // the battle goes on to its end as after any last hit.
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.actor, { intervals: [16] }).toBe(b.turn);
+  await expect.poll(async () => (await battle(page)).ultimate.hits, { timeout: 10_000 }).toBe(1);
+  b = await battle(page);
+  expect(b.ultimate).toMatchObject({ cutin: null, played: 1, skipped: 0 });
+  expect(b.units.find(u => u.uid === foe.uid)!.hp).toBe(0);
+  await expect.poll(async () => (await battle(page)).result).toBe('win');
+  await arrive(page, 'Result');
   expect(errors).toEqual([]);
 });
 
