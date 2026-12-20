@@ -184,22 +184,25 @@
     let k = 0;
     g.events.on('postrender', () => { if (P.recording && ++k % 15 === 0) P.cmdSamples.push({ t: now(), ph: P.phase, ...P.census() }); });
 
-    // Motion sampler: overlay objects (depth >= 50) that are visible, every rendered frame.
+    // Motion sampler: overlay objects (depth >= 50) that are visible, every rendered frame. An
+    // overlay container that holds no text itself (a group of popups) is looked into: its children
+    // are sampled at the group's depth and world offset. Layers are looked into too.
     g.events.on('postrender', () => {
       if (!P.recording) return;
       const t = now();
       for (const sc of g.scene.getScenes(true)) {
         const key = sc.sys.settings.key;
-        const visit = (list, inLayer) => {
+        const visit = (list, depth, ox, oy, inLayer) => {
           for (const o of list) {
-            if (o.type === 'Layer') { visit(o.list, true); continue; }
-            if (o.depth >= 50 && o.visible) {
-              const txt = o.list ? (o.list.find(c => c.type === 'Text' || c.type === 'BitmapText') || {}).text || '' : '';
-              P.track.push([t, key, o.depth, o.type, Math.round(o.x * 10) / 10, Math.round(o.y * 10) / 10, Math.round(o.alpha * 100) / 100, txt, inLayer ? 1 : 0]);
-            }
+            if (o.type === 'Layer') { visit(o.list, depth, ox, oy, true); continue; }
+            const d = Math.max(o.depth || 0, depth);
+            if (d < 50 || !o.visible) continue;
+            const text = o.list ? o.list.find(c => c.type === 'Text' || c.type === 'BitmapText') : null;
+            if (o.list && !text) { visit(o.list, d, ox + o.x, oy + o.y, inLayer); continue; }
+            P.track.push([t, key, d, o.type, Math.round((ox + o.x) * 10) / 10, Math.round((oy + o.y) * 10) / 10, Math.round(o.alpha * 100) / 100, text ? text.text || '' : '', inLayer ? 1 : 0]);
           }
         };
-        visit(sc.children.list, false);
+        visit(sc.children.list, 0, 0, 0, false);
       }
     });
     P.mark('hooks.installed');
