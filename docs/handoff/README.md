@@ -12,6 +12,7 @@ Claude가 혼자 하기 어려운 일을 정리한 지침서 모음이다. 그�
 | [01-ui-art-kit.md](01-ui-art-kit.md) | UI 아트 킷 63장: 프레임·판, 버튼, 선 아이콘, 증강 문장. 로고는 선택 | Gemini 앱(나노 바나나 3) 주력, ChatGPT 앱 비교. 아이콘은 SVG도 가능 | `assets/ui/` |
 | [02-character-art-nai.md](02-character-art-nai.md) | 캐릭터 스탠딩·표정 차분·전투·초상, 비주얼노벨 CG·배경. 캐릭터 5명 설정 메모 표 | NovelAI. 태그는 Claude의 `nai-prompt-tags` 스킬 | 수위 없음: `assets/characters/`, `assets/cg/`, `assets/bg/` / 수위 있음: 저장소 밖 |
 | [03-content-pack-format.md](03-content-pack-format.md) | 대본 JSON(`ScriptLine[]`), 장면 정의(`SceneDef`), 성인 팩(`pack.json` + `manifest.json`), 배포 서버에 올리기 | 사용자 직접. 수위 없는 대본은 GPT·Gemini | 수위 없음: `data/base/`(Claude가 넣음) / 성인 팩: 배포 서버 |
+| [04-gpt-code-review.md](04-gpt-code-review.md) | 게임과 대본 편집 앱의 교차 검수 보고서(버그, 대본 md, 보안·콘텐츠 규칙) | ChatGPT(GitHub 연결 또는 ZIP), Gemini도 가능 | 스레드에 보고서 파일 → Claude가 확인 후 수정 |
 
 ## Claude가 언제 어떤 지침서를 부탁하나
 
@@ -20,6 +21,7 @@ Claude가 혼자 하기 어려운 일을 정리한 지침서 모음이다. 그�
 | UI 방향 문서(`docs/ui/ui-direction.md`)가 승인되고 UI 부품(Task 11)이 코드 도형으로 자리 잡아, 그림으로 바꿀 차례일 때 | 01 |
 | 캐릭터 설정이 정해졌을 때(세계관 스레드). 새 캐릭터, 복장, 표정, CG가 필요할 때 | 02 |
 | 스토리나 성인 장면 대본을 쓸 때. 성인 팩을 서버에 올릴 때 | 03 |
+| 큰 작업이 병합된 뒤, 다른 AI의 눈으로 코드를 한 번 더 볼 때 | 04 |
 
 Claude는 부탁할 때 지침서 번호와 절을 함께 말한다. 예: "01 지침서 7.2로 `ui_frame_panel_normal` 부탁합니다."
 
