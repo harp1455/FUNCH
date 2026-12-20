@@ -6,7 +6,7 @@
 //   frames   every displayed frame's rAF timestamp (its own rAF loop, independent of Phaser)
 //   steps    [prestep t, postrender t, frameNo, draw calls] per Phaser step (update + render JS)
 //   marks    {n: name, t, d: duration, f: frameNo, ph: phase, a: extra} for every hooked call:
-//            Battle.* methods, fx.* effects, scene creates, factory adds, Text.updateText,
+//            Battle.* methods, fx.* effects, the cut-in (cutin.*), scene creates, factory adds, Text.updateText,
 //            GameObject.destroy, gl.texImage2D, tweens, delayed calls, and battle state edges
 //            (awaiting.on / awaiting.off when the player's turn opens or closes)
 //   gl       texture upload / create / delete counts
@@ -147,8 +147,10 @@
     // Battle scene methods. Missing ones are skipped (wrap checks), so old and new builds both work.
     const bp = Object.getPrototypeOf(battle);
     const actorSide = function () { const s = this.state; const u = s && s.units.find(x => x.uid === s.turnQueue[0]); return u && u.side; };
-    for (const m of ['create', 'refresh', 'paintIntents', 'paintOrder', 'paintBoard', 'next', 'finish', 'publish', 'tapSkill', 'tapUnit', 'setAuto', 'openAugment']) wrap(bp, m, `Battle.${m}`);
+    for (const m of ['create', 'refresh', 'paintIntents', 'paintOrder', 'paintBoard', 'next', 'finish', 'publish', 'tapSkill', 'tapUnit', 'setAuto', 'openAugment', 'cutin']) wrap(bp, m, `Battle.${m}`);
     wrap(bp, 'play', 'Battle.play', { arg: actorSide });
+    // The hit landing; an ultimate's (the cut-in's end) is marked 'ultimate'.
+    wrap(bp, 'impact', 'Battle.impact', { arg(args) { return args[3] === true ? 'ultimate' : undefined; } });
     wrap(bp, 'turnBand', 'Battle.turnBand', { arg(args) { return args[0]; } });
     const bcreate = bp.create;
     bp.create = function (...a) {
@@ -156,6 +158,13 @@
       if (this.fx) {
         const fp = Object.getPrototypeOf(this.fx);
         for (const m of ['popup', 'burst', 'shake', 'banner']) wrap(fp, m, `fx.${m}`, { arg(args) { return m === 'banner' ? args[0] : undefined; } });
+      }
+      if (this.cutIn) {
+        // The ultimate cut-in (CutIn): its start, its end (arg: skipped) and its per-frame face building.
+        const cp = Object.getPrototypeOf(this.cutIn);
+        wrap(cp, 'play', 'cutin.play');
+        wrap(cp, 'end', 'cutin.end', { arg(args) { return args[0] === true ? 'skipped' : 'played'; } });
+        wrap(cp, 'update', 'cutin.update', { quiet: true });
       }
       return r;
     };

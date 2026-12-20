@@ -31,11 +31,19 @@ recording.
   and the effects (`fx.popup`, `fx.banner`, …). A method that does not exist is skipped, so old and
   new builds are measured the same way. Paste it into a device's DevTools console
   (debug APK → `chrome://inspect`) before a battle to get the same counters there.
-- `battle-perf.cjs` drives the game: a save with five characters in the party, `?seed=1`,
-  출격 → 출격 → 다음 전투, then in each battle three player turns (wait 600 ms, tap the first usable
-  skill, then the first living enemy) and AUTO at 1× (`--speed 2`: at 2×), the first augment card
-  between battles. The
-  seed fixes every roll, so every build and throttle plays the same fight.
+- `battle-perf.cjs` drives the game: a save with five characters in the party (`--party <n>`: the
+  first n), `?seed=1`, 출격 → 출격 → 다음 전투, then in each battle three player turns (wait 600 ms,
+  tap the first usable skill, then the first living enemy; `--manual <n>`) and, once the last of
+  them has played out, AUTO at 1× (`--speed 2`: at 2×), the first augment card between battles.
+  AUTO stays on into the next battle (the run keeps it). The seed fixes every roll, so every build
+  and throttle plays the same fight.
+- The ultimate cut-in: the five-member party wins before any gauge is full, so measure it with
+  `--party 1` (kai alone; AUTO uses the full gauge's ultimate in the longer fights):
+
+  ```sh
+  node tools/perf/battle-perf.cjs --label ult --rates 6 --party 1
+  node tools/perf/battle-perf.cjs --label ult-auto2x --rates 6 --party 1 --manual 0 --speed 2
+  ```
 - Defaults: phone viewport (CSS 923×415 at DPR 2.6 with touch, a 2400×1080 phone), CDP
   `Emulation.setCPUThrottlingRate` 1, 4 and 6 from the lobby on, and the GPU-light mode
   `?perfclamp=4`: the canvas backing store is 1/4 per axis while Phaser sees its own size, so
@@ -53,6 +61,8 @@ recording.
 | impact frame | the frame that ran the first number popup of each hit (one per frame) |
 | augment-over-battle frame | the frame that ran `Augment.create`, with the won battle in view |
 | augment opening frames | every displayed frame from the 승리 band to the pick dealt and waiting (the driver's `-augment` phase, 500 ms after the pick is ready): the band, building the pick and its entrance; also without the driver's poll frames |
+| cut-in start / land frame | the frame that started an ultimate's cut-in (`Battle.cutin`), and the frame its hit landed in (`Battle.impact` marked `ultimate`) |
+| cut-in frames | every displayed frame from a cut-in starting to 400 ms after its hit landed (the hit-stop and the big shake); also without the driver's poll frames |
 | idle JS/step | Phaser's step time while the board waits for the player's tap (nothing animating) |
 | enemy turn | from 적의 차례 starting to the player being able to act again; per enemy hit = divided by the enemy actions in it |
 | AUTO ally action | from one ally action starting to the next when nothing else comes between |

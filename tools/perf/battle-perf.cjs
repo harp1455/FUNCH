@@ -14,13 +14,15 @@
 //   --manual <n>       player turns per battle before AUTO goes on      (3)
 //   --battles <n>      battles of the hunt to play                       (3)
 //   --speed 1|2        the battle speed AUTO plays at (2 = the 2x plate) (1)
+//   --party <n>        the first n characters of the roster in the party (5; 1 = kai alone,
+//                      whose fights run long enough for AUTO to use full-gauge ultimates)
 //   --build <file>     the single-file build to open                     (dist-single/index.html)
 //   --out <dir>        where recordings go (git-ignored)                 (tools/perf/out)
 //   --browser <exe>    Chromium to use; else PAGE_SHOT_BROWSER, else .claude/scripts/page-shot.sh --which
 //
-// The scenario: a save with the first five characters in the party; ?scene=Lobby&seed=1; 출격 →
+// The scenario: a save with the first five (--party) characters in the party; ?scene=Lobby&seed=1; 출격 →
 // 출격 → 다음 전투; in each battle, <manual> player turns (wait 600 ms, tap the first usable skill,
-// then the first living enemy), then AUTO at 1x; the first augment card between battles. The seed
+// then the first living enemy), then AUTO at 1x from the next player turn; the first augment card between battles. The seed
 // fixes every roll, so every build and throttle plays the same fight.
 'use strict';
 const { chromium } = require('playwright');
@@ -36,7 +38,7 @@ const opt = (() => {
   for (let i = 0; i < a.length; i += 2) o[a[i].replace(/^--/, '')] = a[i + 1];
   return {
     label: o.label || 'run', rates: (o.rates || '1,4,6').split(',').map(Number), clamp: Number(o.clamp ?? 4), vp: o.vp || 'phone',
-    manual: Number(o.manual ?? 3), battles: Number(o.battles ?? 3), speed: Number(o.speed ?? 1), build: path.resolve(ROOT, o.build || 'dist-single/index.html'),
+    manual: Number(o.manual ?? 3), battles: Number(o.battles ?? 3), speed: Number(o.speed ?? 1), party: Number(o.party ?? 5), build: path.resolve(ROOT, o.build || 'dist-single/index.html'),
     out: path.resolve(ROOT, o.out || 'tools/perf/out'), browser: o.browser,
   };
 })();
@@ -59,7 +61,7 @@ const roster = Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, 'data/base
 const zero = Object.fromEntries(roster.map(id => [id, 0]));
 const SAVE = JSON.stringify({
   version: 2, chapter: 'ch1', questsDone: [], flags: [], seenScenes: ['ch1_intro'], affection: { ...zero },
-  upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party: roster.slice(0, 5), roster, exp: { ...zero }, currency: 0, playerName: '한결',
+  upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party: roster.slice(0, opt.party), roster, exp: { ...zero }, currency: 0, playerName: '한결',
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -166,11 +168,19 @@ async function runAt(rate, exe) {
       s = await until(st => st.battle && !st.battle.awaiting, 20000, 'the action');
       acts++;
     }
-    s = await state();
+    // The last manual action plays out first: AUTO goes on at the next player turn, or not at all
+    // when that action won (its result shows only once its hit lands; without this wait AUTO was
+    // sometimes tapped in a won battle's last moment and stayed on into the next battle).
+    s = await until(st => st.scene !== 'Battle' || (st.battle && (st.battle.awaiting || st.battle.result !== 'ongoing')), 120000, 'the next player turn');
     if (s.scene === 'Battle' && s.battle.result === 'ongoing') {
       await phase(`b${battleNo}-auto`);
-      await tap(s.battle.autoBtn);
-      if (opt.speed > 1 && s.battle.speed === 1) await tap(s.battle.fastBtn);
+      // A tap while the battle opens (its 전투 개시 band) is not taken: tap again until AUTO is on.
+      for (let tries = 0; s.scene === 'Battle' && s.battle.result === 'ongoing' && !s.battle.auto && tries < 20; tries++) {
+        await tap(s.battle.autoBtn);
+        await sleep(250);
+        s = await state();
+      }
+      if (opt.speed > 1 && s.battle && s.battle.speed === 1) await tap(s.battle.fastBtn);
     }
     s = await until(st => st.scene !== 'Battle' || (st.battle && st.battle.result !== 'ongoing'), 400000, 'the battle end', 500);
     await phase(`b${battleNo}-end`);

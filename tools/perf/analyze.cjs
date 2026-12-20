@@ -63,6 +63,20 @@ function augmentWindows(marks) {
   return out;
 }
 
+/**
+ * The ultimate cut-ins: each cut-in starting (Battle.cutin) to its hit having landed — the
+ * ultimate's impact plus `tailMs` (its hit-stop and shake). Older builds have none.
+ */
+function cutinWindows(marks, tailMs = 400) {
+  const out = [];
+  let open = null;
+  for (const m of marks) {
+    if (m.n === 'Battle.cutin') open = m.t;
+    if (m.n === 'Battle.impact' && m.a === 'ultimate' && open !== null) { out.push([open, m.t + tailMs]); open = null; }
+  }
+  return out;
+}
+
 /** Frame durations (and whether a driver poll ran in the frame) inside the windows. */
 function framesIn(d, windows) {
   const polls = d.marks.filter(m => m.n === 'driver.poll').map(m => m.t);
@@ -186,6 +200,7 @@ function summarize(d) {
   const et = enemyTurns(marks);
   const opening = framesIn(d, augmentWindows(marks)), quiet = opening.filter(f => !f.poll).map(f => f.ms);
   const cs = d.cmdSamples.filter(c => c.t >= start && /Battle/.test(c.scenes));
+  const cut = framesIn(d, cutinWindows(marks)), cutQuiet = cut.filter(f => !f.poll).map(f => f.ms);
   return {
     label: d.label, rate: d.rate, clamp: d.clamp, vp: d.vp, build: d.build, battles: d.battles, renderer: d.renderer,
     fight: { ...stats(fights.map(f => f.ms)), o33NoPoll: fights.filter(f => !f.poll && f.ms > OVER_A).length, o50NoPoll: fights.filter(f => !f.poll && f.ms > OVER_B).length },
@@ -196,6 +211,9 @@ function summarize(d) {
     turnBand: at(m => m.n === 'Battle.turnBand'),
     battleCreate: at(m => m.n === 'Battle.create'),
     augment: at(m => m.n === 'Augment.create'),
+    cutinStart: at(m => m.n === 'Battle.cutin'),
+    cutinLand: at(m => m.n === 'Battle.impact' && m.a === 'ultimate'),
+    cutin: { ...stats(cut.map(f => f.ms)), o33NoPoll: cutQuiet.filter(x => x > OVER_A).length, o50NoPoll: cutQuiet.filter(x => x > OVER_B).length, skipped: marks.filter(m => m.n === 'cutin.end' && m.a === 'skipped').length },
     augmentOpen: { ...stats(opening.map(f => f.ms)), o33NoPoll: quiet.filter(x => x > OVER_A).length, o50NoPoll: quiet.filter(x => x > OVER_B).length, maxNoPoll: round(Math.max(...quiet)) },
     idle: { jsP50: round(quantile(sorted(idleSteps), 0.5), 2), jsP95: round(quantile(sorted(idleSteps), 0.95), 2), raf: stats(idleFrames) },
     enemyTurn: { n: et.length, msP50: round(quantile(sorted(et.map(e => e.ms)), 0.5), 0), perHitP50: round(quantile(sorted(et.map(e => e.ms / e.hits)), 0.5), 0) },
@@ -227,6 +245,12 @@ function table(sums) {
     ['augment opening frames >33 / >50 ms', s => (s.augmentOpen ? `${s.augmentOpen.o33} / ${s.augmentOpen.o50}` : '-')],
     ['  same, without driver-poll frames', s => (s.augmentOpen ? `${s.augmentOpen.o33NoPoll} / ${s.augmentOpen.o50NoPoll}` : '-')],
     ['augment opening frame max / without poll (ms)', s => (s.augmentOpen ? `${v(s.augmentOpen.max)} / ${v(s.augmentOpen.maxNoPoll)}` : '-')],
+    ['cut-ins (n, start to hit landed)', s => (s.cutinStart ? v(s.cutinStart.n) : '-')],
+    ['cut-in start frame p50 / max (ms)', s => (s.cutinStart ? `${v(s.cutinStart.p50)} / ${v(s.cutinStart.max)}` : '-')],
+    ['cut-in land frame p50 / max (ms)', s => (s.cutinLand ? `${v(s.cutinLand.p50)} / ${v(s.cutinLand.max)}` : '-')],
+    ['cut-in frames >33 / >50 ms (of n)', s => (s.cutin ? `${s.cutin.o33} / ${s.cutin.o50} (of ${s.cutin.n})` : '-')],
+    ['  same, without driver-poll frames', s => (s.cutin ? `${s.cutin.o33NoPoll} / ${s.cutin.o50NoPoll}` : '-')],
+    ['cut-in frame p95 / max (ms)', s => (s.cutin ? `${v(s.cutin.p95)} / ${v(s.cutin.max)}` : '-')],
     ['idle JS/step p50 / p95 (ms)', s => `${v(s.idle.jsP50)} / ${v(s.idle.jsP95)}`],
     ['enemy turn p50 (ms, band to control back)', s => v(s.enemyTurn.msP50)],
     ['enemy turn per enemy hit p50 (ms)', s => v(s.enemyTurn.perHitP50)],
@@ -241,7 +265,7 @@ function table(sums) {
   return [head, sep, ...rows.map(([name, f]) => `| ${name} | ${sums.map(s => f(s)).join(' | ')} |`)].join('\n');
 }
 
-module.exports = { stats, frameAfter, frameMsAt, fightWindows, augmentWindows, enemyTurns, autoAllyGaps, popupSteps, summarize, table };
+module.exports = { stats, frameAfter, frameMsAt, fightWindows, augmentWindows, cutinWindows, enemyTurns, autoAllyGaps, popupSteps, summarize, table };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
