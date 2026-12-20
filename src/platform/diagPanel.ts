@@ -10,7 +10,7 @@ export type DiagPanelOptions = {
   theme: Theme;
   /** The settings this launch started with. */
   running: DiagSettings;
-  /** The settings kept for the next start (where the choices begin). */
+  /** The settings saved for the next start (where the choices begin); only 다시 시작 saves new ones. */
   kept: DiagSettings;
   defaults: DiagSettings;
   /** Whether the meter is on now. */
@@ -66,7 +66,8 @@ export function openDiagPanel(o: DiagPanelOptions): void {
     actions.appendChild(button('닫기', false, close));
     box.appendChild(actions);
   };
-  const keep = (s: DiagSettings): void => { chosen = s; writeDiag(s, o.defaults); render(); };
+  // Kept only by 다시 시작: a stray tap that is closed away does not change the next launch.
+  const keep = (s: DiagSettings): void => { chosen = s; render(); };
   const row = (name: string, choices: [string, boolean, () => void][]): void => {
     const r = el('div', { display: 'flex', alignItems: 'center', gap: '8px', margin: '6px 0' });
     r.appendChild(el('div', { width: '120px', color: c.textDim }, name));

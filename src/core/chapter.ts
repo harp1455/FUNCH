@@ -31,7 +31,7 @@ export type NodeView = {
  * @example const ch = pack.chapters[chapterIdOf(pack, progress)];
  */
 export function chapterIdOf(pack: ContentPack, p: Progress): string {
-  if (p.chapter in pack.chapters) return p.chapter;
+  if (Object.hasOwn(pack.chapters, p.chapter)) return p.chapter;
   return Object.keys(pack.chapters)[0] ?? p.chapter;
 }
 

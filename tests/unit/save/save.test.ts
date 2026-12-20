@@ -194,6 +194,12 @@ describe('save', () => {
     expect(store.data.get(SAVE_KEY)).toBe('{not json');
   });
 
+  it('starts a new game, not a locked one, when the store answers undefined for a missing save', async () => {
+    const store = memoryStore({});
+    store.get = async () => undefined as unknown as string | null;
+    expect(await loadSave(store, pack)).toEqual({ progress: newProgress(pack), recovered: false, locked: false });
+  });
+
   // G-04: only a missing version means an old (v0) save; any other non-integer is not our file.
   it.each([['"4"', '4'], ['null', null], ['1.5', 1.5]])('treats version %s as unreadable, not as v0 (G-04)', async (_, version) => {
     const raw = JSON.stringify({ ...newProgress(pack), version });

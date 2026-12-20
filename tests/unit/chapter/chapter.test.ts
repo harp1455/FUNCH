@@ -110,4 +110,10 @@ describe('chapterIdOf (G-03)', () => {
   it("is the save's chapter when the pack has no chapters", () => {
     expect(chapterIdOf({ ...pack, chapters: {} }, { ...newProgress(pack), chapter: 'ch9' })).toBe('ch9');
   });
+
+  it("falls back for a save chapter that is a name every object has, such as 'toString'", () => {
+    const p = { ...newProgress(pack), chapter: 'toString' };
+    expect(chapterIdOf(pack, p)).toBe(Object.keys(pack.chapters)[0]);
+    expect(() => nodesFor(p)).not.toThrow();
+  });
 });

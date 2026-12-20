@@ -127,7 +127,7 @@ function start(): void {
   }, 50);
 }
 
-/** The GPU's name and the canvas's MSAA samples, read once from the WebGL context ('Canvas' without one). */
+/** The GPU's name and whether the canvas has MSAA, read once from the WebGL context ('Canvas' without one). */
 let gpu: { name: string; msaa: string } | null = null;
 
 /**
@@ -141,8 +141,9 @@ function meterInfo(game: Phaser.Game, diag: DiagSettings, scene: string): string
     else {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '?');
-      const samples = Number(gl.getParameter(gl.SAMPLES)) || 0;
-      gpu = { name: name.length > 36 ? `${name.slice(0, 35)}…` : name, msaa: samples > 0 ? `${samples}x` : '끔' };
+      // The context's own attribute: gl.SAMPLES reads whatever framebuffer is bound at that moment.
+      const msaa = gl.getContextAttributes()?.antialias ? '켬' : '끔';
+      gpu = { name: name.length > 36 ? `${name.slice(0, 35)}…` : name, msaa };
     }
   }
   const st = readHookState(game.registry) as { battle?: { units: { side: string }[]; speed: number; auto: boolean } };

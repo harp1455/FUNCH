@@ -204,7 +204,7 @@ export async function loadSave(store: KeyValueStore, pack: ContentPack): Promise
   let text: string | null | undefined;
   for (let i = 0; i < READ_TRIES && text === undefined; i++) {
     try {
-      text = await store.get(SAVE_KEY);
+      text = (await store.get(SAVE_KEY)) ?? null; // a store that answers undefined for a missing key
     } catch {
       /* tried again below; after the last try the save stays unread and locked */
     }
