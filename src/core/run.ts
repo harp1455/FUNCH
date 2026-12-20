@@ -77,7 +77,7 @@ export function pickAugment(rs: RunState, augId: string, pack: ContentPack): Run
  * next battle and offers augments. A 'win' that leaves no party member with
  * hp > 0 cannot go on (R31): after the last battle it still wins the run, before
  * it the run is 'lost' (nobody is left for the next battle).
- * @example onBattleEnd(rs, 'win', hpAfterBattle(rs, allies), pack, rng, ultAfterBattle(allies))
+ * @example onBattleEnd(rs, 'win', hpAfterBattle(rs, allies), pack, rng, ultAfterBattle(rs, allies))
  * @throws Error unless status is 'battle'.
  */
 export function onBattleEnd(
@@ -128,12 +128,17 @@ export function alliesFor(rs: RunState, p: Progress, pack: ContentPack): { defId
 }
 
 /**
- * The `ultLeft` to pass to `onBattleEnd` after a won battle: each ally's gauge as the battle left
- * it, by character id (the fallen keep theirs; a member who sat the battle out has no key, 0).
- * @example onBattleEnd(rs, 'win', hpAfterBattle(rs, allies), pack, rng, ultAfterBattle(allies))
+ * The `ultLeft` to pass to `onBattleEnd` after a won battle: a gauge for EVERY party member, by
+ * character id — the battle's allies theirs as the battle left it (the fallen keep theirs), and a
+ * member who sat the battle out (fallen earlier) the one carried in (`rs.partyUlt`, 0 when none),
+ * so a fallen member's gauge is kept (spec 2026-12-20-battle-ultimate §1). During a battle it is
+ * also each member's gauge as it stands (the ally cards show it).
+ * @example onBattleEnd(rs, 'win', hpAfterBattle(rs, allies), pack, rng, ultAfterBattle(rs, allies))
  */
-export function ultAfterBattle(allies: readonly { defId: string; ult: number }[]): Record<string, number> {
-  return Object.fromEntries(allies.map((a) => [a.defId, a.ult]));
+export function ultAfterBattle(rs: RunState, allies: readonly { defId: string; ult: number }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const c of rs.party) out[c] = allies.find((a) => a.defId === c)?.ult ?? rs.partyUlt?.[c] ?? 0;
+  return out;
 }
 
 /**

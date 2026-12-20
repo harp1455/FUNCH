@@ -216,11 +216,20 @@ describe('ultimate gauge across a run (spec battle-ultimate §1, R8)', () => {
   it('a won battle carries each gauge into the next battle of the run, like hp', () => {
     const rng = makeRng(1);
     const rs0 = startRun(RUN, party, pack, rng);
-    const ult = ultAfterBattle([{ defId: 'kai', ult: 75 }, { defId: 'ren', ult: 100 }]);
+    const ult = ultAfterBattle(rs0, [{ defId: 'kai', ult: 75 }, { defId: 'ren', ult: 100 }]);
     expect(ult).toEqual({ kai: 75, ren: 100 });
     const rs = onBattleEnd(rs0, 'win', hpAll(rs0), pack, rng, ult);
     expect(rs.partyUlt).toEqual({ kai: 75, ren: 100 });
     expect(alliesFor(rs, newProgress(pack), pack).map((a) => [a.defId, a.ult])).toEqual([['kai', 75], ['ren', 100]]);
+  });
+
+  it('keeps the gauge of a member who sat the battle out (fallen earlier), as the fallen keep theirs', () => {
+    const rs: RunState = { ...startRun(RUN, ['kai', 'ren', 'doyun'], pack, makeRng(1)), partyHp: { kai: 0, ren: 50, doyun: 0 }, partyUlt: { kai: 60, ren: 20 } };
+    // kai and doyun fell in an earlier battle, so only ren fought this one; doyun fell with an empty gauge.
+    const ult = ultAfterBattle(rs, [{ defId: 'ren', ult: 45 }]);
+    expect(ult).toEqual({ kai: 60, ren: 45, doyun: 0 });
+    const next = onBattleEnd(rs, 'win', hpAfterBattle(rs, [{ defId: 'ren', hp: 44 }]), pack, makeRng(1), ult);
+    expect(next.partyUlt).toEqual({ kai: 60, ren: 45, doyun: 0 });
   });
 
   it('a won battle that passes no gauges keeps the ones carried in', () => {

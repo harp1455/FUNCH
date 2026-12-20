@@ -454,15 +454,17 @@ export class BattleScene extends Phaser.Scene {
 
   /**
    * Ally cards: the party in run order (members who fell in an earlier battle show 0); `actor`'s
-   * card has risen; a member with an ultimate shows its gauge.
+   * card has risen; a member with an ultimate shows its gauge (one who fell earlier, the gauge it kept).
    */
   private paintCards(actor: string | null): void {
     const ctx = getCtx(this), s = this.state;
+    // Each member's gauge as it stands: a member who sat this battle out shows the one it kept.
+    const ults = ultAfterBattle(this.session.rs, s.units.filter(u => u.side === 'ally'));
     this.session.rs.party.forEach((id, i) => {
       const u = s.units.find(x => x.side === 'ally' && x.defId === id);
       const card = this.cards[i];
       if (!card) return;
-      const gauge = ctx.pack.characters[id].ultimate !== undefined ? { ult: u?.ult ?? 0, ultMax: ctx.tuning.ultMax } : {};
+      const gauge = ctx.pack.characters[id].ultimate !== undefined ? { ult: ults[id] ?? 0, ultMax: ctx.tuning.ultMax } : {};
       card.show({
         name: characterName(ctx.pack, id), hp: u?.hp ?? 0, max: u?.stats.hp ?? ctx.pack.characters[id].base.hp,
         guard: u?.guard, acting: u !== undefined && u.uid === actor, ...gauge,
@@ -787,7 +789,7 @@ export class BattleScene extends Phaser.Scene {
     const allies = s.units.filter(u => u.side === 'ally');
     const dealt = { ...this.session.dealt };
     for (const [id, n] of Object.entries(damageBySource(s.log, s.units))) dealt[id] = (dealt[id] ?? 0) + n;
-    const rs = onBattleEnd(this.session.rs, won ? 'win' : 'lose', hpAfterBattle(this.session.rs, allies), ctx.pack, ctx.rng, ultAfterBattle(allies));
+    const rs = onBattleEnd(this.session.rs, won ? 'win' : 'lose', hpAfterBattle(this.session.rs, allies), ctx.pack, ctx.rng, ultAfterBattle(this.session.rs, allies));
     this.session = { ...this.session, rs, dealt };
     setRun(this, this.session);
     this.nextScene = rs.status === 'pick' ? 'Augment' : rs.status === 'battle' ? 'Run' : 'Result';
