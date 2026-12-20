@@ -3,7 +3,8 @@
 //   1. content — the base pack, merged with the installed pack only when the merge validates
 //      (a bad or slow pack boots with the base pack and a console warning);
 //   2. a background update check when config meta.contentBaseUrl is set — never awaited, never
-//      fatal, its result logged; a new pack applies on the next launch;
+//      fatal, its result logged; a new pack applies on the next launch. In the Android app, also a
+//      background check for a newer APK (config meta.appUpdateUrl) that the title offers (ctx.appUpdate);
 //   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
 //      cannot be read at all, or not backed up, is never written over this launch (ctx.saveLocked);
 //   4. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
@@ -13,6 +14,7 @@
 // error is logged and one plain line says the game could not start — never a silent black screen.
 import * as Phaser from 'phaser';
 import config from '../../data/config.json';
+import { checkForUpdate } from '../core/appUpdate';
 import { loadContent, packProblems } from '../core/boot';
 import { loadBasePack } from '../core/content';
 import { makeRng } from '../core/rng';
@@ -20,6 +22,7 @@ import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { defaultTuning } from '../core/tuning';
 import { loadInstalledPack, updateContent } from '../core/update';
+import { appUpdater } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
 import { defaultStore } from '../platform/storage';
 import { params } from '../hook';
@@ -73,7 +76,7 @@ export class BootScene extends Phaser.Scene {
 
   private async boot(): Promise<void> {
     const tuning = defaultTuning;
-    const { appVersion, contentBaseUrl, contentPackId, playerTitle } = config.meta;
+    const { appVersion, appUpdateUrl, contentBaseUrl, contentPackId, playerTitle } = config.meta;
     const files = defaultFileStore();
     const base = loadBasePack();
     const pack = await loadContent({
@@ -90,6 +93,16 @@ export class BootScene extends Phaser.Scene {
       })
         .then(result => console.info(`content update: ${result}${result === 'updated' ? ' (applies on next launch)' : ''}`));
     }
+    const updater = appUpdater();
+    const appUpdate = updater && appUpdateUrl !== ''
+      ? {
+        updater, url: appUpdateUrl,
+        offer: checkForUpdate({
+          url: appUpdateUrl, installedBuild: () => updater.installedBuild(), fetchText: u => updater.fetchText(u),
+          warn: (...args) => console.warn(...args),
+        }),
+      }
+      : null;
     const store = defaultStore();
     const { progress, recovered, locked } = await loadSave(store, pack);
     if (locked) console.warn('save: the save could not be read or backed up; this launch starts a new game and never writes over it');
@@ -105,7 +118,7 @@ export class BootScene extends Phaser.Scene {
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning,
-      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed),
+      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate,
     };
     this.registry.set(CTX_KEY, ctx);
     this.scene.start(startSceneFromAddress());

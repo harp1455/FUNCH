@@ -68,6 +68,7 @@
   "meta": {
     "appVersion": "0.1.0",
     "contentBaseUrl": "",
+    "appUpdateUrl": "https://github.com/harp1455/FUNCH/releases/download/game-latest/latest.json",
     "contentPackId": "adult",
     "startChapter": "ch1",
     "openingScene": "prologue_world",

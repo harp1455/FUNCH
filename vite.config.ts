@@ -25,7 +25,11 @@ export default defineConfig(({ mode }) => ({
   // not be inlined, so there is none.
   publicDir: false,
   plugins: mode === 'single' ? [viteSingleFile()] : [],
-  define: { __FUNCH_BUILD__: JSON.stringify(buildId()) },
+  define: {
+    __FUNCH_BUILD__: JSON.stringify(buildId()),
+    // The APK workflow's run number (the APK's versionCode), shown on the title; 0 outside CI.
+    __FUNCH_BUILD_NUMBER__: JSON.stringify(Number(process.env.FUNCH_BUILD_NUMBER ?? 0) || 0),
+  },
   // The game's page only: other pages in the project (one-shots in prototypes/)
   // are not scanned for packages.
   optimizeDeps: { entries: ['index.html'] },

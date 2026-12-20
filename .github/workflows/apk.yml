@@ -4,20 +4,27 @@
 # Signing (review A-02): with the FUNCH_SIGNING_KEY secret set, every build is signed with the same
 # FUNCH key (certificate android/signing/funch-cert.crt), so a new APK installs over the last one
 # and keeps its saves. Without the secret (forks, or before it is set) the build is signed with a
-# throwaway key made for that build, as before, and warns. No other secrets or tokens are used.
+# throwaway key made for that build, as before, and warns.
+# App update: every build's versionCode is this workflow's run number (FUNCH_BUILD_NUMBER). Run by
+# hand on main (the user's rule: a release only on request), the `release` job also puts the APK
+# and a latest.json in the `game-latest` release, which the installed game checks at launch
+# (src/core/appUpdate.ts). Only an APK signed with the FUNCH key is released.
 name: apk
 
 on:
   push:
   workflow_dispatch:
 
-# Least privilege: the job only reads the repository. The artifact upload does not use GITHUB_TOKEN.
+# Least privilege: the build only reads the repository (the artifact upload does not use
+# GITHUB_TOKEN); only the release job, on a run by hand on main, may write the release.
 permissions:
   contents: read
 
 jobs:
   debug-apk:
     runs-on: ubuntu-latest
+    env:
+      FUNCH_BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
 
@@ -64,3 +71,55 @@ jobs:
           name: funch-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: debug-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to update the game-latest release
+      actions: read     # to fetch this run's APK artifact
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch the APK this run built
+        run: gh run download "$GITHUB_RUN_ID" -n funch-debug-apk -D "$RUNNER_TEMP/apk"
+
+      # A throwaway-signed APK cannot install over the game on a phone, so it is never released.
+      - name: Check it is signed with the FUNCH key
+        run: |
+          apk="$(ls "$RUNNER_TEMP"/apk/*.apk | head -1)"
+          want="$(openssl x509 -in android/signing/funch-cert.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr 'A-F' 'a-f')"
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+          if ! grep -q "certificate SHA-256 digest: $want" "$RUNNER_TEMP/certs.txt"; then
+            echo "::error::이 APK는 FUNCH 키로 서명되지 않아 최신판으로 올리지 않습니다 (비밀값 FUNCH_SIGNING_KEY 확인)."
+            exit 1
+          fi
+          cp "$apk" "$RUNNER_TEMP/funch-$BUILD.apk"
+
+      # The APK goes up under its build number first, then latest.json naming it, then older APKs
+      # are removed: a phone reading the old latest.json meanwhile still finds the APK it names.
+      - name: Publish to the game-latest release
+        run: |
+          f="$RUNNER_TEMP/funch-$BUILD.apk"
+          jq -n --argjson build "$BUILD" --arg version "$(jq -r .meta.appVersion data/config.json)" \
+            --arg commit "${GITHUB_SHA:0:7}" --arg apk "funch-$BUILD.apk" \
+            --arg sha256 "$(sha256sum "$f" | cut -d' ' -f1)" --argjson size "$(stat -c %s "$f")" \
+            '{build: $build, version: $version, commit: $commit, apk: $apk, sha256: $sha256, size: $size}' > "$RUNNER_TEMP/latest.json"
+          cat "$RUNNER_TEMP/latest.json"
+          title="FUNCH 게임 최신판 (빌드 $BUILD)"
+          notes="앱이 켜질 때 이 최신판을 확인해 업데이트합니다. 빌드 $BUILD, 커밋 ${GITHUB_SHA:0:7}. 성인 콘텐츠는 들어 있지 않습니다."
+          if gh release view game-latest >/dev/null 2>&1; then
+            gh release upload game-latest "$f" --clobber
+            gh release upload game-latest "$RUNNER_TEMP/latest.json" --clobber
+            gh release edit game-latest --title "$title" --notes "$notes"
+          else
+            gh release create game-latest "$f" "$RUNNER_TEMP/latest.json" --prerelease --target "$GITHUB_SHA" --title "$title" --notes "$notes"
+          fi
+          for old in $(gh release view game-latest --json assets --jq '.assets[].name' | grep -E '^funch-[0-9]+\.apk$' | grep -vx "funch-$BUILD.apk"); do
+            gh release delete-asset game-latest "$old" -y
+          done

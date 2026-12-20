@@ -4,6 +4,9 @@
 // — a real HTML input in an inset well, so Korean IME and phone keyboards work — and confirming
 // a valid name saves it and goes on to the Lobby. Rhythm: wipe in → logo panelIn → prompt blink;
 // a tap reacts at once (tapDown) and wipes to the Lobby.
+// In the Android app, when the launch's update check (ctx.appUpdate) finds a newer APK, the update
+// popup (src/scenes/updatePopup.ts) opens once the title is ready, once per launch; a tap then
+// never starts the game until it is closed with 나중에.
 import * as Phaser from 'phaser';
 import { normalizePlayerName } from '../core/progress';
 import { openingDue } from '../core/story';
@@ -25,6 +28,7 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx } from './ctx';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
+import { UpdatePopup } from './updatePopup';
 
 // §3.4 layout (world px).
 const LOGO = { x: 120, y: 180, w: 840, h: 320 } as const;
@@ -45,6 +49,9 @@ const METER_TAPS = { count: 5, ms: 2000 } as const;
 /** The popup's primary button (§3.2: 360x104 in popups). */
 const POPUP_PRIMARY_W = 360;
 
+/** The app update has been offered this launch (it is never offered twice in one launch). */
+let updateOffered = false;
+
 /** The title screen, with the first-run name entry. */
 export class TitleScene extends Phaser.Scene {
   private theme!: Theme;
@@ -62,6 +69,10 @@ export class TitleScene extends Phaser.Scene {
   private versionZone: Rect = { x: 0, y: 0, w: 0, h: 0 };
   /** The line under the logo when the save could not be read, else null. */
   private saveLine: string | null = null;
+  /** The app update check: off without an updater (the web), checking, or done. */
+  private updateCheck: 'off' | 'checking' | 'done' = 'off';
+  /** The app update popup while it is open. */
+  private updatePopup: UpdatePopup | null = null;
 
   constructor() { super('Title'); }
 
@@ -74,6 +85,8 @@ export class TitleScene extends Phaser.Scene {
     this.modal = null;
     this.field = null;
     this.confirm = null;
+    this.updatePopup = null;
+    this.updateCheck = ctx.appUpdate ? 'checking' : 'off';
     this.input.enabled = true;
     centerCamera(this);
 
@@ -106,7 +119,9 @@ export class TitleScene extends Phaser.Scene {
     this.prompt = addText(this, t, 'labelSmall', '화면을 터치하세요', col.text)
       .setOrigin(0.5).setPosition(PROMPT.x + PROMPT.w / 2, PROMPT.y + PROMPT.h / 2).setAlpha(0);
     addText(this, t, 'caption', '성인 전용 · 18+', col.textDim).setOrigin(0.5, 0).setPosition(SAFE.w / 2, ADULT_NOTICE_Y);
-    const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}`, col.textDim).setPosition(VERSION.x, VERSION.y);
+    // In an APK the build number follows (its versionCode, the one the app update compares).
+    const build = __FUNCH_BUILD_NUMBER__ > 0 ? ` (${__FUNCH_BUILD_NUMBER__})` : '';
+    const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}${build}`, col.textDim).setPosition(VERSION.x, VERSION.y);
     this.saveLine = !ctx.recovered ? null : ctx.saveLocked
       ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
       : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
@@ -130,6 +145,7 @@ export class TitleScene extends Phaser.Scene {
           this.tweens.add({ targets: this.prompt, alpha: { from: 1, to: 0.25 }, duration: m.blink.ms / 2, ease: m.blink.ease, yoyo: true, repeat: -1 });
           this.ready = true;
           this.publish();
+          this.offerUpdate();
         },
       });
     });
@@ -160,6 +176,29 @@ export class TitleScene extends Phaser.Scene {
         theme: this.theme, running: run.running, kept: readDiag(run.defaults), defaults: run.defaults,
         meter: meterOn(), onMeter: setMeter, onClose: () => { this.diagOpen = false; this.publish(); }, restart: () => location.reload(),
       });
+    });
+  }
+
+  /**
+   * Once the title is ready: when the launch's update check finds a newer APK, the update popup
+   * opens (once per launch). Not when the player has already started, or another popup or the
+   * diagnostics panel is open: then the next launch offers it.
+   */
+  private offerUpdate(): void {
+    const up = getCtx(this).appUpdate;
+    if (!up) return;
+    void up.offer.then(offer => {
+      this.updateCheck = 'done';
+      if (offer && !updateOffered && !this.leaving && !this.modal && !this.diagOpen) {
+        updateOffered = true;
+        const popup = this.updatePopup = new UpdatePopup(this, this.theme, offer, up.updater, up.url, () => this.publish(), () => {
+          if (this.updatePopup === popup) this.updatePopup = null;
+          if (this.modal === popup.modal) this.modal = null;
+          this.publish();
+        });
+        this.modal = popup.modal;
+      }
+      this.publish();
     });
   }
 
@@ -251,13 +290,15 @@ export class TitleScene extends Phaser.Scene {
     const c = this.confirm;
     publishState(this, 'title', {
       ready: this.ready && !this.leaving,
-      modal: this.modal ? 'name' : null,
+      modal: this.updatePopup ? 'update' : this.modal ? 'name' : null,
       targets: { start: { x: SAFE.w / 2 - PROMPT.w / 2, y: PROMPT.y, w: PROMPT.w, h: PROMPT.h }, version: this.versionZone },
       diag: this.diagOpen,
       saveLine: this.saveLine,
       confirm: c ? { rect: c.bounds(), enabled: !c.disabled } : null,
       panel: this.modal ? this.modal.bounds() : null,
       nameLength: this.field?.value.length ?? 0,
+      updateCheck: this.updateCheck,
+      update: this.updatePopup?.view() ?? null,
     });
     publishState(this, 'bounds', uiBounds(this));
   }
