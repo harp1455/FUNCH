@@ -9,7 +9,7 @@
   },
   "taeho_wall": {
     "id": "taeho_wall",
-    "name": "방벽 (임시)",
+    "name": "방벽",
     "target": "self",
     "power": 0.6,
     "kind": "guard",
@@ -57,7 +57,7 @@
   },
   "doyun_tune": {
     "id": "doyun_tune",
-    "name": "조율 (임시)",
+    "name": "조율",
     "target": "ally",
     "power": 0.8,
     "kind": "heal",
@@ -81,7 +81,7 @@
   },
   "mujin_beast": {
     "id": "mujin_beast",
-    "name": "수화 (임시)",
+    "name": "수화",
     "target": "self",
     "power": 0.5,
     "kind": "guard",
@@ -105,7 +105,7 @@
   },
   "giseok_press": {
     "id": "giseok_press",
-    "name": "중압 (임시)",
+    "name": "중압",
     "target": "allEnemies",
     "power": 0.7,
     "kind": "damage",
