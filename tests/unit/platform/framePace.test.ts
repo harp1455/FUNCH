@@ -1,7 +1,7 @@
 // Vitest: frame pacing on fast screens (config frameCap) and the frame meter's summary.
 import { describe, expect, it } from 'vitest';
 import config from '../../../data/config.json';
-import { defaultTuning } from '../../../src/core/tuning';
+import { defaultTuning, tuningFrom } from '../../../src/core/tuning';
 import { shouldStep } from '../../../src/platform/framePace';
 import { meterStats, meterText } from '../../../src/platform/frameMeter';
 
@@ -49,6 +49,14 @@ describe('frame pacing', () => {
   it('caps at 60 in the shipped config', () => {
     expect(defaultTuning.frameCap).toBe(config.frameCap.value);
     expect(defaultTuning.frameCap).toBe(60);
+  });
+
+  // On a Galaxy S26+ (Exynos, Xclipse GPU) battles stuttered with MSAA on and ran smoothly with it
+  // off (the user's test with the diagnostics panel, 2026-12-20), so the game starts with it off.
+  it('starts with MSAA off in the shipped config, and a config of 1 turns it on', () => {
+    expect(config.msaa).toEqual({ value: 0, min: 0, max: 1, step: 1 });
+    expect(defaultTuning.msaa).toBe(false);
+    expect(tuningFrom({ meta: { startChapter: 'ch1' }, msaa: { value: 1 } }).msaa).toBe(true);
   });
 });
 

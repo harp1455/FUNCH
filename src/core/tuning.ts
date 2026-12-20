@@ -44,6 +44,12 @@ export type Tuning = {
    * frames a second (120 Hz and up for 60), the game steps on every other refresh; 0 steps on every refresh.
    */
   frameCap: number;
+  /**
+   * Boot: whether the WebGL canvas uses MSAA (edge smoothing); config 1 = on. Off by default: on a
+   * Galaxy S26+ (Exynos, Xclipse GPU) battles stuttered with it on. The diagnostics panel (five
+   * taps on the title's VER) can turn it on for one phone.
+   */
+  msaa: boolean;
   /** Boot: the longest wait in ms for the installed content pack before booting with the base pack. */
   packLoadTimeoutMs: number;
   /** Lobby: affection one tap of 케어 (care) adds to the featured character; no daily limit. */
@@ -142,7 +148,7 @@ type ConfigLike = {
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
-  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; frameCap?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
+  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -174,6 +180,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     dangerHoldMs: (cfg.dangerHoldMs ?? config.dangerHoldMs).value,
     fontLoadTimeoutMs: (cfg.fontLoadTimeoutMs ?? config.fontLoadTimeoutMs).value,
     frameCap: (cfg.frameCap ?? config.frameCap).value,
+    msaa: (cfg.msaa ?? config.msaa).value === 1,
     packLoadTimeoutMs: (cfg.packLoadTimeoutMs ?? config.packLoadTimeoutMs).value,
     talkAffection: (cfg.talkAffection ?? config.talkAffection).value,
     playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,
