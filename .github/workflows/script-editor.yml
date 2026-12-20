@@ -1,5 +1,6 @@
 # FUNCH 대본 편집 앱 (tools/script-editor): tests, then the web build to GitHub Pages and a
-# signed debug APK to the "script-editor-latest" release (a direct download link for the phone).
+# signed debug APK, published to the "script-editor-latest" release (a direct download link for
+# the phone) only when the workflow is run by hand.
 # The app holds no scripts: they live on each device. No secrets are used.
 # Spec: docs/superpowers/specs/2026-12-20-script-editor-design.md §8
 name: script-editor
@@ -82,11 +83,14 @@ jobs:
       - name: Assemble debug APK
         working-directory: tools/script-editor/android
         run: ./gradlew assembleDebug --no-daemon
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk funch-script-editor.apk
+      # The release is updated only on request (the user's rule): run this workflow by hand
+      # (Actions > script-editor > Run workflow). A push only checks that the APK builds.
       - name: Publish to the script-editor-latest release
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk funch-script-editor.apk
           NOTES="FUNCH 대본 편집 앱 최신 APK. 빌드: ${GITHUB_SHA::7} (${GITHUB_REF_NAME}), $(date -u +%Y-%m-%dT%H:%MZ). 덮어 설치하면 대본이 그대로 남습니다."
           if gh release view script-editor-latest >/dev/null 2>&1; then
             gh release upload script-editor-latest funch-script-editor.apk --clobber

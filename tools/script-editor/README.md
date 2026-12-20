@@ -3,7 +3,7 @@
 폰에서 FUNCH 대본을 줄 단위로 다듬고, Claude와 md로 주고받고, 게임이 그 md를 읽을 수 있는지 검사하는 앱. 웹과 안드로이드 APK가 같은 코드다.
 
 - 웹: https://harp1455.github.io/FUNCH/
-- APK: 저장소 Releases의 `script-editor-latest` → `funch-script-editor.apk`
+- APK: 저장소 Releases의 `script-editor-latest` → `funch-script-editor.apk` (요청할 때만 갱신: Actions에서 script-editor 워크플로를 손으로 실행)
 - 표기: [FORMAT.md](FORMAT.md) · 설계: `docs/superpowers/specs/2026-12-20-script-editor-design.md` · 계획: `docs/superpowers/plans/2026-12-20-script-editor.md`
 
 대본은 기기 안(IndexedDB)에만 저장된다. 서버로 보내지 않는다. 브라우저 기록을 지우거나 앱을 지우면 사라지니 "전체 백업"을 가끔 받아 둔다.
