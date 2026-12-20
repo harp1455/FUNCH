@@ -67,7 +67,7 @@ five times within two seconds: the diagnostics panel opens.
   necessarily the panel's refresh), the gaps between steps (`p95`, `p99`, `최장`) and the share of
   gaps over 25 ms. The second line says what is being measured: build (commit), GPU, the canvas's
   pixel size, MSAA, the frame cap, and the screen (`전투 2인 1배속` in a battle).
-- **MSAA** (on as shipped) and **프레임 제한** (60 as shipped, 30, or none) are device experiments: the
+- **MSAA** (off as shipped since a Galaxy S26+ stuttered with it on; config `msaa`) and **프레임 제한** (60 as shipped, 30, or none) are device experiments: the
   choice is kept on the phone and applies on the next start (**다시 시작**). **기본값** goes back.
 
 To compare: the same phone, the same party and seed, three times each — lobby idle 10 s, the first

@@ -888,8 +888,10 @@ test('@run AUTO uses a full gauge ultimate by itself and plays the cut-in throug
 
   // On to the end of the battle at 2x: the gauge as the battle left it starts the next one.
   await autoFast(page);
-  await expect.poll(async () => (await battle(page)).result, { timeout: 90_000 }).toBe('win');
-  const left = (await battle(page)).units.find(u => u.side === 'ally')!.ult;
+  // The gauge is read from the summary that shows the win: the screen moves on to the run soon
+  // after, and a second read can find no battle left.
+  const won = await battleWhen(page, v => v?.result === 'win', 90_000);
+  const left = won.units.find(u => u.side === 'ally')!.ult;
   expect(left).toBeGreaterThan(0);
   const s = await arrive(page, 'Run');
   await tap(page, s.run!.cta.rect);

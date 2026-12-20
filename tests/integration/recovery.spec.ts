@@ -113,7 +113,7 @@ test('@flow five taps on VER open the diagnostics panel, and taps on it never st
 
   // The backdrop (a corner of the page) and a setting: the title stays as it was.
   await page.mouse.click(8, 8);
-  await panel(page).getByRole('button', { name: '끔' }).nth(1).click(); // MSAA 끔
+  await panel(page).getByRole('button', { name: '켬' }).nth(1).click(); // MSAA 켬 (a change from the default)
   await page.mouse.click(960, 900); // over the title's 화면을 터치하세요 prompt
   await page.waitForTimeout(400);
   let s = await state(page);
@@ -134,17 +134,19 @@ test('@flow five taps on VER open the diagnostics panel, and taps on it never st
   expect(errors).toEqual([]);
 });
 
-test('@flow 다시 시작 in the diagnostics panel restarts with MSAA off (F-03)', async ({ page }) => {
+// The game starts with MSAA off (config msaa 0: it made battles stutter on a Galaxy S26+); the
+// panel can turn it on for one device.
+test('@flow the game starts with MSAA off, and 다시 시작 in the diagnostics panel turns it on (F-03)', async ({ page }) => {
   const errors = await open(page);
   await arrive(page, 'Title');
   const msaa = () => page.evaluate(() => (window.__phaserGame!.renderer as unknown as { gl: WebGLRenderingContext }).gl.getContextAttributes()?.antialias);
-  expect(await msaa()).toBe(true);
+  expect(await msaa()).toBe(false);
   await tapVersion(page, 5);
-  await panel(page).getByRole('button', { name: '끔' }).nth(1).click();
+  await panel(page).getByRole('button', { name: '켬' }).nth(1).click(); // MSAA 켬
   await Promise.all([page.waitForEvent('load'), panel(page).getByRole('button', { name: '다시 시작' }).click()]);
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   await arrive(page, 'Title');
-  expect(await page.evaluate(() => localStorage.getItem('funch.diag'))).toBe(JSON.stringify({ msaa: false, cap: 60 }));
-  expect(await msaa()).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('funch.diag'))).toBe(JSON.stringify({ msaa: true, cap: 60 }));
+  expect(await msaa()).toBe(true);
   expect(errors).toEqual([]);
 });

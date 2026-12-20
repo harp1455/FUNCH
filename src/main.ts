@@ -44,7 +44,7 @@ function hasWebGL(): boolean {
 void loadFonts(defaultTuning.fontLoadTimeoutMs).then(start);
 
 /** The game's own settings, which the diagnostics panel can change on a device (platform/diag.ts). */
-const DIAG_DEFAULTS: DiagSettings = { msaa: true, cap: defaultTuning.frameCap };
+const DIAG_DEFAULTS: DiagSettings = { msaa: defaultTuning.msaa, cap: defaultTuning.frameCap };
 
 /** Creates the game and installs window.game. */
 function start(): void {
