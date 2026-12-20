@@ -566,6 +566,34 @@ test('@run a hit shows its number on the frame it lands and clears it after; an 
   expect(errors).toEqual([]);
 });
 
+test('@run when one ally hands the turn straight to the next, the skill cells swap and come to rest level', async ({ page }) => {
+  test.setTimeout(60_000);
+  // The two fastest characters (both faster than battle 1's slime): the first one's hit hands the
+  // board to the second with no enemy turn between, while the cells are still swapping in.
+  const pair = [...roster].sort((a, b) => characters[b].base.spd - characters[a].base.spd).slice(0, 2);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: pair }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const first = b.turn;
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  await tap(page, strike.rect);
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => {
+    const x = await battle(page);
+    return x.awaiting && x.turn !== first;
+  }, { timeout: 15_000 }).toBe(true);
+  b = await battle(page);
+  expect(b.units.find(u => u.uid === b.turn)!.side).toBe('ally');
+  expect(b.targets.skills.map(k => k.id)).toEqual(characters[b.units.find(u => u.uid === b.turn)!.defId].skills);
+  // The cells that took the second ally's skills end where they rest: none stays part-way up.
+  await expect.poll(async () => (await battle(page)).targets.skills.map(k => k.faceY), { timeout: 3_000 })
+    .toEqual(b.targets.skills.map(() => 0));
+  expect(errors).toEqual([]);
+});
+
 test('@run a won battle that leaves nobody standing never soft-locks the run: it ends as 토벌 실패 (R31)', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);

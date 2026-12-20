@@ -22,9 +22,10 @@ export type SkillCellView = { skill: SkillDef; cooldown: number; enabled: boolea
 /**
  * How the board moves in the battle (§3.8, battle feel findings C2/C6): `pace` turns a motion time
  * into the battle's speed; cells drop `outPx` going out and rise `inPx` coming in; usable cells
- * pulse to `pulseScale` while the player's turn waits.
+ * pulse to `pulseScale` while the player's turn waits; `rested` is called when a cell's move ends
+ * (the battle publishes its state for the checks then).
  */
-export type BoardMotion = { pace: (ms: number) => number; outPx: number; inPx: number; pulseScale: number };
+export type BoardMotion = { pace: (ms: number) => number; outPx: number; inPx: number; pulseScale: number; rested?: () => void };
 
 const ICON_OF: Record<SkillDef['kind'], LineIcon> = { damage: 'sword', heal: 'cross', guard: 'shield' };
 
@@ -70,17 +71,21 @@ export class SkillBoard {
     this.show([]);
   }
 
-  /** Every cell's world rect, skill id (null when unused) and whether it takes taps. */
-  targets(): { id: string | null; rect: Rect; enabled: boolean }[] {
-    return this.cells.map(c => ({ id: c.view?.skill.id ?? null, rect: { ...c.rect }, enabled: c.view?.enabled ?? false }));
+  /**
+   * Every cell's world rect, skill id (null when unused), whether it takes taps, and how far its
+   * face is off its resting place now (`faceY`, px; 0 once a swap or fade has ended).
+   */
+  targets(): { id: string | null; rect: Rect; enabled: boolean; faceY: number }[] {
+    return this.cells.map(c => ({ id: c.view?.skill.id ?? null, rect: { ...c.rect }, enabled: c.view?.enabled ?? false, faceY: c.face.y }));
   }
 
   /**
    * Shows the acting member's skills in order (cells past them are hatched); what a cell takes
    * (its view, so its taps) changes at once. With `animate` (and a BoardMotion) a cell whose skill
    * changes swaps — out over motion boardOut, in over panelIn, staggerTight apart; a cell that only
-   * dims or brightens fades over dim; while the player's turn waits the usable cells pulse
-   * (turnPulse). A cell whose view is unchanged is not redrawn.
+   * dims or brightens fades over dim (rising the rest of the way if that cuts its swap-in short);
+   * while the player's turn waits the usable cells pulse (turnPulse). A cell whose view is
+   * unchanged is not redrawn.
    */
   show(views: readonly SkillCellView[], animate = false): void {
     const t = this.theme, m = t.motion, mo = animate ? this.motion : null;
@@ -100,8 +105,9 @@ export class SkillBoard {
         return;
       }
       if (!swap) {
+        // A dim that cuts a swap-in short takes the face the rest of the way up with it.
         this.draw(c);
-        this.fadeTo(c, { alpha: this.alphaOf(v) }, mo.pace(m.dim.ms), m.dim.ease, 0);
+        this.fadeTo(c, { y: 0, alpha: this.alphaOf(v) }, mo.pace(m.dim.ms), m.dim.ease, 0);
         return;
       }
       const delay = mo.pace(order++ * m.staggerTight.ms);
@@ -128,6 +134,7 @@ export class SkillBoard {
         c.fade = null;
         if (done) return done();
         c.face.setAlpha(this.alphaOf(c.view));
+        this.motion?.rested?.();
       },
     });
   }

@@ -138,7 +138,8 @@ export type BattleView = {
   fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number; banners: string[] };
   targets: {
     auto: Btn; slow: Btn; fast: Btn; pause: Btn;
-    skills: (Btn & { id: string })[];
+    /** The skill cells; `faceY` is how far a cell's face is off its resting place (px). */
+    skills: (Btn & { id: string; faceY: number })[];
     enemies: Record<string, Rect>;
     allies: Record<string, Rect>;
   };

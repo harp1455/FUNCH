@@ -223,7 +223,7 @@ export class BattleScene extends Phaser.Scene {
     this.makeAllyRow();
     const knobs = ctx.tuning.battle;
     this.board = new SkillBoard(this, t, SKILLS, SKILLS.cells, id => this.tapSkill(id), {
-      pace: ms => this.fx.ms(ms), outPx: knobs.boardOutPx, inPx: knobs.boardInPx, pulseScale: knobs.turnPulseScale,
+      pace: ms => this.fx.ms(ms), outPx: knobs.boardOutPx, inPx: knobs.boardInPx, pulseScale: knobs.turnPulseScale, rested: () => this.publish(),
     });
     this.makeVeil();
     this.refresh();
