@@ -155,6 +155,8 @@ export type BattleView = {
    */
   aim: { drawn: number; alpha: number; sights: string[] };
   fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number; banners: string[] };
+  /** How many listeners the battle scene's frame events have (a battle that ends takes its own away). */
+  frameListeners: { preupdate: number; postupdate: number };
   targets: {
     auto: Btn; slow: Btn; fast: Btn; pause: Btn;
     /**

@@ -251,11 +251,18 @@ export class BattleScene extends Phaser.Scene {
     if (allies.length > ALLY_SLOTS.length) console.warn(`battle: ${allies.length} allies, the field has ${ALLY_SLOTS.length} slots`);
 
     // Publishing for the checks: calls made inside a frame wait for its end (one publish a frame);
-    // calls from outside a frame (a tap) publish at once.
-    this.events.on('preupdate', () => { this.stepping = true; });
-    this.events.on('postupdate', () => {
+    // calls from outside a frame (a tap) publish at once. The scene keeps its event emitter across
+    // battles, so this battle's pair goes when it shuts down.
+    const frameStart = (): void => { this.stepping = true; };
+    const frameEnd = (): void => {
       this.stepping = false;
       if (this.publishDue) this.publish();
+    };
+    this.events.on('preupdate', frameStart);
+    this.events.on('postupdate', frameEnd);
+    this.events.once('shutdown', () => {
+      this.events.off('preupdate', frameStart);
+      this.events.off('postupdate', frameEnd);
     });
     this.paintField();
     this.fx = new BattleFx(this, t, ctx.tuning.battle, () => this.speed(), () => this.publish());
@@ -986,6 +993,8 @@ export class BattleScene extends Phaser.Scene {
       order: { head: this.strip.head, ins: this.strip.ins },
       aim: { drawn: this.linesDrawn, alpha: this.aim.alpha, sights: [...this.sighted] },
       fx: this.fx ? structuredClone(this.fx.counts) : null,
+      // Listeners on this scene's frame events: each battle takes its own away when it ends.
+      frameListeners: { preupdate: this.events.listenerCount('preupdate'), postupdate: this.events.listenerCount('postupdate') },
       targets: {
         auto: btn(this.autoBtn), slow: btn(this.slow), fast: btn(this.fast), pause: btn(this.pauseBtn),
         skills: this.board.targets().filter(c => c.id !== null),

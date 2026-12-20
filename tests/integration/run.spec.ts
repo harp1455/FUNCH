@@ -606,6 +606,25 @@ test('@run a run that offers no augment goes from the won battle straight back t
   expect(errors).toEqual([]);
 });
 
+test('@run a battle takes its frame listeners away when it ends: the second battle has as many as the first', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Run&run=test_none&seed=1');
+  let s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  const first = (await arrive(page, 'Battle')).battle!;
+  expect(first.index).toBe(0);
+  await autoFast(page);
+  await leave(page, 'Battle', 30_000);
+  s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  const second = (await arrive(page, 'Battle')).battle!;
+  expect(second.index).toBe(1);
+  expect(second.frameListeners).toEqual(first.frameListeners);
+  expect(errors).toEqual([]);
+});
+
 test('@run the turn band shows when the turn passes to the enemies and back; the next actor chip comes forward', async ({ page }) => {
   test.setTimeout(120_000);
   const id = roster[0];
