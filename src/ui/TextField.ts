@@ -4,6 +4,7 @@
 // own: transparent, the theme's font and colour, an ember caret. It follows the canvas on every
 // resize and is removed when its scene shuts down.
 import type * as Phaser from 'phaser';
+import { hideSystemBars } from '../platform/systemBars';
 import { viewArea, type Rect } from './layout';
 import { loadTheme, type TextStyleToken, type Theme } from './theme';
 
@@ -61,6 +62,8 @@ export class TextField {
       fontFamily: t.fonts[style.font], fontWeight: String(style.weight), zIndex: '10',
     });
     el.addEventListener('input', () => opts.onInput?.(el.value));
+    // The keyboard can bring the phone's navigation bar back with it: hide the bars once it goes.
+    el.addEventListener('blur', () => void hideSystemBars());
     el.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
