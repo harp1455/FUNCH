@@ -27,13 +27,14 @@ export function fillNames(s: string, who: PlayerNames): string {
 }
 
 /**
- * A script line as the player sees it: text, speaker and choice texts with the names filled in.
+ * A script line as the player sees it: text, speaker, direction and choice texts with the names filled in.
  * Returns a new line; the script's own line is never changed.
  * @example box.show(personalizeLine(current(cur, pack), { name: progress.playerName, title: ctx.playerTitle }))
  */
 export function personalizeLine(line: ScriptLine, who: PlayerNames): ScriptLine {
   const out: ScriptLine = { ...line, text: fillNames(line.text, who) };
   if (line.speaker !== undefined) out.speaker = fillNames(line.speaker, who);
+  if (line.direction !== undefined) out.direction = fillNames(line.direction, who);
   if (line.choice) out.choice = line.choice.map((c) => ({ ...c, text: fillNames(c.text, who) }));
   return out;
 }

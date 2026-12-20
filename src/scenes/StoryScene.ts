@@ -25,7 +25,7 @@ import * as Phaser from 'phaser';
 import { castOf } from '../core/content';
 import { characterName } from '../core/labels';
 import { advance, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
-import { PLAYER_SPEAKER, personalizeLine, type PlayerNames } from '../core/text';
+import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
 import type { SceneDef, ScriptLine } from '../core/types';
 import { params } from '../hook';
 import { textureResolver } from '../ui/art';
@@ -197,7 +197,7 @@ export class StoryScene extends Phaser.Scene {
     const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
     const onStage = who !== undefined && cast.some(p => p.char === who);
     return {
-      bg: st.bg, cg: st.cg, direction: line.direction ?? null,
+      bg: st.bg, cg: st.cg, direction: line.direction === undefined ? null : fillNames(line.direction, this.names),
       portraits: cast.map(p => ({ ...p, lit: !onStage || p.char === who })),
     };
   }

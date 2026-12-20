@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { scriptSources } from '../../../src/core/baseScripts';
+import { scriptIdOf } from '../../../src/core/scriptMd';
 import { loadBasePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
@@ -234,6 +236,18 @@ describe('line goto', () => {
   it('an end line ends even with a goto', () => {
     const pack = packWithScript([{ text: 'a', end: true, goto: 1 }, { text: 'b' }]);
     expect(advance(startStory('t', pack), pack)).toBe('done');
+  });
+});
+
+describe('scriptSources (what goes in the bundle)', () => {
+  it('holds no README and no held script', () => {
+    const paths = Object.keys(scriptSources);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.some((p) => p.endsWith('README.md'))).toBe(false);
+    const ids = Object.values(scriptSources).map((md) => scriptIdOf(md));
+    expect(ids).not.toContain('ch1_dispatch');
+    expect(ids).not.toContain('ch1_overheat');
+    expect(ids).toContain('ch1_intro');
   });
 });
 

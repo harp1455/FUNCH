@@ -141,6 +141,25 @@ describe('parseScriptMd: a writer\'s typo is an error naming file and line', () 
     expect(() => parseScriptMd('# t\n- 스크립트 ID: `a`\n끝', { file: 'y.md', cast: {} })).toThrow(/^y\.md:\d+:/);
   });
 
+  // the body starts at file line 7 (see the test below)
+  it('a choice effect that does not read "→ 이름 호감도 +N"', () => {
+    for (const bad of ['→ 이준 호감도 1', '→ 이준 호감 +1', '→ 이준 호감도 ＋1']) {
+      expect(err(`질문?\n> **선택지**\n> 1. 가 ${bad}\n\n**(1 선택)**\n일\n**(합류)**\n끝`)).toMatch(/^x\.md:9:.*→/);
+    }
+  });
+
+  it('a speaker line with the colon outside the bold', () => {
+    expect(err('첫째.\n**태호**: 강태호.')).toMatch(/^x\.md:8:.*\*\*/);
+  });
+
+  it('a heading in the body', () => {
+    expect(err('첫째.\n## 장면 2')).toMatch(/^x\.md:8:.*heading/);
+  });
+
+  it('a second --- in the body', () => {
+    expect(err('첫째.\n\n---\n둘째.')).toMatch(/^x\.md:9:.*---/);
+  });
+
   it('reports the 1-based file line of the problem', () => {
     // header is 5 lines (title, blank, id, blank, ---), then a blank: the body starts at line 7
     expect(err('> **선택지**\n> 1. 가')).toMatch(/^x\.md:7:/);

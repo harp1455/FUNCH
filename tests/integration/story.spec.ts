@@ -234,6 +234,8 @@ test('@story the prologue plays from its md: black screen, directions, and on to
   s = await advanceTo(page, WORLD.length - 1);
   s = await complete(page);
   expect(s.text).toBe('그리고 오늘, 한결의 첫 출근 날이다.');
+  expect(s.stage.direction).toContain('한결');
+  expect(s.stage.direction).not.toContain('{{');
   expect((await next(page)).done).toBe(true);
   await arrive(page, 'Lobby');
   expect(errors).toEqual([]);

@@ -117,6 +117,8 @@ export function parseScriptMd(md: string, opts: ParseOptions): ParsedScript {
     const s = rows[i].trim();
     if (s === '') continue;
     if (finished) fail(row, 'text after the scene end line');
+    if (s === '---') fail(row, 'a second `---` line in the body');
+    if (s.startsWith('#')) fail(row, `a heading in the body (the header holds the title): ${s}`);
 
     if (s.startsWith('>')) {
       if (!/^>\s*\*\*선택지\*\*$/.test(s)) fail(row, `a ">" line outside a choice block: ${s}`);
@@ -137,6 +139,8 @@ export function parseScriptMd(md: string, opts: ParseOptions): ParsedScript {
           if (!char) fail(i + 1, `unknown name '${e[1]}' in a choice effect`);
           affection = { char, delta: Number(e[2].replace(/\s/g, '')) };
           text = text.slice(0, e.index);
+        } else if (text.includes('→')) {
+          fail(i + 1, `a choice effect must read "→ 이름 호감도 +N": ${text}`);
         }
         const q = QUOTED.exec(text.trim());
         options.push({ text: q ? q[1] : text.trim(), goto: -1, ...(affection ? { affection } : {}) });
@@ -203,6 +207,7 @@ export function parseScriptMd(md: string, opts: ParseOptions): ParsedScript {
     }
     const q = QUOTED.exec(s);
     if (q) { push({ speaker: '{{user}}', text: q[1].trim() }); continue; }
+    if (s.includes('**')) fail(row, `a "**" in a narration line (a speaker line reads "**이름:** 대사"): ${s}`);
     push({ text: s });
   }
 

@@ -47,6 +47,11 @@ describe('personalizeLine', () => {
     });
   });
 
+  it('fills the names in the direction caption', () => {
+    const line: ScriptLine = { text: '끝.', direction: '받는 사람 칸에 {{user}}' };
+    expect(personalizeLine(line, WHO).direction).toBe('받는 사람 칸에 한결');
+  });
+
   it('never changes the script line it was given', () => {
     const line: ScriptLine = { speaker: '{{user}}', text: '{{user}}', choice: [{ text: '{{user}}', goto: 0 }] };
     const before = structuredClone(line);
