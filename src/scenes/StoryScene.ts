@@ -198,7 +198,9 @@ export class StoryScene extends Phaser.Scene {
     const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
     const onStage = who !== undefined && cast.some(p => p.char === who);
     return {
-      bg: st.bg, cg: st.cg, direction: line.direction === undefined ? null : fillNames(line.direction, this.names),
+      // the bg/cg key is also the placeholder's caption, so it takes the player's name like the direction does
+      bg: st.bg === null ? null : fillNames(st.bg, this.names), cg: st.cg === null ? null : fillNames(st.cg, this.names),
+      direction: line.direction === undefined ? null : fillNames(line.direction, this.names),
       portraits: cast.map(p => ({ ...p, lit: !onStage || p.char === who })),
     };
   }

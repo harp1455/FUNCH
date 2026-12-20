@@ -228,13 +228,14 @@ describe('base pack content', () => {
     for (const ch of Object.values(c)) expect(ch.portrait).toBe(`${ch.id}_portrait`);
   });
 
-  it('gives every character two skills and a damage ultimate, each invented name ending (임시)', () => {
+  it('gives every character two skills and a damage ultimate; the invented names end (임시), the four 각인 names do not', () => {
+    // 방벽, 조율, 수화, 중압 are canonical (the cast doc); every other skill name is invented
     const names: Record<string, [string, string, string]> = {
-      taeho: ['어깨치기 (임시)', '방벽 (임시)', '방벽 돌진 (임시)'],
+      taeho: ['어깨치기 (임시)', '방벽', '방벽 돌진 (임시)'],
       ijun: ['로우킥 (임시)', '가속 연타 (임시)', '풀 액셀 (임시)'],
-      doyun: ['제압 (임시)', '조율 (임시)', '역류 조율 (임시)'],
-      mujin: ['할퀴기 (임시)', '수화 (임시)', '야성 해방 (임시)'],
-      giseok: ['짓누르기 (임시)', '중압 (임시)', '중력 붕괴 (임시)'],
+      doyun: ['제압 (임시)', '조율', '역류 조율 (임시)'],
+      mujin: ['할퀴기 (임시)', '수화', '야성 해방 (임시)'],
+      giseok: ['짓누르기 (임시)', '중압', '중력 붕괴 (임시)'],
     };
     for (const [id, [strike, second, ult]] of Object.entries(names)) {
       const ch = base.characters[id];
@@ -244,6 +245,9 @@ describe('base pack content', () => {
       expect(ch.skills[0], id).toBe(`${id}_strike`);
       expect(ch.ultimate, id).toBe(`${id}_ult`);
     }
+    const invented = ['어깨치기', '방벽 돌진', '로우킥', '가속 연타', '풀 액셀', '제압', '역류 조율', '할퀴기', '야성 해방', '짓누르기', '중력 붕괴'];
+    for (const n of invented) expect(Object.values(base.skills).map((s) => s.name), n).toContain(`${n} (임시)`);
+    for (const n of ['방벽', '조율', '수화', '중압']) expect(Object.values(base.skills).map((s) => s.name), n).toContain(n);
   });
 
   it('has the first hunt: the Muscle Factory with its three enemies', () => {
@@ -256,9 +260,11 @@ describe('base pack content', () => {
 
   it('reads the story scripts from the md files: prologue and 발령, no held script, valid', () => {
     expect(base.scenes.prologue_world).toMatchObject({ kind: 'story', script: 'prologue_world', title: '프롤로그', requires: [] });
-    expect(base.scripts.prologue_world[0]).toMatchObject({ text: '몇 해 전부터, 도시에 열이 고이기 시작했다.', bg: '검은 화면' });
-    expect(base.scripts.ch1_intro.some((l) => l.choice && l.goto === undefined)).toBe(true);
-    expect(base.scripts.ch1_intro.some((l) => l.goto !== undefined)).toBe(true);
+    // only what a script revision cannot change: the text itself is pinned on the frozen copies in tests/unit/fixtures/scripts
+    for (const sc of Object.values(base.scenes)) expect(base.scripts[sc.script], sc.script).toBeDefined();
+    for (const id of ['prologue_world', 'ch1_intro']) {
+      expect(base.scripts[id].some((l) => l.end === true), `${id} has an end line`).toBe(true);
+    }
     expect(base.scripts.ch1_dispatch).toBeUndefined();
     expect(base.scripts.ch1_overheat).toBeUndefined();
     expect(Object.keys(base.scripts)).toEqual(['taeho_adult_1', 'taeho_adult_2', 'prologue_world', 'ch1_intro']);
@@ -279,7 +285,7 @@ describe('base pack content', () => {
   });
 
   it('renames the adult scenes to taeho and keeps their placeholder text', () => {
-    // join_stub only sets the three join flags until Task 3's scripts do; it is in no chapter.
+    // join_stub only sets the three join flags until the join scenes are written; it is in no chapter.
     expect(Object.keys(base.scenes)).toEqual(['prologue_world', 'ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'join_stub']);
     expect(base.scenes.ch1_intro.char).toBe('taeho');
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');

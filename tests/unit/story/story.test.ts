@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scriptSources } from '../../../src/core/baseScripts';
 import { scriptIdOf } from '../../../src/core/scriptMd';
-import { loadBasePack, mdScripts } from '../../../src/core/content';
+import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
 import {
@@ -251,8 +253,12 @@ describe('scriptSources (what goes in the bundle)', () => {
   });
 });
 
-describe('base pack ch1_intro (from the md)', () => {
-  const base = loadBasePack();
+describe('ch1_intro (a frozen copy of the shipped md, so a script revision never breaks these)', () => {
+  const base = loadTestPack();
+  base.scripts.ch1_intro = mdScripts(
+    { 'ch1-01-assignment-draft.md': readFileSync(resolve('tests/unit/fixtures/scripts/ch1-01-assignment-draft.md'), 'utf8') },
+    new Set(['ch1_intro']), castOf(loadBasePack()),
+  ).ch1_intro;
   const script = base.scripts.ch1_intro;
   const play = (cur: StoryCursor, picks: number[]): StoryCursor => {
     let c = cur;

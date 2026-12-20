@@ -6,6 +6,8 @@ import { parseScriptsMd, scriptIdsOf } from '../../src/core/scriptMd';
 import type { ScriptLine } from '../../src/core/types';
 
 const DIR = resolve('design/narrative/scripts');
+/** Held drafts are not in the game (the globs of src/core/baseScripts.ts): ch1-02-*, ch1-04-*. */
+const HELD = /^ch1-0[24]-/;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string; aka?: string[] }>;
 
 /** Speaker label (name or alias) to character id, as castOf() builds it for the base pack. */
@@ -17,9 +19,13 @@ for (const [id, c] of Object.entries(characters)) for (const label of [c.name, .
  * @example const intro = mdScript('ch1_intro');
  */
 export function mdScript(id: string): ScriptLine[] {
-  for (const f of readdirSync(DIR).filter(n => n.endsWith('.md'))) {
+  let found: { file: string; lines: ScriptLine[] } | undefined;
+  for (const f of readdirSync(DIR).filter((n) => n.endsWith('.md') && !HELD.test(n))) {
     const md = readFileSync(resolve(DIR, f), 'utf8');
-    if (scriptIdsOf(md).includes(id)) return parseScriptsMd(md, { file: f, cast }).find((s) => s.id === id)!.lines;
+    if (!scriptIdsOf(md).includes(id)) continue;
+    if (found) throw new Error(`md script '${id}' is in two files: ${found.file} and ${f}`);
+    found = { file: f, lines: parseScriptsMd(md, { file: f, cast }).find((s) => s.id === id)!.lines };
   }
-  throw new Error(`no md script '${id}'`);
+  if (!found) throw new Error(`no md script '${id}'`);
+  return found.lines;
 }

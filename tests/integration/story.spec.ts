@@ -27,8 +27,20 @@ const INTRO = mdScript('ch1_intro');
 const WORLD = mdScript('prologue_world');
 const CHOICE_LINE = INTRO.findIndex(l => l.choice);
 const CHOICE2 = INTRO.findIndex((l, i) => l.choice && i > CHOICE_LINE);
-/** The index of the line starting with `prefix`. */
-const at = (prefix: string): number => INTRO.findIndex(l => l.text.startsWith(prefix));
+// Nothing below hard-codes a sentence of the shipped md (the writer revises it): lines are found by
+// what they are (a direction, a speaker, a choice) and expected text is the md's own, names filled.
+const NAME = '한결'; // seedSave()'s player name
+const fill = (t: string): string => t.replaceAll('{{user}}', NAME);
+/** The background in force at line `i`: the last `bg` set on or before it. */
+const bgAt = (lines: { bg?: string }[], i: number): string | null => lines.slice(0, i + 1).reduceRight<string | null>((a, l) => a ?? l.bg ?? null, null);
+/** The first line with a direction: the caption's line. */
+const DIRECTION_LINE = INTRO.findIndex(l => l.direction !== undefined);
+/** The first line spoken by a named non-protagonist with the player's name in the text. */
+const NPC_NAME_LINE = INTRO.findIndex(l => l.speaker !== undefined && l.speaker !== '{{user}}' && l.text.includes('{{user}}'));
+/** The first line the protagonist speaks with his own name in it. */
+const PLAYER_LINE = INTRO.findIndex(l => l.speaker === '{{user}}' && l.text.includes('{{user}}'));
+/** The first line whose speaker is 태호 with his portrait up. */
+const TAEHO_LINE = INTRO.findIndex(l => l.speaker === '태호' && l.portrait?.some(p => p.char === 'taeho'));
 
 /**
  * A test-only scene for quick picture changes, installed with seedPack() as if the content
@@ -81,23 +93,23 @@ test('@story the 발령 script shows the player name, takes the second choice, s
   const errors = await open(page, 'scene=Story&script=ch1_intro');
   let s = (await arrive(page, 'Story')).story!;
   expect(s).toMatchObject({ sceneId: 'ch1_intro', kind: 'story', from: 'Lobby', replay: false, line: 0, speaker: null, choices: null, done: false });
-  expect(s.stage).toMatchObject({ bg: '낡은 3층 건물 앞, 낮', cg: null, direction: null, portraits: [] });
+  expect(s.stage).toMatchObject({ bg: fill(INTRO[0].bg!), cg: null, direction: INTRO[0].direction === undefined ? null : fill(INTRO[0].direction), portraits: [] });
   expect(s.targets.menu.enabled).toBe(false);
 
   // A line with a direction: the caption shows it, and it goes with the page.
-  s = await advanceTo(page, at('…분수 대신'));
+  s = await advanceTo(page, DIRECTION_LINE);
   await complete(page);
-  expect((await story(page)).stage.direction).toBe(INTRO[at('…분수 대신')].direction);
+  expect((await story(page)).stage.direction).toBe(fill(INTRO[DIRECTION_LINE].direction!));
   await settle(page);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t13-direction.png` });
 
   // 오 지부장 speaks: {{user}} in the text becomes the saved name; the new background carries over.
-  s = await advanceTo(page, at('아, 왔어?'));
-  expect(s).toMatchObject({ speaker: '오 지부장' });
+  s = await advanceTo(page, NPC_NAME_LINE);
+  expect(s).toMatchObject({ speaker: INTRO[NPC_NAME_LINE].speaker });
   s = await complete(page);
-  expect(s.text).toBe('아, 왔어? 신입. 이름이… 한결. 그래, 맞네.');
-  expect(s.stage).toMatchObject({ bg: '지부장실. 서류 더미, 선풍기', cg: null, direction: null, portraits: [] });
+  expect(s.text).toBe(fill(INTRO[NPC_NAME_LINE].text));
+  expect(s.stage).toMatchObject({ bg: fill(bgAt(INTRO, NPC_NAME_LINE)!), cg: null });
 
   // The choice line: once it is out the choices show and the next mark does not.
   s = await advanceTo(page, CHOICE_LINE);
@@ -114,19 +126,19 @@ test('@story the 발령 script shows the player name, takes the second choice, s
   await expect.poll(async () => (await story(page)).line).toBe(pick.goto);
   expect((await story(page)).choices).toBeNull();
   s = await complete(page);
-  expect(s.text).toMatch(/^오, 기합 좋고\./);
+  expect(s.text).toBe(fill(INTRO[pick.goto].text));
 
   // The protagonist speaks (a quoted line): {{user}} as the speaker, the honorific as the plate's title.
-  s = await advanceTo(page, at('오, 오늘 발령받은'));
-  expect(s).toMatchObject({ speaker: '한결', title: config.meta.playerTitle });
+  s = await advanceTo(page, PLAYER_LINE);
+  expect(s).toMatchObject({ speaker: NAME, title: config.meta.playerTitle });
   s = await complete(page);
-  expect(s.text).toBe('오, 오늘 발령받은 담당관 한결입니다!');
+  expect(s.text).toBe(fill(INTRO[PLAYER_LINE].text));
 
   // 태호 speaks (the short md name): his portrait is on stage, lit.
-  s = await advanceTo(page, at('강태호. 여기'));
+  s = await advanceTo(page, TAEHO_LINE);
   expect(s.speaker).toBe('태호');
   s = await complete(page);
-  expect(s.stage.portraits.map(p => [p.char, p.pos, p.lit])).toEqual([['taeho', 'center', true]]);
+  expect(s.stage.portraits.map(p => [p.char, p.pos, p.lit])).toEqual(INTRO[TAEHO_LINE].portrait!.map(p => [p.char, p.pos, true]));
   await settle(page);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t13-story.png` });
@@ -168,14 +180,21 @@ test('@story the 발령 script plays its choice branches and rejoins', async ({ 
   await complete(page);
   let s = await choicesUp(page);
   await tap(page, s.choices![0].rect);
-  await expect.poll(async () => (await story(page)).line).toBe(at('원래는 아니지.'));
-  s = await next(page);
-  expect(s.line).toBe(at('자네 하나야.'));
+  // the first branch runs line by line up to the line that carries the goto to the rejoin
+  const first = INTRO[CHOICE_LINE].choice![0].goto;
+  let last = first;
+  while (INTRO[last].goto === undefined) last++;
+  const join = INTRO[last].goto!;
+  await expect.poll(async () => (await story(page)).line).toBe(first);
+  for (let i = first + 1; i <= last; i++) {
+    s = await next(page);
+    expect(s.line).toBe(i);
+  }
   s = await next(page); // the other branch is skipped: on to the rejoin
-  expect(s.line).toBe(at('그리고 하나 더.'));
+  expect(s.line).toBe(join);
   s = await complete(page);
-  expect(s.text).toMatch(/^그리고 하나 더\./);
-  expect(s.speaker).toBe('오 지부장');
+  expect(s.text).toBe(fill(INTRO[join].text));
+  expect(s.speaker).toBe(INTRO[join].speaker ?? null);
   expect(errors).toEqual([]);
 });
 
@@ -187,7 +206,7 @@ const litPack = {
   scenes: { [LIT]: { id: LIT, kind: 'story', requires: [], script: LIT, onComplete: {} } },
   scripts: {
     [LIT]: [
-      { speaker: '이준', text: '내가 말한다.', portrait: [{ char: 'taeho', pos: 'left' }, { char: 'ijun', pos: 'right' }] },
+      { speaker: '이준', text: '내가 말한다.', bg: '{{user}}의 방', portrait: [{ char: 'taeho', pos: 'left' }, { char: 'ijun', pos: 'right' }] },
       { speaker: '{{user}}', text: '나다.', portrait: [{ char: 'taeho', pos: 'left' }, { char: 'ijun', pos: 'right' }], choice: [{ text: '{{user}}, 가자', goto: 2 }] },
       { text: '끝', end: true },
     ],
@@ -202,6 +221,7 @@ test('@story the speaker is lit by character id (a short name), the player is no
   let s = await complete(page);
   expect(s.speaker).toBe('이준');
   expect(s.stage.portraits.map(p => [p.char, p.lit])).toEqual([['taeho', false], ['ijun', true]]);
+  expect(s.stage.bg).toBe('한결의 방'); // the placeholder's label takes the player name too (F6)
   s = await next(page);
   expect(s.stage.portraits.every(p => p.lit)).toBe(true);
   s = await complete(page);
@@ -228,15 +248,16 @@ test('@story the prologue plays from its md: black screen, directions, and on to
   const errors = await open(page, 'scene=Story&script=prologue_world');
   let s = (await arrive(page, 'Story')).story!;
   expect(s).toMatchObject({ sceneId: 'prologue_world', line: 0 });
-  expect(s.stage).toMatchObject({ bg: '검은 화면', direction: null });
+  expect(s.stage).toMatchObject({ bg: fill(WORLD[0].bg!), direction: WORLD[0].direction === undefined ? null : fill(WORLD[0].direction) });
   s = await advanceTo(page, WORLD.findIndex(l => l.direction !== undefined));
   await complete(page);
   expect((await story(page)).stage.direction).toBe(WORLD.find(l => l.direction !== undefined)!.direction);
   await page.screenshot({ path: `${EVIDENCE}/t13-prologue.png` });
   s = await advanceTo(page, WORLD.length - 1);
   s = await complete(page);
-  expect(s.text).toBe('그리고 오늘, 한결의 첫 출근 날이다.');
-  expect(s.stage.direction).toContain('한결');
+  const wl = WORLD[WORLD.length - 1];
+  expect(s.text).toBe(fill(wl.text));
+  expect(s.stage.direction).toBe(wl.direction === undefined ? null : fill(wl.direction));
   expect(s.stage.direction).not.toContain('{{');
   expect((await next(page)).done).toBe(true);
   // A first play of the prologue goes on to 발령 (its `next`), which keeps the same `from`.
@@ -371,7 +392,7 @@ test('@story a 20:9 screen keeps text and controls inside the safe area while th
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Story&script=ch1_intro', 2400, 1080);
   await arrive(page, 'Story');
-  await advanceTo(page, at('문을 열자'));
+  await advanceTo(page, DIRECTION_LINE);
   await complete(page);
   await settle(page);
   const st = await state(page);
