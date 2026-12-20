@@ -369,23 +369,31 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  /** The ultimate cut-in (CutIn), and each ally's face in it, queued to be built over the first frames (update()). */
+  /**
+   * The ultimate cut-in (CutIn): each ally's face in it, and each ally's ultimate on the button,
+   * queued to be built over the first frames (update()).
+   */
   private makeCutIn(): void {
     const ctx = getCtx(this);
     this.cutIn = new CutIn(this, this.theme, ctx.tuning.battle, DEPTH.cutin, textureResolver(this.textures), () => !this.paused, () => this.publish());
-    this.cutIn.prepare(this.state.units.flatMap(u => {
+    const ults = this.state.units.flatMap(u => {
       const id = u.side === 'ally' ? ctx.pack.characters[u.defId].ultimate : undefined;
-      return id ? [{ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId), skillName: ctx.pack.skills[id].name }] : [];
-    }));
+      return id ? [{ u, skill: ctx.pack.skills[id] }] : [];
+    });
+    this.cutIn.prepare(ults.map(({ u, skill }) => ({ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId), skillName: skill.name })));
+    this.ultBtn.prepare(ults.map(x => x.skill));
   }
 
-  /** Builds the cut-in faces, a frame's budget at a time (none in the frame the battle was created in). */
+  /** Builds the cut-in faces and the ultimate button's texts, a frame's budget at a time (none in the frame the battle was created in). */
   update(): void {
     if (this.createFrame) {
       this.createFrame = false;
       return;
     }
-    if (this.cutIn && !this.leaving) this.cutIn.update(getCtx(this).tuning.battle.buildBudgetMs);
+    if (this.leaving) return;
+    const budget = getCtx(this).tuning.battle.buildBudgetMs;
+    this.cutIn?.update(budget);
+    this.ultBtn?.update(budget);
   }
 
   /** The pause veil: a scrim over the field with the word, under the top-band controls. */
