@@ -1,0 +1,1 @@
+# tools/balance — `node tools/balance/ult-sim.mjs` (Node 22.18+, no build): the ultimate gauge's AUTO simulation of ch1_hunt1 over seeds 1-200 per party size with data/config.json's values (`--act`/`--hit`/`--max` to try others, `--sweep` to rank pairs; ruling R9).
