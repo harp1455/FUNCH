@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedSave, state as stateOf, tap,
+  EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap,
   type Btn, type Rect,
 } from './game';
 import type { Screens } from './screens';
@@ -210,5 +210,74 @@ test('@flow a save that has seen kai_adult_1 shows it as seen', async ({ page })
   expect(s.gallery!.entries.find(x => x.id === 'kai_adult_1')!.state).toBe('seen');
   expect(s.gallery!.entries.find(x => x.id === 'kai_adult_2')!.missing).toEqual(['카이 공격력 25 이상 (현재 18)']);
   await page.screenshot({ path: `${EVIDENCE}/t12-gallery-seen.png` });
+  expect(errors).toEqual([]);
+});
+
+/**
+ * A test-only pack (seedPack) with enough gallery cards to scroll: twelve unlocked scenes for the
+ * first character after the base pack's two. Plain dummy text; nothing of it is in data/.
+ */
+const SCROLL_SCENES = Array.from({ length: 12 }, (_, i) => `test_gallery_${i + 1}`);
+const scrollPack = {
+  id: 'test_gallery', version: '0.1.7',
+  characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
+  scenes: Object.fromEntries(SCROLL_SCENES.map((id, i) => [id, { id, kind: 'adult', char: 'kai', stage: 10 + i, requires: [], script: id, onComplete: {} }])),
+  scripts: Object.fromEntries(SCROLL_SCENES.map(id => [id, [{ text: `[갤러리 시험 ${id}]`, end: true }]])),
+};
+/** docs/ui/ui-direction.md §3.12: the grid shows from the cover under the tabs down to y 1040. */
+const GRID = { top: 216 - theme.space[5], bottom: 1040 };
+
+test('@flow the gallery takes no card tap under its covers and does not scroll under the condition popup', async ({ page }) => {
+  await seedPack(page, scrollPack);
+  await seed(page, seedSave());
+  const errors = await open(page, 'scene=Gallery');
+  let g = (await arrive(page, 'Gallery')).gallery!;
+  expect(g.total).toBe(2 + SCROLL_SCENES.length);
+  expect(g).toMatchObject({ scroll: 0, modal: null });
+  expect(g.scrollMax).toBeGreaterThan(0);
+  const quiet = async (): Promise<void> => {
+    await page.waitForTimeout(600);
+    const s = await state(page);
+    expect(s.scene).toBe('Gallery');
+    expect(s.gallery).toMatchObject({ ready: true, modal: null });
+  };
+
+  // A third-row card (unlocked: a tap would play it) runs under the bottom band: its covered part takes no tap.
+  const low = g.targets.cards[g.entries[8].id];
+  expect(g.entries[8].state).toBe('new');
+  expect(low.y + low.h).toBeGreaterThan(GRID.bottom + 20);
+  await tap(page, { x: low.x, y: GRID.bottom + 4, w: low.w, h: 20 });
+  await quiet();
+
+  // Scrolled down, the first card (locked: a tap would list its conditions) is under the header.
+  const mid = await pagePoint(page, { x: 72, y: GRID.top, w: 1776, h: GRID.bottom - GRID.top });
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(async () => (await state(page)).gallery!.scroll).toBeGreaterThan(150);
+  g = (await state(page)).gallery!;
+  const first = g.targets.cards[g.entries[0].id];
+  expect(g.entries[0].state).toBe('locked');
+  const under = { x: first.x, y: 96, w: first.w, h: 8 }; // between the top band's plates and the tabs
+  expect(under.y).toBeGreaterThan(first.y);
+  expect(under.y + under.h).toBeLessThan(GRID.top);
+  await tap(page, under);
+  await quiet();
+
+  // Back at the top: the popup opens on the first card, and neither the wheel nor a drag scrolls the grid under it.
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.wheel(0, -1000);
+  await expect.poll(async () => (await state(page)).gallery!.scroll).toBe(0);
+  await tap(page, (await state(page)).gallery!.targets.cards[g.entries[0].id]);
+  await expect.poll(async () => (await state(page)).gallery!.modal).toBe('conditions');
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(300);
+  expect((await state(page)).gallery!.scroll).toBe(0);
+  await page.mouse.move(mid.x, mid.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(mid.x, mid.y - 100, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect((await state(page)).gallery!.scroll).toBe(0);
   expect(errors).toEqual([]);
 });

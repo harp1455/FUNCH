@@ -6,7 +6,8 @@
 // bar — and a tap opens the full list). Playing goes to Story with { sceneId, from: 'Gallery' },
 // which comes back here when the scene ends (a build without Story says "재생 준비 중"). The grid
 // scrolls (drag or wheel) when a pack has more rows than fit; the band under y 1040 shows the next
-// row is there. The top band holds the back plate, the title, the wallet and the menu plate
+// row is there. A card takes taps only where it shows (not under the header or the bottom band),
+// and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, the wallet and the menu plate
 // (disabled: no menu to open yet).
 import * as Phaser from 'phaser';
 import { galleryEntries, type GalleryEntry } from '../core/gallery';
@@ -79,7 +80,7 @@ export class GalleryScene extends Phaser.Scene {
     const paintCover = (): void => {
       const v = viewArea(this);
       cover.clear().fillStyle(hexToInt(col.bg));
-      cover.fillRect(v.x, v.y, v.w, GRID.y - sp[5] - v.y).fillRect(v.x, GRID.bottom, v.w, v.y + v.h - GRID.bottom);
+      cover.fillRect(v.x, v.y, v.w, this.gridTop() - v.y).fillRect(v.x, GRID.bottom, v.w, v.y + v.h - GRID.bottom);
     };
     paintCover();
     this.scale.on('resize', paintCover);
@@ -191,6 +192,7 @@ export class GalleryScene extends Phaser.Scene {
     const hit = this.add.zone(0, 0, CARD.w, CARD.h).setOrigin(0).setInteractive({ useHandCursor: true });
     hit.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p.getDistance() > t.space[4]) return; // a drag scrolled the grid: not a tap
+      if (p.worldY < this.gridTop() || p.worldY >= GRID.bottom) return; // the card is under a cover there
       if (playable) this.play(e.id);
       else this.openConditions(e);
     });
@@ -223,16 +225,31 @@ export class GalleryScene extends Phaser.Scene {
     }
   }
 
-  /** Drag or wheel scrolls the grid between its top and its last row. */
+  /** Where the grid shows from: the header cover's bottom edge (the bottom band starts at GRID.bottom). */
+  private gridTop(): number {
+    return GRID.y - this.theme.space[5];
+  }
+
+  /** Drag or wheel scrolls the grid between its top and its last row (not while the popup is open). */
   private setupScroll(): void {
     let from: number | null = null;
-    const clamp = (y: number): number => Math.max(-this.scrollMax, Math.min(0, y));
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { if (p.worldY >= GRID.y && p.worldY < GRID.bottom) from = this.grid.y; });
+    const scrollTo = (y: number): void => {
+      const to = Math.max(-this.scrollMax, Math.min(0, y));
+      if (to === this.grid.y) return;
+      this.grid.y = to;
+      this.publish();
+    };
+    // Nothing scrolls under the condition popup.
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (!this.modal && p.worldY >= GRID.y && p.worldY < GRID.bottom) from = this.grid.y;
+    });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (from !== null && p.isDown && this.scrollMax > 0) this.grid.y = clamp(from + (p.y - p.downY));
+      if (from !== null && p.isDown && this.scrollMax > 0 && !this.modal) scrollTo(from + (p.y - p.downY));
     });
     this.input.on('pointerup', () => { from = null; });
-    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => { this.grid.y = clamp(this.grid.y - dy); });
+    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      if (!this.modal) scrollTo(this.grid.y - dy);
+    });
   }
 
   // --- actions -------------------------------------------------------------------------------
@@ -297,8 +314,11 @@ export class GalleryScene extends Phaser.Scene {
         menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
         wallet: this.wallet.bounds(),
         tabs: Object.fromEntries([...this.tabs].map(([id, b]) => [id, b.bounds()])),
-        cards: Object.fromEntries(this.cards),
+        // Where each card is on screen now (the grid scrolled by `scroll`).
+        cards: Object.fromEntries([...this.cards].map(([id, r]) => [id, { ...r, y: r.y + this.grid.y }])),
       },
+      scroll: this.grid.y === 0 ? 0 : -this.grid.y,
+      scrollMax: this.scrollMax,
       modal: this.modal ? 'conditions' : null,
     });
     publishState(this, 'bounds', uiBounds(this));

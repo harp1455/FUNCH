@@ -32,9 +32,15 @@ export type LobbyView = {
 export type GalleryView = {
   ready: boolean;
   entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; missing: string[] }[];
+  /** Each card's rect on screen now (scrolled with the grid). */
   targets: { back: Rect; menu: Btn; wallet: Rect; cards: Record<string, Rect> };
   unlocked: number;
   total: number;
+  /** How far the grid is scrolled down, and how far it can be. */
+  scroll: number;
+  scrollMax: number;
+  /** The locked scene's condition popup, or null. */
+  modal: 'conditions' | null;
 };
 
 /** A standing portrait on the story stage. */

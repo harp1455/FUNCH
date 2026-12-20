@@ -126,7 +126,7 @@ export async function arrive<S extends BaseState>(page: Page, scene: string): Pr
 }
 
 /** The page point over the centre of a world rectangle: the canvas shows the view rectangle scaled to its CSS box. */
-async function pagePoint(page: Page, r: Rect): Promise<{ x: number; y: number }> {
+export async function pagePoint(page: Page, r: Rect): Promise<{ x: number; y: number }> {
   const { view } = await state(page);
   const box = (await page.locator('#game').boundingBox())!;
   const s = box.width / view.w;
