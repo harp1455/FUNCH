@@ -78,3 +78,25 @@ describe('castMap / explain', () => {
     expect(explain('something new')).toBe('게임이 이 줄을 읽지 못합니다.');
   });
 });
+
+describe('checkForGame and the GPT review', () => {
+  it('names option numbers written out of order instead of hiding them (M-01)', () => {
+    const r = checkForGame(doc('문\n> **선택지**\n> 2. 나\n> 1. 가\n**(1 선택)**\n가\n**(2 선택)**\n나\n**(합류)**\n끝'), DEFAULT_SETTINGS);
+    expect(!r.ok && r.message).toContain('번호');
+  });
+
+  it('stops on a fourth option, at that choice (M-06)', () => {
+    const d = doc('문\n> **선택지**\n> 1. 가\n> 2. 나\n> 3. 다\n> 4. 라\n끝');
+    const r = checkForGame(d, DEFAULT_SETTINGS);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.message).toContain('3개까지');
+    expect(r.at?.itemId).toBe(items(d)[1].id);
+    expect(r.text).toBe('> **선택지**');
+  });
+
+  it('stops on one id used by two scripts (M-05)', () => {
+    const r = checkForGame(doc('앞\n\n---\n\n## 둘 (`t1`)\n\n뒤'), DEFAULT_SETTINGS);
+    expect(!r.ok && r.message).toContain('같은 스크립트 ID');
+  });
+});

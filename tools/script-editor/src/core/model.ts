@@ -11,19 +11,24 @@ export type Speech = Base & { kind: 'speech'; speaker: string; text: string };
 export type Player = Base & { kind: 'player'; text: string; open: string; close: string };
 /** Any other plain line: first-person narration. */
 export type Narration = Base & { kind: 'narration'; text: string };
-/** `[tag: text]`, e.g. `[배경: …]`, `[연출: …]`, `[시스템: …]`. */
-export type Direction = Base & { kind: 'direction'; tag: string; text: string };
-/** `[text]` without a tag, e.g. `[장면 끝 → …]`, `[→ 토벌 ①]`. */
+/** `[tag: text]`, e.g. `[배경: …]`, `[연출: …]`, `[시스템: …]`. `sep` keeps an unusual separator
+ * as written (`:` with no space, a full-width `：`); absent means `: `. */
+export type Direction = Base & { kind: 'direction'; tag: string; text: string; sep?: string };
+/** `[text]` without a tag: an end marker (`[장면 끝 → …]`, `[→ 토벌 ①]`, see isEndMarker) or a bracket line the game cannot read. */
 export type Flow = Base & { kind: 'flow'; text: string };
 /** A line kept verbatim that the format does not cover (headings, quotes, tables, `---`). */
 export type Memo = Base & { kind: 'memo'; raw: string };
 
-/** One option of a choice. `effects` is the raw text after ` → ` (null when there is no arrow).
- * `branch` is null when the md has no `**(N 선택)**` section for it; `markerGap` = blank lines before that marker. */
-export type ChoiceOption = { id: string; text: string; effects: string | null; markerGap: number; branch: Item[] | null };
+/** One option of a choice. `effects` is the raw text after the arrow (null when there is no arrow).
+ * `branch` is null when the md has no `**(N 선택)**` section for it; `markerGap` = blank lines before that marker.
+ * Kept only when the md differs from the usual, so the text comes back as written: `num` = the number
+ * written before the option when it is not its position (the game refuses that, and the game check says
+ * so), `arrow` = the arrow with its spaces when it is not ` → `. */
+export type ChoiceOption = { id: string; text: string; effects: string | null; markerGap: number; branch: Item[] | null; num?: number; arrow?: string };
 
-/** `> **선택지…**` + numbered options, their branches, and an optional `**(합류)**` (join). */
-export type Choice = Base & { kind: 'choice'; title: string; options: ChoiceOption[]; join: boolean; joinGap: number };
+/** `> **선택지…**` + numbered options, their branches, and an optional `**(합류)**` (join).
+ * `order` = option indices in the order their branches are written, kept only when it is not 1, 2, 3. */
+export type Choice = Base & { kind: 'choice'; title: string; options: ChoiceOption[]; join: boolean; joinGap: number; order?: number[] };
 
 export type Item = Speech | Player | Narration | Direction | Flow | Memo | Choice;
 export type ItemKind = Item['kind'];
@@ -42,6 +47,11 @@ const prefix = Math.random().toString(36).slice(2, 7);
 export function newId(): string {
   seq += 1;
   return `${prefix}${seq.toString(36)}`;
+}
+
+/** True for a `[…]` line text that ends a path, as the game reads it: `장면 끝…` or `→ …`. */
+export function isEndMarker(flowText: string): boolean {
+  return flowText.startsWith('장면 끝') || /^\s*→/.test(flowText);
 }
 
 /** True for the item kinds that hold a line of text (speech, player, narration). */

@@ -1,6 +1,6 @@
 // "Game check": reads the document with the game's own md parser (src/vendor/game, copied from the
 // game) and, when the game would stop on a line, says which row and why, in Korean.
-import type { ScriptDoc } from './model';
+import type { Choice, Item, ScriptDoc } from './model';
 import { serializeMapped, type Owner } from './serialize';
 import type { Settings } from './settings';
 import { parseScriptsMd, ScriptMdError } from '../vendor/game/scriptMd';
@@ -9,6 +9,29 @@ import { parseScriptsMd, ScriptMdError } from '../vendor/game/scriptMd';
 export type GameCheck =
   | { ok: true; scripts: { id: string; lines: number }[] }
   | { ok: false; line: number; text: string; message: string; detail: string; at: Owner | null };
+
+/** The game's PACK_LIMITS.choices (src/core/content.ts). */
+export const MAX_CHOICES = 3;
+
+/** The first choice (in md order, branches included) that `pred` holds for. */
+function findChoice(doc: ScriptDoc, pred: (c: Choice) => boolean): { scriptIdx: number; choice: Choice } | null {
+  const walk = (items: Item[]): Choice | null => {
+    for (const it of items) {
+      if (it.kind !== 'choice') continue;
+      if (pred(it)) return it;
+      for (const o of it.options) {
+        const r = o.branch && walk(o.branch);
+        if (r) return r;
+      }
+    }
+    return null;
+  };
+  for (let k = 0; k < doc.scripts.length; k++) {
+    const c = walk(doc.scripts[k].items);
+    if (c) return { scriptIdx: k, choice: c };
+  }
+  return null;
+}
 
 /** Speaker label (every name of a cast entry) to character id, as the game parser wants it. */
 export function castMap(settings: Settings): Record<string, string> {
@@ -79,6 +102,16 @@ export function checkForGame(doc: ScriptDoc, settings: Settings): GameCheck {
   const { md, owners } = serializeMapped(doc);
   try {
     const scripts = parseScriptsMd(md, { file: 'md', cast: castMap(settings) });
+    // the game's pack check (validatePack, PACK_LIMITS.choices): the story screen shows at most 3 choices
+    const wide = findChoice(doc, c => c.options.length > MAX_CHOICES);
+    if (wide) {
+      const line = owners.findIndex(o => o?.itemId === wide.choice.id) + 1;
+      return {
+        ok: false, line, text: md.split('\n')[line - 1] ?? '', at: { scriptIdx: wide.scriptIdx, itemId: wide.choice.id },
+        message: `선택지는 ${MAX_CHOICES}개까지입니다 (게임 화면 제한). 이 선택지는 ${wide.choice.options.length}개입니다.`,
+        detail: `${wide.choice.options.length} choices, at most ${MAX_CHOICES} (validatePack)`,
+      };
+    }
     return { ok: true, scripts: scripts.map((s) => ({ id: s.id, lines: s.lines.length })) };
   } catch (e) {
     if (!(e instanceof ScriptMdError)) throw e;

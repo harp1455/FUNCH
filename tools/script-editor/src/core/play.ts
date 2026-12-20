@@ -1,7 +1,7 @@
 // The preview's reading cursor (spec §4 "미리보기"). Walks the document model directly, so a
 // branch's end continues after its choice (the join) without copying anything.
 import { parseEffects } from './game';
-import type { Item, Script } from './model';
+import { isEndMarker, type Item, type Script } from './model';
 
 /** One list being read: a script's items or a branch, and the index in it. */
 export type Frame = { items: Item[]; i: number };
@@ -19,7 +19,7 @@ export type Cursor = {
 };
 
 const visible = (it: Item) => it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || it.kind === 'choice'
-  || (it.kind === 'direction' && it.tag === '시스템');
+  || (it.kind === 'direction' && it.tag.trim() === '시스템');
 
 /** Moves forward over lists that ran out and over lines the preview does not stop on. */
 function settle(c: Cursor): Cursor {
@@ -36,10 +36,10 @@ function settle(c: Cursor): Cursor {
     }
     const it = top.items[top.i];
     if (visible(it)) return { ...c, stack, bg, note };
-    if (it.kind === 'flow') return { ...c, stack, bg, note, done: true };
+    if (it.kind === 'flow' && isEndMarker(it.text)) return { ...c, stack, bg, note, done: true };
     if (it.kind === 'direction') {
-      if (it.tag === '배경') bg = it.text;
-      else note = `${it.tag}: ${it.text}`;
+      if (it.tag.trim() === '배경') bg = it.text;
+      else note = `${it.tag.trim()}: ${it.text}`;
     }
     top.i += 1;
   }
@@ -58,9 +58,47 @@ function pathTo(items: Item[], id: string): Frame[] | null {
   return null;
 }
 
-/** A cursor on the first line to show, or on `fromItemId` (and its branch) when given. */
-export function start(script: Script, fromItemId?: string): Cursor {
-  const stack = (fromItemId && pathTo(script.items, fromItemId)) || [{ items: script.items, i: 0 }];
+/**
+ * Where an item sits as indices, stable across a save and a fresh parse (ids are not): the item's
+ * index, then for each branch on the way the option index and the index in that branch.
+ * @example positionOf(script.items, id) // '7' or '7.1.0'
+ */
+export function positionOf(items: Item[], id: string): string | null {
+  const frames = pathTo(items, id);
+  if (!frames) return null;
+  const parts: number[] = [];
+  frames.forEach((f, k) => {
+    if (k > 0) {
+      const host = frames[k - 1].items[frames[k - 1].i];
+      parts.push(host.kind === 'choice' ? host.options.findIndex(o => o.branch === f.items) : 0);
+    }
+    parts.push(f.i);
+  });
+  return parts.join('.');
+}
+
+/** The frames down to a position from positionOf, or null when the script has no such place. */
+function atPosition(items: Item[], pos: string): Frame[] | null {
+  const nums = pos.split('.').map(Number);
+  if (nums.some(n => !Number.isInteger(n) || n < 0) || nums.length % 2 === 0) return null;
+  const frames: Frame[] = [];
+  let list = items;
+  for (let k = 0; k < nums.length; k += 2) {
+    if (nums[k] >= list.length) return null;
+    frames.push({ items: list, i: nums[k] });
+    if (k + 1 < nums.length) {
+      const host = list[nums[k]];
+      const br = host.kind === 'choice' ? host.options[nums[k + 1]]?.branch : null;
+      if (!br) return null;
+      list = br;
+    }
+  }
+  return frames;
+}
+
+/** A cursor on the first line to show, or on `from` (a position from positionOf) and its branch when given. */
+export function start(script: Script, from?: string): Cursor {
+  const stack = (from && atPosition(script.items, from)) || [{ items: script.items, i: 0 }];
   return settle({ stack, affection: {}, bg: null, note: null, done: false });
 }
 

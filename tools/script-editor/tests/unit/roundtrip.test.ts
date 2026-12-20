@@ -126,3 +126,47 @@ describe('structure', () => {
     expect(serialize(doc)).toBe(md);
   });
 });
+
+describe('what the game reads differently (GPT review)', () => {
+  const file = (body: string) => `- 스크립트 ID: \`t\`\n---\n${body}\n`;
+  const top = (md: string) => parse(md).scripts[0].items;
+
+  it('keeps option numbers written out of order, and branches follow the written number (M-01)', () => {
+    const md = file('문\n> **선택지**\n> 2. 나\n> 1. 가\n**(1 선택)**\n가\n**(2 선택)**\n나\n**(합류)**\n끝');
+    expect(serialize(parse(md))).toBe(md);
+    const c = choices(top(md))[0];
+    expect(c.options.map(o => [o.text, (o.branch?.[0] as { text: string }).text])).toEqual([['나', '나'], ['가', '가']]);
+  });
+
+  it('keeps branches written in another order than the options (M-01)', () => {
+    const md = file('문\n> **선택지**\n> 1. 가\n> 2. 나\n**(2 선택)**\n나\n**(1 선택)**\n가\n**(합류)**\n끝');
+    expect(serialize(parse(md))).toBe(md);
+    expect(choices(top(md))[0].options.map(o => (o.branch?.[0] as { text: string }).text)).toEqual(['가', '나']);
+  });
+
+  it('a marker after an inner choice whose paths all ended belongs to the outer choice (M-02)', () => {
+    const md = file('밖\n> **선택지**\n> 1. 가\n> 2. 나\n**(1 선택)**\n안\n> **선택지**\n> 1. 다\n**(1 선택)**\n다 끝\n[장면 끝]\n**(2 선택)**\n나 끝\n[장면 끝]');
+    expect(serialize(parse(md))).toBe(md);
+    const outer = choices(top(md))[0];
+    expect(outer.options[1].branch?.map(i => (i as { text: string }).text)).toEqual(['나 끝', '장면 끝']);
+  });
+
+  it('reads [시스템:공지] and a full-width colon as directions, written back as they were (M-03)', () => {
+    const md = file('앞\n[시스템:공지]\n[연출：번쩍]\n뒤');
+    expect(serialize(parse(md))).toBe(md);
+    expect(top(md).slice(1, 3)).toMatchObject([{ kind: 'direction', tag: '시스템', text: '공지' }, { kind: 'direction', tag: '연출', text: '번쩍' }]);
+  });
+
+  it('an arrow without spaces still splits off the effects, written back as it was (M-04)', () => {
+    const md = file('문\n> **선택지**\n> 1. 가→태호 호감도 + 1\n끝');
+    expect(serialize(parse(md))).toBe(md);
+    expect(choices(top(md))[0].options[0]).toMatchObject({ text: '가', effects: '태호 호감도 + 1' });
+  });
+
+  it('only 장면 끝 and → lines are end markers; another bracket line is not', () => {
+    const items = top(file('가\n[장면 끝 → 장면 2: 첫 출동]\n[연출 번쩍]'));
+    expect(items.slice(1).map(i => i.kind)).toEqual(['flow', 'flow']);
+    expect(top(file('가\n[→ 토벌 ①]'))[1].kind).toBe('flow');
+  });
+});
+
