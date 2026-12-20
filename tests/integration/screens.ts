@@ -157,10 +157,13 @@ export type BattleView = {
   fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number; banners: string[] };
   targets: {
     auto: Btn; slow: Btn; fast: Btn; pause: Btn;
-    /** The skill cells; `faceY` is how far a cell's face is off its resting place (px). */
-    skills: (Btn & { id: string; faceY: number })[];
+    /**
+     * The skill cells; `faceY` is how far a cell's face is off its resting place (px), `pulsing`
+     * whether it breathes the "your turn" cue.
+     */
+    skills: (Btn & { id: string; faceY: number; pulsing: boolean })[];
     /** The ultimate button over the skill board while the shown ally's gauge is full, else null. */
-    ult: (Btn & { id: string; armed: boolean }) | null;
+    ult: (Btn & { id: string; armed: boolean; pulsing: boolean }) | null;
     enemies: Record<string, Rect>;
     allies: Record<string, Rect>;
   };

@@ -72,24 +72,24 @@ export class SkillBoard {
   }
 
   /**
-   * Every cell's world rect, skill id (null when unused), whether it takes taps, and how far its
-   * face is off its resting place now (`faceY`, px; 0 once a swap or fade has ended).
+   * Every cell's world rect, skill id (null when unused), whether it takes taps, how far its face
+   * is off its resting place now (`faceY`, px; 0 once a swap or fade has ended), and whether it
+   * pulses the "your turn" cue (`pulsing`).
    */
-  targets(): { id: string | null; rect: Rect; enabled: boolean; faceY: number }[] {
-    return this.cells.map(c => ({ id: c.view?.skill.id ?? null, rect: { ...c.rect }, enabled: c.view?.enabled ?? false, faceY: c.face.y }));
+  targets(): { id: string | null; rect: Rect; enabled: boolean; faceY: number; pulsing: boolean }[] {
+    return this.cells.map(c => ({ id: c.view?.skill.id ?? null, rect: { ...c.rect }, enabled: c.view?.enabled ?? false, faceY: c.face.y, pulsing: c.pulse !== null }));
   }
 
   /**
    * Shows the acting member's skills in order (cells past them are hatched); what a cell takes
    * (its view, so its taps) changes at once. With `animate` (and a BoardMotion) a cell whose skill
    * changes swaps — out over motion boardOut, in over panelIn, staggerTight apart; a cell that only
-   * dims or brightens fades over dim (rising the rest of the way if that cuts its swap-in short);
-   * while the player's turn waits the usable cells pulse (turnPulse). A cell whose view is
-   * unchanged is not redrawn.
+   * dims or brightens fades over dim (rising the rest of the way if that cuts its swap-in short).
+   * With `waiting` (the player's turn waits and nothing is armed, a cell or the ultimate) the
+   * usable cells pulse (turnPulse). A cell whose view is unchanged is not redrawn.
    */
-  show(views: readonly SkillCellView[], animate = false): void {
+  show(views: readonly SkillCellView[], animate = false, waiting = false): void {
     const t = this.theme, m = t.motion, mo = animate ? this.motion : null;
-    const waiting = views.some(v => v.enabled) && !views.some(v => v.armed);
     let order = 0;
     this.cells.forEach((c, i) => {
       const v = views[i] ?? null;

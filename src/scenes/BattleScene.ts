@@ -175,6 +175,8 @@ export class BattleScene extends Phaser.Scene {
   private side: Unit['side'] = 'ally';
   /** The actor the HUD last showed (the hit beat keeps it; the settle beat moves it on). */
   private shownActor: string | null = null;
+  /** The ally whose skills the board last showed (kept, dimmed, while no ally is left in the round). */
+  private boardAlly: string | null = null;
   private ultBtn!: UltButton;
   private cutIn!: CutIn;
   /** Ultimate hits landed this battle (for the checks). */
@@ -208,6 +210,7 @@ export class BattleScene extends Phaser.Scene {
     this.cards = [];
     this.side = 'ally';
     this.shownActor = null;
+    this.boardAlly = null;
     this.aimDrawn = '';
     this.linesDrawn = 0;
     this.sighted = [];
@@ -584,25 +587,34 @@ export class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * The skill board: the acting ally's skills (or the next ally's, dimmed, while others act); over
-   * it the ultimate button while that ally's gauge is full (taking taps on the same terms).
+   * The skill board: the acting ally's skills; while others act, dimmed, the next ally's in this
+   * round — or, with no ally left in the round (the enemies close it), the ally the board showed
+   * last while it stands, else the first ally standing, so the board does not empty and refill
+   * every round. Over it the ultimate button while the shown ally's gauge is full (taking taps on
+   * the same terms; dimmed with the board). While the player's turn waits with nothing armed, the
+   * usable cells and the button pulse.
    */
   private paintBoard(): void {
     const ctx = getCtx(this), s = this.state;
     const actor = s.turnQueue[0] ? this.unit(s.turnQueue[0]) : null;
-    const shown = actor?.side === 'ally' ? actor : s.turnQueue.map(uid => this.unit(uid)).find(u => u.side === 'ally') ?? null;
+    const last = this.boardAlly !== null ? this.unit(this.boardAlly) : undefined;
+    const shown = (actor?.side === 'ally' ? actor : s.turnQueue.map(uid => this.unit(uid)).find(u => u.side === 'ally'))
+      ?? (last && last.hp > 0 ? last : s.units.find(u => u.side === 'ally' && u.hp > 0))
+      ?? null;
+    this.boardAlly = shown?.uid ?? null;
     if (!shown) {
       this.ultBtn.show(null, this.ready);
       return this.board.show([], this.ready);
     }
     const mine = shown === actor && this.awaiting && !this.paused;
+    const waiting = mine && this.armed === null;
     this.board.show(ctx.pack.characters[shown.defId].skills.map(id => {
       const cd = shown.cooldowns[id] ?? 0;
       return { skill: ctx.pack.skills[id], cooldown: cd, enabled: mine && cd === 0, armed: this.armed === id };
-    }), this.ready);
+    }), this.ready, waiting);
     const ult = ctx.pack.characters[shown.defId].ultimate;
     const full = ult !== undefined && s.result === 'ongoing' && canUltimate(s, shown.uid, ctx.pack, ctx.tuning);
-    this.ultBtn.show(full ? { skill: ctx.pack.skills[ult], enabled: mine, armed: this.armed === ult } : null, this.ready);
+    this.ultBtn.show(full ? { skill: ctx.pack.skills[ult], enabled: mine, armed: this.armed === ult } : null, this.ready, waiting);
   }
 
   // --- the turn loop -------------------------------------------------------------------------

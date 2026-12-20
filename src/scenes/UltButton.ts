@@ -89,21 +89,22 @@ export class UltButton {
     if (this.queue.left > 0) this.queue.run(budgetMs);
   }
 
-  /** The button's touch rect, its skill and state while it is there; null while hidden. */
-  target(): { id: string; rect: Rect; enabled: boolean; armed: boolean } | null {
+  /** The button's touch rect, its skill and state (and whether it pulses the "your turn" cue) while it is there; null while hidden. */
+  target(): { id: string; rect: Rect; enabled: boolean; armed: boolean; pulsing: boolean } | null {
     const v = this.view;
-    return v && { id: v.skill.id, rect: { ...this.rect }, enabled: v.enabled, armed: v.armed };
+    return v && { id: v.skill.id, rect: { ...this.rect }, enabled: v.enabled, armed: v.armed, pulsing: this.pulse !== null };
   }
 
   /**
    * Shows the ultimate `v` (null hides it). With `animate` the button rises in or drops out; what
-   * it takes changes at once (a hidden or disabled button takes no tap).
+   * it takes changes at once (a hidden or disabled button takes no tap). With `waiting` (the
+   * player's turn waits and nothing is armed, as the skill board is told) an enabled button pulses.
    */
-  show(v: UltButtonView, animate: boolean): void {
+  show(v: UltButtonView, animate: boolean, waiting = false): void {
     const m = this.theme.motion, mo = this.motion, on = v !== null;
     this.view = v;
     this.hit.input!.enabled = on;
-    this.setPulse(v !== null && v.enabled && !v.armed);
+    this.setPulse(waiting && v !== null && v.enabled && !v.armed);
     if (v) this.draw(v);
     if (on !== this.shown) {
       this.shown = on;

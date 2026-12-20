@@ -267,6 +267,35 @@ async function watchScenes(page: Page): Promise<void> {
 /** The screens recorded since watchScenes(), in order. */
 const scenesSeen = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { seenScenes: string[] }).seenScenes);
 
+/** Starts recording, in the page, every battle summary the game publishes (checked every 10 ms; each one once). */
+async function watchBattle(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: unknown[] = [];
+    (window as unknown as { battleSeen: unknown[] }).battleSeen = seen;
+    setInterval(() => {
+      const b = (window.game?.state as { battle?: unknown } | undefined)?.battle;
+      if (b && seen[seen.length - 1] !== b) seen.push(b);
+    }, 10);
+  });
+}
+
+/** The battle summaries recorded since watchBattle(), in order. */
+const battleSeen = (page: Page): Promise<BattleView[]> => page.evaluate(() => (window as unknown as { battleSeen: BattleView[] }).battleSeen);
+
+/**
+ * Polls the battle every 16 ms until one published summary meets `pick`, and returns that one: the
+ * checks on it all read the same published frame.
+ */
+async function battleWhen(page: Page, pick: (b: BattleView) => boolean, timeout = 10_000): Promise<BattleView> {
+  const got: { b: BattleView | null } = { b: null };
+  await expect.poll(async () => {
+    const b = await battle(page);
+    if (pick(b)) got.b = b;
+    return got.b !== null;
+  }, { intervals: [16], timeout }).toBe(true);
+  return got.b!;
+}
+
 test('@run a one-ally run: depart, AUTO battles, an augment after each win, the result, and the lobby with the rewards', async ({ page }) => {
   test.setTimeout(240_000);
   const id = roster[0];
@@ -865,5 +894,67 @@ test('@run keeps the ultimate cut-in inside the safe area on a 20:9 screen', asy
   expect(s.view.w).toBe(2400);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/t16-ult-cutin-2400x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@run on the enemy turn the board keeps the last ally skills, dimmed and at rest, and a full gauge keeps the 필살기 button over it, dimmed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [KAI] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  const b = (await arrive(page, 'Battle')).battle!;
+  const max = b.ultimate.max, own = characters[KAI].skills;
+  const kai = (x: BattleView): BattleView['units'][number] => x.units.find(u => u.side === 'ally')!;
+  await watchBattle(page);
+  await tap(page, b.targets.auto.rect);
+  // AUTO, kai alone against the post: kai strikes, the post bites, kai strikes (the gauge is full),
+  // the post bites, kai uses the ultimate. The round has no ally left on both of the post's turns.
+  await expect.poll(async () => (await battle(page)).ultimate.played, { timeout: 60_000 }).toBe(1);
+  const enemyTurn = (await battleSeen(page)).filter(x => x.band === '적의 차례');
+  expect(enemyTurn.filter(x => kai(x).ult < max).length, 'the first enemy turn').toBeGreaterThan(0);
+  expect(enemyTurn.filter(x => kai(x).ult >= max).length, 'the enemy turn with the gauge full').toBeGreaterThan(0);
+  for (const x of enemyTurn) {
+    // kai's skills stay on the board, none taking taps, every cell at rest (no drop-out and rise-in).
+    expect(x.targets.skills.map(k => k.id)).toEqual(own);
+    expect(x.targets.skills.map(k => k.enabled)).toEqual(own.map(() => false));
+    expect(x.targets.skills.map(k => k.faceY)).toEqual(own.map(() => 0));
+    // The full gauge's button stays over it, dimmed; without a full gauge there is none.
+    if (kai(x).ult >= max) expect(x.targets.ult).toMatchObject({ id: characters[KAI].ultimate, enabled: false });
+    else expect(x.targets.ult).toBeNull();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('@run with the ultimate armed the skill cells stop their turn pulse, and with a skill armed the 필살기 button stops its own', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [KAI] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  b = await strikeUntilCharged(page);
+  const ult = characters[KAI].ultimate;
+  const usable = (x: BattleView): BattleView['targets']['skills'] => x.targets.skills.filter(k => k.enabled);
+  const still = (x: BattleView): boolean[] => x.targets.skills.map(() => false);
+  // The turn waits with nothing armed: the usable cells and the button pulse.
+  expect(usable(b).length).toBeGreaterThan(0);
+  expect(usable(b).map(k => k.pulsing)).toEqual(usable(b).map(() => true));
+  expect(b.targets.ult).toMatchObject({ id: ult, enabled: true, armed: false, pulsing: true });
+  // The ultimate armed: it waits for its target and nothing pulses.
+  await tap(page, b.targets.ult!.rect);
+  let x = await battleWhen(page, y => y.armed === ult);
+  expect(x.targets.skills.map(k => k.pulsing)).toEqual(still(x));
+  expect(x.targets.ult).toMatchObject({ armed: true, pulsing: false });
+  // Disarmed: the cells and the button pulse again.
+  await tap(page, x.targets.ult!.rect);
+  x = await battleWhen(page, y => y.armed === null);
+  expect(usable(x).map(k => k.pulsing)).toEqual(usable(x).map(() => true));
+  expect(x.targets.ult).toMatchObject({ armed: false, pulsing: true });
+  // A skill armed: nothing pulses, the button neither (it still takes a tap).
+  const strike = usable(x).find(k => skills[k.id].target === 'enemy')!;
+  await tap(page, strike.rect);
+  x = await battleWhen(page, y => y.armed === strike.id);
+  expect(x.targets.skills.map(k => k.pulsing)).toEqual(still(x));
+  expect(x.targets.ult).toMatchObject({ enabled: true, armed: false, pulsing: false });
   expect(errors).toEqual([]);
 });
