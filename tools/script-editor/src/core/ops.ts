@@ -1,0 +1,205 @@
+// Edit operations on the document. Every one returns a new document and leaves the old one as
+// it was (structural sharing), so the undo stack can keep earlier states as they are.
+import { newId, type Choice, type ChoiceOption, type Item, type ItemKind, type ScriptDoc } from './model';
+
+/** Where an item sits: the list holding it (a script's items or a branch) and its index. */
+export type Loc = { list: Item[]; index: number };
+
+/** Finds an item anywhere in the document, branches included. */
+export function find(doc: ScriptDoc, id: string): Loc | null {
+  const walk = (list: Item[]): Loc | null => {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (it.id === id) return { list, index: i };
+      if (it.kind === 'choice') {
+        for (const o of it.options) {
+          const r = o.branch && walk(o.branch);
+          if (r) return r;
+        }
+      }
+    }
+    return null;
+  };
+  for (const s of doc.scripts) {
+    const r = walk(s.items);
+    if (r) return r;
+  }
+  return null;
+}
+
+type ListEdit = (list: Item[], index: number) => Item[];
+
+function editIn(list: Item[], id: string, f: ListEdit): Item[] | null {
+  const idx = list.findIndex(i => i.id === id);
+  if (idx >= 0) return f(list, idx);
+  for (let k = 0; k < list.length; k++) {
+    const it = list[k];
+    if (it.kind !== 'choice') continue;
+    for (let o = 0; o < it.options.length; o++) {
+      const br = it.options[o].branch;
+      const nb = br && editIn(br, id, f);
+      if (!nb) continue;
+      const options = it.options.slice();
+      options[o] = { ...options[o], branch: nb };
+      const copy = list.slice();
+      copy[k] = { ...it, options };
+      return copy;
+    }
+  }
+  return null;
+}
+
+function editDoc(doc: ScriptDoc, id: string, f: ListEdit): ScriptDoc {
+  for (let s = 0; s < doc.scripts.length; s++) {
+    const items = editIn(doc.scripts[s].items, id, f);
+    if (!items) continue;
+    const scripts = doc.scripts.slice();
+    scripts[s] = { ...scripts[s], items };
+    return { ...doc, scripts };
+  }
+  return doc;
+}
+
+/** The choice that holds option `optionId`, or null. */
+export function choiceOf(doc: ScriptDoc, optionId: string): Choice | null {
+  const walk = (list: Item[]): Choice | null => {
+    for (const it of list) {
+      if (it.kind !== 'choice') continue;
+      if (it.options.some(o => o.id === optionId)) return it;
+      for (const o of it.options) {
+        const r = o.branch && walk(o.branch);
+        if (r) return r;
+      }
+    }
+    return null;
+  };
+  for (const s of doc.scripts) {
+    const c = walk(s.items);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** Replaces the choice that holds option `optionId` with `f(choice, optionIndex)`. */
+function editChoiceOf(doc: ScriptDoc, optionId: string, f: (c: Choice, o: number) => Choice): ScriptDoc {
+  const c = choiceOf(doc, optionId);
+  if (!c) return doc;
+  const next = f(c, c.options.findIndex(o => o.id === optionId));
+  return editDoc(doc, c.id, (list, i) => {
+    const copy = list.slice();
+    copy[i] = next;
+    return copy;
+  });
+}
+
+/** Inserts `item` after `afterId` (in the same list, branches included), or at the end of script `scriptIdx` when afterId is null. */
+export function insertAfter(doc: ScriptDoc, scriptIdx: number, afterId: string | null, item: Item): ScriptDoc {
+  if (afterId === null) {
+    const scripts = doc.scripts.slice();
+    scripts[scriptIdx] = { ...scripts[scriptIdx], items: [...scripts[scriptIdx].items, item] };
+    return { ...doc, scripts };
+  }
+  return editDoc(doc, afterId, (list, i) => [...list.slice(0, i + 1), item, ...list.slice(i + 1)]);
+}
+
+/** Puts `item` first in the branch of option `optionId` (creating the branch and its marker when it had none).
+ * A choice that gets its first branch also gets a join when lines follow it, so those lines stay outside the branch. */
+export function insertIntoBranch(doc: ScriptDoc, optionId: string, item: Item): ScriptDoc {
+  const owner = choiceOf(doc, optionId);
+  const loc = owner && find(doc, owner.id);
+  const followed = !!loc && loc.index < loc.list.length - 1;
+  return editChoiceOf(doc, optionId, (c, o) => {
+    const needJoin = !c.join && followed && c.options.every(x => x.branch === null);
+    const options = c.options.slice();
+    const old = options[o].branch ?? [];
+    const rest = old.length && old[0].gap === 0 ? [{ ...old[0], gap: 1 }, ...old.slice(1)] : old;
+    options[o] = { ...options[o], markerGap: options[o].branch === null ? 1 : options[o].markerGap, branch: [{ ...item, gap: 0 }, ...rest] };
+    return needJoin ? { ...c, options, join: true, joinGap: 1 } : { ...c, options };
+  });
+}
+
+/** Merges `patch` into one item (its id and kind stay). */
+export function update(doc: ScriptDoc, id: string, patch: Partial<Item>): ScriptDoc {
+  return editDoc(doc, id, (list, i) => {
+    const copy = list.slice();
+    copy[i] = { ...list[i], ...patch, id: list[i].id, kind: list[i].kind } as Item;
+    return copy;
+  });
+}
+
+/** Removes one item (a choice goes with its branches). */
+export function remove(doc: ScriptDoc, id: string): ScriptDoc {
+  return editDoc(doc, id, (list, i) => [...list.slice(0, i), ...list.slice(i + 1)]);
+}
+
+/** Moves an item one place up (-1) or down (1) within its own list. At the edge it returns `doc` itself. */
+export function move(doc: ScriptDoc, id: string, dir: -1 | 1): ScriptDoc {
+  const loc = find(doc, id);
+  if (!loc) return doc;
+  const j = loc.index + dir;
+  if (j < 0 || j >= loc.list.length) return doc;
+  return editDoc(doc, id, (list, i) => {
+    const copy = list.slice();
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+    // the blank-line spacing belongs to the position, not to the line that moved
+    const gi = list[i].gap, gj = list[j].gap;
+    copy[i] = { ...copy[i], gap: gi };
+    copy[j] = { ...copy[j], gap: gj };
+    return copy;
+  });
+}
+
+function cloneItem(it: Item): Item {
+  if (it.kind !== 'choice') return { ...it, id: newId() };
+  return { ...it, id: newId(), options: it.options.map(o => ({ ...o, id: newId(), branch: o.branch && o.branch.map(cloneItem) })) };
+}
+
+/** Inserts a copy (new ids) right after the item. */
+export function duplicate(doc: ScriptDoc, id: string): ScriptDoc {
+  return editDoc(doc, id, (list, i) => {
+    const copy = cloneItem(list[i]);
+    return [...list.slice(0, i + 1), copy, ...list.slice(i + 1)];
+  });
+}
+
+/** Changes one option's text or effects. */
+export function updateOption(doc: ScriptDoc, optionId: string, patch: Partial<Pick<ChoiceOption, 'text' | 'effects'>>): ScriptDoc {
+  return editChoiceOf(doc, optionId, (c, o) => {
+    const options = c.options.slice();
+    options[o] = { ...options[o], ...patch };
+    return { ...c, options };
+  });
+}
+
+/** Adds an empty option (with an empty branch) at the end of a choice. */
+export function addOption(doc: ScriptDoc, choiceId: string): ScriptDoc {
+  return editDoc(doc, choiceId, (list, i) => {
+    const c = list[i] as Choice;
+    const copy = list.slice();
+    copy[i] = { ...c, options: [...c.options, blankOption()] };
+    return copy;
+  });
+}
+
+/** Removes an option and its branch. A choice keeps at least one option. */
+export function removeOption(doc: ScriptDoc, optionId: string): ScriptDoc {
+  return editChoiceOf(doc, optionId, (c, o) => (c.options.length <= 1 ? c : { ...c, options: c.options.filter((_, k) => k !== o) }));
+}
+
+function blankOption(): ChoiceOption {
+  return { id: newId(), text: '', effects: null, markerGap: 1, branch: [] };
+}
+
+/** A new empty item of `kind` with one blank line before it. `like` lends its speaker or tag. */
+export function blank(kind: ItemKind, like?: Item): Item {
+  const base = { id: newId(), gap: 1 };
+  switch (kind) {
+    case 'speech': return { ...base, kind, speaker: like?.kind === 'speech' ? like.speaker : '', text: '' };
+    case 'player': return { ...base, kind, open: '"', close: '"', text: '' };
+    case 'narration': return { ...base, kind, text: '' };
+    case 'direction': return { ...base, kind, tag: like?.kind === 'direction' ? like.tag : '배경', text: '' };
+    case 'flow': return { ...base, kind, text: '장면 끝' };
+    case 'memo': return { ...base, kind, raw: '' };
+    case 'choice': return { ...base, kind, title: '선택지', options: [blankOption(), blankOption()], join: true, joinGap: 1 };
+  }
+}
