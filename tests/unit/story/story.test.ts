@@ -1,0 +1,314 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { scriptSources } from '../../../src/core/baseScripts';
+import { scriptIdOf } from '../../../src/core/scriptMd';
+import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
+import { newProgress } from '../../../src/core/progress';
+import {
+  advance, applyStory, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor,
+} from '../../../src/core/story';
+import type { ContentPack, ScriptLine } from '../../../src/core/types';
+
+/** Base pack clone with an extra synthetic script `t`. */
+function packWithScript(script: ScriptLine[]): ContentPack {
+  const p = structuredClone(loadTestPack());
+  p.scripts.t = script;
+  return p;
+}
+
+/** Lines: 0 plain, 1 choice (-> 3 with flag+affection / -> 2), 2 plain, 3 plain, 4 plain end, 5 unreachable. */
+const BRANCHY: ScriptLine[] = [
+  { text: 'a' },
+  {
+    text: 'b',
+    choice: [
+      { text: 'jump', goto: 3, set: ['f1', 'f1'], affection: { char: 'kai', delta: 2 } },
+      { text: 'stay', goto: 2 },
+    ],
+  },
+  { text: 'c' },
+  { text: 'd' },
+  { text: 'e', end: true },
+  { text: 'f' },
+];
+
+function step(cur: StoryCursor | 'done', pack: ContentPack, choice?: number): StoryCursor {
+  if (cur === 'done') throw new Error('already done');
+  const next = advance(cur, pack, choice);
+  if (next === 'done') throw new Error('unexpected done');
+  return next;
+}
+
+describe('story runner', () => {
+  const pack = packWithScript(BRANCHY);
+
+  it('starts at line 0 with empty state; unknown script throws', () => {
+    const cur = startStory('t', pack);
+    expect(cur).toEqual({ scriptId: 't', i: 0, flagsSet: [], affectionDelta: {}, history: [] });
+    expect(current(cur, pack).text).toBe('a');
+    expect(() => startStory('nope', pack)).toThrow();
+  });
+
+  it('plain advance goes to i+1 without mutating the old cursor', () => {
+    const cur = startStory('t', pack);
+    const next = step(cur, pack);
+    expect(next.i).toBe(1);
+    expect(next.history).toEqual([0]);
+    expect(cur.i).toBe(0);
+    expect(cur.history).toEqual([]);
+  });
+
+  it('a choice line throws without a choiceIndex or with one out of range', () => {
+    const cur = advance(startStory('t', pack), pack) as StoryCursor;
+    expect(() => advance(cur, pack)).toThrow();
+    expect(() => advance(cur, pack, 2)).toThrow();
+    expect(() => advance(cur, pack, -1)).toThrow();
+  });
+
+  it('choosing applies goto, flags (deduped) and affection', () => {
+    const at1 = advance(startStory('t', pack), pack) as StoryCursor;
+    const next = advance(at1, pack, 0) as StoryCursor;
+    expect(next.i).toBe(3);
+    expect(next.flagsSet).toEqual(['f1']);
+    expect(next.affectionDelta).toEqual({ kai: 2 });
+    expect(next.history).toEqual([0, 1]);
+    expect(at1.flagsSet).toEqual([]);
+  });
+
+  it('an end line and the last line both finish', () => {
+    const at4 = { ...startStory('t', pack), i: 4 };
+    expect(advance(at4, pack)).toBe('done');
+    const last = packWithScript([{ text: 'x' }, { text: 'y' }]);
+    expect(advance({ ...startStory('t', last), i: 1 }, last)).toBe('done');
+  });
+
+  it('rejects a choice goto that is out of bounds', () => {
+    const bad = packWithScript([{ text: 'x', choice: [{ text: 'go', goto: 9 }] }]);
+    expect(() => advance(startStory('t', bad), bad, 0)).toThrow();
+  });
+
+  it('backlog returns the last n lines in read order across a goto jump', () => {
+    let cur = startStory('t', pack);
+    cur = step(cur, pack); // at 1
+    cur = step(cur, pack, 0); // jump to 3
+    expect(backlog(cur, pack, 2).map((l) => l.text)).toEqual(['b', 'd']);
+    expect(backlog(cur, pack, 10).map((l) => l.text)).toEqual(['a', 'b', 'd']);
+    expect(backlog(cur, pack, 0)).toEqual([]);
+    expect(backlog(cur, pack, -3)).toEqual([]);
+  });
+
+  it('works with the fixture pack ch1_intro script', () => {
+    const base = loadTestPack();
+    let cur = startStory('ch1_intro', base);
+    cur = step(cur, base);
+    cur = step(cur, base);
+    const next = step(cur, base, 0);
+    expect(next.affectionDelta).toEqual({ kai: 1 });
+  });
+});
+
+describe('applyStory', () => {
+  it('merges flags and affection into a new Progress without mutating inputs', () => {
+    const base = loadTestPack();
+    const p = { ...newProgress(base), flags: ['old', 'f1'] };
+    p.affection = { kai: 3 };
+    const cur: StoryCursor = { scriptId: 't', i: 0, flagsSet: ['f1', 'f2'], affectionDelta: { kai: 2, mia: 1 }, history: [] };
+    const snapshot = structuredClone(p);
+    const out = applyStory(p, cur);
+    expect(out.flags).toEqual(['old', 'f1', 'f2']);
+    expect(out.affection).toEqual({ kai: 5, mia: 1 });
+    expect(out.seenScenes).toEqual(p.seenScenes);
+    expect(p).toEqual(snapshot);
+  });
+});
+
+/** Walks a cursor through `picks`: a number picks that choice, null moves on. */
+function walk(pack: ContentPack, id: string, picks: (number | null)[]): StoryCursor {
+  let cur = startStory(id, pack);
+  for (const p of picks) cur = step(cur, pack, p ?? undefined);
+  return cur;
+}
+
+describe('stageAt', () => {
+  // 0 bg a / 1 portrait / 2 cg x / 3 plain / 4 cg "" / 5 bg b + cg y / 6 bg c / 7 choice -> 8 or 9 / 8 cg z, end / 9 plain end
+  const STAGED: ScriptLine[] = [
+    { text: '0', bg: 'bg_a' },
+    { speaker: '카이', text: '1', portrait: [{ char: 'kai', pose: 'default_smile', pos: 'left' }, { char: 'ren', pos: 'right' }] },
+    { text: '2', cg: 'cg_x' },
+    { text: '3' },
+    { text: '4', cg: '' },
+    { text: '5', bg: 'bg_b', cg: 'cg_y' },
+    { text: '6', bg: 'bg_c' },
+    { text: '7', choice: [{ text: 'z', goto: 8 }, { text: 'plain', goto: 9 }] },
+    { text: '8', cg: 'cg_z', end: true },
+    { text: '9', end: true },
+  ];
+  const pack = packWithScript(STAGED);
+
+  it('starts with the first line\'s background and no CG or portraits', () => {
+    expect(stageAt(startStory('t', pack), pack)).toEqual({ bg: 'bg_a', cg: null, portraits: [] });
+  });
+
+  it('keeps the background until a line changes it, and lists only the current line\'s portraits', () => {
+    const at1 = walk(pack, 't', [null]);
+    expect(stageAt(at1, pack)).toEqual({ bg: 'bg_a', cg: null, portraits: STAGED[1].portrait });
+    expect(stageAt(walk(pack, 't', [null, null]), pack)).toEqual({ bg: 'bg_a', cg: 'cg_x', portraits: [] });
+  });
+
+  it('keeps a CG up until "cg": "" closes it', () => {
+    expect(stageAt(walk(pack, 't', [null, null, null]), pack).cg).toBe('cg_x');
+    expect(stageAt(walk(pack, 't', [null, null, null, null]), pack)).toMatchObject({ bg: 'bg_a', cg: null });
+  });
+
+  it('a line with a new background closes the CG unless it brings its own', () => {
+    expect(stageAt(walk(pack, 't', [null, null, null, null, null]), pack)).toMatchObject({ bg: 'bg_b', cg: 'cg_y' });
+    expect(stageAt(walk(pack, 't', [null, null, null, null, null, null]), pack)).toMatchObject({ bg: 'bg_c', cg: null });
+  });
+
+  it('follows the lines actually read: a branch not taken never counts', () => {
+    const before = walk(pack, 't', [null, null, null, null, null, null, null]); // at 7
+    expect(stageAt(step(before, pack, 0), pack)).toMatchObject({ bg: 'bg_c', cg: 'cg_z' });
+    expect(stageAt(step(before, pack, 1), pack)).toMatchObject({ bg: 'bg_c', cg: null });
+  });
+
+  it('"bg": "" clears the background', () => {
+    const p = packWithScript([{ text: 'a', bg: 'bg_a' }, { text: 'b', bg: '' }]);
+    expect(stageAt(walk(p, 't', [null]), p).bg).toBeNull();
+  });
+});
+
+describe('atEnd', () => {
+  it('is true on an end line and on the last line, false elsewhere and on a choice line', () => {
+    const pack = packWithScript(BRANCHY);
+    expect(atEnd(startStory('t', pack), pack)).toBe(false);
+    expect(atEnd({ ...startStory('t', pack), i: 1 }, pack)).toBe(false); // choices
+    expect(atEnd({ ...startStory('t', pack), i: 4 }, pack)).toBe(true); // end
+    const last = packWithScript([{ text: 'x' }, { text: 'y' }]);
+    expect(atEnd({ ...startStory('t', last), i: 1 }, last)).toBe(true);
+    const lastChoice = packWithScript([{ text: 'x', choice: [{ text: 'again', goto: 0 }] }]);
+    expect(atEnd(startStory('t', lastChoice), lastChoice)).toBe(false);
+  });
+});
+
+describe('finishStory', () => {
+  const base = loadTestPack();
+
+  it('the first time applies the choices, then the scene\'s onComplete, and marks it seen', () => {
+    const p = { ...newProgress(base), seenScenes: ['ch1_intro'], questsDone: ['q_ch1_hunt1'] };
+    p.affection = { ...p.affection, kai: 10 };
+    const cur: StoryCursor = { ...startStory('kai_adult_1', base), flagsSet: ['f_pick'], affectionDelta: { kai: 2 } };
+    const out = finishStory(p, cur, base.scenes.kai_adult_1);
+    expect(out.seenScenes).toEqual(['ch1_intro', 'kai_adult_1']);
+    expect(out.sceneBonuses).toEqual({ kai: { atk: 3 } });
+    expect(out.flags).toEqual(['f_pick']);
+    expect(out.affection.kai).toBe(12);
+    expect(p.seenScenes).toEqual(['ch1_intro']); // input untouched
+  });
+
+  it('a replay changes nothing: no second bonus, no second choice effects', () => {
+    const p = { ...newProgress(base), seenScenes: ['kai_adult_1'], sceneBonuses: { kai: { atk: 3 } } };
+    const cur: StoryCursor = { ...startStory('kai_adult_1', base), flagsSet: ['f_pick'], affectionDelta: { kai: 2 } };
+    const out = finishStory(p, cur, base.scenes.kai_adult_1);
+    expect(out).toBe(p);
+    expect(out.sceneBonuses).toEqual({ kai: { atk: 3 } });
+  });
+});
+
+describe('line goto', () => {
+  const GOTO: ScriptLine[] = [{ text: 'a' }, { text: 'b', goto: 3 }, { text: 'skipped' }, { text: 'd' }];
+
+  it('advance follows a line goto; history and backlog keep what was read', () => {
+    const pack = packWithScript(GOTO);
+    let cur = step(startStory('t', pack), pack);
+    cur = step(cur, pack);
+    expect(cur.i).toBe(3);
+    expect(backlog(cur, pack, 5).map((l) => l.text)).toEqual(['a', 'b', 'd']);
+    expect(advance(cur, pack)).toBe('done');
+    expect(atEnd(cur, pack)).toBe(true);
+    expect(atEnd(step(startStory('t', pack), pack), pack)).toBe(false);
+  });
+
+  it('a goto out of range throws', () => {
+    const pack = packWithScript([{ text: 'a', goto: 7 }, { text: 'b' }]);
+    expect(() => advance(startStory('t', pack), pack)).toThrow(/goto 7/);
+  });
+
+  it('an end line ends even with a goto', () => {
+    const pack = packWithScript([{ text: 'a', end: true, goto: 1 }, { text: 'b' }]);
+    expect(advance(startStory('t', pack), pack)).toBe('done');
+  });
+});
+
+describe('scriptSources (what goes in the bundle)', () => {
+  it('holds no README and no held script', () => {
+    const paths = Object.keys(scriptSources);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.some((p) => p.endsWith('README.md'))).toBe(false);
+    const ids = Object.values(scriptSources).map((md) => scriptIdOf(md));
+    expect(ids).not.toContain('ch1_dispatch');
+    expect(ids).not.toContain('ch1_overheat');
+    expect(ids).toContain('ch1_intro');
+  });
+});
+
+describe('ch1_intro (a frozen copy of the shipped md, so a script revision never breaks these)', () => {
+  const base = loadTestPack();
+  base.scripts.ch1_intro = mdScripts(
+    { 'ch1-01-assignment-draft.md': readFileSync(resolve('tests/unit/fixtures/scripts/ch1-01-assignment-draft.md'), 'utf8') },
+    new Set(['ch1_intro']), castOf(loadBasePack()),
+  ).ch1_intro;
+  const script = base.scripts.ch1_intro;
+  const play = (cur: StoryCursor, picks: number[]): StoryCursor => {
+    let c = cur;
+    for (;;) {
+      const n = advance(c, base, current(c, base).choice ? picks.shift() : undefined);
+      if (n === 'done') return c;
+      c = n;
+    }
+  };
+
+  it('names the protagonist with {{user}} in a line and in a speaker', () => {
+    expect(script.some((l) => l.text.includes('{{user}}'))).toBe(true);
+    expect(script.some((l) => l.speaker === '{{user}}')).toBe(true);
+  });
+
+  it('either first choice reads on to the rejoin line, never through the other branch', () => {
+    for (const pick of [0, 1]) {
+      let cur = startStory('ch1_intro', base);
+      while (!current(cur, base).choice) cur = step(cur, base);
+      cur = step(cur, base, pick);
+      const texts: string[] = [current(cur, base).text];
+      for (let n = advance(cur, base); n !== 'done' && !current(n, base).text.startsWith('그리고 하나 더.'); n = advance(n, base)) {
+        texts.push(current(n, base).text);
+      }
+      expect(texts.some((t) => t.startsWith('원래는 아니지.'))).toBe(pick === 0);
+      expect(texts.some((t) => t.startsWith('오, 기합 좋고.'))).toBe(pick === 1);
+    }
+  });
+
+  it('the second block\'s choices reach progress as affection, and the scene completes', () => {
+    const end = play(startStory('ch1_intro', base), [0, 0]);
+    expect(end.affectionDelta).toEqual({ ijun: 1 });
+    const out = finishStory(newProgress(base), end, base.scenes.ch1_intro);
+    expect(out.affection.ijun).toBe(1);
+    expect(out.seenScenes).toEqual(['ch1_intro']);
+    expect(play(startStory('ch1_intro', base), [1, 1]).affectionDelta).toEqual({ taeho: 1 });
+  });
+});
+
+describe('mdScripts (the loader picks scripts by every id of a file)', () => {
+  const hdr = (id: string) => `# t\n\n- 스크립트 ID: \`${id}\`\n\n---\n\n`;
+  const two = `${hdr('a')}첫째.\n\n---\n\n## 뒤 (\`a_after\`)\n\n둘째.\n`;
+
+  it('loads an id from a file\'s second script, and skips files with no wanted id', () => {
+    const out = mdScripts({ 'x.md': two, 'bad.md': '깨진 파일' }, new Set(['a_after']), {});
+    expect(Object.keys(out)).toEqual(['a_after']);
+    expect(out.a_after).toEqual([{ text: '둘째.' }]);
+  });
+
+  it('throws naming both files when two sources hold the same wanted id', () => {
+    expect(() => mdScripts({ '../../x/one.md': two, 'two.md': `${hdr('a_after')}셋째.` }, new Set(['a_after']), {})).toThrow(/a_after.*x\/one\.md.*two\.md/);
+  });
+});

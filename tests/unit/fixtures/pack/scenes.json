@@ -1,0 +1,63 @@
+{
+  "ch1_intro": {
+    "id": "ch1_intro",
+    "kind": "story",
+    "requires": [],
+    "script": "ch1_intro",
+    "onComplete": {},
+    "char": "kai"
+  },
+  "kai_adult_1": {
+    "id": "kai_adult_1",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_hunt1"
+      },
+      {
+        "kind": "affection",
+        "char": "kai",
+        "gte": 10
+      }
+    ],
+    "script": "kai_adult_1",
+    "onComplete": {
+      "statBonus": {
+        "char": "kai",
+        "mods": {
+          "atk": 3
+        }
+      }
+    },
+    "char": "kai",
+    "stage": 1
+  },
+  "kai_adult_2": {
+    "id": "kai_adult_2",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "kai_adult_1"
+      },
+      {
+        "kind": "stat",
+        "char": "kai",
+        "stat": "atk",
+        "gte": 25
+      }
+    ],
+    "script": "kai_adult_2",
+    "onComplete": {
+      "statBonus": {
+        "char": "kai",
+        "mods": {
+          "hp": 10
+        }
+      }
+    },
+    "char": "kai",
+    "stage": 2
+  }
+}

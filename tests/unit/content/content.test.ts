@@ -1,0 +1,338 @@
+import { describe, expect, it } from 'vitest';
+import { PACK_LIMITS, castOf, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
+import { runTitle, sceneTitle } from '../../../src/core/labels';
+import { loadTestPack } from '../fixtures/pack';
+import type { ContentPack } from '../../../src/core/types';
+
+/** Builds a test pack as a modified deep copy of the fixture pack. */
+function packWith(edit: (p: ContentPack) => void): ContentPack {
+  const p = structuredClone(loadTestPack());
+  edit(p);
+  return p;
+}
+
+describe('validatePack', () => {
+  it('accepts the base pack', () => {
+    expect(validatePack(loadBasePack())).toEqual([]);
+  });
+
+  it('reports an unknown skill on a character', () => {
+    const errs = validatePack(packWith((p) => { p.characters.kai.skills.push('nope'); }));
+    expect(errs).toContain("characters.kai.skills: unknown skill 'nope'");
+  });
+
+  it('reports a join condition that names an unknown flag, and a malformed aka', () => {
+    const errs = validatePack(packWith((p) => {
+      p.characters.doyun.joins = [{ kind: 'flag', id: 'join_typo' }];
+      p.characters.ren.aka = [1 as unknown as string];
+    }));
+    expect(errs).toContain("characters.doyun.joins: unknown flag 'join_typo'");
+    expect(errs).toContain('characters.ren.aka: not a list of strings');
+  });
+
+  it('reports an unknown skill in an enemy pattern', () => {
+    const errs = validatePack(packWith((p) => { p.enemies[Object.keys(p.enemies)[0]].pattern.push('nope'); }));
+    expect(errs.some((e) => e.endsWith("pattern: unknown skill 'nope'"))).toBe(true);
+  });
+
+  it('reports an unknown enemy in a run battle', () => {
+    const errs = validatePack(packWith((p) => { p.runs.ch1_hunt1.battles[0].push('ghost'); }));
+    expect(errs).toContain("runs.ch1_hunt1.battles: unknown enemy 'ghost'");
+  });
+
+  it('reports a quest condition no run completes', () => {
+    const errs = validatePack(packWith((p) => { p.scenes.kai_adult_1.requires.push({ kind: 'quest', id: 'q_missing' }); }));
+    expect(errs).toContain("scenes.kai_adult_1.requires: unknown quest 'q_missing'");
+  });
+
+  it('reports a scene whose script is missing', () => {
+    const errs = validatePack(packWith((p) => { p.scenes.kai_adult_1.script = 'no_script'; }));
+    expect(errs).toContain("scenes.kai_adult_1.script: unknown script 'no_script'");
+  });
+
+  it('reports unknown characters in scene fields and conditions', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.char = 'ghost';
+      p.scenes.kai_adult_1.onComplete.statBonus = { char: 'ghost', mods: { atk: 1 } };
+      p.scenes.kai_adult_1.onComplete.affection = { char: 'ghost', delta: 1 };
+      p.scenes.kai_adult_2.requires.push({ kind: 'affection', char: 'ghost', gte: 1 });
+    }));
+    expect(errs).toContain("scenes.ch1_intro.char: unknown character 'ghost'");
+    expect(errs).toContain("scenes.kai_adult_1.onComplete.statBonus: unknown character 'ghost'");
+    expect(errs).toContain("scenes.kai_adult_1.onComplete.affection: unknown character 'ghost'");
+    expect(errs).toContain("scenes.kai_adult_2.requires: unknown character 'ghost'");
+  });
+
+  it('reports unknown sceneSeen and unset flag conditions', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.kai_adult_2.requires.push({ kind: 'sceneSeen', id: 'nowhere' }, { kind: 'flag', id: 'never_set' });
+    }));
+    expect(errs).toContain("scenes.kai_adult_2.requires: unknown scene 'nowhere'");
+    expect(errs).toContain("scenes.kai_adult_2.requires: unknown flag 'never_set'");
+  });
+
+  it('accepts a flag set by a scene or by a script choice', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.setFlags = ['f_scene'];
+      p.scripts.ch1_intro.find((l) => l.choice)!.choice![0].set = ['f_choice'];
+      p.scenes.kai_adult_2.requires.push({ kind: 'flag', id: 'f_scene' }, { kind: 'flag', id: 'f_choice' });
+    }));
+    expect(errs).toEqual([]);
+  });
+
+  it('reports bad chapter node refs and nextRequires', () => {
+    const errs = validatePack(packWith((p) => {
+      const nodes = p.chapters.ch1.nodes;
+      nodes.push({ id: 'x1', type: 'scene', ref: 'nope_s', requires: [] });
+      nodes.push({ id: 'x2', type: 'run', ref: 'nope_r', requires: [] });
+      nodes.push({ id: 'x3', type: 'interact', ref: 'nope_c', requires: [] });
+      nodes.push({ id: 'x4', type: 'minigame', ref: 'anything', requires: [] });
+      p.chapters.ch1.nextRequires.push({ kind: 'quest', id: 'q_missing' });
+    }));
+    expect(errs).toContain("chapters.ch1.nodes: unknown scene 'nope_s'");
+    expect(errs).toContain("chapters.ch1.nodes: unknown run 'nope_r'");
+    expect(errs).toContain("chapters.ch1.nodes: unknown character 'nope_c'");
+    expect(errs).toContain("chapters.ch1.nextRequires: unknown quest 'q_missing'");
+    expect(errs.some((e) => e.includes('anything'))).toBe(false);
+  });
+
+  it('reports bad conditions on outfits', () => {
+    const errs = validatePack(packWith((p) => {
+      p.characters.kai.outfits[1].requires.push({ kind: 'quest', id: 'q_missing' });
+    }));
+    expect(errs).toContain("characters.kai.outfits: unknown quest 'q_missing'");
+  });
+
+  it('reports out-of-range choice goto and unknown choice affection char', () => {
+    const errs = validatePack(packWith((p) => {
+      const c = p.scripts.ch1_intro.find((l) => l.choice)!.choice!;
+      c[0].goto = 999;
+      c[1].affection = { char: 'ghost', delta: 1 };
+    }));
+    expect(errs).toContain('scripts.ch1_intro.choice.goto: out of range 999');
+    expect(errs).toContain("scripts.ch1_intro.choice.affection: unknown character 'ghost'");
+  });
+});
+
+describe('validatePack: what the battle engine and the screens can run', () => {
+  it('reports skills aimed at a target their kind cannot use (damage: enemy/allEnemies; heal, guard: ally/self)', () => {
+    const errs = validatePack(packWith((p) => {
+      p.skills.kai_strike.target = 'ally';
+      p.skills.e_bite.target = 'self';
+      p.skills.ren_heal.target = 'enemy';
+      p.skills.kai_guard.target = 'allEnemies';
+    }));
+    expect(errs).toContain("skills.kai_strike.target: a damage skill cannot target 'ally'");
+    expect(errs).toContain("skills.e_bite.target: a damage skill cannot target 'self'");
+    expect(errs).toContain("skills.ren_heal.target: a heal skill cannot target 'enemy'");
+    expect(errs).toContain("skills.kai_guard.target: a guard skill cannot target 'allEnemies'");
+  });
+
+  it('accepts every target each kind can use', () => {
+    const errs = validatePack(packWith((p) => {
+      p.skills.kai_strike.target = 'allEnemies';
+      p.skills.ren_heal.target = 'self';
+      p.skills.kai_guard.target = 'ally';
+    }));
+    expect(errs).toEqual([]);
+  });
+
+  it('reports an ultimate that names no skill, or one also in the character normal skills', () => {
+    const errs = validatePack(packWith((p) => {
+      p.characters.kai.ultimate = 'nope';
+      p.characters.ren.ultimate = p.characters.ren.skills[0];
+    }));
+    expect(errs).toContain("characters.kai.ultimate: unknown skill 'nope'");
+    expect(errs).toContain(`characters.ren.ultimate: '${loadTestPack().characters.ren.skills[0]}' is also in skills`);
+  });
+
+  it('holds an ultimate to the same target rules as any skill of its kind', () => {
+    const errs = validatePack(packWith((p) => {
+      p.skills.t_ult = { id: 't_ult', name: '[시험 필살]', target: 'ally', power: 3, kind: 'damage', cooldown: 0 };
+      p.characters.kai.ultimate = 't_ult';
+    }));
+    expect(errs).toContain("skills.t_ult.target: a damage skill cannot target 'ally'");
+  });
+
+  it('accepts a character without an ultimate (an older or hand-written pack, R5)', () => {
+    expect(validatePack(packWith((p) => { delete p.characters.kai.ultimate; }))).toEqual([]);
+  });
+
+  it('reports an enemy with an empty pattern', () => {
+    const errs = validatePack(packWith((p) => { p.enemies.slime.pattern = []; }));
+    expect(errs).toContain('enemies.slime.pattern: empty');
+  });
+
+  it('reports a run with no battle and a battle with no enemy', () => {
+    const errs = validatePack(packWith((p) => {
+      p.runs.empty_run = { ...p.runs.ch1_hunt1, id: 'empty_run', battles: [], completesQuest: undefined };
+      p.runs.ch1_hunt1.battles[1] = [];
+    }));
+    expect(errs).toContain('runs.empty_run.battles: empty');
+    expect(errs).toContain('runs.ch1_hunt1.battles: battle 1 has no enemy');
+  });
+
+  it('reports augmentChoices outside 0..PACK_LIMITS.augmentChoices (0 skips the pick)', () => {
+    const at = (n: number) => validatePack(packWith((p) => { p.runs.ch1_hunt1.augmentChoices = n; }));
+    expect(at(PACK_LIMITS.augmentChoices + 1)).toContain(`runs.ch1_hunt1.augmentChoices: out of range ${PACK_LIMITS.augmentChoices + 1}`);
+    expect(at(-1)).toContain('runs.ch1_hunt1.augmentChoices: out of range -1');
+    expect(at(1.5)).toContain('runs.ch1_hunt1.augmentChoices: out of range 1.5');
+    expect(at(0)).toEqual([]);
+    expect(at(PACK_LIMITS.augmentChoices)).toEqual([]);
+  });
+
+  it('reports a choice line with more choices than the story screen lays out', () => {
+    const errs = validatePack(packWith((p) => {
+      const c = p.scripts.ch1_intro.find((l) => l.choice)!.choice!;
+      while (c.length <= PACK_LIMITS.choices) c.push({ ...c[0] });
+    }));
+    expect(errs).toContain(`scripts.ch1_intro.choice: ${PACK_LIMITS.choices + 1} choices, at most ${PACK_LIMITS.choices}`);
+  });
+
+  it('reports an augment with more stat mods than its card has rows', () => {
+    const id = Object.keys(loadTestPack().augments)[0];
+    const errs = validatePack(packWith((p) => { p.augments[id].mods = { hp: 1, atk: 1, def: 1, spd: 1 }; }));
+    expect(errs).toContain(`augments.${id}.mods: 4 stats, at most ${PACK_LIMITS.augmentStats}`);
+  });
+});
+
+describe('base pack content', () => {
+  const base = loadBasePack();
+
+  it('has the required shape', () => {
+    expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
+    expect(Object.keys(base.enemies)).toEqual(['dumbbell', 'treadmill', 'smith']);
+    expect(Object.keys(base.augments)).toHaveLength(12);
+    expect(base.upgrades).toHaveLength(4);
+    expect(base.runs.ch1_hunt1.battles).toHaveLength(3);
+    expect(base.runs.ch1_hunt1.completesQuest).toBe('q_ch1_hunt1');
+    expect(base.scenes.ch1_intro.requires).toEqual([]);
+    expect(base.scripts[base.scenes.ch1_intro.script].some((l) => l.end)).toBe(true);
+    expect(base.characters.taeho.base.atk).toBeLessThan(25);
+    expect(base.characters.taeho.outfits[1].requires).toEqual([{ kind: 'stat', char: 'taeho', stat: 'hp', gte: 140 }]);
+  });
+
+  it('has the real cast: stats, aka and the joins of the three who join later', () => {
+    const c = base.characters;
+    expect(c.taeho).toMatchObject({ name: '강태호', aka: ['태호'], base: { hp: 130, atk: 14, def: 12, spd: 8, crit: 0.03, reflect: 0 } });
+    expect(c.ijun).toMatchObject({ name: '백이준', aka: ['이준'], base: { hp: 90, atk: 21, def: 5, spd: 14, crit: 0.12, reflect: 0 } });
+    expect(c.doyun).toMatchObject({ name: '서도윤', aka: ['도윤'], base: { hp: 95, atk: 13, def: 7, spd: 11, crit: 0.05, reflect: 0 } });
+    expect(c.mujin).toMatchObject({ name: '무진', base: { hp: 110, atk: 18, def: 6, spd: 10, crit: 0.06, reflect: 0.25 } });
+    expect(c.mujin.aka).toBeUndefined();
+    expect(c.giseok).toMatchObject({ name: '한기석', aka: ['기석'], base: { hp: 125, atk: 15, def: 11, spd: 7, crit: 0.04, reflect: 0 } });
+    expect(c.taeho.joins).toBeUndefined();
+    expect(c.ijun.joins).toBeUndefined();
+    expect(c.doyun.joins).toEqual([{ kind: 'flag', id: 'join_doyun' }]);
+    expect(c.mujin.joins).toEqual([{ kind: 'flag', id: 'join_mujin' }]);
+    expect(c.giseok.joins).toEqual([{ kind: 'flag', id: 'join_giseok' }]);
+    for (const ch of Object.values(c)) expect(ch.portrait).toBe(`${ch.id}_portrait`);
+  });
+
+  it('gives every character two skills and a damage ultimate; the invented names end (임시), the four 각인 names do not', () => {
+    // 방벽, 조율, 수화, 중압 are canonical (the cast doc); every other skill name is invented
+    const names: Record<string, [string, string, string]> = {
+      taeho: ['어깨치기 (임시)', '방벽', '방벽 돌진 (임시)'],
+      ijun: ['로우킥 (임시)', '가속 연타 (임시)', '풀 액셀 (임시)'],
+      doyun: ['제압 (임시)', '조율', '역류 조율 (임시)'],
+      mujin: ['할퀴기 (임시)', '수화', '야성 해방 (임시)'],
+      giseok: ['짓누르기 (임시)', '중압', '중력 붕괴 (임시)'],
+    };
+    for (const [id, [strike, second, ult]] of Object.entries(names)) {
+      const ch = base.characters[id];
+      expect(ch.skills.map((s) => base.skills[s].name), id).toEqual([strike, second]);
+      expect(base.skills[ch.ultimate ?? ''].name, id).toBe(ult);
+      expect(base.skills[ch.ultimate ?? ''].kind, id).toBe('damage');
+      expect(ch.skills[0], id).toBe(`${id}_strike`);
+      expect(ch.ultimate, id).toBe(`${id}_ult`);
+    }
+    const invented = ['어깨치기', '방벽 돌진', '로우킥', '가속 연타', '풀 액셀', '제압', '역류 조율', '할퀴기', '야성 해방', '짓누르기', '중력 붕괴'];
+    for (const n of invented) expect(Object.values(base.skills).map((s) => s.name), n).toContain(`${n} (임시)`);
+    for (const n of ['방벽', '조율', '수화', '중압']) expect(Object.values(base.skills).map((s) => s.name), n).toContain(n);
+  });
+
+  it('has the first hunt: the Muscle Factory with its three enemies', () => {
+    expect(base.runs.ch1_hunt1.battles).toEqual([['dumbbell'], ['dumbbell', 'treadmill'], ['smith']]);
+    expect(base.runs.ch1_hunt1.name).toBe('머슬팩토리');
+    expect(runTitle(base, 'ch1_hunt1')).toBe('머슬팩토리 토벌');
+    expect(Object.values(base.enemies).map((e) => e.name)).toEqual(['폭주 덤벨', '폭주 러닝머신', '스미스 머신']);
+    expect(['e_bite', 'e_smash', 'e_brace'].map((s) => base.skills[s].name)).toEqual(['들이받기', '내려찍기', '버티기']);
+  });
+
+  it('reads the story scripts from the md files: prologue and 발령, no held script, valid', () => {
+    expect(base.scenes.prologue_world).toMatchObject({ kind: 'story', script: 'prologue_world', title: '프롤로그', requires: [] });
+    // only what a script revision cannot change: the text itself is pinned on the frozen copies in tests/unit/fixtures/scripts
+    for (const sc of Object.values(base.scenes)) expect(base.scripts[sc.script], sc.script).toBeDefined();
+    for (const id of ['prologue_world', 'ch1_intro']) {
+      expect(base.scripts[id].some((l) => l.end === true), `${id} has an end line`).toBe(true);
+    }
+    expect(base.scripts.ch1_dispatch).toBeUndefined();
+    expect(base.scripts.ch1_overheat).toBeUndefined();
+    expect(Object.keys(base.scripts)).toEqual(['taeho_adult_1', 'taeho_adult_2', 'prologue_world', 'ch1_intro']);
+    expect(validatePack(base)).toEqual([]);
+    expect(sceneTitle(base, 'prologue_world')).toBe('프롤로그');
+  });
+
+  it('castOf maps each name and alias to the character id', () => {
+    const cast = castOf(base);
+    expect(cast).toMatchObject({ 강태호: 'taeho', 태호: 'taeho', 백이준: 'ijun', 이준: 'ijun', 무진: 'mujin', 기석: 'giseok' });
+    expect(Object.keys(cast)).toHaveLength(9);
+  });
+
+  it('validatePack flags a line goto out of range', () => {
+    const p = loadBasePack();
+    p.scripts.ch1_intro[0].goto = 9999;
+    expect(validatePack(p)).toContain('scripts.ch1_intro.goto: out of range 9999');
+  });
+
+  it('renames the adult scenes to taeho and keeps their placeholder text', () => {
+    // join_stub only sets the three join flags until the join scenes are written; it is in no chapter.
+    expect(Object.keys(base.scenes)).toEqual(['prologue_world', 'ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'join_stub']);
+    expect(base.scenes.ch1_intro.char).toBe('taeho');
+    expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');
+    for (const id of ['taeho_adult_1', 'taeho_adult_2']) {
+      expect(base.scenes[id].char).toBe('taeho');
+      expect(base.scripts[id].every((l) => /^\[성인 장면 더미 \d단계( 끝)?\]$/.test(l.text))).toBe(true);
+    }
+  });
+
+  it('gives every character an ultimate of its own, outside its normal skills', () => {
+    for (const ch of Object.values(base.characters)) expect(ch.skills, ch.id).not.toContain(ch.ultimate);
+    expect(new Set(Object.values(base.characters).map((c) => c.ultimate)).size).toBe(Object.keys(base.characters).length);
+  });
+});
+
+describe('mergePacks', () => {
+  it('lets a later pack override ids, scripts and upgrades, and takes its id/version', () => {
+    const base = loadTestPack();
+    const adult = packWith((p) => {
+      p.id = 'adult';
+      p.version = '9.9.9';
+      p.characters = {};
+      p.skills = {};
+      p.enemies = {};
+      p.augments = {};
+      p.runs = {};
+      p.chapters = {};
+      p.scenes = { kai_adult_1: { ...base.scenes.kai_adult_1, script: 'kai_adult_1_alt' } };
+      p.scripts = { kai_adult_1_alt: [{ text: 'alt', end: true }] };
+      p.upgrades = [{ stat: 'hp', perLevel: 99, costBase: 1, costGrowth: 1, maxLevel: 1 }];
+    });
+    const merged = mergePacks([base, adult]);
+    expect(merged.scenes.kai_adult_1.script).toBe('kai_adult_1_alt');
+    expect(merged.scripts.kai_adult_1_alt).toBeDefined();
+    expect(merged.scripts.ch1_intro).toEqual(base.scripts.ch1_intro);
+    expect(merged.characters.kai).toEqual(base.characters.kai);
+    expect(merged.upgrades.find((u) => u.stat === 'hp')!.perLevel).toBe(99);
+    expect(merged.upgrades.find((u) => u.stat === 'atk')).toEqual(base.upgrades.find((u) => u.stat === 'atk'));
+    expect(merged.id).toBe('adult');
+    expect(merged.version).toBe('9.9.9');
+    expect(validatePack(merged)).toEqual([]);
+  });
+
+  it('does not mutate its inputs', () => {
+    const base = loadTestPack();
+    const snapshot = structuredClone(base);
+    mergePacks([base, packWith((p) => { p.characters.kai.name = 'X'; })]);
+    expect(base).toEqual(snapshot);
+  });
+});

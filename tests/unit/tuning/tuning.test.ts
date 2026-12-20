@@ -1,0 +1,124 @@
+// Vitest: the UI's behaviour knobs (text speed, auto wait, skip pace, danger hold, font wait) come from data/config.json.
+import { describe, expect, it } from 'vitest';
+import config from '../../../data/config.json';
+import { defaultTuning, tuningFrom } from '../../../src/core/tuning';
+
+describe('tuning: UI knobs', () => {
+  it('reads each knob from the shipped config', () => {
+    expect(defaultTuning.textSpeed).toBe(config.textSpeed.value);
+    expect(defaultTuning.autoWaitBaseMs).toBe(config.autoWaitBaseMs.value);
+    expect(defaultTuning.autoWaitPerCharMs).toBe(config.autoWaitPerCharMs.value);
+    expect(defaultTuning.skipIntervalMs).toBe(config.skipIntervalMs.value);
+    expect(defaultTuning.dangerHoldMs).toBe(config.dangerHoldMs.value);
+    expect(defaultTuning.fontLoadTimeoutMs).toBe(config.fontLoadTimeoutMs.value);
+  });
+
+  it('keeps the approved 600 ms danger hold (docs/ui/ui-direction.md §3.2)', () => {
+    expect(defaultTuning.dangerHoldMs).toBe(600);
+  });
+
+  it('takes a knob from a given config and falls back to the shipped value when it is missing', () => {
+    const t = tuningFrom({ meta: { startChapter: 'ch1' }, textSpeed: { value: 12 } });
+    expect(t.textSpeed).toBe(12);
+    expect(t.dangerHoldMs).toBe(config.dangerHoldMs.value);
+  });
+
+  it('keeps every value inside its own min and max', () => {
+    for (const k of ['textSpeed', 'autoWaitBaseMs', 'autoWaitPerCharMs', 'skipIntervalMs', 'dangerHoldMs', 'fontLoadTimeoutMs'] as const) {
+      const e = config[k];
+      expect(e.value, k).toBeGreaterThanOrEqual(e.min);
+      expect(e.value, k).toBeLessThanOrEqual(e.max);
+    }
+  });
+});
+
+describe('tuning: battle pacing and hit effects', () => {
+  it('reads the battle knobs from the shipped config', () => {
+    expect(defaultTuning.battle).toEqual({
+      fastScale: config.battleFastScale.value,
+      turnGapMs: config.battleTurnGapMs.value,
+      lowHpRatio: config.battleLowHpRatio.value,
+      shakeMs: config.fxShakeMs.value,
+      shakeCritMs: config.fxShakeCritMs.value,
+      shakePx: config.fxShakePx.value,
+      shakeCritPx: config.fxShakeCritPx.value,
+      shakeSwings: config.fxShakeSwings.value,
+      popupRise: config.fxPopupRise.value,
+      popupTiltDeg: config.fxPopupTiltDeg.value,
+      particleCount: config.fxParticleCount.value,
+      particleLifeMs: config.fxParticleLifeMs.value,
+      particleSpeed: config.fxParticleSpeed.value,
+      lungePx: config.fxLungePx.value,
+      chipLeadScale: config.fxChipLeadScale.value,
+      windUpPx: config.fxWindUpPx.value,
+      knockbackPx: config.fxKnockbackPx.value,
+      koSinkPx: config.fxKoSinkPx.value,
+      readyScale: config.fxReadyScale.value,
+      punchScale: config.fxPunchScale.value,
+      punchCritScale: config.fxPunchCritScale.value,
+      tweenMaxLagMs: config.fxTweenMaxLagMs.value,
+      tweenLagSkipMs: config.fxTweenLagSkipMs.value,
+      hpGhostHoldMs: config.fxHpGhostHoldMs.value,
+      hpCountSteps: config.fxHpCountSteps.value,
+      flinchPx: config.fxFlinchPx.value,
+      flinchSwings: config.fxFlinchSwings.value,
+      boardOutPx: config.fxBoardOutPx.value,
+      boardInPx: config.fxBoardInPx.value,
+      turnPulseScale: config.fxTurnPulseScale.value,
+      badgeInScale: config.fxBadgeInScale.value,
+      numberPunchScale: config.fxNumberPunchScale.value,
+      buildBudgetMs: config.fxBuildBudgetMs.value,
+      cutinShakeMs: config.fxCutinShakeMs.value,
+      cutinShakePx: config.fxCutinShakePx.value,
+      cutinPunchScale: config.fxCutinPunchScale.value,
+      cutinDim: config.fxCutinDim.value,
+    });
+  });
+
+  it('keeps the 2x speed at 2 (docs/ui/ui-direction.md §3.8: every battle effect at half time)', () => {
+    expect(defaultTuning.battle.fastScale).toBe(2);
+  });
+
+  it('keeps every battle knob inside its own min and max', () => {
+    for (const k of ['battleFastScale', 'battleTurnGapMs', 'battleLowHpRatio', 'fxShakeMs', 'fxShakeCritMs', 'fxShakePx', 'fxShakeCritPx',
+      'fxShakeSwings', 'fxPopupRise', 'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx',
+      'fxChipLeadScale', 'fxWindUpPx', 'fxKnockbackPx', 'fxKoSinkPx', 'fxReadyScale', 'fxPunchScale', 'fxPunchCritScale',
+      'fxTweenMaxLagMs', 'fxTweenLagSkipMs', 'fxHpGhostHoldMs', 'fxHpCountSteps', 'fxFlinchPx', 'fxFlinchSwings', 'fxBoardOutPx',
+      'fxBoardInPx', 'fxTurnPulseScale', 'fxBadgeInScale', 'fxNumberPunchScale', 'fxBuildBudgetMs',
+      'fxCutinShakeMs', 'fxCutinShakePx', 'fxCutinPunchScale', 'fxCutinDim'] as const) {
+      const e = config[k];
+      expect(e.value, k).toBeGreaterThanOrEqual(e.min);
+      expect(e.value, k).toBeLessThanOrEqual(e.max);
+    }
+  });
+
+  it('falls back to the shipped battle knobs when a config omits them', () => {
+    const t = tuningFrom({ meta: { startChapter: 'ch1' }, fxShakeMs: { value: 1 } });
+    expect(t.battle.shakeMs).toBe(1);
+    expect(t.battle.popupRise).toBe(config.fxPopupRise.value);
+  });
+});
+
+describe('tuning: the ultimate gauge (spec battle-ultimate §1)', () => {
+  it('reads the gauge knobs from the shipped config: 100 to fill, 45 an action, 10 a hit, AUTO uses it (R9: tools/balance)', () => {
+    expect(defaultTuning.ultMax).toBe(config.ultMax.value);
+    expect(defaultTuning.ultGainAct).toBe(config.ultGainAct.value);
+    expect(defaultTuning.ultGainHit).toBe(config.ultGainHit.value);
+    expect(defaultTuning.ultAuto).toBe(config.ultAuto.value === 1);
+    expect([config.ultMax.value, config.ultGainAct.value, config.ultGainHit.value, config.ultAuto.value]).toEqual([100, 45, 10, 1]);
+  });
+
+  it('keeps every gauge knob inside its own min and max', () => {
+    for (const k of ['ultMax', 'ultGainAct', 'ultGainHit', 'ultAuto'] as const) {
+      const e = config[k];
+      expect(e.value, k).toBeGreaterThanOrEqual(e.min);
+      expect(e.value, k).toBeLessThanOrEqual(e.max);
+    }
+  });
+
+  it('turns ultAuto off at 0 and falls back to the shipped knobs when a config omits them', () => {
+    const t = tuningFrom({ meta: { startChapter: 'ch1' }, ultAuto: { value: 0 } });
+    expect(t.ultAuto).toBe(false);
+    expect(t.ultMax).toBe(config.ultMax.value);
+  });
+});

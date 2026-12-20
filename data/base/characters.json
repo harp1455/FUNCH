@@ -1,0 +1,163 @@
+{
+  "taeho": {
+    "id": "taeho",
+    "name": "강태호",
+    "aka": [
+      "태호"
+    ],
+    "base": {
+      "hp": 130,
+      "atk": 14,
+      "def": 12,
+      "spd": 8,
+      "crit": 0.03,
+      "reflect": 0
+    },
+    "skills": [
+      "taeho_strike",
+      "taeho_wall"
+    ],
+    "ultimate": "taeho_ult",
+    "outfits": [
+      {
+        "id": "taeho_default",
+        "requires": []
+      },
+      {
+        "id": "taeho_alt",
+        "requires": [
+          {
+            "kind": "stat",
+            "char": "taeho",
+            "stat": "hp",
+            "gte": 140
+          }
+        ]
+      }
+    ],
+    "portrait": "taeho_portrait"
+  },
+  "ijun": {
+    "id": "ijun",
+    "name": "백이준",
+    "aka": [
+      "이준"
+    ],
+    "base": {
+      "hp": 90,
+      "atk": 21,
+      "def": 5,
+      "spd": 14,
+      "crit": 0.12,
+      "reflect": 0
+    },
+    "skills": [
+      "ijun_strike",
+      "ijun_rush"
+    ],
+    "ultimate": "ijun_ult",
+    "outfits": [
+      {
+        "id": "ijun_default",
+        "requires": []
+      }
+    ],
+    "portrait": "ijun_portrait"
+  },
+  "doyun": {
+    "id": "doyun",
+    "name": "서도윤",
+    "aka": [
+      "도윤"
+    ],
+    "joins": [
+      {
+        "kind": "flag",
+        "id": "join_doyun"
+      }
+    ],
+    "base": {
+      "hp": 95,
+      "atk": 13,
+      "def": 7,
+      "spd": 11,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "skills": [
+      "doyun_strike",
+      "doyun_tune"
+    ],
+    "ultimate": "doyun_ult",
+    "outfits": [
+      {
+        "id": "doyun_default",
+        "requires": []
+      }
+    ],
+    "portrait": "doyun_portrait"
+  },
+  "mujin": {
+    "id": "mujin",
+    "name": "무진",
+    "joins": [
+      {
+        "kind": "flag",
+        "id": "join_mujin"
+      }
+    ],
+    "base": {
+      "hp": 110,
+      "atk": 18,
+      "def": 6,
+      "spd": 10,
+      "crit": 0.06,
+      "reflect": 0.25
+    },
+    "skills": [
+      "mujin_strike",
+      "mujin_beast"
+    ],
+    "ultimate": "mujin_ult",
+    "outfits": [
+      {
+        "id": "mujin_default",
+        "requires": []
+      }
+    ],
+    "portrait": "mujin_portrait"
+  },
+  "giseok": {
+    "id": "giseok",
+    "name": "한기석",
+    "aka": [
+      "기석"
+    ],
+    "joins": [
+      {
+        "kind": "flag",
+        "id": "join_giseok"
+      }
+    ],
+    "base": {
+      "hp": 125,
+      "atk": 15,
+      "def": 11,
+      "spd": 7,
+      "crit": 0.04,
+      "reflect": 0
+    },
+    "skills": [
+      "giseok_strike",
+      "giseok_press"
+    ],
+    "ultimate": "giseok_ult",
+    "outfits": [
+      {
+        "id": "giseok_default",
+        "requires": []
+      }
+    ],
+    "portrait": "giseok_portrait"
+  }
+}

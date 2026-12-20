@@ -1,0 +1,77 @@
+// The run in progress, shared by the four run screens (Run, Battle, Augment, Result) through the
+// game registry under 'run': the core RunState, the battle toggles the player set (AUTO and 2×
+// carry from battle to battle, and into the next run), and the damage each member has dealt so
+// far (the result screen stands the one who dealt the most in the middle). The rules stay in
+// core/run.ts; this only keeps what they return between screens. Not saved: a run that is left
+// (the app closed mid-run) is simply gone, like the augments it held (spec §6).
+import type * as Phaser from 'phaser';
+import { chapterNodes, sortieRun } from '../core/chapter';
+import { startRun, type RunState } from '../core/run';
+import { params } from '../hook';
+import { getCtx, statsOf, type GameCtx } from './ctx';
+
+/** The registry key of the current RunSession. */
+export const RUN_KEY = 'run';
+
+/** One run in progress. Replaced whole (never mutated) when it changes. */
+export type RunSession = {
+  rs: RunState;
+  /** Battle AUTO: allies act on their own. */
+  auto: boolean;
+  /** Battle 2×: battle effects play at config battleFastScale. */
+  fast: boolean;
+  /** Damage dealt so far in this run, by character id (hits and reflected damage). */
+  dealt: Record<string, number>;
+};
+
+/** The run in progress, or null when there is none. */
+export function getRun(scene: Phaser.Scene): RunSession | null {
+  return (scene.registry.get(RUN_KEY) as RunSession | undefined) ?? null;
+}
+
+/** Stores the run in progress (null ends it). */
+export function setRun(scene: Phaser.Scene, session: RunSession | null): void {
+  scene.registry.set(RUN_KEY, session);
+}
+
+/**
+ * Starts run `runId` with the saved party (members the pack knows, at most partyMax) and makes
+ * it the run in progress; AUTO and 2× carry over from the last run. Null (with a console
+ * warning) when the run cannot start: an unknown run or an empty party.
+ * @example const session = beginRun(this, 'ch1_hunt1');
+ */
+export function beginRun(scene: Phaser.Scene, runId: string): RunSession | null {
+  const ctx = getCtx(scene), prev = getRun(scene);
+  const party = ctx.progress.party.filter(id => ctx.pack.characters[id]).slice(0, ctx.tuning.partyMax);
+  let rs: RunState;
+  try {
+    rs = startRun(runId, party, ctx.pack, ctx.rng, ctx.tuning);
+  } catch (e) {
+    console.warn(`run: cannot start '${runId}': ${(e as Error).message}`);
+    return null;
+  }
+  const session: RunSession = { rs, auto: prev?.auto ?? false, fast: prev?.fast ?? false, dealt: {} };
+  setRun(scene, session);
+  return session;
+}
+
+/**
+ * The run a screen opened without one plays (a test or dev address): `?run=<id>` when the pack
+ * has it, else the current chapter's 출격 run, else the pack's first run; null for a pack with none.
+ */
+export function defaultRunId(ctx: GameCtx): string | null {
+  const asked = params.get('run');
+  if (asked && ctx.pack.runs[asked]) return asked;
+  return sortieRun(chapterNodes(ctx.pack, ctx.progress, statsOf(ctx)))?.node.ref ?? Object.keys(ctx.pack.runs)[0] ?? null;
+}
+
+/**
+ * The run in progress for a screen that needs one: the current session when its status is one
+ * of `want`, else a new run of `defaultRunId` (dev entry by address). Null when neither works.
+ */
+export function sessionFor(scene: Phaser.Scene, want: readonly RunState['status'][]): RunSession | null {
+  const s = getRun(scene);
+  if (s && want.includes(s.rs.status)) return s;
+  const id = defaultRunId(getCtx(scene));
+  return id ? beginRun(scene, id) : null;
+}

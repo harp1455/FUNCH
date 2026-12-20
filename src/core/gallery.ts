@@ -1,0 +1,83 @@
+// The recollection gallery's data (R11, docs/ui/ui-direction.md §3.12): every adult scene in
+// one of three states — seen (replay), unlocked but unseen (playable, NEW), locked (with each
+// condition and whether it is met). Pure: no Phaser.
+import { evaluate } from './conditions';
+import { describeCondition, sceneTitle, type ConditionView } from './labels';
+import type { Progress } from './progress';
+import type { ContentPack, SceneDef, StatBlock } from './types';
+
+/** A gallery card's state. */
+export type GalleryState = 'seen' | 'new' | 'locked';
+
+/** One adult scene as the gallery shows it. */
+export type GalleryEntry = {
+  /** SceneDef id (what StoryScene plays). */
+  id: string;
+  /** The scene's character, or null when it has none. */
+  char: string | null;
+  /** Display title, e.g. "카이 · 1단계" (see sceneTitle). */
+  title: string;
+  state: GalleryState;
+  /** Every condition of the scene in data order, met or not. */
+  conditions: ConditionView[];
+};
+
+/**
+ * Every adult scene of the pack, grouped by character in pack (roster) order, then by stage;
+ * scenes with no known character come last. A scene in `seenScenes` is `seen` whatever its
+ * conditions say now; otherwise `new` when `evaluate(requires)` is ok, else `locked`.
+ * @example galleryEntries(pack, progress, c => effectiveStats(c, progress, pack))
+ */
+export function galleryEntries(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock): GalleryEntry[] {
+  const order = Object.keys(pack.characters);
+  const rank = (s: SceneDef): number => {
+    const i = s.char ? order.indexOf(s.char) : -1;
+    return i < 0 ? order.length : i;
+  };
+  const adult = Object.values(pack.scenes).filter((s) => s.kind === 'adult');
+  const sorted = adult
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => rank(a.s) - rank(b.s) || (a.s.stage ?? 0) - (b.s.stage ?? 0) || a.i - b.i)
+    .map(({ s }) => s);
+  return sorted.map((s) => {
+    const state: GalleryState = p.seenScenes.includes(s.id) ? 'seen' : evaluate(s.requires, p, statsOf).ok ? 'new' : 'locked';
+    return {
+      id: s.id,
+      char: s.char && s.char in pack.characters ? s.char : null,
+      title: sceneTitle(pack, s.id),
+      state,
+      conditions: s.requires.map((c) => describeCondition(c, pack, p, statsOf)),
+    };
+  });
+}
+
+/** True when some scene is unlocked but not yet seen (the lobby's 회상 tile shows NEW). */
+export function galleryHasNew(entries: readonly GalleryEntry[]): boolean {
+  return entries.some((e) => e.state === 'new');
+}
+
+/**
+ * The lowest affection any scene asks of `char` above what the player has now, or null when
+ * none asks for more. The lobby's affection bar fills toward it.
+ * @example nextAffectionGoal(pack, progress, 'kai') // 10 on a new game
+ */
+export function nextAffectionGoal(pack: ContentPack, p: Progress, char: string): number | null {
+  const have = p.affection[char] ?? 0;
+  let goal: number | null = null;
+  for (const s of Object.values(pack.scenes)) {
+    for (const c of s.requires) {
+      if (c.kind === 'affection' && c.char === char && c.gte > have && (goal === null || c.gte < goal)) goal = c.gte;
+    }
+  }
+  return goal;
+}
+
+/**
+ * The entries that were locked in `before` and are not locked in `after` (same pack, two
+ * progresses), in `after`'s order: what a run's rewards just unlocked.
+ * @example newlyUnlocked(galleryEntries(pack, p0, s0), galleryEntries(pack, p1, s1))
+ */
+export function newlyUnlocked(before: readonly GalleryEntry[], after: readonly GalleryEntry[]): GalleryEntry[] {
+  const wasLocked = new Set(before.filter((e) => e.state === 'locked').map((e) => e.id));
+  return after.filter((e) => e.state !== 'locked' && wasLocked.has(e.id));
+}

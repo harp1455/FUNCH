@@ -1,0 +1,326 @@
+// Gallery — 회상 (docs/ui/ui-direction.md §3.12, R11). Every adult scene, grouped by character
+// (filter tabs: 전체 + each character), as 408x300 cards in a four-column grid in one of three
+// states: seen (thumbnail + gold check: replay), unlocked but unseen (NEW tag, gold frame that
+// flashes once, "미열람": play), locked (hatched face, lock, "LOCKED · 조건 N" and up to two
+// condition lines — missing ones with a blood dot, met ones with a verdigris dot, numbers with a
+// bar — and a tap opens the full list). Playing goes to Story with { sceneId, from: 'Gallery' },
+// which comes back here when the scene ends (a build without Story says "재생 준비 중"). The grid
+// scrolls (drag or wheel) when a pack has more rows than fit; the band under y 1040 shows the next
+// row is there. A card takes taps only where it shows (not under the header or the bottom band),
+// and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, the wallet and the menu plate
+// (disabled: no menu to open yet).
+import * as Phaser from 'phaser';
+import { galleryEntries, type GalleryEntry } from '../core/gallery';
+import { characterName, formatCondition, type ConditionView } from '../core/labels';
+import { isImplemented } from '../startup';
+import { addBackdrop } from '../ui/backdrop';
+import { Button } from '../ui/Button';
+import { hexToInt, mix } from '../ui/color';
+import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
+import { addNewTag, drawBar, drawCheck, drawHatch, drawLock } from '../ui/marks';
+import { Modal } from '../ui/Modal';
+import { ResourceBar } from '../ui/ResourceBar';
+import { addText } from '../ui/text';
+import type { Theme } from '../ui/theme';
+import { wipeIn, wipeTo } from '../ui/wipe';
+import { getCtx, statsOf } from './ctx';
+import { publishState } from './hookState';
+import { uiBounds } from './uiBounds';
+
+// §3.1 / §3.12 layout (world px).
+const BACK = { x: 72, y: 16 } as const;
+const TITLE = { x: 184, cy: 48 } as const;
+const TABS = { x: 72, y: 120, w: 160, h: 64, pitch: 168 } as const;
+const COUNT_RIGHT = 1848;
+const GRID = { x: 72, y: 216, pitchX: 456, pitchY: 332, cols: 4, bottom: 1040 } as const;
+const CARD = { w: 408, h: 300, thumbH: 230 } as const;
+const NEW_TAG = { w: 96, h: 38 } as const;
+/** The locked card's lock mark: its size and distance from the thumbnail's top-right corner. */
+const LOCK = { size: 40, right: 30, top: 26 } as const;
+const COND_BAR_W = 200;
+/** The full condition list popup. */
+const COND_MODAL = { x: 480, w: 960 } as const;
+/** Draw order: the grid scrolls under the header and the bottom band. */
+const DEPTH = { grid: 1, cover: 5, header: 6 } as const;
+
+/** The recollection gallery. */
+export class GalleryScene extends Phaser.Scene {
+  private theme!: Theme;
+  private ready = false;
+  private leaving = false;
+  private filter = 'all';
+  private entries: GalleryEntry[] = [];
+  private grid!: Phaser.GameObjects.Container;
+  private cards = new Map<string, Rect>();
+  private tabs = new Map<string, Button>();
+  private back!: Button;
+  private menu!: Button;
+  private wallet!: ResourceBar;
+  private modal: Modal | null = null;
+  private scrollMax = 0;
+
+  constructor() { super('Gallery'); }
+
+  create(): void {
+    const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    this.ready = false;
+    this.leaving = false;
+    this.filter = 'all';
+    this.modal = null;
+    this.cards = new Map();
+    this.tabs = new Map();
+    this.scrollMax = 0;
+    this.input.enabled = true;
+    this.entries = galleryEntries(ctx.pack, ctx.progress, statsOf(ctx));
+    centerCamera(this);
+    addBackdrop(this, t);
+
+    // Covers over the scrolling grid: the header band and the strip under y 1040, both to the view edges.
+    const cover = this.add.graphics().setDepth(DEPTH.cover);
+    const paintCover = (): void => {
+      const v = viewArea(this);
+      cover.clear().fillStyle(hexToInt(col.bg));
+      cover.fillRect(v.x, v.y, v.w, this.gridTop() - v.y).fillRect(v.x, GRID.bottom, v.w, v.y + v.h - GRID.bottom);
+    };
+    paintCover();
+    this.scale.on('resize', paintCover);
+    this.events.once('shutdown', () => this.scale.off('resize', paintCover));
+
+    // Top band (§3.1): back plate, title, wallet, menu plate.
+    this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.leave() })
+      .setName('back').setDepth(DEPTH.header);
+    addText(this, t, 'subheading', '회상', col.text).setOrigin(0, 0.5).setPosition(TITLE.x, TITLE.cy).setDepth(DEPTH.header);
+    this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t }).setDepth(DEPTH.header);
+    const m = slots(t).menu;
+    this.menu = new Button(this, m.x, m.y, {
+      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, disabled: true, theme: t, onTap: () => {},
+    }).setName('menu').setDepth(DEPTH.header);
+
+    // Filter tabs: 전체 and every character, the selected one framed in gold.
+    const ids = ['all', ...Object.keys(ctx.pack.characters)];
+    ids.forEach((id, i) => {
+      const b = new Button(this, TABS.x + i * TABS.pitch, TABS.y, {
+        label: id === 'all' ? '전체' : characterName(ctx.pack, id), variant: 'secondary', width: TABS.w, height: TABS.h, theme: t,
+        onTap: () => this.setFilter(id),
+      }).setName(`tab-${id}`).setDepth(DEPTH.header);
+      this.tabs.set(id, b);
+    });
+
+    // "n / m 해금", right-aligned on the tabs' line.
+    const unlocked = this.entries.filter(e => e.state !== 'locked').length;
+    const cy = TABS.y + TABS.h / 2;
+    const word = addText(this, t, 'caption', '해금', col.textDim).setOrigin(1, 0.5).setPosition(COUNT_RIGHT, cy).setDepth(DEPTH.header);
+    const total = addText(this, t, 'numberStat', `/ ${this.entries.length}`, col.textDim).setOrigin(1, 0.5).setPosition(word.x - word.width - sp[3], cy).setDepth(DEPTH.header);
+    addText(this, t, 'numberStat', String(unlocked), col.text).setOrigin(1, 0.5).setPosition(total.x - total.width - sp[2], cy).setDepth(DEPTH.header);
+
+    this.grid = this.add.container(0, 0).setDepth(DEPTH.grid);
+    this.setupScroll();
+    this.setFilter('all', true);
+    wipeIn(this, t);
+  }
+
+  // --- grid ----------------------------------------------------------------------------------
+
+  /** Shows the cards of one character (or all), dealing them in one after another. */
+  private setFilter(id: string, first = false): void {
+    if (!first && id === this.filter) return;
+    this.filter = id;
+    for (const [key, b] of this.tabs) b.setSelected(key === id);
+    const t = this.theme, m = t.motion;
+    this.grid.removeAll(true);
+    this.grid.y = 0;
+    this.cards.clear();
+    this.ready = false;
+    const shown = this.entries.filter(e => id === 'all' || e.char === id);
+    if (shown.length === 0) {
+      this.grid.add(addText(this, t, 'body', '이 캐릭터의 회상은 아직 없습니다.', t.colors.textDim).setPosition(GRID.x, GRID.y));
+    }
+    shown.forEach((e, i) => {
+      const x = GRID.x + (i % GRID.cols) * GRID.pitchX, y = GRID.y + Math.floor(i / GRID.cols) * GRID.pitchY;
+      const card = this.makeCard(e, x, y);
+      this.cards.set(e.id, { x, y, w: CARD.w, h: CARD.h });
+      card.setAlpha(0).setY(y + t.space[5]);
+      this.tweens.add({
+        targets: card, alpha: 1, y, duration: m.cardDeal.ms, ease: m.cardDeal.ease, delay: i * m.stagger.ms,
+        onComplete: i === shown.length - 1 ? () => { this.ready = true; this.publish(); } : undefined,
+      });
+    });
+    const rows = Math.ceil(shown.length / GRID.cols);
+    this.scrollMax = Math.max(0, GRID.y + rows * GRID.pitchY - (GRID.pitchY - CARD.h) - GRID.bottom);
+    if (shown.length === 0) this.ready = true;
+    this.publish();
+  }
+
+  /** One card at (x, y), its state drawn as §3.12 describes; tapping plays it or lists its conditions. */
+  private makeCard(e: GalleryEntry, x: number, y: number): Phaser.GameObjects.Container {
+    const t = this.theme, col = t.colors, sp = t.space;
+    const card = this.add.container(x, y);
+    this.grid.add(card);
+    const g = this.add.graphics();
+    card.add(g);
+    const playable = e.state !== 'locked';
+    if (playable) {
+      g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.3))).fillRect(0, 0, CARD.w, CARD.thumbH);
+      const label = addText(this, t, 'body', '장면 썸네일', col.textDim).setPosition(sp[5], CARD.thumbH - sp[5] - 2 * t.text.numberSmall.size).setAlpha(0.7);
+      const ratio = addText(this, t, 'numberSmall', '16:9', col.textDim).setPosition(sp[5], label.y + label.height).setAlpha(0.7);
+      card.add([label, ratio]);
+      if (!isImplemented('Story')) {
+        card.add(addText(this, t, 'caption', '재생 준비 중', col.textDim).setOrigin(1, 0).setPosition(CARD.w - sp[5], sp[5]));
+      }
+    } else {
+      g.fillStyle(hexToInt(col.panel)).fillRect(0, 0, CARD.w, CARD.thumbH);
+      drawHatch(g, t, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }, sp[3] + sp[1] / 2);
+      drawLock(g, t, CARD.w - LOCK.right - LOCK.size, LOCK.top, LOCK.size, col.textDim);
+      this.lockedFace(card, g, e);
+    }
+
+    // Name row: title, then a check (seen) or 미열람 (new) on the right.
+    const nameY = CARD.thumbH + (CARD.h - CARD.thumbH) / 2;
+    const pad = e.state === 'new' ? sp[4] : 0;
+    card.add(addText(this, t, 'labelSmall', e.title, playable ? col.text : col.textDim).setOrigin(0, 0.5).setPosition(pad, nameY));
+    if (e.state === 'seen') drawCheck(g, t, CARD.w - sp[4] - sp[6], nameY - sp[3], sp[6], col.gold);
+    if (e.state === 'new') {
+      card.add(addText(this, t, 'caption', '미열람', col.accent).setOrigin(1, 0.5).setPosition(CARD.w - sp[4], nameY));
+      card.add(addNewTag(this, t, { x: 0, y: 0, ...NEW_TAG }));
+      // The gold frame flashes in once (rewardReveal), then stays.
+      const frame = this.add.graphics().lineStyle(t.shape.edge, hexToInt(col.gold)).strokeRect(0, 0, CARD.w, CARD.h).setAlpha(0);
+      card.add(frame);
+      const m = t.motion.rewardReveal;
+      this.tweens.add({ targets: frame, alpha: 1, duration: m.ms, ease: m.ease, delay: t.motion.cardDeal.ms });
+    }
+
+    const hit = this.add.zone(0, 0, CARD.w, CARD.h).setOrigin(0).setInteractive({ useHandCursor: true });
+    hit.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (p.getDistance() > t.space[4]) return; // a drag scrolled the grid: not a tap
+      if (p.worldY < this.gridTop() || p.worldY >= GRID.bottom) return; // the card is under a cover there
+      if (playable) this.play(e.id);
+      else this.openConditions(e);
+    });
+    card.add(hit);
+    return card;
+  }
+
+  /** "LOCKED · 조건 N" and up to two condition lines (missing first); a third line points at the popup. */
+  private lockedFace(card: Phaser.GameObjects.Container, g: Phaser.GameObjects.Graphics, e: GalleryEntry): void {
+    const t = this.theme, col = t.colors, sp = t.space;
+    const head = addText(this, t, 'numberSmall', `LOCKED · 조건 ${e.conditions.length}`, col.textDim).setPosition(sp[6] - sp[1], sp[5] + sp[1]);
+    card.add(head);
+    const ordered = [...e.conditions.filter(c => !c.met), ...e.conditions.filter(c => c.met)];
+    const lines: (ConditionView | string)[] = ordered.length <= 2 ? ordered : [ordered[0], `외 ${ordered.length - 1}개 — 눌러서 보기`];
+    let y = head.y + head.height + sp[4];
+    for (const c of lines) {
+      const met = typeof c !== 'string' && c.met;
+      const dot = typeof c === 'string' ? col.danger : met ? col.accent2 : col.danger;
+      const text = addText(this, t, 'caption', typeof c === 'string' ? c : c.text, met ? col.textDim : col.text).setPosition(head.x + sp[3] + sp[3], y);
+      g.fillStyle(hexToInt(dot)).fillRect(head.x, y + (text.height - sp[3]) / 2, sp[3], sp[3]);
+      card.add(text);
+      y += text.height;
+      if (typeof c !== 'string' && c.progress && !c.met) {
+        const barY = y + sp[1];
+        drawBar(g, t, { x: text.x, y: barY, w: COND_BAR_W, h: sp[1] + sp[1] / 2 }, c.progress.ratio, col.danger);
+        card.add(addText(this, t, 'numberSmall', `${c.progress.current} / ${c.progress.target}`, col.text).setOrigin(0, 0.5).setPosition(text.x + COND_BAR_W + sp[3], barY + sp[1]));
+        y += sp[5];
+      }
+      y += sp[2];
+    }
+  }
+
+  /** Where the grid shows from: the header cover's bottom edge (the bottom band starts at GRID.bottom). */
+  private gridTop(): number {
+    return GRID.y - this.theme.space[5];
+  }
+
+  /** Drag or wheel scrolls the grid between its top and its last row (not while the popup is open). */
+  private setupScroll(): void {
+    let from: number | null = null;
+    const scrollTo = (y: number): void => {
+      const to = Math.max(-this.scrollMax, Math.min(0, y));
+      if (to === this.grid.y) return;
+      this.grid.y = to;
+      this.publish();
+    };
+    // Nothing scrolls under the condition popup.
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (!this.modal && p.worldY >= GRID.y && p.worldY < GRID.bottom) from = this.grid.y;
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (from !== null && p.isDown && this.scrollMax > 0 && !this.modal) scrollTo(from + (p.y - p.downY));
+    });
+    this.input.on('pointerup', () => { from = null; });
+    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      if (!this.modal) scrollTo(this.grid.y - dy);
+    });
+  }
+
+  // --- actions -------------------------------------------------------------------------------
+
+  /** Plays a scene in Story, which comes back here when it ends. */
+  private play(sceneId: string): void {
+    if (this.leaving || this.modal || !isImplemented('Story')) return;
+    this.leaving = true;
+    this.publish();
+    wipeTo(this, this.theme, 'Story', { sceneId, from: 'Gallery' });
+  }
+
+  /** The full condition list of a locked scene. */
+  private openConditions(e: GalleryEntry): void {
+    if (this.modal || this.leaving) return;
+    const t = this.theme, col = t.colors, sp = t.space;
+    const line = (k: 'numberSmall' | 'subheading' | 'body'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
+    const rowH = line('body') + sp[5];
+    const h = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5] + e.conditions.length * rowH;
+    const modal = this.modal = new Modal(this, { x: COND_MODAL.x, y: Math.round((SAFE.h - h) / 2), w: COND_MODAL.w, h }, {
+      title: e.title, eyebrow: `LOCKED · 조건 ${e.conditions.length}`, theme: t,
+      onClose: () => { this.modal = null; this.publish(); },
+    });
+    const b = modal.contentRect();
+    const g = this.add.graphics();
+    modal.panel.add(g);
+    e.conditions.forEach((c, i) => {
+      const y = b.y + i * rowH;
+      const text = addText(this, t, 'body', c.text, c.met ? col.textDim : col.text).setPosition(b.x + sp[6], y);
+      g.fillStyle(hexToInt(c.met ? col.accent2 : col.danger)).fillRect(b.x, y + (text.height - sp[3]) / 2, sp[3], sp[3]);
+      modal.panel.add(text);
+      const note = c.met ? '충족' : c.progress ? `${c.progress.current} / ${c.progress.target}` : '미충족';
+      modal.panel.add(addText(this, t, c.progress && !c.met ? 'numberStat' : 'caption', note, c.met ? col.accent2 : col.danger)
+        .setOrigin(1, 0.5).setPosition(b.x + b.w, y + text.height / 2));
+    });
+    this.time.delayedCall(t.motion.panelIn.ms, () => this.publish());
+    this.publish();
+  }
+
+  private leave(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.modal?.close();
+    this.publish();
+    wipeTo(this, this.theme, 'Lobby');
+  }
+
+  // --- checks --------------------------------------------------------------------------------
+
+  private publish(): void {
+    publishState(this, 'gallery', {
+      ready: this.ready && !this.leaving,
+      filter: this.filter,
+      entries: this.entries.map(e => ({
+        id: e.id, char: e.char, title: e.title, state: e.state,
+        missing: e.conditions.filter(c => !c.met).map(formatCondition),
+      })),
+      unlocked: this.entries.filter(e => e.state !== 'locked').length,
+      total: this.entries.length,
+      targets: {
+        back: this.back.bounds(),
+        menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
+        wallet: this.wallet.bounds(),
+        tabs: Object.fromEntries([...this.tabs].map(([id, b]) => [id, b.bounds()])),
+        // Where each card is on screen now (the grid scrolled by `scroll`).
+        cards: Object.fromEntries([...this.cards].map(([id, r]) => [id, { ...r, y: r.y + this.grid.y }])),
+      },
+      scroll: this.grid.y === 0 ? 0 : -this.grid.y,
+      scrollMax: this.scrollMax,
+      modal: this.modal ? 'conditions' : null,
+    });
+    publishState(this, 'bounds', uiBounds(this));
+  }
+}
