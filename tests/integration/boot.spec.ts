@@ -72,15 +72,27 @@ async function seedOf(page: Page, query: string): Promise<number> {
 }
 
 test('@boot ?seed= picks the seed; without it every launch draws a fresh one (R30)', async ({ browser }) => {
+  // The fresh seed comes from crypto.getRandomValues. Each launch gets a source with a known value
+  // (T-02: two truly random draws could, very rarely, be equal), so the check is that every launch
+  // draws its own and plays with it, and that ?seed= does not draw at all.
   const seeds: number[] = [];
-  for (const query of ['manual=1&seed=7', 'manual=1', 'manual=1']) {
+  const draws: number[] = [];
+  for (const [query, value] of [['manual=1&seed=7', 1111], ['manual=1', 2222], ['manual=1', 3333]] as const) {
     const page = await browser.newPage();
+    await page.addInitScript((v: number) => {
+      (window as unknown as { __draws: number }).__draws = 0;
+      crypto.getRandomValues = (<T extends ArrayBufferView | null>(a: T): T => {
+        (window as unknown as { __draws: number }).__draws++;
+        if (a instanceof Uint32Array) a.fill(v);
+        return a;
+      }) as typeof crypto.getRandomValues;
+    }, value);
     seeds.push(await seedOf(page, query));
+    draws.push(await page.evaluate(() => (window as unknown as { __draws: number }).__draws));
     await page.close();
   }
-  expect(seeds[0]).toBe(7);
-  expect(Number.isInteger(seeds[1]) && Number.isInteger(seeds[2])).toBe(true);
-  expect(seeds[1]).not.toBe(seeds[2]); // config seed 0: a new seed each launch
+  expect(seeds).toEqual([7, 2222, 3333]); // config seed 0: a new seed each launch, from the source
+  expect(draws).toEqual([0, 1, 1]);
 });
 
 test('@boot a failure while booting shows a plain error line instead of a black screen', async ({ page }) => {

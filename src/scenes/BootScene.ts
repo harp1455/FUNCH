@@ -4,7 +4,8 @@
 //      (a bad or slow pack boots with the base pack and a console warning);
 //   2. a background update check when config meta.contentBaseUrl is set — never awaited, never
 //      fatal, its result logged; a new pack applies on the next launch;
-//   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered);
+//   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
+//      cannot be read at all, or not backed up, is never written over this launch (ctx.saveLocked);
 //   4. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
 //      seed 0, as shipped) a fresh seed each launch (R30). The seed is kept in the ctx and shown in
 //      window.game.state.seed.
@@ -12,11 +13,11 @@
 // error is logged and one plain line says the game could not start — never a silent black screen.
 import * as Phaser from 'phaser';
 import config from '../../data/config.json';
-import { loadContent } from '../core/boot';
+import { loadContent, packProblems } from '../core/boot';
 import { loadBasePack } from '../core/content';
 import { makeRng } from '../core/rng';
 import { chooseSeed } from '../core/seed';
-import { createSaver, loadSave } from '../core/save';
+import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { defaultTuning } from '../core/tuning';
 import { loadInstalledPack, updateContent } from '../core/update';
 import { defaultFileStore } from '../platform/fileStore';
@@ -26,6 +27,7 @@ import { startSceneFromAddress } from '../startup';
 import { SAFE, centerCamera } from '../ui/layout';
 import { addText } from '../ui/text';
 import { loadTheme } from '../ui/theme';
+import { setSaveNotice } from '../platform/saveNotice';
 import { CTX_KEY, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 
@@ -73,24 +75,37 @@ export class BootScene extends Phaser.Scene {
     const tuning = defaultTuning;
     const { appVersion, contentBaseUrl, contentPackId, playerTitle } = config.meta;
     const files = defaultFileStore();
+    const base = loadBasePack();
     const pack = await loadContent({
-      base: loadBasePack(),
+      base,
       loadInstalled: () => loadInstalledPack(files, contentPackId),
       timeoutMs: tuning.packLoadTimeoutMs,
       warn: (...args) => console.warn(...args),
     });
     if (contentBaseUrl !== '') {
-      void updateContent({ baseUrl: contentBaseUrl, appVersion, fetchBytes, store: files, localPackId: contentPackId })
+      // P-02: a new version replaces the installed one only if the game could boot with it.
+      void updateContent({
+        baseUrl: contentBaseUrl, appVersion, fetchBytes, store: files, localPackId: contentPackId,
+        check: installed => packProblems(base, installed),
+      })
         .then(result => console.info(`content update: ${result}${result === 'updated' ? ' (applies on next launch)' : ''}`));
     }
     const store = defaultStore();
-    const { progress, recovered } = await loadSave(store, pack);
-    if (recovered) console.warn('save: the save could not be read; it was backed up and a new game started');
+    const { progress, recovered, locked } = await loadSave(store, pack);
+    if (locked) console.warn('save: the save could not be read or backed up; this launch starts a new game and never writes over it');
+    else if (recovered) console.warn('save: the save could not be read; it was backed up and a new game started');
+    const theme = loadTheme();
+    // G-01: a save this launch could not read stays the only copy, so nothing is written over it.
+    // G-02: while writes fail, a notice shows and the newest progress is written again until it works.
+    const save = locked
+      ? lockedSaver()
+      : createSaver(store, (...args) => console.warn(...args), { onStatus: ok => setSaveNotice(ok ? null : 'failing', theme) });
+    if (locked) setSaveNotice('locked', theme);
     // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     const ctx: GameCtx = {
-      pack, progress, store, save: createSaver(store), theme: loadTheme(), tuning,
-      playerTitle, appVersion, recovered, seed, rng: makeRng(seed),
+      pack, progress, store, save, theme, tuning,
+      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed),
     };
     this.registry.set(CTX_KEY, ctx);
     this.scene.start(startSceneFromAddress());

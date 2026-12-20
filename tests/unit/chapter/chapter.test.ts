@@ -1,7 +1,7 @@
 // Vitest: the lobby's chapter view — every node of the current chapter with its kind, title and
 // state (done / open / locked with the missing conditions), and the next node on the main path.
 import { describe, expect, it } from 'vitest';
-import { chapterNodes, chapterNumber, nextNode, sortieRun } from '../../../src/core/chapter';
+import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun } from '../../../src/core/chapter';
 import { loadTestPack } from '../fixtures/pack';
 import { formatCondition } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
@@ -43,8 +43,16 @@ describe('chapterNodes', () => {
     expect(nodes.find((n) => n.id === 'n3')!.state).toBe('open');
   });
 
-  it('is empty for an unknown chapter', () => {
-    expect(nodesFor({ ...newProgress(pack), chapter: 'ch_missing' })).toEqual([]);
+  // G-03: a save's chapter can belong to a pack missing at this boot; the lobby must stay playable.
+  it("lists the pack's first chapter for a chapter the pack does not have", () => {
+    const p = { ...newProgress(pack), chapter: 'ch9' };
+    expect(nodesFor(p).map((n) => n.id)).toEqual(nodesFor(newProgress(pack)).map((n) => n.id));
+  });
+
+  it('is empty when the pack has no chapters at all', () => {
+    const bare = { ...pack, chapters: {} };
+    const p = { ...newProgress(pack), chapter: 'ch9' };
+    expect(chapterNodes(bare, p, (c) => effectiveStats(c, p, pack))).toEqual([]);
   });
 });
 
@@ -82,6 +90,30 @@ describe('sortieRun', () => {
   });
 
   it('is null for a chapter with no run', () => {
-    expect(sortieRun(nodesFor({ ...newProgress(pack), chapter: 'ch_missing' }))).toBeNull();
+    const noRun = { ...pack, chapters: { ch1: { ...pack.chapters.ch1, nodes: pack.chapters.ch1.nodes.filter((n) => n.type !== 'run') } } };
+    const p = newProgress(pack);
+    expect(sortieRun(chapterNodes(noRun, p, (c) => effectiveStats(c, p, pack)))).toBeNull();
+  });
+});
+
+describe('chapterIdOf (G-03)', () => {
+  it("is the save's chapter when the pack has it", () => {
+    expect(chapterIdOf(pack, newProgress(pack))).toBe('ch1');
+  });
+
+  it("is the pack's first chapter when the pack does not have the save's, and the save keeps its own", () => {
+    const p = { ...newProgress(pack), chapter: 'ch9' };
+    expect(chapterIdOf(pack, p)).toBe(Object.keys(pack.chapters)[0]);
+    expect(p.chapter).toBe('ch9');
+  });
+
+  it("is the save's chapter when the pack has no chapters", () => {
+    expect(chapterIdOf({ ...pack, chapters: {} }, { ...newProgress(pack), chapter: 'ch9' })).toBe('ch9');
+  });
+
+  it("falls back for a save chapter that is a name every object has, such as 'toString'", () => {
+    const p = { ...newProgress(pack), chapter: 'toString' };
+    expect(chapterIdOf(pack, p)).toBe(Object.keys(pack.chapters)[0]);
+    expect(() => nodesFor(p)).not.toThrow();
   });
 });

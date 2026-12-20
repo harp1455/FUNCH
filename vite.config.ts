@@ -2,8 +2,20 @@
 // npm run build:single -> dist-single/index.html: one file with everything
 //                         inlined, which every check opens from disk
 // Vitest reads the test block; Playwright has its own config.
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+
+/** The commit being built, shown by the frame meter: CI's GITHUB_SHA, else git, else 'local'. */
+function buildId(): string {
+  const sha = process.env.GITHUB_SHA;
+  if (sha) return sha.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return 'local';
+  }
+}
 
 export default defineConfig(({ mode }) => ({
   // Relative paths, so the build works from any folder, itch.io included.
@@ -13,6 +25,7 @@ export default defineConfig(({ mode }) => ({
   // not be inlined, so there is none.
   publicDir: false,
   plugins: mode === 'single' ? [viteSingleFile()] : [],
+  define: { __FUNCH_BUILD__: JSON.stringify(buildId()) },
   // The game's page only: other pages in the project (one-shots in prototypes/)
   // are not scanned for packages.
   optimizeDeps: { entries: ['index.html'] },

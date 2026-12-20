@@ -1,6 +1,8 @@
 // Battle frame-time instrument (tools/perf/README.md). Injected before the game bundle as a
 // Playwright init script by battle-perf.cjs; it can also be pasted into a device's DevTools console
-// (debug APK -> chrome://inspect) before a battle, then read from window.__perf.
+// (debug APK -> chrome://inspect) before a battle, then read from window.__perf. Pasted after the
+// game started, it finds the game through window.__phaserGame; window.__perf.marks then holds
+// 'hooks.installed', or 'hooks.failed' (and a console warning) when no game was found.
 //
 // What it records, all in window.__perf:
 //   frames   every displayed frame's rAF timestamp (its own rAF loop, independent of Phaser)
@@ -72,7 +74,10 @@
     C.prototype.createTexture = function (...args) { P.gl.createTexture++; return ct.apply(this, args); };
   }
 
-  // Capture the Phaser.Game: its constructor sets this.domContainer first (unique to Game).
+  // Capture the Phaser.Game: the game sets window.__phaserGame right after making it (src/main.ts),
+  // which is there when this is pasted into a console after the game started (F-02). Injected
+  // before the game, the Game constructor's first assignment (this.domContainer, unique to Game)
+  // gives it too, also in builds older than window.__phaserGame.
   Object.defineProperty(Object.prototype, 'domContainer', {
     configurable: true,
     get() { return undefined; },
@@ -80,7 +85,6 @@
       delete Object.prototype.domContainer;
       Object.defineProperty(this, 'domContainer', { value: v, writable: true, configurable: true, enumerable: true });
       window.__phaserGame = this;
-      P.mark('game.captured');
     },
   });
 
@@ -108,6 +112,7 @@
   let hooked = false;
   const hookGame = () => {
     const g = window.__phaserGame;
+    if (g && !P.captured) { P.captured = true; P.mark('game.captured'); }
     if (!g || !g.isBooted || hooked) return false;
     const battle = g.scene.keys.Battle;
     if (!battle || !battle.sys || !battle.sys.add) return false;
@@ -217,5 +222,15 @@
     P.mark('hooks.installed');
     return true;
   };
-  const poll = setInterval(() => { if (hookGame()) clearInterval(poll); }, 5);
+  // F-02: no game after 10 s means nothing below will be recorded; say so instead of leaving a
+  // recording of browser callbacks only (analyze.cjs refuses one without steps).
+  const began = now();
+  const poll = setInterval(() => {
+    if (hookGame()) { clearInterval(poll); return; }
+    if (!P.hookFailed && now() - began > 10000) {
+      P.hookFailed = true;
+      P.mark('hooks.failed');
+      console.warn('[perf] instrument.js: no Phaser game found after 10 s. Paste it before the game starts, or use a build that sets window.__phaserGame. Steps are not being recorded.');
+    }
+  }, 5);
 })();

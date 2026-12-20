@@ -14,13 +14,14 @@
 //   --manual <n>       player turns per battle before AUTO goes on      (3)
 //   --battles <n>      battles of the hunt to play                       (3)
 //   --speed 1|2        the battle speed AUTO plays at (2 = the 2x plate) (1)
-//   --party <n>        the first n characters of the roster in the party (5; 1 = kai alone,
-//                      who fires the most ultimates: about one a battle on AUTO)
+//   --party <n>        the first n characters of the roster in the party (5; 2 = the starting
+//                      pair taeho and ijun; 1 = taeho alone, for the most cut-ins per battle)
 //   --build <file>     the single-file build to open                     (dist-single/index.html)
 //   --out <dir>        where recordings go (git-ignored)                 (tools/perf/out)
 //   --browser <exe>    Chromium to use; else PAGE_SHOT_BROWSER, else .claude/scripts/page-shot.sh --which
 //
-// The scenario: a save with the first five (--party) characters in the party; ?scene=Lobby&seed=1; 출격 →
+// The scenario: a v3 save in which every character has joined (their join flags set), with the first
+// five (--party) in the party; ?scene=Lobby&seed=1; 출격 →
 // 출격 → 다음 전투; in each battle, <manual> player turns (wait 600 ms, tap the first usable skill,
 // then the first living enemy), then AUTO at 1x from the next player turn; the first augment card between battles. The seed
 // fixes every roll, so every build and throttle plays the same fight.
@@ -57,10 +58,15 @@ function browserPath() {
   return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
 }
 
-const roster = Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, 'data/base/characters.json'), 'utf8')));
+const characters = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/base/characters.json'), 'utf8'));
+const roster = Object.keys(characters);
 const zero = Object.fromEntries(roster.map(id => [id, 0]));
+// Every join flag the cast waits on, so the save's roster is not cut back to the starting pair: a
+// v2 save, or a v3 one without these flags, keeps only the characters who have joined (perf
+// review F-03: --party 5 measured two).
+const joinFlags = [...new Set(Object.values(characters).flatMap(c => (c.joins || []).filter(j => j.kind === 'flag').map(j => j.id)))];
 const SAVE = JSON.stringify({
-  version: 2, chapter: 'ch1', questsDone: [], flags: [], seenScenes: ['ch1_intro'], affection: { ...zero },
+  version: 3, chapter: 'ch1', questsDone: [], flags: joinFlags, seenScenes: ['prologue_world', 'ch1_intro'], affection: { ...zero },
   upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party: roster.slice(0, opt.party), roster, exp: { ...zero }, currency: 0, playerName: '한결',
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -139,12 +145,13 @@ async function runAt(rate, exe) {
   await tap(s.party.cta);
   s = await until(st => ready(st, 'Run'), 60000, 'the run hub');
   await sleep(800);
-  let battleNo = 0;
+  let battleNo = 0, allies = null;
   for (;;) {
     battleNo++;
     await phase(`b${battleNo}-enter`);
     await tap(s.run.cta);
     s = await until(st => ready(st, 'Battle'), 60000, 'the battle');
+    if (allies === null) allies = s.battle.units.filter(u => u.side === 'ally').length;
     let acts = 0;
     while (acts < opt.manual) {
       s = await until(st => st.scene !== 'Battle' || (st.battle && (st.battle.awaiting || st.battle.result !== 'ongoing')), 120000, 'the player turn');
@@ -205,7 +212,8 @@ async function runAt(rate, exe) {
     const P = window.__perf;
     return { track: P.track, frames: P.frames, steps: P.steps, marks: P.marks, counts: P.counts, times: P.times, gl: P.gl, cmdSamples: P.cmdSamples, renderer: P.renderer };
   });
-  Object.assign(data, { label, rate, vp: opt.vp, clamp: opt.clamp, battles: battleNo, errors, build: path.relative(ROOT, opt.build) });
+  Object.assign(data, { label, rate, vp: opt.vp, clamp: opt.clamp, battles: battleNo, allies, errors, build: path.relative(ROOT, opt.build) });
+  if (allies !== opt.party) log(`asked for a party of ${opt.party}, the battle had ${allies}`);
   await browser.close();
   fs.writeFileSync(path.join(opt.out, `${label}.json`), JSON.stringify(data));
   const sum = summarize(data);
@@ -218,6 +226,11 @@ async function runAt(rate, exe) {
   fs.mkdirSync(opt.out, { recursive: true });
   const exe = browserPath();
   console.log(`browser ${exe || '(Playwright default)'}; build ${path.relative(ROOT, opt.build)}; clamp ${opt.clamp}; viewport ${opt.vp}`);
+  // F-03: say plainly what these numbers are not.
+  if (opt.clamp > 1) {
+    console.log(`GPU-light mode: the canvas backing store is 1/${opt.clamp} per axis (${opt.clamp * opt.clamp}x fewer pixels). ` +
+      'This compares main-thread cost between builds; it is not a phone\'s frame rate. On a device, use the in-game meter (README).');
+  }
   const sums = [];
   for (const rate of opt.rates) sums.push(await runAt(rate, exe));
   console.log(table(sums));

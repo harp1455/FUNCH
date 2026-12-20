@@ -13,6 +13,7 @@ Claude가 혼자 하기 어려운 일을 정리한 지침서 모음이다. 그�
 | [02-character-art-nai.md](02-character-art-nai.md) | 캐릭터 스탠딩·표정 차분·전투·초상, 비주얼노벨 CG·배경. 캐릭터 5명 설정 메모 표 | NovelAI. 태그는 Claude의 `nai-prompt-tags` 스킬 | 수위 없음: `assets/characters/`, `assets/cg/`, `assets/bg/` / 수위 있음: 저장소 밖 |
 | [03-content-pack-format.md](03-content-pack-format.md) | 대본 JSON(`ScriptLine[]`), 장면 정의(`SceneDef`), 성인 팩(`pack.json` + `manifest.json`), 배포 서버에 올리기 | 사용자 직접. 수위 없는 대본은 GPT·Gemini | 수위 없음: `data/base/`(Claude가 넣음) / 성인 팩: 배포 서버 |
 | [04-gpt-code-review.md](04-gpt-code-review.md) | 게임과 대본 편집 앱의 교차 검수 보고서(버그, 대본 md, 보안·콘텐츠 규칙) | ChatGPT(GitHub 연결 또는 ZIP), Gemini도 가능 | 스레드에 보고서 파일 → Claude가 확인 후 수정 |
+| [04-review-2026-12-21-game.md](04-review-2026-12-21-game.md) | 04 검수 결과(2026-12-21) 게임 쪽 지적별 판정과 조치, 전투 끊김 확인 방법 | (기록) | — |
 
 ## Claude가 언제 어떤 지침서를 부탁하나
 

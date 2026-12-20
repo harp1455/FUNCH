@@ -114,6 +114,127 @@ describe('validatePack', () => {
   });
 });
 
+// P-01: a pack that passed validatePack could still trap the story in a loop or hold a line with
+// no text, so the first scene never finished (or threw while drawing its first line).
+describe('validatePack: scripts the story screen can play to the end', () => {
+  const withScript = (lines: unknown) => packWith((p) => { (p.scripts as Record<string, unknown>).ch1_intro = lines; });
+
+  it('reports a script with no lines', () => {
+    expect(validatePack(withScript([]))).toContain('scripts.ch1_intro: no lines');
+  });
+
+  it('reports a line that loops on itself with no way out', () => {
+    expect(validatePack(withScript([{ text: '반복', goto: 0 }]))).toContain('scripts.ch1_intro: line 0 never reaches an end');
+  });
+
+  it('reports a choice whose every option leads back into a closed loop', () => {
+    const errs = validatePack(withScript([
+      { text: '처음' },
+      { text: '선택', choice: [{ text: '가', goto: 2 }, { text: '나', goto: 2 }] },
+      { text: '돌아가', goto: 1 },
+      { text: '끝' },
+    ]));
+    // Line 0 already leads only into the loop, so it is the first line that cannot end.
+    expect(errs).toEqual(['scripts.ch1_intro: line 0 never reaches an end']);
+  });
+
+  it('accepts a loop that has a way out, and branches that share a later line', () => {
+    expect(validatePack(withScript([
+      { text: '질문', choice: [{ text: '다시', goto: 0 }, { text: '그만', goto: 1 }] },
+      { text: '가', goto: 3 },
+      { text: '나' },
+      { text: '합류' },
+    ]))).toEqual([]);
+  });
+
+  it('accepts null for a background or a CG, which the stage draws as none', () => {
+    expect(validatePack(withScript([{ text: '가', bg: null, cg: null }]))).toEqual([]);
+  });
+
+  it('accepts a line marked end inside a loop, and ignores lines no path reaches', () => {
+    expect(validatePack(withScript([{ text: '끝', end: true }, { text: '못 옴', goto: 1 }]))).toEqual([]);
+  });
+
+  it.each([
+    ['text: line 0 is not text', [{ text: null }]],
+    ['text: line 1 is not text', [{ text: '가' }, { speaker: '태호' }]],
+    ['speaker: line 0 is not text', [{ speaker: 3, text: '가' }]],
+    ['direction: line 0 is not text', [{ direction: {}, text: '가' }]],
+    ['end: line 0 is not true or false', [{ text: '가', end: 'yes' }]],
+    ['choice: line 0 is not a list', [{ text: '가', choice: { text: '나', goto: 0 } }]],
+    ['choice.text: line 0 is not text', [{ text: '가', choice: [{ goto: 1 }] }, { text: '나' }]],
+    ['choice.set: line 0 is not a list of flags', [{ text: '가', choice: [{ text: '나', goto: 1, set: 'f' }] }, { text: '다' }]],
+    ['portrait: line 0 is not a list of placed characters', [{ text: '가', portrait: [{ char: 'kai', pos: 'top' }] }]],
+    ['line: line 0 is not an object', [null]],
+  ])('reports %s', (msg, lines) => {
+    expect(validatePack(withScript(lines))).toContain(`scripts.ch1_intro.${msg}`);
+  });
+});
+
+// Review I-1: a pack number that is not a number reaches the save (affection "001", a bonus
+// "02"), and the next launch cannot read that save and starts over. validatePack stops the pack.
+describe('validatePack: numbers that reach the save', () => {
+  const choiceAff = (affection: unknown) => packWith((p) => {
+    (p.scripts as Record<string, unknown>).ch1_intro = [
+      { text: '가', choice: [{ text: '나', goto: 1, affection }] },
+      { text: '다' },
+    ];
+  });
+
+  it.each([['"1"', '1'], ['Infinity', Infinity], ['no delta', undefined]])('reports a choice affection delta of %s', (_, delta) => {
+    expect(validatePack(choiceAff({ char: 'kai', delta }))).toContain(
+      'scripts.ch1_intro.choice.affection: line 0 is not a character and a number',
+    );
+  });
+
+  it('accepts a whole or negative choice affection delta, and still names an unknown character', () => {
+    expect(validatePack(choiceAff({ char: 'kai', delta: -2 }))).toEqual([]);
+    expect(validatePack(choiceAff({ char: 'nobody', delta: 1 }))).toEqual([
+      "scripts.ch1_intro.choice.affection: unknown character 'nobody'",
+    ]);
+  });
+
+  it('reports a scene affection delta that is not a number', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.kai_adult_1.onComplete.affection = { char: 'kai', delta: '1' as unknown as number };
+    }));
+    expect(errs).toContain('scenes.kai_adult_1.onComplete.affection.delta: not a number');
+  });
+
+  it('reports scene stat bonuses that are not numbers or name no stat', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.kai_adult_1.onComplete.statBonus!.mods = { atk: '2' as unknown as number };
+      p.scenes.kai_adult_2.onComplete.statBonus!.mods = { power: 2 } as never;
+      p.scenes.ch1_intro.onComplete.statBonus = { char: 'kai', mods: null as never };
+    }));
+    expect(errs).toContain("scenes.kai_adult_1.onComplete.statBonus.mods: 'atk' is not a number");
+    expect(errs).toContain("scenes.kai_adult_2.onComplete.statBonus.mods: unknown stat 'power'");
+    expect(errs).toContain('scenes.ch1_intro.onComplete.statBonus.mods: not a set of stat numbers');
+  });
+
+  it('reports run rewards that are not numbers 0 or more', () => {
+    const errs = validatePack(packWith((p) => {
+      p.runs.ch1_hunt1.rewards = { exp: '50' as unknown as number, currency: -1 };
+    }));
+    expect(errs).toContain('runs.ch1_hunt1.rewards.exp: not a number 0 or more');
+    expect(errs).toContain('runs.ch1_hunt1.rewards.currency: not a number 0 or more');
+  });
+
+  it('reports an upgrade whose numbers would turn the currency into NaN', () => {
+    const errs = validatePack(packWith((p) => {
+      p.upgrades[0] = { ...p.upgrades[0], costBase: '50' as unknown as number, costGrowth: Number.NaN };
+      p.upgrades[1] = { ...p.upgrades[1], perLevel: undefined as unknown as number, maxLevel: 2.5 };
+      p.upgrades[2] = { ...p.upgrades[2], stat: 'power' as never };
+    }));
+    const [a, b] = [loadTestPack().upgrades[0].stat, loadTestPack().upgrades[1].stat];
+    expect(errs).toContain(`upgrades.${a}.costBase: not a number 0 or more`);
+    expect(errs).toContain(`upgrades.${a}.costGrowth: not a number 0 or more`);
+    expect(errs).toContain(`upgrades.${b}.perLevel: not a number`);
+    expect(errs).toContain(`upgrades.${b}.maxLevel: not a whole number 0 or more`);
+    expect(errs).toContain("upgrades.power.stat: unknown stat 'power'");
+  });
+});
+
 describe('validatePack: what the battle engine and the screens can run', () => {
   it('reports skills aimed at a target their kind cannot use (damage: enemy/allEnemies; heal, guard: ally/self)', () => {
     const errs = validatePack(packWith((p) => {

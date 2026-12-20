@@ -24,6 +24,7 @@ import { loadFonts } from './ui/fonts';
 import { lockLandscape } from './platform/orientation';
 import { paceLoop } from './platform/framePace';
 import { meterStep, startMeter } from './platform/frameMeter';
+import { DIAG_REGISTRY_KEY, readDiag, type DiagRun, type DiagSettings } from './platform/diag';
 
 void lockLandscape();
 
@@ -42,8 +43,12 @@ function hasWebGL(): boolean {
 // a fallback face (docs/ui/ui-direction.md §4.5). The wait is bounded: boot never hangs on it.
 void loadFonts(defaultTuning.fontLoadTimeoutMs).then(start);
 
+/** The game's own settings, which the diagnostics panel can change on a device (platform/diag.ts). */
+const DIAG_DEFAULTS: DiagSettings = { msaa: true, cap: defaultTuning.frameCap };
+
 /** Creates the game and installs window.game. */
 function start(): void {
+  const diag = readDiag(DIAG_DEFAULTS);
   const game = new Phaser.Game({
     // Given the page's canvas, Phaser needs its renderer named: WebGL where the browser has it.
     type: hasWebGL() ? Phaser.WEBGL : Phaser.CANVAS,
@@ -54,12 +59,18 @@ function start(): void {
     scale: { mode: Phaser.Scale.EXPAND, autoCenter: Phaser.Scale.CENTER_BOTH },
     input: { keyboard: false },
     audio: { noAudio: true },
+    // MSAA of the WebGL canvas: on unless a device experiment turned it off (diagnostics panel).
+    render: { antialiasGL: diag.msaa },
     banner: false,
     // Keep in step with IMPLEMENTED_SCENES (src/startup.ts).
     scene: [
       BootScene, TitleScene, LobbyScene, StoryScene, PartyScene, RunScene, BattleScene, AugmentScene, ResultScene, GalleryScene, UiKitScene,
     ],
   });
+
+  game.registry.set(DIAG_REGISTRY_KEY, { running: diag, defaults: DIAG_DEFAULTS } satisfies DiagRun);
+  // For the frame-time instrument pasted into a device's console after the game started (F-02).
+  window.__phaserGame = game;
 
   /** The scene the player is looking at: the first active scene that is not Boot, else Boot. */
   function activeScene(): string {
@@ -69,7 +80,7 @@ function start(): void {
 
   let phaserTime = 0, lastFrame = clock.now();
   game.events.on('step', () => { lastFrame = clock.now(); meterStep(); });
-  startMeter();
+  startMeter(() => meterInfo(game, diag, activeScene()));
 
 
   // Phaser starts its loop only once it has booted (Game.start, right after READY), and a
@@ -78,7 +89,7 @@ function start(): void {
   // manual mode no frame runs except through window.game.step().
   game.events.once(Phaser.Core.Events.READY, () => queueMicrotask(() => {
     if (manual) game.loop.sleep();
-    else paceLoop(game.loop, defaultTuning.frameCap);
+    else paceLoop(game.loop, diag.cap);
     // Every screen's tween clock (the scenes exist from READY on): a frame longer than config
     // fxTweenMaxLagMs moves the tweens only fxTweenLagSkipMs, so a screen whose create() takes long
     // (more so on a phone) plays its entrance from the start instead of jumping into the middle.
@@ -115,3 +126,30 @@ function start(): void {
     }
   }, 50);
 }
+
+/** The GPU's name and whether the canvas has MSAA, read once from the WebGL context ('Canvas' without one). */
+let gpu: { name: string; msaa: string } | null = null;
+
+/**
+ * The frame meter's second line: what is being measured, so results from different builds,
+ * devices and settings are not mixed (perf review: build, renderer, canvas size, settings, screen).
+ */
+function meterInfo(game: Phaser.Game, diag: DiagSettings, scene: string): string {
+  if (!gpu) {
+    const gl = (game.renderer as { gl?: WebGLRenderingContext }).gl;
+    if (!gl) gpu = { name: 'Canvas', msaa: '-' };
+    else {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '?');
+      // The context's own attribute: gl.SAMPLES reads whatever framebuffer is bound at that moment.
+      const msaa = gl.getContextAttributes()?.antialias ? '켬' : '끔';
+      gpu = { name: name.length > 36 ? `${name.slice(0, 35)}…` : name, msaa };
+    }
+  }
+  const st = readHookState(game.registry) as { battle?: { units: { side: string }[]; speed: number; auto: boolean } };
+  const b = scene === 'Battle' ? st.battle : undefined;
+  const where = b ? `전투 ${b.units.filter(u => u.side === 'ally').length}인 ${b.speed}배속${b.auto ? ' AUTO' : ''}` : scene;
+  const cap = diag.cap === 0 ? '없음' : String(diag.cap);
+  return `빌드 ${__FUNCH_BUILD__} · ${gpu.name} · 캔버스 ${game.canvas.width}×${game.canvas.height} · MSAA ${gpu.msaa} · 제한 ${cap} · ${where}`;
+}
+

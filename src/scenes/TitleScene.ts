@@ -7,7 +7,9 @@
 import * as Phaser from 'phaser';
 import { normalizePlayerName } from '../core/progress';
 import { openingDue } from '../core/story';
-import { toggleMeter } from '../platform/frameMeter';
+import { meterOn, setMeter } from '../platform/frameMeter';
+import { DIAG_REGISTRY_KEY, readDiag, type DiagRun } from '../platform/diag';
+import { openDiagPanel } from '../platform/diagPanel';
 import { addBackdrop, drawBust } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -38,7 +40,7 @@ const KEY_ART_X = 900;
  * size under it (AndroidManifest adjustNothing).
  */
 const NAME_MODAL = { x: 480, y: 112, w: 960 } as const;
-/** Taps on the version label that switch the frame meter: how many, within how long (ms). */
+/** Taps on the version label that open the diagnostics panel: how many, within how long (ms). */
 const METER_TAPS = { count: 5, ms: 2000 } as const;
 /** The popup's primary button (§3.2: 360x104 in popups). */
 const POPUP_PRIMARY_W = 360;
@@ -48,12 +50,18 @@ export class TitleScene extends Phaser.Scene {
   private theme!: Theme;
   private ready = false;
   private leaving = false;
+  /** The diagnostics panel is open (a tap then never starts the game). */
+  private diagOpen = false;
   private modal: Modal | null = null;
   private field: TextField | null = null;
   private confirm: Button | null = null;
   private counter: Phaser.GameObjects.Text | null = null;
   private hint: Phaser.GameObjects.Text | null = null;
   private prompt!: Phaser.GameObjects.Text;
+  /** The version label's tap zone (five taps open the diagnostics panel). */
+  private versionZone: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  /** The line under the logo when the save could not be read, else null. */
+  private saveLine: string | null = null;
 
   constructor() { super('Title'); }
 
@@ -61,6 +69,7 @@ export class TitleScene extends Phaser.Scene {
     const ctx = getCtx(this);
     const t = this.theme = ctx.theme, col = t.colors, sp = t.space;
     this.ready = false;
+    this.diagOpen = false;
     this.leaving = false;
     this.modal = null;
     this.field = null;
@@ -98,8 +107,11 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5).setPosition(PROMPT.x + PROMPT.w / 2, PROMPT.y + PROMPT.h / 2).setAlpha(0);
     addText(this, t, 'caption', '성인 전용 · 18+', col.textDim).setOrigin(0.5, 0).setPosition(SAFE.w / 2, ADULT_NOTICE_Y);
     const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}`, col.textDim).setPosition(VERSION.x, VERSION.y);
-    if (ctx.recovered) {
-      addText(this, t, 'caption', '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.', col.danger)
+    this.saveLine = !ctx.recovered ? null : ctx.saveLocked
+      ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
+      : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
+    if (this.saveLine) {
+      addText(this, t, 'caption', this.saveLine, col.danger)
         .setOrigin(0.5, 0).setPosition(SAFE.w / 2, PROMPT.y - sp[8]);
     }
 
@@ -125,27 +137,35 @@ export class TitleScene extends Phaser.Scene {
   }
 
   /**
-   * Five taps on the version label within METER_TAPS.ms turn the frame meter on or off (kept on the
-   * device; src/platform/frameMeter.ts). The label's zone sits over the tap-anywhere zone, so these
-   * taps never start the game; the label says what happened for a moment.
+   * Five taps on the version label within METER_TAPS.ms open the diagnostics panel (frame meter,
+   * MSAA, frame cap: src/platform/diagPanel.ts). The label's zone sits over the tap-anywhere zone,
+   * and while the panel is open a tap never starts the game.
    */
   private addMeterSwitch(version: Phaser.GameObjects.Text): void {
-    const pad = this.theme.space[4], label = version.text;
-    const zone = this.add.zone(version.x - pad, version.y - pad, version.width + 2 * pad, version.height + 2 * pad).setOrigin(0).setInteractive();
+    const pad = this.theme.space[4];
+    this.versionZone = { x: version.x - pad, y: version.y - pad, w: version.width + 2 * pad, h: version.height + 2 * pad };
+    const z = this.versionZone;
+    const zone = this.add.zone(z.x, z.y, z.w, z.h).setOrigin(0).setInteractive();
     let taps: number[] = [];
     zone.on('pointerup', () => {
       const now = this.time.now;
       taps = [...taps.filter(at => now - at < METER_TAPS.ms), now];
-      if (taps.length < METER_TAPS.count) return;
+      if (taps.length < METER_TAPS.count || this.diagOpen) return;
       taps = [];
-      version.setText(toggleMeter() ? 'FPS 표시 켬' : 'FPS 표시 끔');
-      this.time.delayedCall(METER_TAPS.ms, () => version.setText(label));
+      const run = this.registry.get(DIAG_REGISTRY_KEY) as DiagRun | undefined;
+      if (!run) return;
+      this.diagOpen = true;
+      this.publish();
+      openDiagPanel({
+        theme: this.theme, running: run.running, kept: readDiag(run.defaults), defaults: run.defaults,
+        meter: meterOn(), onMeter: setMeter, onClose: () => { this.diagOpen = false; this.publish(); }, restart: () => location.reload(),
+      });
     });
   }
 
   /** A tap on the screen: open the name entry on a first run, else go to the Lobby. */
   private onStart(): void {
-    if (!this.ready || this.leaving || this.modal) return;
+    if (!this.ready || this.leaving || this.modal || this.diagOpen) return;
     const t = this.theme;
     this.tweens.add({ targets: this.prompt, scale: t.shape.pressScale, duration: t.motion.tapDown.ms, ease: t.motion.tapDown.ease, yoyo: true });
     if (getCtx(this).progress.playerName === '') this.openNameEntry();
@@ -232,7 +252,9 @@ export class TitleScene extends Phaser.Scene {
     publishState(this, 'title', {
       ready: this.ready && !this.leaving,
       modal: this.modal ? 'name' : null,
-      targets: { start: { x: SAFE.w / 2 - PROMPT.w / 2, y: PROMPT.y, w: PROMPT.w, h: PROMPT.h } },
+      targets: { start: { x: SAFE.w / 2 - PROMPT.w / 2, y: PROMPT.y, w: PROMPT.w, h: PROMPT.h }, version: this.versionZone },
+      diag: this.diagOpen,
+      saveLine: this.saveLine,
       confirm: c ? { rect: c.bounds(), enabled: !c.disabled } : null,
       panel: this.modal ? this.modal.bounds() : null,
       nameLength: this.field?.value.length ?? 0,

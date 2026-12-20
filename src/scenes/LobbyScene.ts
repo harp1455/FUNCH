@@ -9,7 +9,7 @@
 // what the node waits on (R25). 이야기 (and the goal card) opens the chapter's node list.
 // Ways into scenes later tasks build (Party, Story) show "준비 중" and are disabled (R1).
 import * as Phaser from 'phaser';
-import { chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
+import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
 import { characterName, formatCondition, runSummary } from '../core/labels';
 import { addAffection } from '../core/progress';
@@ -191,11 +191,11 @@ export class LobbyScene extends Phaser.Scene {
   /** The goal card: chapter number, title, the next node and a diamond per main-path node. Tapping it opens the list. */
   private makeGoalCard(ctx: GameCtx): Panel {
     const t = this.theme, col = t.colors, sp = t.space, r = GOAL_CARD;
-    const chapter = ctx.pack.chapters[ctx.progress.chapter];
+    const chapterId = chapterIdOf(ctx.pack, ctx.progress), chapter = ctx.pack.chapters[chapterId];
     const panel = new Panel(this, r.x, r.y, r.w, r.h, { variant: 'default', theme: t });
     const c = panel.content();
-    const no = addText(this, t, 'numberSmall', `CHAPTER ${String(chapterNumber(ctx.pack, ctx.progress.chapter)).padStart(2, '0')}`, col.gold).setPosition(c.x, c.y);
-    const title = addText(this, t, 'subheading', chapter?.title ?? ctx.progress.chapter, col.text).setPosition(c.x, no.y + no.height + sp[3]);
+    const no = addText(this, t, 'numberSmall', `CHAPTER ${String(chapterNumber(ctx.pack, chapterId)).padStart(2, '0')}`, col.gold).setPosition(c.x, c.y);
+    const title = addText(this, t, 'subheading', chapter?.title ?? chapterId, col.text).setPosition(c.x, no.y + no.height + sp[3]);
     const next = addText(this, t, 'body', '', col.textDim).setPosition(c.x, title.y + title.height + sp[2]);
     const marks = this.add.graphics();
     panel.add([no, title, next, marks]);
@@ -251,8 +251,8 @@ export class LobbyScene extends Phaser.Scene {
     this.tiles.party.setCaption(partyReady ? `${p.party.length} / ${ctx.tuning.partyMax} 편성` : '준비 중').setDisabled(!partyReady);
     this.tiles.gallery.setCaption(fresh > 0 ? `새 장면 ${fresh}` : `해금 ${unlocked} / ${entries.length}`);
     this.newTag.setVisible(galleryHasNew(entries));
-    const chapter = ctx.pack.chapters[p.chapter];
-    this.tiles.story.setCaption(`${chapter?.title ?? p.chapter} · ${main.filter(n => n.state === 'done').length} / ${main.length}`);
+    const chapterId = chapterIdOf(ctx.pack, p), chapter = ctx.pack.chapters[chapterId];
+    this.tiles.story.setCaption(`${chapter?.title ?? chapterId} · ${main.filter(n => n.state === 'done').length} / ${main.length}`);
     // 케어 (R25): locked while the chapter's care node for the featured character is locked.
     const careNode = nodes.find(n => n.type === 'interact' && n.ref === this.featured);
     const careLocked = careNode?.state === 'locked';
@@ -286,11 +286,11 @@ export class LobbyScene extends Phaser.Scene {
   private openChapter(): void {
     if (this.list || this.leaving) return;
     const ctx = getCtx(this), t = this.theme;
-    const chapter = ctx.pack.chapters[ctx.progress.chapter];
+    const chapterId = chapterIdOf(ctx.pack, ctx.progress), chapter = ctx.pack.chapters[chapterId];
     this.list = new ChapterList(this, {
       theme: t,
-      eyebrow: `CHAPTER ${String(chapterNumber(ctx.pack, ctx.progress.chapter)).padStart(2, '0')}`,
-      title: chapter?.title ?? ctx.progress.chapter,
+      eyebrow: `CHAPTER ${String(chapterNumber(ctx.pack, chapterId)).padStart(2, '0')}`,
+      title: chapter?.title ?? chapterId,
       nodes: () => this.nodes(),
       nextId: () => nextNode(this.nodes())?.id ?? null,
       actionFor: n => this.actionFor(n),

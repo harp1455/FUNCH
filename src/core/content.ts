@@ -1,5 +1,6 @@
 import { scriptSources } from './baseScripts';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
+import { STAT_KEYS } from './stats';
 import type { Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
 import manifest from '../../data/base/manifest.json';
 import characters from '../../data/base/characters.json';
@@ -106,6 +107,46 @@ const TARGETS: Record<SkillDef['kind'], readonly SkillDef['target'][]> = {
   guard: ['ally', 'self'],
 };
 
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+const PLACES = ['left', 'center', 'right'];
+const isPlaced = (v: unknown): boolean =>
+  isObj(v) && typeof v.char === 'string' && PLACES.includes(v.pos as string) && (v.pose === undefined || typeof v.pose === 'string');
+/** A finite number (a string "2" or JSON's 1e400 is not one). */
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isCount = (v: unknown): boolean => isNum(v) && v >= 0;
+/** A choice's affection: a character id and a number to add. */
+const isAffection = (v: unknown): boolean => isObj(v) && typeof v.char === 'string' && isNum(v.delta);
+
+/**
+ * The first line (in order) that the story can reach from line 0 but from which no path ends the
+ * scene — a loop with no way out — or null when every reachable line can end. Follows story.ts
+ * `advance`: a line with options goes to each option's `goto`; else `end` ends; else `goto`; else
+ * the next line, and the last line ends. Jumps must already be in range.
+ */
+export function trappedLine(lines: readonly ScriptLine[]): number | null {
+  const n = lines.length;
+  const next = (i: number): number[] => {
+    const l = lines[i];
+    if (l.choice && l.choice.length > 0) return l.choice.map((c) => c.goto);
+    if (l.end) return [];
+    if (l.goto !== undefined) return [l.goto];
+    return i >= n - 1 ? [] : [i + 1];
+  };
+  const ends = (i: number): boolean => next(i).length === 0;
+  const reached = new Set<number>([0]);
+  for (const todo = [0]; todo.length > 0; ) for (const j of next(todo.pop()!)) if (!reached.has(j)) { reached.add(j); todo.push(j); }
+  const into: number[][] = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i++) for (const j of next(i)) into[j].push(i);
+  const canEnd = new Set<number>();
+  const todo: number[] = [];
+  for (let i = 0; i < n; i++) if (ends(i)) { canEnd.add(i); todo.push(i); }
+  while (todo.length > 0) for (const k of into[todo.pop()!]) if (!canEnd.has(k)) { canEnd.add(k); todo.push(k); }
+  for (let i = 0; i < n; i++) if (reached.has(i) && !canEnd.has(i)) return i;
+  return null;
+}
+
 /**
  * Checks every cross-reference in a pack, and that the battle engine and the screens can run it
  * (skill targets per kind, an ultimate that is a known skill outside the normal skills, non-empty
@@ -124,7 +165,11 @@ export function validatePack(p: ContentPack): string[] {
   const flags = new Set<string>();
   for (const s of Object.values(p.scenes)) for (const f of s.onComplete.setFlags ?? []) flags.add(f);
   for (const lines of Object.values(p.scripts)) {
-    for (const l of lines) for (const c of l.choice ?? []) for (const f of c.set ?? []) flags.add(f);
+    if (!Array.isArray(lines)) continue; // reported below
+    for (const l of lines) {
+      if (!isObj(l) || !Array.isArray(l.choice)) continue;
+      for (const c of l.choice) if (isObj(c) && isStrList(c.set)) for (const f of c.set) flags.add(f);
+    }
   }
 
   const checkConds = (where: string, conds: Condition[]) => {
@@ -170,13 +215,40 @@ export function validatePack(p: ContentPack): string[] {
     });
     const n = r.augmentChoices;
     if (!Number.isInteger(n) || n < 0 || n > PACK_LIMITS.augmentChoices) errs.push(`runs.${r.id}.augmentChoices: out of range ${n}`);
+    for (const k of ['exp', 'currency'] as const) {
+      if (!isCount((r.rewards as Partial<typeof r.rewards> | undefined)?.[k])) errs.push(`runs.${r.id}.rewards.${k}: not a number 0 or more`);
+    }
+  }
+  // Review I-1: every number below is added into the save; a "2" there makes the next launch
+  // unable to read the save (G-04), so the player would start over.
+  for (const u of p.upgrades) {
+    const w = `upgrades.${u.stat}`;
+    if (!STAT_KEYS.includes(u.stat)) errs.push(`${w}.stat: unknown stat '${u.stat}'`);
+    if (!isNum(u.perLevel)) errs.push(`${w}.perLevel: not a number`);
+    if (!isCount(u.costBase)) errs.push(`${w}.costBase: not a number 0 or more`);
+    if (!isCount(u.costGrowth)) errs.push(`${w}.costGrowth: not a number 0 or more`);
+    if (!(Number.isInteger(u.maxLevel) && u.maxLevel >= 0)) errs.push(`${w}.maxLevel: not a whole number 0 or more`);
   }
   for (const s of Object.values(p.scenes)) {
     const w = `scenes.${s.id}`;
     need(`${w}.script`, 'script', s.script, p.scripts);
     if (s.char !== undefined) need(`${w}.char`, 'character', s.char, p.characters);
-    if (s.onComplete.statBonus) need(`${w}.onComplete.statBonus`, 'character', s.onComplete.statBonus.char, p.characters);
-    if (s.onComplete.affection) need(`${w}.onComplete.affection`, 'character', s.onComplete.affection.char, p.characters);
+    const { statBonus, affection } = s.onComplete;
+    if (statBonus) {
+      need(`${w}.onComplete.statBonus`, 'character', statBonus.char, p.characters);
+      const mods: unknown = statBonus.mods;
+      if (!isObj(mods)) errs.push(`${w}.onComplete.statBonus.mods: not a set of stat numbers`);
+      else {
+        for (const [k, v] of Object.entries(mods)) {
+          if (!(STAT_KEYS as readonly string[]).includes(k)) errs.push(`${w}.onComplete.statBonus.mods: unknown stat '${k}'`);
+          else if (!isNum(v)) errs.push(`${w}.onComplete.statBonus.mods: '${k}' is not a number`);
+        }
+      }
+    }
+    if (affection) {
+      need(`${w}.onComplete.affection`, 'character', affection.char, p.characters);
+      if (!isNum(affection.delta)) errs.push(`${w}.onComplete.affection.delta: not a number`);
+    }
     checkConds(`${w}.requires`, s.requires);
     if (s.next) {
       if ('scene' in s.next) need(`${w}.next`, 'scene', s.next.scene, p.scenes);
@@ -194,6 +266,33 @@ export function validatePack(p: ContentPack): string[] {
     checkConds(`chapters.${c.id}.nextRequires`, c.nextRequires);
   }
   for (const [id, lines] of Object.entries(p.scripts)) {
+    // P-01: a line the story screen cannot draw, or a loop with no way out, would stop a scene.
+    if (!Array.isArray(lines) || lines.length === 0) {
+      errs.push(`scripts.${id}: no lines`);
+      continue;
+    }
+    const before = errs.length;
+    lines.forEach((l: unknown, i) => {
+      const bad = (field: string, what: string) => errs.push(`scripts.${id}.${field}: line ${i} ${what}`);
+      if (!isObj(l)) return bad('line', 'is not an object');
+      if (typeof l.text !== 'string') bad('text', 'is not text');
+      for (const k of ['speaker', 'bg', 'cg', 'direction'] as const) {
+        // null for a background or a CG is drawn as none (stageAt), as before these checks.
+        if (l[k] !== undefined && typeof l[k] !== 'string' && !(l[k] === null && (k === 'bg' || k === 'cg'))) bad(k, 'is not text');
+      }
+      if (l.end !== undefined && typeof l.end !== 'boolean') bad('end', 'is not true or false');
+      if (l.portrait !== undefined && !(Array.isArray(l.portrait) && l.portrait.every(isPlaced))) {
+        bad('portrait', 'is not a list of placed characters');
+      }
+      if (l.choice === undefined) return;
+      if (!Array.isArray(l.choice)) return bad('choice', 'is not a list');
+      if (!l.choice.every((c) => isObj(c) && typeof c.text === 'string')) bad('choice.text', 'is not text');
+      if (!l.choice.every((c) => !isObj(c) || c.set === undefined || isStrList(c.set))) bad('choice.set', 'is not a list of flags');
+      if (!l.choice.every((c) => !isObj(c) || c.affection === undefined || isAffection(c.affection))) {
+        bad('choice.affection', 'is not a character and a number');
+      }
+    });
+    if (errs.length > before) continue; // the shape is wrong: the checks below would read it wrongly
     for (const l of lines) {
       const n = l.choice?.length ?? 0;
       if (n > PACK_LIMITS.choices) errs.push(`scripts.${id}.choice: ${n} choices, at most ${PACK_LIMITS.choices}`);
@@ -207,6 +306,9 @@ export function validatePack(p: ContentPack): string[] {
         errs.push(`scripts.${id}.goto: out of range ${l.goto}`);
       }
     }
+    if (errs.length > before) continue; // a jump out of range: where it leads is already reported
+    const trapped = trappedLine(lines);
+    if (trapped !== null) errs.push(`scripts.${id}: line ${trapped} never reaches an end`);
   }
   return errs;
 }

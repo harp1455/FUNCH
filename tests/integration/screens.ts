@@ -7,7 +7,12 @@ import type { BaseState, Btn, Rect } from './game';
 export type TitleView = {
   ready: boolean;
   modal: 'name' | null;
-  targets: { start: Rect };
+  /** start: the prompt; version: the VER label's zone (five taps open the diagnostics panel). */
+  targets: { start: Rect; version: Rect };
+  /** The diagnostics panel is open over the title. */
+  diag: boolean;
+  /** The red line under the logo when the save could not be read, else null. */
+  saveLine: string | null;
   confirm: Btn | null;
   panel: Rect | null;
   nameLength: number;

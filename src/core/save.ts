@@ -39,6 +39,10 @@ const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) 
 const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isRecordOf = (v: unknown, test: (x: unknown) => boolean): boolean =>
   isObj(v) && Object.values(v).every(test);
+/** A finite number (JSON's 1e400 parses to Infinity). */
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+/** An upgrade level: a whole number, 0 or more. */
+const isLevel = (x: unknown): boolean => isNum(x) && Number.isInteger(x) && x >= 0;
 
 /** True when every Progress field has the right shape. */
 function isProgress(v: Raw): v is Progress {
@@ -48,14 +52,15 @@ function isProgress(v: Raw): v is Progress {
     isStrArr(v.questsDone) &&
     isStrArr(v.flags) &&
     isStrArr(v.seenScenes) &&
-    isRecordOf(v.affection, (x) => typeof x === 'number') &&
-    isRecordOf(v.upgradeLevels, isObj) &&
-    isRecordOf(v.sceneBonuses, isObj) &&
+    isRecordOf(v.affection, isNum) &&
+    // Per character, per stat (G-04): a "?" level would turn the upgrade rows' numbers into NaN.
+    isRecordOf(v.upgradeLevels, (x) => isRecordOf(x, isLevel)) &&
+    isRecordOf(v.sceneBonuses, (x) => isRecordOf(x, isNum)) &&
     isRecordOf(v.outfit, (x) => typeof x === 'string') &&
     isStrArr(v.party) &&
     isStrArr(v.roster) &&
-    isRecordOf(v.exp, (x) => typeof x === 'number') &&
-    typeof v.currency === 'number' &&
+    isRecordOf(v.exp, isNum) &&
+    isNum(v.currency) &&
     typeof v.playerName === 'string'
   );
 }
@@ -88,29 +93,70 @@ export async function writeSave(store: KeyValueStore, p: Progress): Promise<void
   await store.set(SAVE_KEY, serialize(p));
 }
 
+/** A save function for the scenes: `save(p)` resolves true once written, false when the write failed. */
+export type Saver = ((p: Progress) => Promise<boolean>) & {
+  /** Resolves once every write asked for so far (retries included) has finished. */
+  flush(): Promise<void>;
+};
+
+/** What `createSaver` reports and how it retries (all optional). */
+export type SaverOptions = {
+  /** Called with false when saving starts failing and with true when a write works again. */
+  onStatus?: (ok: boolean) => void;
+  /** How long after a failed write the newest progress is written again (ms). */
+  retryMs?: number;
+  /** Runs `fn` after `ms`; setTimeout in the game, a list a test drives by hand. */
+  schedule?: (fn: () => void, ms: number) => void;
+};
+
+/** Default wait before a failed save is written again (ms). */
+export const SAVE_RETRY_MS = 5000;
+
 /**
  * A save function for the scenes. Writes run one after another in call order (the last call's
  * progress is what ends up stored), and a failed write never rejects: it resolves `false`, and
  * the first failure is reported through `warn` (later ones stay quiet) so play goes on — a full
- * or private-mode localStorage must not crash the game.
- * @example const save = createSaver(defaultStore()); await save(next);
+ * or private-mode localStorage must not crash the game. While writes fail (G-02), `onStatus(false)`
+ * is called once and the newest progress is written again every `retryMs` until a write works,
+ * then `onStatus(true)`; so a failure does not leave the newest progress only in memory.
+ * @example const save = createSaver(defaultStore(), console.warn, { onStatus: ok => notice(ok) }); await save(next);
  */
 export function createSaver(
   store: KeyValueStore,
   warn: (...args: unknown[]) => void = console.warn,
-): (p: Progress) => Promise<boolean> {
+  opts: SaverOptions = {},
+): Saver {
+  const retryMs = opts.retryMs ?? SAVE_RETRY_MS;
+  const schedule = opts.schedule ?? ((fn: () => void, ms: number) => void setTimeout(fn, ms));
   let queue: Promise<unknown> = Promise.resolve();
   let warned = false;
-  return (p) => {
-    const text = serialize(p);
+  let failing = false;
+  let retrying = false;
+  let latest = '';
+  const write = (text: string): Promise<boolean> => {
     const run = queue.then(async () => {
       try {
         await store.set(SAVE_KEY, text);
+        if (failing) {
+          failing = false;
+          opts.onStatus?.(true);
+        }
         return true;
       } catch (e) {
         if (!warned) {
           warned = true;
-          warn('save: could not write the save; playing on without saving', e);
+          warn('save: could not write the save; playing on and trying again', e);
+        }
+        if (!failing) {
+          failing = true;
+          opts.onStatus?.(false);
+        }
+        if (!retrying) {
+          retrying = true;
+          schedule(() => {
+            retrying = false;
+            if (failing) void write(latest);
+          }, retryMs);
         }
         return false;
       }
@@ -118,31 +164,59 @@ export function createSaver(
     queue = run;
     return run;
   };
+  const save = (p: Progress): Promise<boolean> => write((latest = serialize(p)));
+  return Object.assign(save, { flush: () => queue.then(() => undefined) });
 }
 
 /**
- * Loads progress. Never throws: a missing save gives a new game; an unreadable
- * one (bad JSON, wrong shape, newer version) is copied raw to `SAVE_CORRUPT_KEY`
- * and a new game is returned with `recovered: true`. The main key is never
- * overwritten here.
+ * The save function when the stored save could not be read (G-01): it never writes, so the
+ * only copy of the player's progress is not overwritten by this launch's new game.
+ * @example const save = locked ? lockedSaver() : createSaver(store);
  */
-export async function loadSave(
-  store: KeyValueStore,
-  pack: ContentPack,
-): Promise<{ progress: Progress; recovered: boolean }> {
-  const fresh = (recovered: boolean) => ({ progress: newProgress(pack), recovered });
-  let text: string | null;
-  try {
-    text = await store.get(SAVE_KEY);
-  } catch {
-    return fresh(true);
-  }
-  if (text === null) return fresh(false);
-  const bad = async () => {
+export function lockedSaver(): Saver {
+  return Object.assign(async (_p: Progress) => false, { flush: async () => undefined });
+}
+
+/** What `loadSave` found. */
+export type LoadResult = {
+  progress: Progress;
+  /** The stored save could not be used, so this is a new game (the title says so). */
+  recovered: boolean;
+  /**
+   * The stored save is still the only copy: it could not be read at all, or it was unreadable and
+   * could not be backed up. Nothing may be written over it this launch (use `lockedSaver`).
+   */
+  locked: boolean;
+};
+
+/** How many times a failing read of the save is tried before the launch gives up on it. */
+const READ_TRIES = 3;
+
+/**
+ * Loads progress. Never throws: a missing save gives a new game; an unreadable
+ * one (bad JSON, wrong shape, a version that is not a whole number, newer version) is copied raw
+ * to `SAVE_CORRUPT_KEY` and a new game is returned with `recovered: true`. The main key is never
+ * overwritten here. When the save cannot be read (READ_TRIES failed reads) or its backup cannot be
+ * written, the result is also `locked: true` (G-01).
+ */
+export async function loadSave(store: KeyValueStore, pack: ContentPack): Promise<LoadResult> {
+  const fresh = (recovered: boolean, locked = false): LoadResult => ({ progress: newProgress(pack), recovered, locked });
+  let text: string | null | undefined;
+  for (let i = 0; i < READ_TRIES && text === undefined; i++) {
     try {
-      await store.set(SAVE_CORRUPT_KEY, text);
+      text = (await store.get(SAVE_KEY)) ?? null; // a store that answers undefined for a missing key
     } catch {
-      /* backup is best effort */
+      /* tried again below; after the last try the save stays unread and locked */
+    }
+  }
+  if (text === undefined) return fresh(true, true);
+  if (text === null) return fresh(false);
+  const raw0 = text;
+  const bad = async (): Promise<LoadResult> => {
+    try {
+      await store.set(SAVE_CORRUPT_KEY, raw0);
+    } catch {
+      return fresh(true, true);
     }
     return fresh(true);
   };
@@ -154,7 +228,9 @@ export async function loadSave(
   }
   if (!isObj(parsed)) return bad();
   let raw: Raw = parsed;
-  let version = typeof raw.version === 'number' && Number.isInteger(raw.version) ? raw.version : 0;
+  // Only a missing version means an old (v0) save; "4", null or 1.5 is not a save this game wrote (G-04).
+  if (raw.version !== undefined && !(typeof raw.version === 'number' && Number.isInteger(raw.version))) return bad();
+  let version = typeof raw.version === 'number' ? raw.version : 0;
   if (version < 0 || version > SAVE_VERSION) return bad();
   while (version < SAVE_VERSION) {
     const step = migrations[version];
@@ -163,5 +239,5 @@ export async function loadSave(
     version = typeof raw.version === 'number' ? raw.version : -1;
   }
   if (!isProgress(raw)) return bad();
-  return { progress: sanitize(raw, pack), recovered: false };
+  return { progress: sanitize(raw, pack), recovered: false, locked: false };
 }

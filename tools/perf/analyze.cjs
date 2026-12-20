@@ -24,6 +24,35 @@ function stats(values) {
   };
 }
 
+/** A gap between Phaser steps longer than this (ms) is slow: one and a half 60 Hz frames (the in-game meter's line). */
+const SLOW_GAP = 25;
+
+/**
+ * The game's own pace (F-01): the gaps between consecutive Phaser steps (prestep start to prestep
+ * start) whose later step starts inside one of `windows` (all steps when none are given) — steps
+ * per second over the windows, p50 / p95 / p99 / max, and the percent of gaps over 25 ms. The rAF
+ * frame rows measure the browser's callbacks; a game that steps on every other or every fourth
+ * callback shows only here.
+ */
+function stepPace(steps, windows) {
+  const starts = steps.map(s => s[0]);
+  const inside = t => !windows || windows.some(([a, b]) => t >= a && t <= b);
+  const gaps = [];
+  let n = 0;
+  for (let i = 0; i < starts.length; i++) {
+    if (!inside(starts[i])) continue;
+    n++;
+    if (i > 0 && inside(starts[i - 1])) gaps.push(starts[i] - starts[i - 1]);
+  }
+  const span = windows ? windows.reduce((sum, [a, b]) => sum + (b - a), 0) : starts.length > 1 ? starts[starts.length - 1] - starts[0] : 0;
+  const s = sorted(gaps);
+  return {
+    n: gaps.length, perSec: span > 0 ? round((1000 * n) / span) : null,
+    p50: round(quantile(s, 0.5)), p95: round(quantile(s, 0.95)), p99: round(quantile(s, 0.99)), max: round(s[s.length - 1]),
+    slowPct: gaps.length ? round((100 * gaps.filter(g => g > SLOW_GAP).length) / gaps.length) : null,
+  };
+}
+
 /** Index of the first rAF timestamp after `t`: the frame that `t`'s work was shown in. */
 function frameAfter(frames, t) {
   let lo = 0, hi = frames.length - 1;
@@ -180,8 +209,14 @@ function churnPerAction(marks) {
   return { n: per.length, text: avg('text'), graphics: avg('graphics'), destroy: avg('destroy'), updateText: avg('updateText'), upload: avg('upload') };
 }
 
-/** The summary numbers of one raw recording. */
+/**
+ * The summary numbers of one raw recording. Throws when the recording has no Phaser steps: the
+ * instrument never hooked the game (F-02), and the rAF rows alone would look like a smooth game.
+ */
 function summarize(d) {
+  if (!d.steps || d.steps.length === 0) {
+    throw new Error('no Phaser steps in this recording: instrument.js never hooked the game (inject it before the game starts, or into a build that sets window.__phaserGame; tools/perf/README.md)');
+  }
   const ph = d.marks.filter(m => m.n === 'phase');
   const start = (ph.find(m => /^b1-enter/.test(m.a)) || ph[0]).t;
   const marks = d.marks.filter(m => m.t >= start);
@@ -189,10 +224,11 @@ function summarize(d) {
   const at = pred => stats(momentFrames({ ...d, marks }, pred));
   const idlePh = new Set(ph.filter(m => /-wait$/.test(m.a)).map(m => m.a));
   const idleSteps = d.steps.filter((s, i) => { const p = ph.filter(m => m.t <= s[0]).pop(); return p && idlePh.has(p.a); }).map(s => s[1] - s[0]);
-  const idleFrames = [];
+  const idleFrames = [], idleWindows = [];
   for (let i = 0; i < ph.length; i++) {
     if (!idlePh.has(ph[i].a)) continue;
     const a = ph[i].t, b = ph[i + 1] ? ph[i + 1].t : Infinity;
+    idleWindows.push([a, Number.isFinite(b) ? b : d.frames[d.frames.length - 1]]);
     const f = d.frames.filter(t => t >= a && t < b);
     for (let j = 1; j < f.length; j++) idleFrames.push(f[j] - f[j - 1]);
   }
@@ -202,7 +238,9 @@ function summarize(d) {
   const cs = d.cmdSamples.filter(c => c.t >= start && /Battle/.test(c.scenes));
   const cut = framesIn(d, cutinWindows(marks)), cutQuiet = cut.filter(f => !f.poll).map(f => f.ms);
   return {
-    label: d.label, rate: d.rate, clamp: d.clamp, vp: d.vp, build: d.build, battles: d.battles, renderer: d.renderer,
+    label: d.label, rate: d.rate, clamp: d.clamp, vp: d.vp, build: d.build, battles: d.battles, allies: d.allies ?? null, renderer: d.renderer,
+    fightSteps: stepPace(d.steps, fightWindows(marks)),
+    idleSteps: stepPace(d.steps, idleWindows),
     fight: { ...stats(fights.map(f => f.ms)), o33NoPoll: fights.filter(f => !f.poll && f.ms > OVER_A).length, o50NoPoll: fights.filter(f => !f.poll && f.ms > OVER_B).length },
     js: stats(js),
     impact: at(m => m.n === 'fx.popup'),
@@ -231,6 +269,11 @@ function table(sums) {
   const v = (x, f) => (x === null || x === undefined || Number.isNaN(x) ? '-' : f ? f(x) : String(x));
   const rows = [
     ['CPU throttle', s => `${s.rate}x`],
+    ['canvas (GPU-light clamp) / allies in battle', s => `${s.clamp > 1 ? `1/${s.clamp} per axis` : 'full size'} / ${v(s.allies)}`],
+    ['fight steps per second', s => (s.fightSteps ? v(s.fightSteps.perSec) : '-')],
+    ['fight step gap p50 / p95 / p99 / max (ms)', s => (s.fightSteps ? `${v(s.fightSteps.p50)} / ${v(s.fightSteps.p95)} / ${v(s.fightSteps.p99)} / ${v(s.fightSteps.max)}` : '-')],
+    ['fight step gaps over 25 ms (%)', s => (s.fightSteps ? v(s.fightSteps.slowPct) : '-')],
+    ['idle step gap p95 / max (ms)', s => (s.idleSteps ? `${v(s.idleSteps.p95)} / ${v(s.idleSteps.max)}` : '-')],
     ['fight frames (n)', s => v(s.fight.n)],
     ['fight frames >33 ms / >50 ms', s => `${s.fight.o33} / ${s.fight.o50}`],
     ['  same, without driver-poll frames', s => `${s.fight.o33NoPoll} / ${s.fight.o50NoPoll}`],
@@ -265,7 +308,7 @@ function table(sums) {
   return [head, sep, ...rows.map(([name, f]) => `| ${name} | ${sums.map(s => f(s)).join(' | ')} |`)].join('\n');
 }
 
-module.exports = { stats, frameAfter, frameMsAt, fightWindows, augmentWindows, cutinWindows, enemyTurns, autoAllyGaps, popupSteps, summarize, table };
+module.exports = { stats, stepPace, frameAfter, frameMsAt, fightWindows, augmentWindows, cutinWindows, enemyTurns, autoAllyGaps, popupSteps, summarize, table };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
