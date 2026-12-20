@@ -142,7 +142,12 @@ export class AugmentScene extends Phaser.Scene {
     const r = slots(t).cta;
     this.cta = new Button(this, r.x, r.y, { label: '획득', variant: 'primary', disabled: true, theme: t, onTap: () => this.take() }).setName('cta');
 
-    // Rhythm: scrim and title in, then the cards deal from the left, then taps count.
+    // Rhythm: scrim and title in, then the cards deal from the left, then taps count. Building
+    // this screen is a long frame (over the battle, in plain view): the tween clock moves at most
+    // config fxTweenLagSkipMs across it, so the scrim's fade starts from the start instead of
+    // jumping (battle feel findings P5).
+    const knobs = ctx.tuning.battle;
+    this.tweens.setLagSmooth(knobs.tweenMaxLagMs, knobs.tweenLagSkipMs);
     const mo = t.motion;
     for (const o of [scrim, head, g, clear, note]) {
       o.setAlpha(0);

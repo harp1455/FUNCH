@@ -92,8 +92,11 @@ function start(): void {
 
   // A headless browser on a time budget runs timers but almost no animation frames, so a
   // screenshot after its wait would show the first frame. A timer runs one of Phaser's frames
-  // when none has come for 100 ms on a visible page; a hidden tab stays paused.
-  if (!manual) setInterval(() => {
+  // when none has come for 100 ms on a visible page; a hidden tab stays paused. Only an automated
+  // or headless browser gets it: on a phone a long frame (a scene being built) would otherwise be
+  // followed by a second, stacked step (battle feel findings P9).
+  const automated = navigator.webdriver || /Headless/.test(navigator.userAgent);
+  if (!manual && automated) setInterval(() => {
     const now = clock.now();
     if (game.isBooted && document.visibilityState === 'visible' && now - lastFrame > 0.1) {
       game.step(now * 1000, (now - lastFrame) * 1000);
