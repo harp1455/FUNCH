@@ -157,6 +157,10 @@ export function validatePack(p: ContentPack): string[] {
     if (s.onComplete.statBonus) need(`${w}.onComplete.statBonus`, 'character', s.onComplete.statBonus.char, p.characters);
     if (s.onComplete.affection) need(`${w}.onComplete.affection`, 'character', s.onComplete.affection.char, p.characters);
     checkConds(`${w}.requires`, s.requires);
+    if (s.next) {
+      if ('scene' in s.next) need(`${w}.next`, 'scene', s.next.scene, p.scenes);
+      else need(`${w}.next`, 'run', s.next.run, p.runs);
+    }
   }
   for (const c of Object.values(p.chapters)) {
     for (const n of c.nodes) {

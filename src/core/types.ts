@@ -78,6 +78,8 @@ export type SceneDef = {
   script: string;
   /** Display title for a scene no chapter lists (e.g. the prologue). */
   title?: string;
+  /** Where the first play of this scene goes on: another scene, or a run's party screen. A replay never chains. */
+  next?: { scene: string } | { run: string };
   onComplete: {
     statBonus?: { char: string; mods: Partial<StatBlock> };
     setFlags?: string[];

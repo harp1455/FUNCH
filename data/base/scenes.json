@@ -5,6 +5,7 @@
     "requires": [],
     "script": "prologue_world",
     "title": "프롤로그",
+    "next": { "scene": "ch1_intro" },
     "onComplete": {}
   },
   "ch1_intro": {
@@ -12,6 +13,7 @@
     "kind": "story",
     "requires": [],
     "script": "ch1_intro",
+    "next": { "run": "ch1_hunt1" },
     "onComplete": {},
     "char": "taeho"
   },

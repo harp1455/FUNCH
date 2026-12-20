@@ -5,6 +5,8 @@ import type { StatBlock } from './types';
 export type Tuning = {
   /** Chapter id a new game starts in. */
   startChapter: string;
+  /** The scene a player who has not seen it is taken to from the title, before the lobby. */
+  openingScene: string;
   /** Extra damage multiplier on a crit: damage uses `1 + critMultiplier`. */
   critMultiplier: number;
   /** Fraction of taken damage reflected to the attacker. */
@@ -136,7 +138,7 @@ export type BattleTuning = {
 
 type Entry = { value: number };
 type ConfigLike = {
-  meta: { startChapter: string };
+  meta: { startChapter: string; openingScene?: string };
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
@@ -155,6 +157,7 @@ type ConfigLike = {
 export function tuningFrom(cfg: ConfigLike): Tuning {
   return {
     startChapter: cfg.meta.startChapter,
+    openingScene: cfg.meta.openingScene ?? config.meta.openingScene,
     critMultiplier: (cfg.critMultiplier ?? config.critMultiplier).value,
     reflectRatio: (cfg.reflectRatio ?? config.reflectRatio).value,
     battleRoundLimit: (cfg.battleRoundLimit ?? config.battleRoundLimit).value,

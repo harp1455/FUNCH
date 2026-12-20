@@ -69,6 +69,7 @@
     "contentBaseUrl": "",
     "contentPackId": "adult",
     "startChapter": "ch1",
+    "openingScene": "prologue_world",
     "playerTitle": "담당관"
   }
 }

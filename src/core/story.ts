@@ -3,6 +3,19 @@ import type { ContentPack, SceneDef, ScriptLine } from './types';
 
 export type { ScriptLine };
 
+/**
+ * Where the first play of `def` goes on: its `next`, or null on a replay or when it has none.
+ * `replay` is decided before the scene is marked seen.
+ */
+export function afterScene(def: SceneDef, replay: boolean): { scene: string } | { run: string } | null {
+  return replay ? null : def.next ?? null;
+}
+
+/** True while the opening scene has not been seen: the title then opens it instead of the lobby. */
+export function openingDue(p: Progress, openingScene: string): boolean {
+  return !p.seenScenes.includes(openingScene);
+}
+
 /** Position inside a script plus everything the player's choices changed so far. */
 export type StoryCursor = {
   scriptId: string;

@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, state as stateOf, tap } from './game';
-import { advanceTo, complete, depart, next, playToResult, settle, type HuntDef } from './play';
+import { advanceTo, complete, next, playToResult, settle, story, type HuntDef } from './play';
 import { mdScript } from './mdScripts';
 import type { Screen, Screens, Stat } from './screens';
 
@@ -29,6 +29,7 @@ const INTRO_LINES = mdScript('ch1_intro');
 /** The name the new player types on the title. */
 const NAME = '서윤';
 const INTRO = 'ch1_intro';
+const PROLOGUE = 'prologue_world';
 const HUNT_ID = 'ch1_hunt1';
 const HUNT = runs[HUNT_ID];
 const ADULT = 'taeho_adult_1';
@@ -61,6 +62,13 @@ async function playStoryToEnd(page: Page, script: string): Promise<void> {
   expect((await next(page)).done).toBe(true);
 }
 
+/** Skips the story scene that is up (skip stops on the last page), then taps through its end. */
+async function skipToEnd(page: Page, script: string): Promise<void> {
+  await tap(page, (await story(page)).targets.skip);
+  await expect.poll(async () => (await story(page)).line, { timeout: 20_000 }).toBe(mdScript(script).length - 1);
+  expect((await next(page)).done).toBe(true);
+}
+
 /** From the lobby, opens the party screen with 편성 and returns taeho's shown stat; then back to the lobby. */
 async function shownKaiStat(page: Page): Promise<{ value: number; text: string }> {
   const s = await arrive(page, 'Lobby');
@@ -80,8 +88,8 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   expect(AFFECTION_NEEDED).toBeGreaterThan(INTRO_AFFECTION); // 케어 is needed to get there
   const errors = await open(page, 'seed=1');
 
-  // 1. Title, first run: the name entry, then the lobby. Only the story is open yet: 출격 and
-  //    케어 wait on it and on the hunt.
+  // 1. Title, first run: the name entry, then the prologue and 발령 (the first-run chain), which
+  //    ends on the first hunt's party screen.
   let s = await arrive(page, 'Title');
   expect(s.progress).toMatchObject({ playerName: '', questsDone: [], seenScenes: [], party: PARTY, affection: { [TAEHO]: 0 } });
   expect((await page.evaluate(() => window.game!.state as { seed: number })).seed).toBe(1);
@@ -91,39 +99,29 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   await expect.poll(async () => (await state(page)).title?.confirm?.enabled).toBe(true);
   await settle(page); // the popup's entrance: 결정 is where it stays
   await tap(page, (await state(page)).title!.confirm!.rect);
-  s = await arrive(page, 'Lobby');
-  expect(s.progress!.playerName).toBe(NAME);
-  expect(s.lobby!.featured).toMatchObject({ id: TAEHO, affection: 0 });
-  expect(s.lobby!.buttons.sortie.enabled).toBe(false);
-  expect(s.lobby!.buttons.care).toMatchObject({ enabled: false, caption: '퀘스트: 머슬팩토리 토벌 완료' });
-  await shot(page, '1-lobby');
-
-  // 2. 이야기 → the chapter list → ch1_intro: the typed name in the text; played to the end.
-  const introNode = s.lobby!.nodes.find(n => n.ref === INTRO)!;
-  expect(introNode.state).toBe('open');
-  await tap(page, s.lobby!.buttons.story.rect);
-  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
-  await settle(page); // the list's entrance: its rows are where they stay
-  const view = (await state(page)).lobby!.nodeActions[introNode.id];
-  expect(view.enabled).toBe(true);
-  await tap(page, view.rect);
   let st = (await arrive(page, 'Story')).story!;
+  expect(st).toMatchObject({ sceneId: PROLOGUE, from: 'Lobby', replay: false });
+  await skipToEnd(page, PROLOGUE);
+
+  // 2. 발령: the typed name in the text; played to the end, it opens the first hunt's party screen.
+  st = (await arrive(page, 'Story')).story!;
   expect(st).toMatchObject({ sceneId: INTRO, kind: 'story', from: 'Lobby', replay: false });
   st = await advanceTo(page, INTRO_LINES.findIndex(l => l.text.includes('{{user}}')));
   st = await complete(page);
   expect(st.text).toContain(NAME);
   await shot(page, '2-story');
   await playStoryToEnd(page, INTRO);
-  s = await arrive(page, 'Lobby');
-  expect(s.progress!.seenScenes).toEqual([INTRO]);
+  s = await arrive(page, 'Party');
+  expect(s.party).toMatchObject({ mode: 'sortie', runId: HUNT_ID });
+  expect(s.progress!.playerName).toBe(NAME);
+  expect(s.progress!.seenScenes).toEqual([PROLOGUE, INTRO]);
   expect(s.progress!.affection[TAEHO]).toBe(INTRO_AFFECTION);
   expect(s.progress!.affection[INTRO_EFFECT.char] ?? 0).toBe(INTRO_EFFECT.char === TAEHO ? INTRO_AFFECTION : INTRO_EFFECT.delta);
-  expect(s.lobby!.nodes.find(n => n.ref === INTRO)!.state).toBe('done');
-  expect(s.lobby!.buttons.sortie.enabled).toBe(true);
-  expect(s.lobby!.buttons.care.enabled).toBe(false); // still waits on the hunt
 
-  // 3. 출격 → the party screen → 출격 → the hunt, won with the party the save starts with.
-  s = await depart(page);
+  // 3. 출격 → the hunt, won with the party the save starts with.
+  expect(s.party!.cta.label).toBe('출격');
+  await tap(page, s.party!.cta.rect);
+  s = await arrive(page, 'Run');
   expect(s.run).toMatchObject({ runId: HUNT_ID, index: 0, battles: HUNT.battles.length });
   expect(s.run!.party.map(m => m.id)).toEqual(PARTY);
   const seen = await playToResult(page, HUNT);
@@ -137,6 +135,7 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   await tap(page, s.result!.cta.rect);
   s = await arrive(page, 'Lobby');
   expect(s.progress).toMatchObject({ questsDone: [QUEST], currency: HUNT.rewards.currency });
+  expect(s.lobby!.nodes.find(n => n.ref === INTRO)!.state).toBe('done');
   expect(s.lobby!.buttons.gallery.isNew).toBe(false);
 
   // 4. 케어 is open now (R25): each tap adds talkAffection, until taeho_adult_1's affection is met.
@@ -169,7 +168,7 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   await playStoryToEnd(page, ADULT);
   s = await arrive(page, 'Gallery');
   expect(s.gallery!.entries.find(e => e.id === ADULT)!.state).toBe('seen');
-  expect(s.progress!.seenScenes).toEqual([INTRO, ADULT]);
+  expect(s.progress!.seenScenes).toEqual([PROLOGUE, INTRO, ADULT]);
   expect(s.progress!.sceneBonuses).toEqual({ [BONUS.char]: BONUS.mods });
 
   // 6. Kai's stat, as the party screen shows it, has risen by the bonus.
@@ -186,7 +185,7 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   //    very next moment can still read the old save, see flow.spec.ts.) The title goes straight
   //    to the lobby (the name is kept), the scene stays seen and the bonus stays applied.
   const earned = {
-    playerName: NAME, questsDone: [QUEST], seenScenes: [INTRO, ADULT], currency: HUNT.rewards.currency,
+    playerName: NAME, questsDone: [QUEST], seenScenes: [PROLOGUE, INTRO, ADULT], currency: HUNT.rewards.currency,
     affection, sceneBonuses: { [BONUS.char]: BONUS.mods },
   };
   await expect.poll(async () => {

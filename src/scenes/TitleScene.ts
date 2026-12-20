@@ -6,6 +6,7 @@
 // a tap reacts at once (tapDown) and wipes to the Lobby.
 import * as Phaser from 'phaser';
 import { normalizePlayerName } from '../core/progress';
+import { openingDue } from '../core/story';
 import { toggleMeter } from '../platform/frameMeter';
 import { addBackdrop, drawBust } from '../ui/backdrop';
 import { Button } from '../ui/Button';
@@ -154,7 +155,11 @@ export class TitleScene extends Phaser.Scene {
   private leave(): void {
     this.leaving = true;
     this.publish();
-    wipeTo(this, this.theme, 'Lobby');
+    const ctx = getCtx(this), opening = ctx.tuning.openingScene;
+    // The opening story plays until it has been seen (also after quitting in the middle of it);
+    // it opens from the lobby's side, so a chain that stops early returns there.
+    if (openingDue(ctx.progress, opening) && opening in ctx.pack.scenes) wipeTo(this, this.theme, 'Story', { sceneId: opening, from: 'Lobby' });
+    else wipeTo(this, this.theme, 'Lobby');
   }
 
   /** The first-run name entry (R24): title, a hint, the input well with a counter, and 결정. */

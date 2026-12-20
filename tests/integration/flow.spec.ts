@@ -8,6 +8,8 @@ import {
   EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap,
   type Btn, type Rect,
 } from './game';
+import { mdScript } from './mdScripts';
+import { next, story } from './play';
 import type { Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as {
@@ -22,7 +24,7 @@ type State = Screens;
 
 const state = (page: Page): Promise<State> => stateOf<State>(page);
 /** Waits until `scene` is active and has finished its entrance. */
-const arrive = (page: Page, scene: 'Title' | 'Lobby' | 'Gallery'): Promise<State> => arriveAt<State>(page, scene);
+const arrive = (page: Page, scene: 'Title' | 'Lobby' | 'Gallery' | 'Story' | 'Party'): Promise<State> => arriveAt<State>(page, scene);
 
 /**
  * The menu plate sits in its §3.1 slot: a 64x64 face centred in an 88x88 touch target, its face
@@ -38,7 +40,7 @@ function expectMenuPlate(menu: Btn | undefined, wallet: Rect): void {
 
 test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
 
-test('@flow a new player names the protagonist on the title and reaches the lobby', async ({ page }) => {
+test('@flow a new player names the protagonist on the title and reaches the prologue', async ({ page }) => {
   const errors = await open(page);
   let s = await arrive(page, 'Title');
   expect(s.progress?.playerName).toBe('');
@@ -71,24 +73,110 @@ test('@flow a new player names the protagonist on the title and reaches the lobb
   await page.screenshot({ path: `${EVIDENCE}/t12-name.png` });
 
   await tap(page, s.title!.confirm!.rect);
-  s = await arrive(page, 'Lobby');
+  s = await arrive(page, 'Story');
   expect(s.progress?.playerName).toBe('한결');
+  expect(s.story).toMatchObject({ sceneId: 'prologue_world', from: 'Lobby', replay: false });
   await expect(input).toHaveCount(0); // the HTML field leaves with the modal
 
-  // The name was saved: after a reload the title goes straight to the lobby. (Reloaded until
-  // the save shows: see the care test for why a reload can briefly read the old save.)
+  // The name was saved and the prologue is not seen yet (the player quit in the middle of it): after
+  // a reload the title opens the prologue again, not the lobby. (Reloaded until the save shows: see
+  // the care test for why a reload can briefly read the old save.)
   await expect.poll(async () => {
     await page.reload();
     return (await arrive(page, 'Title')).progress?.playerName;
   }, { timeout: 20_000 }).toBe('한결');
   s = await state(page);
+  expect(s.progress?.seenScenes).toEqual([]);
   await tap(page, s.title!.targets.start);
-  s = await arrive(page, 'Lobby');
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: 'prologue_world', replay: false, line: 0 });
   expect(errors).toEqual([]);
 });
 
+test('@flow a new player names the protagonist, reads the prologue and 발령, and lands on the first hunt\'s party', async ({ page }) => {
+  test.setTimeout(180_000); // both scripts are long: skip runs them at its own pace, and every last page types itself out
+  const errors = await open(page);
+  let s = await arrive(page, 'Title');
+  await tap(page, s.title!.targets.start);
+  await expect.poll(async () => (await state(page)).title?.modal).toBe('name');
+  await page.locator('#player-name').fill('한결');
+  await expect.poll(async () => (await state(page)).title?.confirm?.enabled).toBe(true);
+  await page.waitForTimeout(400);
+  await tap(page, (await state(page)).title!.confirm!.rect);
+
+  // 프롤로그: skip to the last page, tap past it; 발령 follows with the same `from`.
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: 'prologue_world', from: 'Lobby', replay: false });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${EVIDENCE}/t16-prologue.png` });
+  await skipToEnd(page, 'prologue_world');
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: 'ch1_intro', from: 'Lobby', replay: false, line: 0 });
+  expect(s.progress?.seenScenes).toEqual(['prologue_world']);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${EVIDENCE}/t16-assignment.png` });
+  await skipThroughChoices(page, 'ch1_intro');
+
+  // 발령 ends on the first hunt's party screen, sortie mode, with the new game's party.
+  s = await arrive(page, 'Party');
+  expect(s.party).toMatchObject({ mode: 'sortie', runId: 'ch1_hunt1' });
+  expect(s.party!.slots.filter(Boolean)).toEqual(['taeho', 'ijun']);
+  expect(s.progress?.seenScenes).toEqual(['prologue_world', 'ch1_intro']);
+  expectInsideSafe(s);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${EVIDENCE}/t16-first-hunt-party.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@flow replaying 발령 from the chapter list returns where it came from and never opens the party', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seed(page, seedSave({ seenScenes: ['prologue_world', 'ch1_intro'] }));
+  const errors = await open(page);
+  let s = await arrive(page, 'Title');
+  await tap(page, s.title!.targets.start);
+  s = await arrive(page, 'Lobby'); // the opening was seen: no story first
+  await tap(page, s.lobby!.buttons.story.rect);
+  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
+  await page.waitForTimeout(400);
+  const node = (await state(page)).lobby!.nodes.find(n => n.ref === 'ch1_intro')!;
+  await tap(page, (await state(page)).lobby!.nodeActions[node.id].rect);
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: 'ch1_intro', from: 'Lobby', replay: true });
+  await skipThroughChoices(page, 'ch1_intro');
+  s = await arrive(page, 'Lobby');
+  expect(s.party).toBeUndefined();
+  expect(s.progress?.seenScenes).toEqual(['prologue_world', 'ch1_intro']);
+  expect(errors).toEqual([]);
+});
+
+/** Skips the story that is up to its last page (skip stops there), then taps past the end. */
+async function skipToEnd(page: Page, script: string): Promise<void> {
+  await tap(page, (await story(page)).targets.skip);
+  await expect.poll(async () => (await story(page)).line, { timeout: 30_000 }).toBe(mdScript(script).length - 1);
+  expect((await next(page)).done).toBe(true);
+}
+
+/** Like skipToEnd for a script with choices: skip stops at each choice, which takes its first option. */
+async function skipThroughChoices(page: Page, script: string): Promise<void> {
+  const last = mdScript(script).length - 1;
+  for (;;) {
+    await tap(page, (await story(page)).targets.skip);
+    await expect.poll(async () => {
+      const v = (await state(page)).story;
+      return v === undefined || v.waitingChoice || v.line === last;
+    }, { timeout: 30_000 }).toBe(true);
+    const v = (await state(page)).story!;
+    if (v.line === last && !v.waitingChoice) break;
+    const picked = v.line;
+    await expect.poll(async () => (await story(page)).choicesReady).toBe(true);
+    await tap(page, (await story(page)).choices![0].rect);
+    await expect.poll(async () => (await story(page)).line).not.toBe(picked);
+  }
+  expect((await next(page)).done).toBe(true);
+}
+
 test('@flow the lobby lists the chapter nodes and the party and gallery buttons', async ({ page }) => {
-  await seed(page, seedSave());
+  await seed(page, seedSave({ seenScenes: ['prologue_world'] }));
   const errors = await open(page);
   let s = await arrive(page, 'Title');
   await tap(page, s.title!.targets.start);

@@ -20,11 +20,12 @@
 //             through every line ("read lines only" needs read tracking: a later task).
 //   end       the first time a scene ends, its choices' flags and affection and its onComplete
 //             (bonus, flags) go into progress and are saved (finishStory); a replay changes
-//             nothing. Then back to the screen it came from.
+//             nothing. Then back to the screen it came from, or on to the scene's `next` (another story
+//             that keeps the same `from`, or a run's party screen) on a first play only.
 import * as Phaser from 'phaser';
 import { castOf } from '../core/content';
 import { characterName } from '../core/labels';
-import { advance, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
+import { advance, afterScene, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
 import type { SceneDef, ScriptLine } from '../core/types';
 import { params } from '../hook';
@@ -282,7 +283,10 @@ export class StoryScene extends Phaser.Scene {
     const next = finishStory(ctx.progress, this.cur, this.def);
     if (next !== ctx.progress) void commitProgress(this, next);
     this.publish();
-    wipeTo(this, this.theme, this.from);
+    const chain = afterScene(this.def, this.replay);
+    if (!chain) wipeTo(this, this.theme, this.from);
+    else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from });
+    else wipeTo(this, this.theme, 'Party', { runId: chain.run });
   }
 
   // --- checks --------------------------------------------------------------------------------

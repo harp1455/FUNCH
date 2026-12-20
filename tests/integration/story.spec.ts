@@ -59,7 +59,7 @@ const flipPack = {
 type State = Screens;
 
 const state = (page: Page): Promise<State> => stateOf<State>(page);
-const arrive = (page: Page, scene: 'Story' | 'Lobby' | 'Gallery'): Promise<State> => arriveAt<State>(page, scene);
+const arrive = (page: Page, scene: 'Story' | 'Lobby' | 'Gallery' | 'Party'): Promise<State> => arriveAt<State>(page, scene);
 
 /**
  * With ?manual=1 only window.game.step() moves the game: steps it, in short real-time waits so
@@ -141,19 +141,21 @@ test('@story the 발령 script shows the player name, takes the second choice, s
   s = await advanceTo(page, INTRO.length - 1);
   s = await next(page);
   expect(s.done).toBe(true);
-  const after = await arrive(page, 'Lobby');
+  // A first play of 발령 goes on to the first hunt's party screen (its `next`).
+  const after = await arrive(page, 'Party');
+  expect(after.party!.runId).toBe('ch1_hunt1');
   expect(after.progress!.seenScenes).toContain('ch1_intro');
   expect(after.progress!.flags).toEqual([]);
   expect(after.progress!.affection.taeho).toBe(pick2.affection!.delta);
-  expect(after.lobby!.nodes.find(n => n.ref === 'ch1_intro')!.state).toBe('done');
 
   // Saved: a fresh load reads it back. (Reloaded until the save shows: a reload in the very next
   // moment can still read the old save, see flow.spec.ts.)
   await expect.poll(async () => {
     await page.goto(build('scene=Lobby'));
-    const p = (await arrive(page, 'Lobby')).progress!;
-    return [p.seenScenes.includes('ch1_intro'), p.affection.taeho];
-  }, { timeout: 20_000 }).toEqual([true, pick2.affection!.delta]);
+    const l = await arrive(page, 'Lobby');
+    const p = l.progress!;
+    return [p.seenScenes.includes('ch1_intro'), p.affection.taeho, l.lobby!.nodes.find(n => n.ref === 'ch1_intro')!.state];
+  }, { timeout: 20_000 }).toEqual([true, pick2.affection!.delta, 'done']);
   expect(errors).toEqual([]);
 });
 
@@ -220,7 +222,7 @@ test('@story a player named like a character on stage lights nobody when the pro
   expect(errors2).toEqual([]);
 });
 
-test('@story the prologue plays from its md: black screen, directions, and on to the lobby', async ({ page }) => {
+test('@story the prologue plays from its md: black screen, directions, and on to 발령', async ({ page }) => {
   test.setTimeout(150_000); // the script is long: every line types itself out in real time
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Story&script=prologue_world');
@@ -237,7 +239,9 @@ test('@story the prologue plays from its md: black screen, directions, and on to
   expect(s.stage.direction).toContain('한결');
   expect(s.stage.direction).not.toContain('{{');
   expect((await next(page)).done).toBe(true);
-  await arrive(page, 'Lobby');
+  // A first play of the prologue goes on to 발령 (its `next`), which keeps the same `from`.
+  s = (await arrive(page, 'Story')).story!;
+  expect(s).toMatchObject({ sceneId: 'ch1_intro', from: 'Lobby', replay: false, line: 0 });
   expect(errors).toEqual([]);
 });
 
@@ -276,7 +280,7 @@ test('@story while choices wait, taps and skip do nothing; skip also stops on th
 
   s = await next(page);
   expect(s.done).toBe(true);
-  const after = await arrive(page, 'Lobby');
+  const after = await arrive(page, 'Party');
   expect(after.progress!.affection.ijun).toBe(INTRO[CHOICE2].choice![0].affection!.delta);
   expect(after.progress!.flags).toEqual([]);
   expect(errors).toEqual([]);
