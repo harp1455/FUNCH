@@ -1,0 +1,306 @@
+// StoryStage: everything behind the dialogue window on the story screen (docs/ui/ui-direction.md
+// §3.11) — the background, up to three standing portraits and the CG — drawn from a StageView at
+// each page turn.
+//   background, CG  fill the whole view (they bleed past SAFE, §6 rule 2) and repaint on resize.
+//                   A CG covers the standings: a CG scene is the whole picture, no standing shows.
+//   standings       slots at centre x 520 / 960 / 1400, top y 80, 720 x 1000, the bottom running
+//                   off the screen; each breathes (idleBreath) from its feet. When the speaker
+//                   stands on stage, everyone else is covered with `bg` at shape.standingDim and
+//                   the speaker is drawn on top; narration and off-stage voices dim nobody.
+// Changes come only at a page turn [§2, 16]: a new background or CG fades in over the old one, a
+// standing that enters fades in, one that leaves fades out — at once while skipping (animate off);
+// a new pose or expression swaps in place at once (the art's variants differ only in the face).
+// Pictures come through an ArtResolver (src/ui/art.ts). Until the art arrives each one is a
+// placeholder in theme colours that names what goes there: the background key at the top left,
+// the CG as its 2560x1440 canvas with the 1920x1080 safe centre marked at the corners and its
+// key, and each standing as a bust silhouette with the character's name and pose on the chest.
+import * as Phaser from 'phaser';
+import { coverScale, portraitKey, type ArtResolver } from './art';
+import { addBackdrop, drawBust } from './backdrop';
+import { hexToInt, mix } from './color';
+import { vecs } from './draw';
+import { SAFE, viewArea, type Rect } from './layout';
+import { addText } from './text';
+import type { Theme } from './theme';
+
+/** A standing slot (§3.11). */
+export type StandingPos = 'left' | 'center' | 'right';
+
+/** One standing as the stage shows it. */
+export type StandingView = {
+  /** Character id (picks the art: `<char>_<pose>`). */
+  char: string;
+  /** Display name (the placeholder's label). */
+  name: string;
+  /** `<pose>_<expr>`, or null for the reference standing. */
+  pose: string | null;
+  pos: StandingPos;
+  /** False: covered with `bg` at shape.standingDim (someone else on stage is speaking). */
+  lit: boolean;
+};
+
+/** What the stage shows for one page. */
+export type StageView = {
+  bg: string | null;
+  cg: string | null;
+  /** The page's stage direction, shown as a caption at the top left; null or absent for none. */
+  direction?: string | null;
+  portraits: readonly StandingView[];
+};
+
+/** §3.11 standing slots (world px): centre x per position, top, size. */
+const SLOT = { y: 80, w: 720, h: 1000, cx: { left: 520, center: 960, right: 1400 } } as const;
+/** Guide 02 §4.5: a CG or background is a 2560x1440 canvas centred on the safe area. */
+const CANVAS = { w: 2560, h: 1440 } as const;
+/** §3.3 idleBreath: a standing breathes between 1.0 and this scale. */
+const IDLE_BREATH_SCALE = 1.008;
+/** Where the placeholder's label sits on a standing's chest, as a fraction of the slot height. */
+const CHEST = 0.55;
+/**
+ * Placeholder tones, each `bg` mixed toward `panelEdge` by this much: the room, the CG canvas a
+ * step lighter (it is the picture), and a standing's body lighter again so it reads in front.
+ */
+const BG_TONE = 0.12;
+const CG_TONE = 0.24;
+const BODY_TONE = 0.5;
+
+/** A full-view picture (background or CG): its root and how to repaint it for the current view. */
+type Piece = { root: Phaser.GameObjects.Container; paint: () => void };
+
+/** A standing on stage. */
+type Standing = { view: StandingView; root: Phaser.GameObjects.Container; paint: (lit: boolean) => void };
+
+/**
+ * The stage. Make one per story screen, below the dialogue window; call set() at every page.
+ *
+ * @example
+ * const stage = new StoryStage(this, theme, textureResolver(this.textures));
+ * stage.set({ bg: 'bg_village', cg: null, portraits: [{ char: 'kai', name: '카이', pose: 'default_smile', pos: 'left', lit: true }] }, true);
+ */
+export class StoryStage extends Phaser.GameObjects.Container {
+  private readonly theme: Theme;
+  private readonly art: ArtResolver;
+  private readonly bgLayer: Phaser.GameObjects.Container;
+  private readonly standLayer: Phaser.GameObjects.Container;
+  private readonly cgLayer: Phaser.GameObjects.Container;
+  private readonly pieces = new Set<Piece>();
+  private readonly standings = new Map<StandingPos, Standing>();
+  private bg: Piece | null = null;
+  private cg: Piece | null = null;
+  private current: StageView | null = null;
+  private readonly caption: Phaser.GameObjects.Text;
+
+  /** Makes the (empty) stage over the night backdrop and adds it to the scene. */
+  constructor(scene: Phaser.Scene, theme: Theme, art: ArtResolver) {
+    super(scene, 0, 0);
+    this.theme = theme;
+    this.art = art;
+    addBackdrop(scene, theme);
+    this.bgLayer = scene.add.container(0, 0);
+    this.standLayer = scene.add.container(0, 0);
+    this.cgLayer = scene.add.container(0, 0);
+    this.add([this.bgLayer, this.standLayer, this.cgLayer]);
+    // The direction caption: under the background placeholder's label, above the pictures.
+    const sp = theme.space;
+    this.caption = addText(scene, theme, 'caption', '', theme.colors.textDim, { wrapWidth: SAFE.w / 2 });
+    this.caption.setPosition(sp[9], sp[6] + theme.text.caption.size * theme.text.caption.lineHeight + sp[1]);
+    this.add(this.caption);
+    scene.add.existing(this);
+    scene.scale.on('resize', this.repaint, this);
+    this.once('destroy', () => {
+      scene.scale.off('resize', this.repaint, this);
+      for (const s of this.standings.values()) scene.tweens.killTweensOf(s.root);
+      for (const p of this.pieces) scene.tweens.killTweensOf(p.root);
+    });
+  }
+
+  /** What the stage shows now, or null before the first set(). */
+  get view(): StageView | null { return this.current; }
+
+  /** How many pictures each layer holds now, those still fading out included (published for the checks). */
+  get layerCounts(): { bg: number; standings: number; cg: number } {
+    return { bg: this.bgLayer.length, standings: this.standLayer.length, cg: this.cgLayer.length };
+  }
+
+  /** layerCounts packed into one number (8 bits a layer), so a per-frame change check allocates nothing. */
+  get layerKey(): number {
+    return this.bgLayer.length | (this.standLayer.length << 8) | (this.cgLayer.length << 16);
+  }
+
+  /**
+   * Shows a page's stage. Only what changed moves: with `animate`, pictures and standings that
+   * come or go fade (panelIn / panelOut); without it (skip), everything changes at once.
+   */
+  set(view: StageView, animate: boolean): this {
+    const was = this.current;
+    if (!was || view.bg !== was.bg) this.bg = this.putPiece(this.bgLayer, this.bg, view.bg === null ? null : this.picture('bg', view.bg), animate);
+    if (!was || view.cg !== was.cg) this.cg = this.putPiece(this.cgLayer, this.cg, view.cg === null ? null : this.picture('cg', view.cg), animate);
+
+    const m = this.theme.motion;
+    const next = new Map(view.portraits.map(p => [p.pos, p] as const));
+    for (const [pos, s] of this.standings) {
+      const v = next.get(pos);
+      if (v && v.char === s.view.char) continue;
+      this.standings.delete(pos);
+      this.scene.tweens.killTweensOf(s.root);
+      if (animate) this.scene.tweens.add({ targets: s.root, alpha: 0, duration: m.panelOut.ms, ease: m.panelOut.ease, onComplete: () => s.root.destroy() });
+      else s.root.destroy();
+    }
+    for (const v of view.portraits) {
+      let s = this.standings.get(v.pos);
+      if (!s) {
+        s = this.standing(v);
+        this.standings.set(v.pos, s);
+        if (animate) {
+          s.root.setAlpha(0);
+          this.scene.tweens.add({ targets: s.root, alpha: 1, duration: m.panelIn.ms, ease: m.panelIn.ease });
+        }
+      }
+      if (v.pose !== s.view.pose) s.paint = this.dress(s.root, v); // a new pose or face: swapped at once
+      s.view = v;
+      s.paint(v.lit);
+    }
+    // The speaker in front: lit standings are brought up after the dimmed ones.
+    for (const v of view.portraits) if (v.lit) this.standLayer.bringToTop(this.standings.get(v.pos)!.root);
+    this.standLayer.setVisible(view.cg === null);
+    this.caption.setText(view.direction ?? '');
+    this.current = { bg: view.bg, cg: view.cg, direction: view.direction ?? null, portraits: view.portraits.map(p => ({ ...p })) };
+    return this;
+  }
+
+  // --- pieces --------------------------------------------------------------------------------
+
+  /**
+   * Puts `next` over `old`: `next` fades in and then `old` goes; with no `next`, `old` fades out.
+   * `old` may still be fading in over the pictures before it, whose drop waits on that fade's
+   * onComplete — which killTweensOf never fires. So `old` is shown whole at once and every other
+   * picture in the layer goes now: all of them lie under `old`, so nothing visible is lost and
+   * no picture is left behind, however fast the pages turn. (Without `old`, the layer holds only
+   * pictures fading out, and each of those drops itself.)
+   */
+  private putPiece(layer: Phaser.GameObjects.Container, old: Piece | null, next: Piece | null, animate: boolean): Piece | null {
+    const m = this.theme.motion, tw = this.scene.tweens;
+    const drop = (p: Piece): void => { this.pieces.delete(p); tw.killTweensOf(p.root); p.root.destroy(); };
+    if (old) {
+      tw.killTweensOf(old.root);
+      old.root.setAlpha(1);
+      for (const p of this.pieces) if (p !== old && p.root.parentContainer === layer) drop(p);
+    }
+    if (next) {
+      layer.add(next.root);
+      if (animate && old) {
+        next.root.setAlpha(0);
+        tw.add({ targets: next.root, alpha: 1, duration: m.panelIn.ms, ease: m.panelIn.ease, onComplete: () => drop(old) });
+      } else if (animate) {
+        next.root.setAlpha(0);
+        tw.add({ targets: next.root, alpha: 1, duration: m.panelIn.ms, ease: m.panelIn.ease });
+      } else if (old) {
+        drop(old);
+      }
+    } else if (old) {
+      if (animate) tw.add({ targets: old.root, alpha: 0, duration: m.panelOut.ms, ease: m.panelOut.ease, onComplete: () => drop(old) });
+      else drop(old);
+    }
+    return next;
+  }
+
+  /** A background or CG: the art when it is loaded, else its placeholder. */
+  private picture(kind: 'bg' | 'cg', key: string): Piece {
+    const scene = this.scene, t = this.theme, col = t.colors, sp = t.space;
+    const root = scene.add.container(0, 0);
+    let paint: () => void;
+    const tex = this.art(key);
+    if (tex) {
+      const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, tex);
+      root.add(img);
+      paint = () => { img.setScale(coverScale(img.width, img.height, viewArea(scene))); };
+    } else {
+      const g = scene.add.graphics();
+      const label = addText(scene, t, 'caption', `${kind === 'bg' ? '배경' : 'CG'} · ${key}`, col.textDim).setPosition(sp[9], sp[6]);
+      root.add([g, label]);
+      if (kind === 'cg') {
+        const size = addText(scene, t, 'numberSmall', `${CANVAS.w} × ${CANVAS.h}  ·  SAFE ${SAFE.w} × ${SAFE.h}`, col.textDim)
+          .setPosition(sp[9], label.y + label.height);
+        root.add(size);
+        label.setColor(col.gold);
+      }
+      paint = () => (kind === 'bg' ? this.paintBg(g) : this.paintCg(g));
+    }
+    paint();
+    const piece = { root, paint };
+    this.pieces.add(piece);
+    return piece;
+  }
+
+  /** Background placeholder: one warm room tone over the whole view, a shade above the night. */
+  private paintBg(g: Phaser.GameObjects.Graphics): void {
+    const v = viewArea(this.scene), col = this.theme.colors;
+    g.clear().fillStyle(hexToInt(mix(col.bg, col.panelEdge, BG_TONE))).fillRect(v.x, v.y, v.w, v.h);
+  }
+
+  /** CG placeholder: the 2560x1440 canvas (clipped by the view), the safe centre's corners marked in gold. */
+  private paintCg(g: Phaser.GameObjects.Graphics): void {
+    const v = viewArea(this.scene), t = this.theme, col = t.colors, sh = t.shape;
+    const canvas: Rect = { x: SAFE.x + (SAFE.w - CANVAS.w) / 2, y: SAFE.y + (SAFE.h - CANVAS.h) / 2, w: CANVAS.w, h: CANVAS.h };
+    g.clear();
+    g.fillStyle(hexToInt(col.bg)).fillRect(v.x, v.y, v.w, v.h);
+    g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, CG_TONE))).fillRect(canvas.x, canvas.y, canvas.w, canvas.h);
+    // Corner marks of the safe centre, a gap in from the screen edge so they show on 16:9 too.
+    const k = t.space[5], arm = t.space[6];
+    g.lineStyle(sh.edge, hexToInt(col.gold), 1 - sh.frameLineAlpha);
+    const r = { x: SAFE.x + k, y: SAFE.y + k, w: SAFE.w - 2 * k, h: SAFE.h - 2 * k };
+    for (const [x, y, dx, dy] of [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x, r.y + r.h, 1, -1], [r.x + r.w, r.y + r.h, -1, -1]]) {
+      g.strokePoints(vecs([{ x: x + dx * arm, y }, { x, y }, { x, y: y + dy * arm }]), false);
+    }
+  }
+
+  /** Repaints the full-view pictures for a new view size. */
+  private repaint(): void {
+    for (const p of this.pieces) p.paint();
+  }
+
+  // --- standings -----------------------------------------------------------------------------
+
+  /** A standing in its slot, breathing from its feet. */
+  private standing(v: StandingView): Standing {
+    const root = this.scene.add.container(SLOT.cx[v.pos], SLOT.y + SLOT.h);
+    this.standLayer.add(root);
+    const m = this.theme.motion.idleBreath;
+    this.scene.tweens.add({ targets: root, scale: IDLE_BREATH_SCALE, duration: m.ms / 2, ease: m.ease, yoyo: true, repeat: -1 });
+    return { view: v, root, paint: this.dress(root, v) };
+  }
+
+  /**
+   * Fills a standing's root with its picture for `v` — the art when loaded, else a labelled bust —
+   * replacing what it held. Returns how to draw it lit or dimmed.
+   */
+  private dress(root: Phaser.GameObjects.Container, v: StandingView): (lit: boolean) => void {
+    const scene = this.scene, t = this.theme, col = t.colors, sh = t.shape;
+    root.removeAll(true);
+    const tex = this.art(portraitKey(v.char, v.pose ?? undefined));
+    if (tex) {
+      const img = scene.add.image(0, -SLOT.h, tex).setOrigin(0.5, 0);
+      img.setScale(SLOT.w / img.width);
+      root.add(img);
+      // Covered with bg at standingDim: a multiply tint from white (Phaser's "no tint", not a
+      // palette colour) toward bg.
+      return lit => { img.setTint(hexToInt(mix('#FFFFFF', col.bg, lit ? 0 : sh.standingDim))); };
+    }
+    const g = scene.add.graphics();
+    const body = mix(col.bg, col.panelEdge, BODY_TONE);
+    const halo = sh.edge * 2;
+    const cy = -SLOT.h + CHEST * SLOT.h;
+    const name = addText(scene, t, 'labelSmall', v.name, col.text).setOrigin(0.5, 1).setPosition(0, cy);
+    const pose = addText(scene, t, 'caption', v.pose ?? '', col.textDim).setOrigin(0.5, 0).setPosition(0, cy + t.space[1]);
+    root.add([g, name, pose]);
+    return lit => {
+      const k = lit ? 0 : sh.standingDim;
+      g.clear();
+      // A bg-coloured halo keeps two overlapping silhouettes apart, as the art's edges will.
+      drawBust(g, { x: -SLOT.w / 2 - halo, y: -SLOT.h - halo, w: SLOT.w + 2 * halo, h: SLOT.h + halo }, col.bg);
+      drawBust(g, { x: -SLOT.w / 2, y: -SLOT.h, w: SLOT.w, h: SLOT.h }, mix(body, col.bg, k));
+      name.setColor(mix(col.text, col.bg, k));
+      pose.setColor(mix(col.textDim, col.bg, k));
+    };
+  }
+}

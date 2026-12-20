@@ -1,0 +1,1028 @@
+// Playwright: the hunt loop's screens (Task 14). @party — the 편성 screen (docs/ui/ui-direction.md
+// §3.6, R13, R26): picking 1..partyMax allies and saving them as progress.party, the detail
+// panel's upgrades (cost in currency, the stat rises and it persists), the empty party that
+// cannot be completed, and 출격 from the lobby on to the run.
+// @run — the run itself (§3.7-3.10, Task 14b), with ?seed=1 so every run plays the same: the run
+// hub between battles, the battle (enemy intent badges, AUTO, 1x/2x, number popups), the augment
+// pick over the paused battle (3 cards, fewer when the run offers fewer, skipped at 0) and the
+// result (exp per member, currency, unlocks) back to the lobby with the rewards saved; a lost run
+// and 토벌 포기 end in 토벌 실패 with the reduced exp; the turn band and the order chip when the
+// turn changes side; a won battle that leaves nobody standing never soft-locks the run (R31).
+// Losing, short offers and the wipe use a test-only pack (seedPack): nothing of it is in data/.
+// Real time, polling window.game.state (helpers in game.ts, the hunt drivers in play.ts).
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce,
+} from './game';
+import { anyReady, autoFast, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
+import type { BattleView, Screen, Screens } from './screens';
+import type { Rect } from './game';
+
+const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
+  'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale', { value: number }>;
+const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
+  battles: string[][]; augmentChoices: number; rewards: { exp: number; currency: number }; completesQuest?: string;
+}>;
+const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { base: Record<string, number>; skills: string[]; ultimate: string; joins?: unknown[] }>;
+const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string; power: number }>;
+const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number }[];
+const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number> }>;
+/** The roster a new game starts with: characters with no `joins` condition. */
+const roster = Object.keys(characters).filter(id => !characters[id].joins?.length);
+const MAX = config.partyMax.value;
+
+type State = Screens;
+
+const state = (page: Page): Promise<State> => stateOf<State>(page);
+const arrive = (page: Page, scene: Screen): Promise<State> => arriveAt<State>(page, scene);
+const party = async (page: Page): Promise<NonNullable<State['party']>> => (await state(page)).party!;
+
+/** Taps a character's chip in the owned row and waits for the draft party to change. */
+async function tapChip(page: Page, id: string): Promise<void> {
+  const before = (await party(page)).slots;
+  await tap(page, (await party(page)).targets.chips[id]);
+  await expect.poll(async () => (await party(page)).slots).not.toEqual(before);
+}
+
+/**
+ * Reloads (the address still says ?scene=Party) until the party screen shows `want` read from the
+ * saved progress: a reload in the very next moment can still read the old save.
+ */
+async function expectSavedAfterReload(page: Page, read: (s: State) => unknown, want: unknown): Promise<void> {
+  await expect.poll(async () => {
+    await page.reload();
+    return read(await arrive(page, 'Party'));
+  }, { timeout: 20_000 }).toEqual(want);
+}
+
+test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
+
+test('@party the screen shows partyMax slots with the saved party and the first member in the detail panel', async ({ page }) => {
+  await seed(page, seedSave({ currency: 1200 }));
+  const errors = await open(page, 'scene=Party');
+  const s = await arrive(page, 'Party');
+  const p = s.party!;
+  expect(p.mode).toBe('edit');
+  expect(p.max).toBe(MAX);
+  expect(p.slots).toEqual([roster[0], ...Array(MAX - 1).fill(null)]);
+  expect(p.targets.slots).toHaveLength(MAX);
+  expect(Object.keys(p.targets.chips)).toEqual(roster);
+  expect(p.selected).toBe(roster[0]);
+  expect(p.stats.hp.value).toBe(characters[roster[0]].base.hp);
+  expect(p.stats.crit.text).toBe(`${Math.round(characters[roster[0]].base.crit * 100)}%`);
+  expect(p.count).toBe(`1 / ${MAX}`);
+  expect(p.currency).toBe(1200);
+  expect(p.cta).toMatchObject({ label: '편성 완료', enabled: true });
+  expect(p.targets.menu.enabled).toBe(false);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t14-party.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@party picking one ally and completing saves a party of one', async ({ page }) => {
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Party');
+  await arrive(page, 'Party');
+  await tapChip(page, roster[0]); // out
+  await tapChip(page, roster[1]); // in, into the first empty slot
+  let p = await party(page);
+  expect(p.slots).toEqual([roster[1], ...Array(MAX - 1).fill(null)]);
+  expect(p.selected).toBe(roster[1]);
+  expect(p.count).toBe(`1 / ${MAX}`);
+  expect((await state(page)).progress?.party).toEqual([roster[0]]); // nothing saved before 편성 완료
+
+  await tap(page, p.cta.rect);
+  const s = await arrive(page, 'Lobby');
+  expect(s.progress?.party).toEqual([roster[1]]);
+  await expectSavedAfterReload(page, x => x.progress?.party, [roster[1]]);
+  expect(errors).toEqual([]);
+});
+
+test('@party picking five allies and completing saves all of them in slot order', async ({ page }) => {
+  const everyone = Object.keys(characters); // five have joined in this save
+  await seed(page, seedSave({ party: [everyone[0]], roster: everyone }));
+  const errors = await open(page, 'scene=Party');
+  await arrive(page, 'Party');
+  const five = everyone.slice(0, MAX);
+  for (const id of five.slice(1)) await tapChip(page, id);
+  let p = await party(page);
+  expect(p.slots).toEqual(five);
+  expect(p.count).toBe(`${MAX} / ${MAX}`);
+
+  // A slot tap shows that member in the detail panel.
+  await tap(page, p.targets.slots[1]);
+  await expect.poll(async () => (await party(page)).selected).toBe(five[1]);
+  p = await party(page);
+  expect(p.stats.hp.value).toBe(characters[five[1]].base.hp);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t14-party-full.png` });
+
+  await tap(page, p.cta.rect);
+  const s = await arrive(page, 'Lobby');
+  expect(s.progress?.party).toEqual(five);
+  await expectSavedAfterReload(page, x => x.progress?.party, five);
+  expect(errors).toEqual([]);
+});
+
+test('@party buying an upgrade raises the shown stat, spends its cost and persists after a reload', async ({ page }) => {
+  const hp = upgrades.find(u => u.stat === 'hp')!;
+  const id = roster[0], base = characters[id].base.hp;
+  await seed(page, seedSave({ currency: 1000 }));
+  const errors = await open(page, 'scene=Party');
+  await arrive(page, 'Party');
+  let p = await party(page);
+  expect(p.stats.hp).toMatchObject({ value: base, level: 0, cost: hp.costBase, gain: hp.perLevel });
+  expect(p.stats.hp.buy?.enabled).toBe(true);
+  expect(p.stats.reflect.buy).toBeNull(); // the base pack sells no reflect upgrade
+
+  await tap(page, p.stats.hp.buy!.rect);
+  await expect.poll(async () => (await party(page)).confirm?.enabled).toBe(true);
+  await page.waitForTimeout(400); // the popup's entrance has settled
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t14-party-upgrade.png` });
+  expect((await party(page)).currency).toBe(1000); // nothing spent before the confirm
+
+  await tap(page, (await party(page)).confirm!.rect);
+  await expect.poll(async () => (await party(page)).stats.hp.value).toBe(base + hp.perLevel);
+  await expect.poll(async () => (await party(page)).modal).toBeNull(); // after the popup's exit
+  p = await party(page);
+  expect(p.stats.hp.level).toBe(1);
+  expect(p.currency).toBe(1000 - hp.costBase);
+  expect((await state(page)).progress?.currency).toBe(1000 - hp.costBase);
+
+  await expectSavedAfterReload(page, x => {
+    const q = x.party!;
+    return { value: q.stats.hp.value, level: q.stats.hp.level, currency: q.currency };
+  }, { value: base + hp.perLevel, level: 1, currency: 1000 - hp.costBase });
+  expect(errors).toEqual([]);
+});
+
+test('@party an empty party cannot be completed and says why', async ({ page }) => {
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Party');
+  await arrive(page, 'Party');
+  await tapChip(page, roster[0]);
+  const p = await party(page);
+  expect(p.slots).toEqual(Array(MAX).fill(null));
+  expect(p.count).toBe(`0 / ${MAX}`);
+  expect(p.cta.enabled).toBe(false);
+  expect(p.note).not.toBe('');
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t14-party-empty.png` });
+  await tap(page, p.cta.rect);
+  await page.waitForTimeout(500);
+  const s = await state(page);
+  expect(s.scene).toBe('Party');
+  expect(s.progress?.party).toEqual([roster[0]]);
+  expect(errors).toEqual([]);
+});
+
+test('@party the lobby 출격 opens the screen for its run, and 출격 saves the party and starts the run', async ({ page }) => {
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'] }));
+  const errors = await open(page, 'scene=Lobby');
+  let s = await arrive(page, 'Lobby');
+  expect(s.lobby!.buttons.party.enabled).toBe(true);
+  expect(s.lobby!.buttons.sortie.enabled).toBe(true);
+  await tap(page, s.lobby!.buttons.sortie.rect);
+  s = await arrive(page, 'Party');
+  expect(s.party).toMatchObject({ mode: 'sortie', runId: 'ch1_hunt1' });
+  expect(s.party!.cta).toMatchObject({ label: '출격', sub: '', enabled: true });
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t14-party-sortie.png` });
+  await tapChip(page, roster[1]); // a second member, saved by 출격
+  await tap(page, (await party(page)).cta.rect);
+  s = await arrive(page, 'Run');
+  expect(s.run).toMatchObject({ runId: 'ch1_hunt1', index: 0, status: 'battle' });
+  expect(s.run!.party.map(m => m.id)).toEqual([roster[0], roster[1]]);
+  expect(s.progress?.party).toEqual([roster[0], roster[1]]);
+  expect(errors).toEqual([]);
+});
+
+test('@party keeps everything inside the safe area on a 20:9 screen', async ({ page }) => {
+  await seed(page, seedSave({ party: roster.slice(0, 3), currency: 12480 }));
+  const errors = await open(page, 'scene=Party', 2400, 1080);
+  const s = await arrive(page, 'Party');
+  expect(s.view.w).toBe(2400);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t14-party-2400x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+// --- @run --------------------------------------------------------------------------------------
+
+const RUN = 'ch1_hunt1';
+const HUNT = runs[RUN];
+const FAST = config.battleFastScale.value;
+const loseExp = (exp: number): number => Math.floor(exp * config.loseExpRatio.value);
+
+/**
+ * A test-only pack (seedPack): a wall no party beats, a dummy any party beats in one hit, and runs
+ * made of them — one to lose, one that offers two augments, one that offers none. And the R31
+ * wipe: a one-hp ally that reflects every hit, against a one-hp enemy that strikes first and kills
+ * it — under the old rules the reflect killed the enemy too and the battle was "won" with nobody
+ * left for the next one. And a slow, harmless post that outlasts a few rounds, so a gauge fills
+ * (the ultimate checks). Dummy text only.
+ */
+const testPack = {
+  id: 'test_run', version: '0.1.5',
+  skills: {}, augments: {}, scenes: {}, scripts: {}, chapters: {}, upgrades: [],
+  characters: {
+    test_mirror: {
+      id: 'test_mirror', name: '[시험 거울]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 1 },
+      skills: ['taeho_strike'], outfits: [], portrait: 'test_portrait',
+    },
+  },
+  enemies: {
+    test_wall: { id: 'test_wall', name: '[시험 벽]', base: { hp: 9999, atk: 999, def: 999, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    test_dummy: { id: 'test_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    test_glass: { id: 'test_glass', name: '[시험 유리]', base: { hp: 1, atk: 99, def: 0, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // taeho's gauge fills in two strikes and the bites between them (config ultGainAct 45, ultGainHit 10: 2 x 55).
+    // The post stands through two strikes and the ultimate after them (2 x 14 + 36 = 64), then falls to
+    // strikes before the gauge is full again (64 + 2 x 14 = 92), so the won battle leaves a gauge to carry.
+    test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 90, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // Outlives those two strikes even if both crit (2 x 21), and falls to the ultimate after them (2 x 14 + 36).
+    test_stake: { id: 'test_stake', name: '[시험 말뚝]', base: { hp: 60, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+  },
+  runs: {
+    test_lose: { id: 'test_lose', battles: [['test_wall']], augmentChoices: 3, rewards: { exp: 60, currency: 100 } },
+    test_two: { id: 'test_two', battles: [['test_dummy'], ['test_dummy']], augmentChoices: 2, rewards: { exp: 10, currency: 10 } },
+    test_none: { id: 'test_none', battles: [['test_dummy'], ['test_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_wipe: { id: 'test_wipe', battles: [['test_glass'], ['test_dummy']], augmentChoices: 3, rewards: { exp: 10, currency: 10 } },
+    test_ult: { id: 'test_ult', battles: [['test_post'], ['test_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_ult_last: { id: 'test_ult_last', battles: [['test_stake']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+  },
+};
+
+/** Starts recording, in the page, every screen the game shows (checked every 10 ms). */
+async function watchScenes(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { seenScenes: string[] }).seenScenes = seen;
+    setInterval(() => {
+      const s = window.game?.scene;
+      if (s && seen[seen.length - 1] !== s) seen.push(s);
+    }, 10);
+  });
+}
+
+/** The screens recorded since watchScenes(), in order. */
+const scenesSeen = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { seenScenes: string[] }).seenScenes);
+
+/** Starts recording, in the page, every battle summary the game publishes (checked every 10 ms; each one once). */
+async function watchBattle(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: unknown[] = [];
+    (window as unknown as { battleSeen: unknown[] }).battleSeen = seen;
+    setInterval(() => {
+      const b = (window.game?.state as { battle?: unknown } | undefined)?.battle;
+      if (b && seen[seen.length - 1] !== b) seen.push(b);
+    }, 10);
+  });
+}
+
+/** The battle summaries recorded since watchBattle(), in order. */
+const battleSeen = (page: Page): Promise<BattleView[]> => page.evaluate(() => (window as unknown as { battleSeen: BattleView[] }).battleSeen);
+
+/**
+ * Taps AUTO from inside the page the moment the battle opens (ready, its 전투 개시 band up):
+ * synthetic mouse events on the canvas, as tapsAtOnce sends them, so the tap waits on no round
+ * trip and lands while the band plays (a tap from the test itself can come after it has gone).
+ */
+async function tapAutoAsBattleOpens(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const timer = setInterval(() => {
+      const s = window.game?.state as { view: Rect; battle?: BattleView } | undefined;
+      const b = s?.battle;
+      if (!s || !b?.ready || b.band !== '전투 개시') return;
+      clearInterval(timer);
+      const canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect();
+      const k = box.width / s.view.w, r = b.targets.auto.rect;
+      const x = box.x + (r.x + r.w / 2 - s.view.x) * k, y = box.y + (r.y + r.h / 2 - s.view.y) * k;
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+      }
+    }, 5);
+  });
+}
+
+/**
+ * Polls the battle every 16 ms until one published summary meets `pick`, and returns that one: the
+ * checks on it all read the same published frame.
+ */
+async function battleWhen(page: Page, pick: (b: BattleView) => boolean, timeout = 10_000): Promise<BattleView> {
+  const got: { b: BattleView | null } = { b: null };
+  await expect.poll(async () => {
+    const b = await battle(page);
+    if (pick(b)) got.b = b;
+    return got.b !== null;
+  }, { intervals: [16], timeout }).toBe(true);
+  return got.b!;
+}
+
+test('@run a one-ally run: depart, AUTO battles, an augment after each win, the result, and the lobby with the rewards', async ({ page }) => {
+  test.setTimeout(240_000);
+  const id = roster[0];
+  // Affection 10 for the first character: winning the run's quest then unlocks his first scene.
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], affection: { [id]: 10 }, currency: 0 }));
+  const errors = await open(page, 'scene=Lobby&seed=1');
+  let s = await depart(page);
+  expect(s.run).toMatchObject({ runId: RUN, index: 0, battles: HUNT.battles.length, status: 'battle', augments: [] });
+  expect(s.run!.party).toEqual([{ id, hp: characters[id].base.hp, max: characters[id].base.hp }]);
+  expect(s.run!.cta).toMatchObject({ label: '다음 전투', enabled: true });
+  expect(s.run!.abandon.enabled).toBe(true);
+  expect(s.run!.targets.nodes).toHaveLength(HUNT.battles.length);
+
+  const seen = await playToResult(page, HUNT, 't14-run');
+  expect(seen.filter(x => x === 'Battle')).toHaveLength(HUNT.battles.length);
+  expect(seen.filter(x => x === 'Augment')).toHaveLength(HUNT.battles.length - 1);
+
+  s = await state(page);
+  expect(s.result).toMatchObject({
+    outcome: 'won', title: '토벌 완료', exp: { [id]: HUNT.rewards.exp }, currency: HUNT.rewards.currency,
+  });
+  expect(s.result!.unlocked).toEqual(['taeho_adult_1']); // quest done + affection 10 (data/base/scenes.json)
+  expect(s.result!.retry.enabled).toBe(true);
+  expect(s.progress?.currency).toBe(HUNT.rewards.currency); // saved on arrival
+  await page.screenshot({ path: `${EVIDENCE}/t14-run-result-win.png` });
+
+  await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Lobby');
+  expect(s.progress?.currency).toBe(HUNT.rewards.currency);
+  expect(s.progress?.questsDone).toEqual([HUNT.completesQuest]);
+  expect(errors).toEqual([]);
+});
+
+test('@run a full party run wins all battles and pays exp to every member', async ({ page }) => {
+  test.setTimeout(240_000);
+  const team = roster.slice(0, MAX);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: team, currency: 25 }));
+  const errors = await open(page, 'scene=Lobby&seed=1');
+  let s = await depart(page);
+  expect(s.run!.party.map(m => m.id)).toEqual(team);
+
+  await playToResult(page, HUNT);
+  s = await state(page);
+  expect(s.result).toMatchObject({ outcome: 'won', currency: HUNT.rewards.currency });
+  expect(s.result!.exp).toEqual(Object.fromEntries(team.map(c => [c, HUNT.rewards.exp])));
+
+  await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Lobby');
+  expect(s.progress?.currency).toBe(25 + HUNT.rewards.currency);
+  expect(errors).toEqual([]);
+});
+
+test('@run the battle shows every enemy next action, toggles 1x/2x and AUTO, and a picked skill hits the tapped enemy', async ({ page }) => {
+  const team = roster.slice(0, 3);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: team }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  const s = await arrive(page, 'Battle');
+  let b = s.battle!;
+  expect(b).toMatchObject({ runId: RUN, index: 0, battles: HUNT.battles.length, round: 1, auto: false, speed: 1, result: 'ongoing' });
+  expect(b.units.filter(u => u.side === 'ally').map(u => u.defId)).toEqual(team);
+  const enemies = b.units.filter(u => u.side === 'enemy');
+  expect(enemies.map(u => u.defId)).toEqual(HUNT.battles[0]);
+  // The intent badge: every enemy shows its next action — an attack, its target and the damage.
+  expect(b.intents.map(i => i.uid)).toEqual(enemies.map(u => u.uid));
+  for (const i of b.intents) {
+    expect(i).toMatchObject({ kind: 'attack', visible: true });
+    expect(i.damage).toBeGreaterThan(0);
+    expect(i.text).toBe(String(i.damage));
+    expect(i.targets).toHaveLength(1);
+  }
+  expectInsideSafe(s);
+
+  // 1x / 2x.
+  await tap(page, b.targets.fast.rect);
+  await expect.poll(async () => (await battle(page)).speed).toBe(FAST);
+  await tap(page, b.targets.slow.rect);
+  await expect.poll(async () => (await battle(page)).speed).toBe(1);
+
+  // An ally's turn waits for the player: a damage skill, then the enemy to hit.
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  b = await battle(page);
+  const actor = b.units.find(u => u.uid === b.turn)!;
+  expect(actor.side).toBe('ally');
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  expect(characters[actor.defId].skills).toContain(strike.id);
+  const foe = enemies[0];
+  const hp0 = b.units.find(u => u.uid === foe.uid)!.hp;
+  await tap(page, strike.rect);
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(hp0);
+  await expect.poll(async () => {
+    const fx = (await battle(page)).fx;
+    return fx.popups.normal + fx.popups.crit > 0 && fx.shakes > 0 && fx.bursts > 0;
+  }).toBe(true);
+
+  // AUTO plays on; a screenshot while number popups are up.
+  await tap(page, (await battle(page)).targets.auto.rect);
+  await expect.poll(async () => (await battle(page)).auto).toBe(true);
+  await expect.poll(async () => (await battle(page)).fx.live, { intervals: [30], timeout: 15_000 }).toBeGreaterThan(0);
+  await page.screenshot({ path: `${EVIDENCE}/t14-run-battle.png` });
+  await tap(page, (await battle(page)).targets.auto.rect);
+  await expect.poll(async () => (await battle(page)).auto).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('@run while paused, skill and enemy taps do nothing; after resuming the armed skill hits', async ({ page }) => {
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const other = b.targets.skills.find(k => k.enabled && k.id !== strike.id)!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  await tap(page, strike.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(strike.id);
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).paused).toBe(true);
+  b = await battle(page);
+  const held = { turn: b.turn, armed: b.armed, units: b.units };
+  // Under the veil: the armed skill's target, the other skill, the armed skill again.
+  await tapsAtOnce(page, [b.targets.enemies[foe.uid], other.rect, strike.rect]);
+  await page.waitForTimeout(1_000);
+  b = await battle(page);
+  expect({ turn: b.turn, armed: b.armed, units: b.units }).toEqual(held);
+  expect(b.paused).toBe(true);
+  expect(b.targets.skills.every(k => !k.enabled)).toBe(true); // the board takes no taps under the veil
+  await page.screenshot({ path: `${EVIDENCE}/final-battle-paused.png` });
+  // Resumed, the armed skill still waits for its target and hits it.
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).paused).toBe(false);
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  expect(errors).toEqual([]);
+});
+
+test('@run AUTO turned off in the turn gap leaves that ally turn to the player', async ({ page }) => {
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const waiting = { turn: b.turn, units: b.units };
+  // AUTO on and off again with no frame between: the gap before the automatic action has begun.
+  await tapsAtOnce(page, [b.targets.auto.rect, b.targets.auto.rect]);
+  b = await battle(page);
+  expect(b).toMatchObject({ auto: false, awaiting: false });
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  b = await battle(page);
+  expect({ turn: b.turn, units: b.units }).toEqual(waiting); // nobody acted for the player
+  expect(errors).toEqual([]);
+});
+
+test('@run a battle whose rules throw settles the run as lost and opens the result instead of freezing', async ({ page }) => {
+  test.setTimeout(60_000);
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], currency: 40 }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  const b = (await arrive(page, 'Battle')).battle!;
+  // Fault injection, test only: the battle engine copies the state before every action, and from
+  // now on that copy throws — the next action fails inside a Phaser timer.
+  await page.evaluate(() => {
+    const clone = globalThis.structuredClone;
+    globalThis.structuredClone = ((v: unknown, o?: StructuredSerializeOptions) => {
+      if (typeof v === 'object' && v !== null && 'turnQueue' in v) throw new Error('test fault');
+      return clone(v, o);
+    }) as typeof structuredClone;
+  });
+  await tap(page, b.targets.auto.rect);
+  const s = await arrive(page, 'Result');
+  expect(s.result).toMatchObject({ outcome: 'lost', title: '토벌 실패', currency: 0 });
+  expect(s.progress?.currency).toBe(40);
+  // Logged once as a battle error; nothing escaped uncaught.
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toMatch(/^battle: /);
+});
+
+test('@run a lost battle ends the run: 토벌 실패 with the reduced exp and no currency', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = roster[0];
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [id], currency: 50 }));
+  const errors = await open(page, 'scene=Run&run=test_lose&seed=1');
+  let s = await arrive(page, 'Run');
+  expect(s.run).toMatchObject({ runId: 'test_lose', index: 0, battles: 1 });
+  await tap(page, s.run!.cta.rect);
+  await arrive(page, 'Battle');
+  await autoFast(page);
+  s = await arrive(page, 'Result');
+  expect(s.result).toMatchObject({
+    outcome: 'lost', title: '토벌 실패', exp: { [id]: loseExp(testPack.runs.test_lose.rewards.exp) }, currency: 0, unlocked: [],
+  });
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t14-run-result-lose.png` });
+  await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Lobby');
+  expect(s.progress?.currency).toBe(50);
+  expect(s.progress?.questsDone).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@run 토벌 포기 needs a hold: a tap does nothing, a hold ends the run as 토벌 실패', async ({ page }) => {
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Run&seed=1');
+  const s = await arrive(page, 'Run');
+  expect(s.run!.runId).toBe(RUN);
+  await tap(page, s.run!.abandon.rect);
+  await page.waitForTimeout(config.dangerHoldMs.value + 300);
+  expect((await state(page)).scene).toBe('Run');
+  await hold(page, s.run!.abandon.rect, () => expect.poll(async () => (await state(page)).scene, { timeout: 15_000 }).toBe('Result'));
+  const r = (await arrive(page, 'Result')).result!;
+  expect(r).toMatchObject({ outcome: 'lost', title: '토벌 실패', exp: { [id]: loseExp(HUNT.rewards.exp) }, currency: 0 });
+  expect(errors).toEqual([]);
+});
+
+test('@run the augment screen lays out as many cards as the run offers; the same card twice takes it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Run&run=test_two&seed=1');
+  let s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  await arrive(page, 'Battle');
+  await autoFast(page);
+  s = await arrive(page, 'Augment');
+  const a = s.augment!;
+  expect(a.candidates).toHaveLength(testPack.runs.test_two.augmentChoices);
+  expect(a.cards.map(r => r.x)).toEqual([444, 996]); // doc §3.9: two cards at 444 · 996
+  expectAugmentOverBattle(s);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t14-run-augment-two.png` });
+  await tap(page, a.cards[1]);
+  await expect.poll(async () => (await state(page)).augment!.selected).toBe(a.candidates[1]);
+  await tap(page, a.cards[1]);
+  s = await arrive(page, 'Run');
+  expect(s.run).toMatchObject({ index: 1, augments: [a.candidates[1]], status: 'battle' });
+  expect(s.battle).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test('@run the augment pick is built while the 승리 band plays and opens whole once it has passed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Run&run=test_two&seed=1');
+  let s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  await arrive(page, 'Battle');
+  await autoFast(page);
+  // During the band the battle is still the screen: the pick is being built, hidden and unpublished.
+  await expect.poll(async () => (await battle(page)).band, { intervals: [30], timeout: 30_000 }).toBe('승리');
+  s = await state(page);
+  expect(s.scene).toBe('Battle');
+  expect(s.augment).toBeUndefined();
+  // Once it opens every card is whole: rarity word, tag chips, name, description, each stat row's name and value.
+  s = await arrive(page, 'Augment');
+  expectAugmentOverBattle(s);
+  const a = s.augment!;
+  a.candidates.forEach((id, i) => {
+    const def = augmentDefs[id], c = a.cards[i];
+    const inCard = s.bounds!.filter(b => b.name.startsWith('text:') && b.rect.x + b.rect.w / 2 > c.x && b.rect.x + b.rect.w / 2 < c.x + c.w);
+    expect(inCard.map(b => b.name), id).toContain(`text:${def.name.slice(0, 16)}`);
+    expect(inCard, id).toHaveLength(1 + def.tags.length + 2 + 2 * Object.keys(def.mods).length);
+  });
+  expect(errors).toEqual([]);
+});
+
+test('@run a run that offers no augment goes from the won battle straight back to the run', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Run&run=test_none&seed=1');
+  let s = await arrive(page, 'Run');
+  await watchScenes(page);
+  await tap(page, s.run!.cta.rect);
+  await arrive(page, 'Battle');
+  await autoFast(page);
+  await leave(page, 'Battle', 30_000);
+  s = await arrive(page, 'Run');
+  expect(s.run).toMatchObject({ index: 1, augments: [], status: 'battle' });
+  expect(await scenesSeen(page)).toEqual(['Run', 'Battle', 'Run']);
+  expect(errors).toEqual([]);
+});
+
+test('@run a battle takes its frame listeners away when it ends: the second battle has as many as the first', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Run&run=test_none&seed=1');
+  let s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  const first = (await arrive(page, 'Battle')).battle!;
+  expect(first.index).toBe(0);
+  await autoFast(page);
+  await leave(page, 'Battle', 30_000);
+  s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  const second = (await arrive(page, 'Battle')).battle!;
+  expect(second.index).toBe(1);
+  expect(second.frameListeners).toEqual(first.frameListeners);
+  expect(errors).toEqual([]);
+});
+
+test('@run the turn band shows when the turn passes to the enemies and back; the next actor chip comes forward', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  expect(b.fx.banners).toEqual(['전투 개시']);
+  const ins = b.order.ins;
+  await tap(page, b.targets.auto.rect);
+  // One ally against a dumbbell that outlives its first hit: the turn goes to the dumbbell and back.
+  await expect.poll(async () => (await battle(page)).band, { intervals: [30], timeout: 30_000 }).toBe('적의 차례');
+  await page.screenshot({ path: `${EVIDENCE}/t14-run-battle-turn.png` });
+  await expect.poll(async () => (await battle(page)).fx.banners, { timeout: 30_000 }).toContain('아군의 차례');
+  b = await battle(page);
+  expect(b.fx.banners.slice(0, 3)).toEqual(['전투 개시', '적의 차례', '아군의 차례']);
+  expect(b.order.ins).toBeGreaterThan(ins);
+  expect(errors).toEqual([]);
+});
+
+test('@run AUTO tapped while the 전투 개시 band plays is on at once, and the first action starts only once the band has gone', async ({ page }) => {
+  test.setTimeout(60_000);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [roster[0]] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await watchBattle(page);
+  await tapAutoAsBattleOpens(page);
+  const shown = (x: BattleView): number => Object.values(x.fx.popups).reduce((n, k) => n + k, 0);
+  // The first hit lands (taeho moves first at seed 1).
+  await arrive(page, 'Battle');
+  await expect.poll(async () => shown(await battle(page)), { timeout: 15_000 }).toBeGreaterThan(0);
+  const seen = await battleSeen(page);
+  const opening = seen.filter(x => x.ready && x.band === '전투 개시');
+  expect(opening.length).toBeGreaterThan(0);
+  expect(opening[0].fx.banners).toEqual(['전투 개시']);
+  // AUTO was on while the band still played...
+  expect(opening.some(x => x.auto)).toBe(true);
+  // ...and nothing of the first action landed under it: no number, nobody's hp changed.
+  const hp = opening[0].units.map(u => u.hp);
+  for (const x of opening) {
+    expect(shown(x)).toBe(0);
+    expect(x.units.map(u => u.hp)).toEqual(hp);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('@run a hit shows its number on the frame it lands and clears it after; an enemy hit lands on the ally (feel evidence)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  const ally = b.units.find(u => u.side === 'ally')!;
+  await tap(page, strike.rect);
+  await tap(page, b.targets.enemies[foe.uid]);
+  // Mid-hit: the number is up in the same published frame as the foe's lower hp (one summary read for both).
+  b = await battleWhen(page, x => x.fx.live > 0);
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-hit.png` });
+  expect(b.units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  // The dumbbell's turn: its hit lands on the only ally while its number is up.
+  await expect.poll(async () => {
+    const x = await battle(page);
+    return x.units.find(u => u.uid === ally.uid)!.hp < ally.max && x.fx.live > 0;
+  }, { intervals: [16], timeout: 30_000 }).toBe(true);
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-enemy-turn.png` });
+  expect((await battle(page)).fx.banners).toContain('적의 차례');
+  // Every number leaves the screen once its hit is over (the popups are pooled; none stays up).
+  await expect.poll(async () => (await battle(page)).fx.live, { timeout: 10_000 }).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('@run arming a skill, disarming it and the actions that follow leave the unchanged enemy targeting lines steady', async ({ page }) => {
+  test.setTimeout(60_000);
+  // One ally against the dumbbell: its line always runs to that ally, so it never changes.
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const me = b.turn;
+  const drawn = b.aim.drawn;
+  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [] });
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  // Armed: the gold sight comes up on the foe; the red line stays as it was.
+  await tap(page, strike.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(strike.id);
+  expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [foe.uid] });
+  await page.waitForTimeout(400); // the sight's aimIn has ended
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-armed.png` });
+  // Disarmed: the sight goes; the line stays.
+  await tap(page, strike.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBeNull();
+  expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [] });
+  // The strike, the dumbbell's answer, and the player's next turn: the line is never drawn again.
+  await tap(page, strike.rect);
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  expect((await battle(page)).aim.drawn).toBe(drawn);
+  await expect.poll(async () => {
+    const x = await battle(page);
+    return x.awaiting && x.turn === me && x.fx.banners.includes('아군의 차례');
+  }, { timeout: 30_000 }).toBe(true);
+  b = await battle(page);
+  expect(b.units.find(u => u.uid === me)!.hp).toBeLessThan(b.units.find(u => u.uid === me)!.max); // the dumbbell did strike
+  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [] });
+  expect(errors).toEqual([]);
+});
+
+test('@run when one ally hands the turn straight to the next, the skill cells swap and come to rest level', async ({ page }) => {
+  test.setTimeout(60_000);
+  // The two fastest characters (both faster than battle 1's dumbbell): the first one's hit hands the
+  // board to the second with no enemy turn between, while the cells are still swapping in.
+  const pair = [...roster].sort((a, b) => characters[b].base.spd - characters[a].base.spd).slice(0, 2);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: pair }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const first = b.turn;
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  await tap(page, strike.rect);
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => {
+    const x = await battle(page);
+    return x.awaiting && x.turn !== first;
+  }, { timeout: 15_000 }).toBe(true);
+  b = await battle(page);
+  expect(b.units.find(u => u.uid === b.turn)!.side).toBe('ally');
+  expect(b.targets.skills.map(k => k.id)).toEqual(characters[b.units.find(u => u.uid === b.turn)!.defId].skills);
+  // The cells that took the second ally's skills end where they rest: none stays part-way up.
+  await expect.poll(async () => (await battle(page)).targets.skills.map(k => k.faceY), { timeout: 3_000 })
+    .toEqual(b.targets.skills.map(() => 0));
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-handoff.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@run a won battle that leaves nobody standing never soft-locks the run: it ends as 토벌 실패 (R31)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: ['test_mirror'] }));
+  const errors = await open(page, 'scene=Run&run=test_wipe&seed=1');
+  await watchScenes(page);
+  // Whatever the rules let through, the run must reach its result: play every screen it shows
+  // (the battles need no input: the enemy strikes first and the only ally falls). A battle that
+  // opened with nobody to fight would throw in create() and hang here (BattleScene guards it).
+  let s = await anyReady(page);
+  for (let step = 0; step < 12 && s.scene !== 'Result'; step++) {
+    if (s.scene === 'Run') await tap(page, s.run!.cta.rect);
+    else if (s.scene === 'Augment') {
+      await tap(page, s.augment!.cards[0]);
+      await tap(page, s.augment!.cards[0]);
+    }
+    await leave(page, s.scene, 30_000);
+    s = await anyReady(page);
+  }
+  expect(s.scene).toBe('Result');
+  expect(s.result).toMatchObject({ outcome: 'lost', title: '토벌 실패', currency: 0 });
+  expect((await scenesSeen(page)).at(-1)).toBe('Result');
+  expect(errors).toEqual([]);
+});
+
+test('@run keeps the battle inside the safe area on a 20:9 screen', async ({ page }) => {
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: roster.slice(0, MAX) }));
+  const errors = await open(page, 'scene=Battle&seed=1', 2400, 1080);
+  const s = await arrive(page, 'Battle');
+  expect(s.view.w).toBe(2400);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t14-run-battle-2400x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+// --- the ultimate (spec 2026-12-20-battle-ultimate) ----------------------------------------------
+
+const TAEHO = 'taeho';
+
+/**
+ * The player's turns until the acting ally's gauge is full: each turn strikes the post (2x speed),
+ * and until the gauge is full no ultimate button shows. Returns the battle at the full gauge's turn.
+ */
+async function strikeUntilCharged(page: Page): Promise<BattleView> {
+  for (let turn = 0; turn < 8; turn++) {
+    await expect.poll(async () => (await battle(page)).awaiting, { timeout: 20_000 }).toBe(true);
+    const b = await battle(page);
+    const me = b.units.find(u => u.uid === b.turn)!;
+    if (me.ult >= b.ultimate.max) return b;
+    expect(b.targets.ult, `turn ${turn}: gauge ${me.ult}`).toBeNull();
+    const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+    const foe = b.units.find(u => u.side === 'enemy' && u.hp > 0)!;
+    await tap(page, strike.rect);
+    await tap(page, b.targets.enemies[foe.uid]);
+    await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  }
+  throw new Error('the gauge never filled');
+}
+
+test('@run the gauge fills over a few turns; at full the ultimate button shows; aimed, the cut-in plays, a tap skips it to the hit and the gauge empties', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [TAEHO] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  b = await strikeUntilCharged(page);
+  const me = b.turn!, ult = characters[TAEHO].ultimate;
+  expect(b.units.find(u => u.uid === me)!.ult).toBe(b.ultimate.max);
+  expect(b.targets.ult).toMatchObject({ id: ult, enabled: true, armed: false });
+  expect((await state(page)).bounds!.some(x => x.name === 'text:필살')).toBe(true); // the full card's tag
+  await page.waitForTimeout(400); // the button's entrance has ended
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-ready.png` });
+
+  // At 1x from here, so the hit can be caught on screen. Armed like a skill, then the foe: the
+  // cut-in comes up before anything lands.
+  await tap(page, b.targets.slow.rect);
+  await expect.poll(async () => (await battle(page)).speed).toBe(1);
+  await tap(page, b.targets.ult!.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(ult);
+  expect((await battle(page)).targets.ult!.armed).toBe(true);
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => (await battle(page)).ultimate.cutin, { intervals: [16] }).toMatchObject({ actor: me, skill: ult });
+  expect((await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBe(foe.hp);
+
+  // A tap (once skipGuard has passed) goes straight to the hit: the ultimate's damage, the gauge empty.
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.skippable, { intervals: [16] }).toBe(true);
+  await tap(page, { x: SAFE.x + SAFE.w / 2 - 1, y: SAFE.y + SAFE.h / 2 - 1, w: 2, h: 2 });
+  await expect.poll(async () => (await battle(page)).ultimate.hits, { intervals: [16], timeout: 5_000 }).toBe(1);
+  b = await battle(page);
+  expect(b.ultimate).toMatchObject({ cutin: null, played: 1, skipped: 1, hits: 1 });
+  const least = Math.round(skills[ult].power * characters[TAEHO].base.atk) - testPack.enemies.test_post.base.def;
+  expect(foe.hp - b.units.find(u => u.uid === foe.uid)!.hp).toBeGreaterThanOrEqual(least);
+  expect(b.units.find(u => u.uid === me)!.ult).toBe(0);
+  expect(b.fx.live).toBeGreaterThan(0);
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-hit.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@run AUTO uses a full gauge ultimate by itself and plays the cut-in through; the gauge carries into the next battle', async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [TAEHO] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  expect(b.ultimate.carried).toEqual({ [TAEHO]: 0 });
+  await tap(page, b.targets.auto.rect);
+  // Nobody presses anything: the cut-in plays at 1x through its hold to the hit.
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.phase, { intervals: [16], timeout: 30_000 }).toBe('hold');
+  b = await battle(page);
+  expect(b.ultimate.cutin).toMatchObject({ actor: b.units.find(u => u.side === 'ally')!.uid, skill: characters[TAEHO].ultimate, art: false });
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-cutin.png` });
+  await expect.poll(async () => (await battle(page)).ultimate.hits, { timeout: 10_000 }).toBe(1);
+  expect((await battle(page)).ultimate).toMatchObject({ played: 1, skipped: 0 });
+
+  // On to the end of the battle at 2x: the gauge as the battle left it starts the next one.
+  await autoFast(page);
+  await expect.poll(async () => (await battle(page)).result, { timeout: 90_000 }).toBe('win');
+  const left = (await battle(page)).units.find(u => u.side === 'ally')!.ult;
+  expect(left).toBeGreaterThan(0);
+  const s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  b = (await arrive(page, 'Battle')).battle!;
+  expect(b.index).toBe(1);
+  expect(b.ultimate.carried).toEqual({ [TAEHO]: left });
+  expect(errors).toEqual([]);
+});
+
+test('@run at 2x an ultimate that lands the last hit plays its cut-in through and the battle ends as after any last hit', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [TAEHO] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult_last&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  await expect.poll(async () => (await battle(page)).speed).toBe(2);
+  b = await strikeUntilCharged(page);
+  const ult = characters[TAEHO].ultimate, foe = b.units.find(u => u.side === 'enemy')!;
+  expect(foe.hp).toBeGreaterThan(0);
+  expect(foe.hp).toBeLessThanOrEqual(Math.round(skills[ult].power * characters[TAEHO].base.atk) - testPack.enemies.test_stake.base.def);
+  await tap(page, b.targets.ult!.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(ult);
+  await tap(page, b.targets.enemies[foe.uid]);
+  // Nobody taps: the cut-in runs through (at 2x, in half its time), its hit fells the stake, and
+  // the battle goes on to its end as after any last hit.
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.actor, { intervals: [16] }).toBe(b.turn);
+  await expect.poll(async () => (await battle(page)).ultimate.hits, { timeout: 10_000 }).toBe(1);
+  b = await battle(page);
+  expect(b.ultimate).toMatchObject({ cutin: null, played: 1, skipped: 0 });
+  expect(b.units.find(u => u.uid === foe.uid)!.hp).toBe(0);
+  await expect.poll(async () => (await battle(page)).result).toBe('win');
+  await arrive(page, 'Result');
+  expect(errors).toEqual([]);
+});
+
+test('@run while paused the ultimate button takes no taps; resumed, it arms', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [TAEHO] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  b = await strikeUntilCharged(page);
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).paused).toBe(true);
+  b = await battle(page);
+  expect(b.targets.ult).toMatchObject({ enabled: false });
+  await tapsAtOnce(page, [b.targets.ult!.rect]);
+  await page.waitForTimeout(600);
+  b = await battle(page);
+  expect(b.armed).toBeNull();
+  expect(b.ultimate.played).toBe(0);
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).targets.ult?.enabled).toBe(true);
+  await tap(page, (await battle(page)).targets.ult!.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(characters[TAEHO].ultimate);
+  expect(errors).toEqual([]);
+});
+
+test('@run keeps the ultimate cut-in inside the safe area on a 20:9 screen', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [TAEHO] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1', 2400, 1080);
+  const b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.auto.rect);
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.phase, { intervals: [16], timeout: 30_000 }).toBe('hold');
+  const s = await state(page);
+  expect(s.view.w).toBe(2400);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-cutin-2400x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@run on the enemy turn the board keeps the last ally skills, dimmed and at rest, and a full gauge keeps the 필살기 button over it, dimmed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [TAEHO] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  const b = (await arrive(page, 'Battle')).battle!;
+  const max = b.ultimate.max, own = characters[TAEHO].skills;
+  const taeho = (x: BattleView): BattleView['units'][number] => x.units.find(u => u.side === 'ally')!;
+  await watchBattle(page);
+  await tap(page, b.targets.auto.rect);
+  // AUTO, taeho alone against the post: taeho strikes, the post bites, taeho strikes (the gauge is full),
+  // the post bites, taeho uses the ultimate. The round has no ally left on both of the post's turns.
+  await expect.poll(async () => (await battle(page)).ultimate.played, { timeout: 60_000 }).toBe(1);
+  const enemyTurn = (await battleSeen(page)).filter(x => x.band === '적의 차례');
+  expect(enemyTurn.filter(x => taeho(x).ult < max).length, 'the first enemy turn').toBeGreaterThan(0);
+  expect(enemyTurn.filter(x => taeho(x).ult >= max).length, 'the enemy turn with the gauge full').toBeGreaterThan(0);
+  for (const x of enemyTurn) {
+    // taeho's skills stay on the board, none taking taps, every cell at rest (no drop-out and rise-in).
+    expect(x.targets.skills.map(k => k.id)).toEqual(own);
+    expect(x.targets.skills.map(k => k.enabled)).toEqual(own.map(() => false));
+    expect(x.targets.skills.map(k => k.faceY)).toEqual(own.map(() => 0));
+    // The full gauge's button stays over it, dimmed; without a full gauge there is none.
+    if (taeho(x).ult >= max) expect(x.targets.ult).toMatchObject({ id: characters[TAEHO].ultimate, enabled: false });
+    else expect(x.targets.ult).toBeNull();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('@run with the ultimate armed the skill cells stop their turn pulse, and with a skill armed the 필살기 button stops its own', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [TAEHO] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  b = await strikeUntilCharged(page);
+  const ult = characters[TAEHO].ultimate;
+  const usable = (x: BattleView): BattleView['targets']['skills'] => x.targets.skills.filter(k => k.enabled);
+  const still = (x: BattleView): boolean[] => x.targets.skills.map(() => false);
+  // The turn waits with nothing armed: the usable cells and the button pulse.
+  expect(usable(b).length).toBeGreaterThan(0);
+  expect(usable(b).map(k => k.pulsing)).toEqual(usable(b).map(() => true));
+  expect(b.targets.ult).toMatchObject({ id: ult, enabled: true, armed: false, pulsing: true });
+  // The ultimate armed: it waits for its target and nothing pulses.
+  await tap(page, b.targets.ult!.rect);
+  let x = await battleWhen(page, y => y.armed === ult);
+  expect(x.targets.skills.map(k => k.pulsing)).toEqual(still(x));
+  expect(x.targets.ult).toMatchObject({ armed: true, pulsing: false });
+  // Disarmed: the cells and the button pulse again.
+  await tap(page, x.targets.ult!.rect);
+  x = await battleWhen(page, y => y.armed === null);
+  expect(usable(x).map(k => k.pulsing)).toEqual(usable(x).map(() => true));
+  expect(x.targets.ult).toMatchObject({ armed: false, pulsing: true });
+  // A skill armed: nothing pulses, the button neither (it still takes a tap).
+  const strike = usable(x).find(k => skills[k.id].target === 'enemy')!;
+  await tap(page, strike.rect);
+  x = await battleWhen(page, y => y.armed === strike.id);
+  expect(x.targets.skills.map(k => k.pulsing)).toEqual(still(x));
+  expect(x.targets.ult).toMatchObject({ enabled: true, armed: false, pulsing: false });
+  expect(errors).toEqual([]);
+});

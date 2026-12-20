@@ -1,0 +1,22 @@
+{
+  "taeho_adult_1": [
+    {
+      "text": "[성인 장면 더미 1단계]",
+      "cg": "cg_dummy_1"
+    },
+    {
+      "text": "[성인 장면 더미 1단계 끝]",
+      "end": true
+    }
+  ],
+  "taeho_adult_2": [
+    {
+      "text": "[성인 장면 더미 2단계]",
+      "cg": "cg_dummy_2"
+    },
+    {
+      "text": "[성인 장면 더미 2단계 끝]",
+      "end": true
+    }
+  ]
+}

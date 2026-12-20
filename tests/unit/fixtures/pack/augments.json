@@ -1,0 +1,155 @@
+{
+  "glute_up": {
+    "id": "glute_up",
+    "name": "둔부가 커진다",
+    "text": "둔부가 커진다. 방어와 체력이 오른다.",
+    "mods": {
+      "hp": 5,
+      "def": 3
+    },
+    "tags": [
+      "body"
+    ],
+    "rarity": "common"
+  },
+  "chest_up": {
+    "id": "chest_up",
+    "name": "흉부가 커진다",
+    "text": "흉부가 커진다. 받은 피해의 일부를 되돌린다.",
+    "mods": {
+      "reflect": 0.15
+    },
+    "tags": [
+      "body"
+    ],
+    "rarity": "rare"
+  },
+  "sharp_edge": {
+    "id": "sharp_edge",
+    "name": "날카로운 날",
+    "text": "공격력이 오른다.",
+    "mods": {
+      "atk": 4
+    },
+    "tags": [
+      "weapon"
+    ],
+    "rarity": "common"
+  },
+  "thick_hide": {
+    "id": "thick_hide",
+    "name": "두꺼운 가죽",
+    "text": "방어력이 오른다.",
+    "mods": {
+      "def": 4
+    },
+    "tags": [
+      "armor"
+    ],
+    "rarity": "common"
+  },
+  "swift_step": {
+    "id": "swift_step",
+    "name": "가벼운 걸음",
+    "text": "속도가 오른다.",
+    "mods": {
+      "spd": 3
+    },
+    "tags": [
+      "agility"
+    ],
+    "rarity": "common"
+  },
+  "lucky_eye": {
+    "id": "lucky_eye",
+    "name": "행운의 눈",
+    "text": "치명타 확률이 오른다.",
+    "mods": {
+      "crit": 0.08
+    },
+    "tags": [
+      "luck"
+    ],
+    "rarity": "common"
+  },
+  "vital_root": {
+    "id": "vital_root",
+    "name": "생명의 뿌리",
+    "text": "체력이 오른다.",
+    "mods": {
+      "hp": 20
+    },
+    "tags": [
+      "body"
+    ],
+    "rarity": "common"
+  },
+  "war_cry": {
+    "id": "war_cry",
+    "name": "전의의 함성",
+    "text": "공격력과 속도가 오른다.",
+    "mods": {
+      "atk": 3,
+      "spd": 2
+    },
+    "tags": [
+      "weapon",
+      "agility"
+    ],
+    "rarity": "rare"
+  },
+  "iron_will": {
+    "id": "iron_will",
+    "name": "강철의 의지",
+    "text": "체력과 방어력이 크게 오른다.",
+    "mods": {
+      "hp": 25,
+      "def": 5
+    },
+    "tags": [
+      "armor"
+    ],
+    "rarity": "rare"
+  },
+  "thorn_coat": {
+    "id": "thorn_coat",
+    "name": "가시 외투",
+    "text": "반사와 방어력이 오른다.",
+    "mods": {
+      "reflect": 0.1,
+      "def": 2
+    },
+    "tags": [
+      "armor"
+    ],
+    "rarity": "rare"
+  },
+  "hunters_mark": {
+    "id": "hunters_mark",
+    "name": "사냥꾼의 낙인",
+    "text": "공격력과 치명타가 크게 오른다.",
+    "mods": {
+      "atk": 6,
+      "crit": 0.1
+    },
+    "tags": [
+      "weapon",
+      "luck"
+    ],
+    "rarity": "epic"
+  },
+  "second_wind": {
+    "id": "second_wind",
+    "name": "되살아난 숨",
+    "text": "체력, 공격력, 방어력이 모두 오른다.",
+    "mods": {
+      "hp": 30,
+      "atk": 4,
+      "def": 4
+    },
+    "tags": [
+      "body"
+    ],
+    "rarity": "epic"
+  }
+}

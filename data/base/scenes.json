@@ -1,0 +1,86 @@
+{
+  "prologue_world": {
+    "id": "prologue_world",
+    "kind": "story",
+    "requires": [],
+    "script": "prologue_world",
+    "title": "프롤로그",
+    "next": { "scene": "ch1_intro" },
+    "onComplete": {}
+  },
+  "ch1_intro": {
+    "id": "ch1_intro",
+    "kind": "story",
+    "requires": [],
+    "script": "ch1_intro",
+    "next": { "run": "ch1_hunt1" },
+    "onComplete": {},
+    "char": "taeho"
+  },
+  "taeho_adult_1": {
+    "id": "taeho_adult_1",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_hunt1"
+      },
+      {
+        "kind": "affection",
+        "char": "taeho",
+        "gte": 10
+      }
+    ],
+    "script": "taeho_adult_1",
+    "onComplete": {
+      "statBonus": {
+        "char": "taeho",
+        "mods": {
+          "atk": 3
+        }
+      }
+    },
+    "char": "taeho",
+    "stage": 1
+  },
+  "taeho_adult_2": {
+    "id": "taeho_adult_2",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "taeho_adult_1"
+      },
+      {
+        "kind": "stat",
+        "char": "taeho",
+        "stat": "atk",
+        "gte": 25
+      }
+    ],
+    "script": "taeho_adult_2",
+    "onComplete": {
+      "statBonus": {
+        "char": "taeho",
+        "mods": {
+          "hp": 10
+        }
+      }
+    },
+    "char": "taeho",
+    "stage": 2
+  },
+  "join_stub": {
+    "id": "join_stub",
+    "kind": "story",
+    "requires": [],
+    "script": "ch1_intro",
+    "onComplete": {
+      "setFlags": [
+        "join_doyun",
+        "join_mujin",
+        "join_giseok"
+      ]
+    }
+  }
+}

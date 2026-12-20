@@ -1,0 +1,71 @@
+// Vitest: the player's name and honorific in script text (R24, src/core/text.ts).
+import { describe, expect, it } from 'vitest';
+import { fillNames, personalizeLine, type PlayerNames } from '../../../src/core/text';
+import type { ScriptLine } from '../../../src/core/types';
+
+const WHO: PlayerNames = { name: '한결', title: '담당관' };
+
+describe('fillNames', () => {
+  it('replaces every {{user}} with the name and every {{title}} with the honorific', () => {
+    expect(fillNames('{{user}}, {{title}} 일지는 {{user}} 몫이다.', WHO)).toBe('한결, 담당관 일지는 한결 몫이다.');
+  });
+
+  it('leaves text without placeholders as it is', () => {
+    expect(fillNames('어느 이른 아침, 마을 어귀.', WHO)).toBe('어느 이른 아침, 마을 어귀.');
+    expect(fillNames('', WHO)).toBe('');
+  });
+
+  it('falls back to the honorific when the name is empty or blank', () => {
+    expect(fillNames('왔구나, {{user}}.', { name: '', title: '담당관' })).toBe('왔구나, 담당관.');
+    expect(fillNames('왔구나, {{user}}.', { name: '   ', title: '담당관' })).toBe('왔구나, 담당관.');
+  });
+
+  it('inserts a name literally, even one that looks like a placeholder or a replace pattern', () => {
+    expect(fillNames('{{user}}', { name: '{{title}}', title: '담당관' })).toBe('{{title}}');
+    expect(fillNames('{{user}}!', { name: '$&$1', title: '담당관' })).toBe('$&$1!');
+  });
+
+  it('does not touch near-misses', () => {
+    expect(fillNames('{{ user }} {user} {{USER}}', WHO)).toBe('{{ user }} {user} {{USER}}');
+  });
+});
+
+describe('personalizeLine', () => {
+  it('fills the text, the speaker and the choice texts, and leaves the rest alone', () => {
+    const line: ScriptLine = {
+      speaker: '{{user}}',
+      text: '{{title}} 일지에 적어 둘게, {{user}}.',
+      bg: 'bg_village',
+      portrait: [{ char: 'kai', pose: 'default_smile', pos: 'left' }],
+      choice: [{ text: '{{user}}답게 가자.', goto: 3, set: ['f'], affection: { char: 'kai', delta: 1 } }],
+    };
+    expect(personalizeLine(line, WHO)).toEqual({
+      ...line,
+      speaker: '한결',
+      text: '담당관 일지에 적어 둘게, 한결.',
+      choice: [{ ...line.choice![0], text: '한결답게 가자.' }],
+    });
+  });
+
+  it('fills the names in the direction caption', () => {
+    const line: ScriptLine = { text: '끝.', direction: '받는 사람 칸에 {{user}}' };
+    expect(personalizeLine(line, WHO).direction).toBe('받는 사람 칸에 한결');
+  });
+
+  it('never changes the script line it was given', () => {
+    const line: ScriptLine = { speaker: '{{user}}', text: '{{user}}', choice: [{ text: '{{user}}', goto: 0 }] };
+    const before = structuredClone(line);
+    personalizeLine(line, WHO);
+    expect(line).toEqual(before);
+  });
+
+  it('keeps narration narration and a line without placeholders equal', () => {
+    const narration: ScriptLine = { text: '두 사람은 숲으로 향했다.', end: true };
+    expect(personalizeLine(narration, WHO)).toEqual(narration);
+    expect('speaker' in personalizeLine(narration, WHO)).toBe(false);
+  });
+
+  it('uses the honorific for a {{user}} speaker when the name is empty', () => {
+    expect(personalizeLine({ speaker: '{{user}}', text: '…' }, { name: '', title: '담당관' }).speaker).toBe('담당관');
+  });
+});

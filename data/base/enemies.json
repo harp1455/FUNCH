@@ -1,0 +1,51 @@
+{
+  "dumbbell": {
+    "id": "dumbbell",
+    "name": "폭주 덤벨",
+    "base": {
+      "hp": 40,
+      "atk": 8,
+      "def": 2,
+      "spd": 6,
+      "crit": 0,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite"
+    ]
+  },
+  "treadmill": {
+    "id": "treadmill",
+    "name": "폭주 러닝머신",
+    "base": {
+      "hp": 55,
+      "atk": 10,
+      "def": 3,
+      "spd": 12,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite",
+      "e_bite",
+      "e_smash"
+    ]
+  },
+  "smith": {
+    "id": "smith",
+    "name": "스미스 머신",
+    "base": {
+      "hp": 110,
+      "atk": 13,
+      "def": 6,
+      "spd": 7,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite",
+      "e_smash",
+      "e_brace"
+    ]
+  }
+}

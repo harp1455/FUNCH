@@ -1,0 +1,60 @@
+{
+  "ch1": {
+    "id": "ch1",
+    "title": "제1장",
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "scene",
+        "ref": "ch1_intro",
+        "requires": []
+      },
+      {
+        "id": "n2",
+        "type": "run",
+        "ref": "ch1_hunt1",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_intro"
+          }
+        ]
+      },
+      {
+        "id": "n3",
+        "type": "interact",
+        "ref": "kai",
+        "requires": [
+          {
+            "kind": "quest",
+            "id": "q_ch1_hunt1"
+          }
+        ]
+      },
+      {
+        "id": "n4",
+        "type": "minigame",
+        "ref": "ch1_minigame",
+        "requires": []
+      },
+      {
+        "id": "n5",
+        "type": "scene",
+        "ref": "kai_adult_1",
+        "requires": []
+      },
+      {
+        "id": "n6",
+        "type": "scene",
+        "ref": "kai_adult_2",
+        "requires": []
+      }
+    ],
+    "nextRequires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_hunt1"
+      }
+    ]
+  }
+}
