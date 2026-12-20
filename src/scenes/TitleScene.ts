@@ -6,6 +6,7 @@
 // a tap reacts at once (tapDown) and wipes to the Lobby.
 import * as Phaser from 'phaser';
 import { normalizePlayerName } from '../core/progress';
+import { toggleMeter } from '../platform/frameMeter';
 import { addBackdrop, drawBust } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -36,6 +37,8 @@ const KEY_ART_X = 900;
  * size under it (AndroidManifest adjustNothing).
  */
 const NAME_MODAL = { x: 480, y: 112, w: 960 } as const;
+/** Taps on the version label that switch the frame meter: how many, within how long (ms). */
+const METER_TAPS = { count: 5, ms: 2000 } as const;
 /** The popup's primary button (§3.2: 360x104 in popups). */
 const POPUP_PRIMARY_W = 360;
 
@@ -93,7 +96,7 @@ export class TitleScene extends Phaser.Scene {
     this.prompt = addText(this, t, 'labelSmall', '화면을 터치하세요', col.text)
       .setOrigin(0.5).setPosition(PROMPT.x + PROMPT.w / 2, PROMPT.y + PROMPT.h / 2).setAlpha(0);
     addText(this, t, 'caption', '성인 전용 · 18+', col.textDim).setOrigin(0.5, 0).setPosition(SAFE.w / 2, ADULT_NOTICE_Y);
-    addText(this, t, 'numberSmall', `VER ${ctx.appVersion}`, col.textDim).setPosition(VERSION.x, VERSION.y);
+    const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}`, col.textDim).setPosition(VERSION.x, VERSION.y);
     if (ctx.recovered) {
       addText(this, t, 'caption', '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.', col.danger)
         .setOrigin(0.5, 0).setPosition(SAFE.w / 2, PROMPT.y - sp[8]);
@@ -102,6 +105,7 @@ export class TitleScene extends Phaser.Scene {
     // Tap anywhere: a zone over the whole safe area, below everything that can be pressed.
     const start = this.add.zone(SAFE.x, SAFE.y, SAFE.w, SAFE.h).setOrigin(0).setInteractive();
     start.on('pointerup', () => this.onStart());
+    this.addMeterSwitch(version);
 
     // Rhythm: wipe in, the logo rises in (panelIn), then the prompt starts to blink.
     const m = t.motion;
@@ -117,6 +121,25 @@ export class TitleScene extends Phaser.Scene {
       });
     });
     this.publish();
+  }
+
+  /**
+   * Five taps on the version label within METER_TAPS.ms turn the frame meter on or off (kept on the
+   * device; src/platform/frameMeter.ts). The label's zone sits over the tap-anywhere zone, so these
+   * taps never start the game; the label says what happened for a moment.
+   */
+  private addMeterSwitch(version: Phaser.GameObjects.Text): void {
+    const pad = this.theme.space[4], label = version.text;
+    const zone = this.add.zone(version.x - pad, version.y - pad, version.width + 2 * pad, version.height + 2 * pad).setOrigin(0).setInteractive();
+    let taps: number[] = [];
+    zone.on('pointerup', () => {
+      const now = this.time.now;
+      taps = [...taps.filter(at => now - at < METER_TAPS.ms), now];
+      if (taps.length < METER_TAPS.count) return;
+      taps = [];
+      version.setText(toggleMeter() ? 'FPS 표시 켬' : 'FPS 표시 끔');
+      this.time.delayedCall(METER_TAPS.ms, () => version.setText(label));
+    });
   }
 
   /** A tap on the screen: open the name entry on a first run, else go to the Lobby. */

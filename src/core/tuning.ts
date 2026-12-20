@@ -37,6 +37,11 @@ export type Tuning = {
   dangerHoldMs: number;
   /** Boot: the longest wait in ms for the bundled fonts before drawing with the fallback stack. */
   fontLoadTimeoutMs: number;
+  /**
+   * Frame pacing (src/platform/framePace.ts): on a screen faster than about 1.6 times this many
+   * frames a second (120 Hz and up for 60), the game steps on every other refresh; 0 steps on every refresh.
+   */
+  frameCap: number;
   /** Boot: the longest wait in ms for the installed content pack before booting with the base pack. */
   packLoadTimeoutMs: number;
   /** Lobby: affection one tap of 케어 (care) adds to the featured character; no daily limit. */
@@ -88,9 +93,9 @@ export type BattleTuning = {
   punchScale: number;
   punchCritScale: number;
   /**
-   * The battle's tween clock: a frame longer than tweenMaxLagMs moves the battle's animations only
-   * tweenLagSkipMs (Phaser TweenManager.setLagSmooth), so a hitch slows a motion for a frame
-   * instead of making it jump.
+   * Every screen's tween clock (set in src/main.ts): a frame longer than tweenMaxLagMs moves the
+   * animations only tweenLagSkipMs (Phaser TweenManager.setLagSmooth), so a hitch slows a motion
+   * for a frame instead of making it jump.
    */
   tweenMaxLagMs: number;
   tweenLagSkipMs: number;
@@ -135,7 +140,7 @@ type ConfigLike = {
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
-  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
+  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; frameCap?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -165,6 +170,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     skipIntervalMs: (cfg.skipIntervalMs ?? config.skipIntervalMs).value,
     dangerHoldMs: (cfg.dangerHoldMs ?? config.dangerHoldMs).value,
     fontLoadTimeoutMs: (cfg.fontLoadTimeoutMs ?? config.fontLoadTimeoutMs).value,
+    frameCap: (cfg.frameCap ?? config.frameCap).value,
     packLoadTimeoutMs: (cfg.packLoadTimeoutMs ?? config.packLoadTimeoutMs).value,
     talkAffection: (cfg.talkAffection ?? config.talkAffection).value,
     playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,

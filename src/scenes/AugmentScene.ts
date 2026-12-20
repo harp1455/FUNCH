@@ -141,10 +141,6 @@ export class AugmentScene extends Phaser.Scene {
     this.queueTitle(rs.index);
     const xs = rowXs(rs.offer.length, CARD.w, CARD.gap, SAFE.w / 2);
     rs.offer.forEach((id, i) => this.cards.push(this.makeCard(id, xs[i])));
-    // A long frame moves the tween clock at most config fxTweenLagSkipMs, so a fade starts from
-    // its start instead of jumping (battle feel findings P5).
-    const knobs = ctx.tuning.battle;
-    this.tweens.setLagSmooth(knobs.tweenMaxLagMs, knobs.tweenLagSkipMs);
     if (this.over) {
       // Over the battle: the 승리 band is playing. Built step by step (update), hidden, until the
       // battle opens it (open()).

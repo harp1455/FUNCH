@@ -285,6 +285,8 @@ test('@story a 20:9 screen keeps text and controls inside the safe area while th
 });
 
 test('@story pictures changed faster than they fade leave one background, and a closed CG leaves none', async ({ page }) => {
+  // The fades run on the tween clock, which a slow frame holds back (src/main.ts lag smoothing), so
+  // each check waits for the fades to finish rather than for a fixed time.
   await seedPack(page, flipPack);
   await seed(page, seedSave());
   const errors = await open(page, `scene=Story&script=${FLIP}`);
@@ -295,19 +297,16 @@ test('@story pictures changed faster than they fade leave one background, and a 
   s = await complete(page);
   await tapsAtOnce(page, Array<Rect>(5).fill(s.targets.dialogue));
   await expect.poll(async () => (await story(page)).line).toBe(3);
-  await settle(page);
-  expect((await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: null, layers: { bg: 1, cg: 0 } });
+  await expect.poll(async () => (await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: null, layers: { bg: 1, cg: 0 } });
 
   // Three CGs in one frame, then the CG closes: no earlier CG is left over the background.
   s = await complete(page);
   await tapsAtOnce(page, Array<Rect>(5).fill(s.targets.dialogue));
   await expect.poll(async () => (await story(page)).line).toBe(6);
-  await settle(page);
-  expect((await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: 'cg_test_3', layers: { bg: 1, cg: 1 } });
+  await expect.poll(async () => (await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: 'cg_test_3', layers: { bg: 1, cg: 1 } });
   s = await next(page);
   expect(s.line).toBe(7);
-  await settle(page);
-  expect((await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: null, layers: { bg: 1, cg: 0 } });
+  await expect.poll(async () => (await story(page)).stage).toMatchObject({ bg: 'bg_test_4', cg: null, layers: { bg: 1, cg: 0 } });
   await page.screenshot({ path: `${EVIDENCE}/t13-stage-cg-closed.png` });
   expect(errors).toEqual([]);
 });

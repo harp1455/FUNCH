@@ -22,6 +22,8 @@ import { defaultTuning } from './core/tuning';
 import { SAFE, computeViewArea } from './ui/layout';
 import { loadFonts } from './ui/fonts';
 import { lockLandscape } from './platform/orientation';
+import { paceLoop } from './platform/framePace';
+import { meterStep, startMeter } from './platform/frameMeter';
 
 void lockLandscape();
 
@@ -66,7 +68,9 @@ function start(): void {
   }
 
   let phaserTime = 0, lastFrame = clock.now();
-  game.events.on('step', () => { lastFrame = clock.now(); });
+  game.events.on('step', () => { lastFrame = clock.now(); meterStep(); });
+  startMeter();
+
 
   // Phaser starts its loop only once it has booted (Game.start, right after READY), and a
   // sleep() before that does nothing. So the hook goes in, and ?manual=1 puts the loop to sleep,
@@ -74,6 +78,14 @@ function start(): void {
   // manual mode no frame runs except through window.game.step().
   game.events.once(Phaser.Core.Events.READY, () => queueMicrotask(() => {
     if (manual) game.loop.sleep();
+    else paceLoop(game.loop, defaultTuning.frameCap);
+    // Every screen's tween clock (the scenes exist from READY on): a frame longer than config
+    // fxTweenMaxLagMs moves the tweens only fxTweenLagSkipMs, so a screen whose create() takes long
+    // (more so on a phone) plays its entrance from the start instead of jumping into the middle.
+    const lag = defaultTuning.battle;
+    for (const scene of game.scene.scenes) {
+      scene.events.on(Phaser.Scenes.Events.CREATE, () => scene.tweens.setLagSmooth(lag.tweenMaxLagMs, lag.tweenLagSkipMs));
+    }
     // window.game: Phaser's own frame, with Phaser's time moved on by exactly one STEP.
     install({
       get scene() { return activeScene(); },

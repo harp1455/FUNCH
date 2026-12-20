@@ -87,9 +87,6 @@ export class BattleFx {
       g.generateTexture(SPARK, 2 * r, 2 * r);
       g.destroy();
     }
-    // One clock for the whole battle: a long frame moves its tweens only so far (config
-    // fxTweenMaxLagMs / fxTweenLagSkipMs), so a hitch slows a motion instead of making it jump.
-    scene.tweens.setLagSmooth(knobs.tweenMaxLagMs, knobs.tweenLagSkipMs);
     this.field = scene.add.container(0, 0).setDepth(FIELD_DEPTH);
     this.over = scene.add.container(0, 0).setDepth(POPUP_DEPTH);
     // Sparks leave at even angles round the circle, every other one at half speed.

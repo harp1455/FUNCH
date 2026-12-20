@@ -17,6 +17,7 @@
   "skipIntervalMs": { "value": 80, "min": 16, "max": 500, "step": 4 },
   "dangerHoldMs": { "value": 600, "min": 200, "max": 2000, "step": 50 },
   "fontLoadTimeoutMs": { "value": 3000, "min": 500, "max": 10000, "step": 500 },
+  "frameCap": { "value": 60, "min": 0, "max": 240, "step": 30 },
   "packLoadTimeoutMs": { "value": 3000, "min": 500, "max": 10000, "step": 500 },
   "talkAffection": { "value": 5, "min": 0, "max": 50, "step": 1 },
   "playerNameMax": { "value": 8, "min": 1, "max": 16, "step": 1 },
