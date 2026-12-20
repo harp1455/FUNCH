@@ -24,14 +24,26 @@ export type NodeView = {
 };
 
 /**
- * Every node of `p.chapter` in order. A scene node is done once seen and a run node once its
+ * The chapter the lobby shows: the save's `p.chapter` when the pack has it, else the pack's first
+ * chapter (G-03). A save's chapter can belong to a pack that is missing at this boot (a bad
+ * download boots with the base pack), so the save keeps its own id and only this view falls back;
+ * with no chapters at all it is `p.chapter`.
+ * @example const ch = pack.chapters[chapterIdOf(pack, progress)];
+ */
+export function chapterIdOf(pack: ContentPack, p: Progress): string {
+  if (p.chapter in pack.chapters) return p.chapter;
+  return Object.keys(pack.chapters)[0] ?? p.chapter;
+}
+
+/**
+ * Every node of the lobby's chapter (chapterIdOf) in order. A scene node is done once seen and a run node once its
  * quest is done; care and minigame nodes repeat, so they are never done. A node that is not
  * done is open when its conditions — the node's `requires` plus, for a scene node, the scene's
- * own `requires` — are all met, else locked. An unknown chapter gives an empty list.
+ * own `requires` — are all met, else locked. A pack with no chapters gives an empty list.
  * @example chapterNodes(pack, progress, c => effectiveStats(c, progress, pack))
  */
 export function chapterNodes(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock): NodeView[] {
-  const ch = pack.chapters[p.chapter];
+  const ch = pack.chapters[chapterIdOf(pack, p)];
   if (!ch) return [];
   return ch.nodes.map((n) => {
     const scene = n.type === 'scene' ? pack.scenes[n.ref] : undefined;

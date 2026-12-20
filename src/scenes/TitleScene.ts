@@ -99,7 +99,10 @@ export class TitleScene extends Phaser.Scene {
     addText(this, t, 'caption', '성인 전용 · 18+', col.textDim).setOrigin(0.5, 0).setPosition(SAFE.w / 2, ADULT_NOTICE_Y);
     const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}`, col.textDim).setPosition(VERSION.x, VERSION.y);
     if (ctx.recovered) {
-      addText(this, t, 'caption', '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.', col.danger)
+      const line = ctx.saveLocked
+        ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
+        : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
+      addText(this, t, 'caption', line, col.danger)
         .setOrigin(0.5, 0).setPosition(SAFE.w / 2, PROMPT.y - sp[8]);
     }
 

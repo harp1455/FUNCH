@@ -2,7 +2,8 @@
 // the merged content pack, the player's progress, the save store, the theme and tuning, and the
 // seeded random stream.
 // Scenes read it with getCtx() and change progress only through commitProgress(), which swaps
-// the registry copy and saves — a failed save is logged once and play goes on.
+// the registry copy and saves — a failed save is logged once, shown by the save notice and
+// retried, and play goes on.
 import type * as Phaser from 'phaser';
 import { withJoined, type Progress } from '../core/progress';
 import type { KeyValueStore } from '../core/save';
@@ -22,7 +23,10 @@ export type GameCtx = {
   progress: Progress;
   /** Where the save lives (localStorage on the web, Preferences on Android). */
   store: KeyValueStore;
-  /** Writes a progress to `store` in call order; resolves false (never rejects) when it fails. */
+  /**
+   * Writes a progress to `store` in call order; resolves false (never rejects) when it fails, and
+   * then writes the newest progress again until it works (core/save.ts createSaver).
+   */
   save: (p: Progress) => Promise<boolean>;
   theme: Theme;
   tuning: Tuning;
@@ -32,6 +36,11 @@ export type GameCtx = {
   appVersion: string;
   /** True when the save could not be read at boot: it was backed up and a new game started. */
   recovered: boolean;
+  /**
+   * True when the stored save is still the only copy (it could not be read, or not backed up):
+   * `save` never writes this launch, so it is not overwritten (G-01). Implies `recovered`.
+   */
+  saveLocked: boolean;
   /**
    * The game's seed (core/seed.ts chooseSeed, R30): the address's ?seed=<n>, else data/config.json
    * `seed`, else (config seed 0, as shipped) a fresh one drawn at boot. Shown as window.game.state.seed.

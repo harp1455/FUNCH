@@ -8,6 +8,7 @@ import {
   SAVE_KEY,
   SAVE_VERSION,
   createSaver,
+  lockedSaver,
   loadSave,
   serialize,
   writeSave,
@@ -38,7 +39,7 @@ describe('save', () => {
 
   it('starts fresh when there is no save', async () => {
     const r = await loadSave(memoryStore(), pack);
-    expect(r).toEqual({ progress: newProgress(pack), recovered: false });
+    expect(r).toEqual({ progress: newProgress(pack), recovered: false, locked: false });
   });
 
   it('round-trips progress', async () => {
@@ -46,13 +47,13 @@ describe('save', () => {
     const p = { ...newProgress(pack), currency: 42, flags: ['a'] };
     await writeSave(store, p);
     expect(store.data.get(SAVE_KEY)).toBe(serialize(p));
-    expect(await loadSave(store, pack)).toEqual({ progress: p, recovered: false });
+    expect(await loadSave(store, pack)).toEqual({ progress: p, recovered: false, locked: false });
   });
 
   it('backs up corrupt JSON, starts fresh and leaves the main key alone', async () => {
     const store = memoryStore({ [SAVE_KEY]: '{not json' });
     const r = await loadSave(store, pack);
-    expect(r).toEqual({ progress: newProgress(pack), recovered: true });
+    expect(r).toEqual({ progress: newProgress(pack), recovered: true, locked: false });
     expect(store.data.get(SAVE_CORRUPT_KEY)).toBe('{not json');
     expect(store.data.get(SAVE_KEY)).toBe('{not json');
   });
@@ -150,7 +151,69 @@ describe('save', () => {
     const raw = JSON.stringify({ ...newProgress(pack), version: SAVE_VERSION + 1 });
     const store = memoryStore({ [SAVE_KEY]: raw });
     const r = await loadSave(store, pack);
-    expect(r).toEqual({ progress: newProgress(pack), recovered: true });
+    expect(r).toEqual({ progress: newProgress(pack), recovered: true, locked: false });
+    expect(store.data.get(SAVE_CORRUPT_KEY)).toBe(raw);
+  });
+
+  // G-01: a read that throws left the main key unread, so a later save would overwrite the only copy.
+  it('locks saving when get() keeps throwing: a new game, nothing written, the main key untouched (G-01)', async () => {
+    const store = memoryStore({ [SAVE_KEY]: 'kept' });
+    let calls = 0;
+    store.get = async () => {
+      calls++;
+      throw new Error('disk');
+    };
+    const r = await loadSave(store, pack);
+    expect(r).toEqual({ progress: newProgress(pack), recovered: true, locked: true });
+    expect(calls).toBe(3);
+    expect([...store.data.entries()]).toEqual([[SAVE_KEY, 'kept']]);
+  });
+
+  it('reads the save when get() fails once and then works (G-01)', async () => {
+    const p = { ...newProgress(pack), currency: 500 };
+    const store = memoryStore({ [SAVE_KEY]: serialize(p) });
+    const get = store.get.bind(store);
+    let first = true;
+    store.get = async (k) => {
+      if (first) {
+        first = false;
+        throw new Error('busy');
+      }
+      return get(k);
+    };
+    expect(await loadSave(store, pack)).toEqual({ progress: p, recovered: false, locked: false });
+  });
+
+  it('locks saving when an unreadable save cannot be backed up, so it is never overwritten (G-01)', async () => {
+    const store = memoryStore({ [SAVE_KEY]: '{not json' });
+    store.set = async () => {
+      throw new Error('full');
+    };
+    const r = await loadSave(store, pack);
+    expect(r).toEqual({ progress: newProgress(pack), recovered: true, locked: true });
+    expect(store.data.get(SAVE_KEY)).toBe('{not json');
+  });
+
+  // G-04: only a missing version means an old (v0) save; any other non-integer is not our file.
+  it.each([['"4"', '4'], ['null', null], ['1.5', 1.5]])('treats version %s as unreadable, not as v0 (G-04)', async (_, version) => {
+    const raw = JSON.stringify({ ...newProgress(pack), version });
+    const store = memoryStore({ [SAVE_KEY]: raw });
+    const r = await loadSave(store, pack);
+    expect(r).toEqual({ progress: newProgress(pack), recovered: true, locked: false });
+    expect(store.data.get(SAVE_CORRUPT_KEY)).toBe(raw);
+  });
+
+  it.each([
+    ['an upgrade level that is not a number', { upgradeLevels: { kai: { atk: '?' } } }],
+    ['a negative upgrade level', { upgradeLevels: { kai: { atk: -1 } } }],
+    ['a fractional upgrade level', { upgradeLevels: { kai: { atk: 1.5 } } }],
+    ['a scene bonus that is not a number', { sceneBonuses: { kai: { hp: 'x' } } }],
+    ['an affection that is not finite (1e400 parses to Infinity)', { affection: { kai: 123456789 } }],
+  ])('treats %s as unreadable and backs it up (G-04)', async (_, bad) => {
+    const raw = serialize({ ...newProgress(pack), ...bad } as never).replace('123456789', '1e400');
+    const store = memoryStore({ [SAVE_KEY]: raw });
+    const r = await loadSave(store, pack);
+    expect(r).toEqual({ progress: newProgress(pack), recovered: true, locked: false });
     expect(store.data.get(SAVE_CORRUPT_KEY)).toBe(raw);
   });
 
@@ -160,7 +223,7 @@ describe('save', () => {
       throw new Error('disk');
     };
     const r = await loadSave(store, pack);
-    expect(r).toEqual({ progress: newProgress(pack), recovered: true });
+    expect(r).toEqual({ progress: newProgress(pack), recovered: true, locked: true });
     expect(store.data.size).toBe(0);
   });
 });
@@ -192,5 +255,68 @@ describe('createSaver', () => {
     const p = { ...newProgress(pack), currency: 3 };
     expect(await save(p)).toBe(true);
     expect(store.data.get(SAVE_KEY)).toBe(serialize(p));
+  });
+
+  // G-02: a failed write left the newest progress only in memory until some later save.
+  it('reports failing and recovering, and retries the newest progress after retryMs (G-02)', async () => {
+    const store = memoryStore();
+    let fail = true;
+    const set = store.set.bind(store);
+    store.set = async (k, v) => {
+      if (fail) throw new Error('QuotaExceededError');
+      await set(k, v);
+    };
+    const status: boolean[] = [];
+    const timers: { fn: () => void; ms: number }[] = [];
+    const save = createSaver(store, () => {}, {
+      onStatus: (ok) => status.push(ok),
+      retryMs: 5000,
+      schedule: (fn, ms) => timers.push({ fn, ms }),
+    });
+    const a = { ...newProgress(pack), currency: 500 };
+    const b = { ...newProgress(pack), currency: 600 };
+    expect(await save(a)).toBe(false);
+    expect(await save(b)).toBe(false);
+    expect(status).toEqual([false]);
+    expect(timers.map((t) => t.ms)).toEqual([5000]); // one retry pending, not one per failure
+    fail = false;
+    timers[0].fn();
+    await Promise.resolve();
+    await save.flush();
+    expect(store.data.get(SAVE_KEY)).toBe(serialize(b)); // the newest, not the one that failed first
+    expect(status).toEqual([false, true]);
+  });
+
+  it('keeps retrying while writes fail, and stops once one succeeds (G-02)', async () => {
+    const store = memoryStore();
+    let fail = true;
+    const set = store.set.bind(store);
+    store.set = async (k, v) => {
+      if (fail) throw new Error('full');
+      await set(k, v);
+    };
+    const timers: (() => void)[] = [];
+    const save = createSaver(store, () => {}, { schedule: (fn) => timers.push(fn) });
+    await save({ ...newProgress(pack), currency: 1 });
+    timers.shift()!();
+    await save.flush();
+    expect(timers).toHaveLength(1); // failed again: another retry
+    const p = { ...newProgress(pack), currency: 2 };
+    fail = false;
+    expect(await save(p)).toBe(true);
+    timers.shift()!();
+    await save.flush();
+    expect(timers).toHaveLength(0); // already saved: the retry writes nothing and schedules nothing
+    expect(store.data.get(SAVE_KEY)).toBe(serialize(p));
+  });
+});
+
+describe('lockedSaver', () => {
+  it('never writes and always resolves false (G-01)', async () => {
+    const store = memoryStore({ [SAVE_KEY]: 'kept' });
+    const save = lockedSaver();
+    expect(await save(newProgress(pack))).toBe(false);
+    await save.flush();
+    expect([...store.data.entries()]).toEqual([[SAVE_KEY, 'kept']]);
   });
 });
