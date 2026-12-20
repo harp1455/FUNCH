@@ -1,6 +1,6 @@
 # FUNCH 대본 편집 앱
 
-폰에서 FUNCH 대본을 줄 단위로 다듬고, Claude와 md로 주고받고, 게임용 JSON으로 내보내는 앱. 웹과 안드로이드 APK가 같은 코드다.
+폰에서 FUNCH 대본을 줄 단위로 다듬고, Claude와 md로 주고받고, 게임이 그 md를 읽을 수 있는지 검사하는 앱. 웹과 안드로이드 APK가 같은 코드다.
 
 - 웹: https://harp1455.github.io/FUNCH/
 - APK: 저장소 Releases의 `script-editor-latest` → `funch-script-editor.apk`
@@ -23,6 +23,7 @@ npm run test:e2e  # 빌드 + Playwright(390×844): 화면 시험, 스크린샷�
 | `src/store/` | IndexedDB 저장, 판, 백업 |
 | `src/io/` | 파일 열기·내려받기·공유·복사 (웹 / Capacitor) |
 | `src/ui/` | Preact 화면 |
+| `src/vendor/game/` | 게임의 md 해석기 사본 ("게임 검사"가 씀, 게임 쪽이 바뀌면 다시 복사) |
 | `android-signing/` | APK 서명 키 (이유는 그 폴더의 README) |
 
 APK는 CI(`.github/workflows/script-editor.yml`)가 `npx cap add android`로 안드로이드 프로젝트를 만들어 빌드한다. `android/` 폴더는 커밋하지 않는다.

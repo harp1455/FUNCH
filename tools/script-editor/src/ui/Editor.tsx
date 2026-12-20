@@ -5,7 +5,7 @@ import { parseEffects } from '../core/game';
 import type { Choice, Item, ItemKind, ScriptDoc } from '../core/model';
 import * as ops from '../core/ops';
 import { parse } from '../core/parse';
-import { serialize } from '../core/serialize';
+import { serialize, type Owner } from '../core/serialize';
 import type { Settings } from '../core/settings';
 import type { Store, StoredDoc, Version } from '../store/store';
 import { go } from './App';
@@ -189,6 +189,12 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
 
   if (!doc || !stored) return <div class="page" />;
   const script = doc.scripts[si] ?? doc.scripts[0];
+  /** Shows a row the game check pointed at: its script tab, selected, scrolled into the middle. */
+  const jump = (at: Owner) => {
+    flushEdit(); setEdit(null); setSheet(null);
+    setSi(at.scriptIdx); setSelected(at.itemId); anchor.current = at.itemId;
+    requestAnimationFrame(() => document.querySelector(`[data-id="${at.itemId}"]`)?.scrollIntoView({ block: 'center' }));
+  };
   const sel = selected ? ops.find(doc, selected) : null;
   const selItem = sel ? sel.list[sel.index] : null;
 
@@ -302,7 +308,7 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
           onRestore={(v: Version) => { setSheet(null); apply(parse(v.md)); toast('그 판으로 되돌렸습니다'); }}
           onDelete={async () => { await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
       )}
-      {sheet?.t === 'export' && <ExportSheet doc={doc} name={stored.name} settings={settings} onClose={() => setSheet(null)} />}
+      {sheet?.t === 'export' && <ExportSheet doc={doc} name={stored.name} settings={settings} onClose={() => setSheet(null)} onJump={jump} />}
     </div>
   );
 }

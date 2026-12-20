@@ -138,9 +138,27 @@ test('export sheet lists game warnings', async ({ page }) => {
   await openFixture(page, 'ch1-01');
   await page.getByRole('button', { name: '내보내기' }).click();
   await expect(page.locator('.sheet')).toContainText('임시 배경 키');
+  await expect(page.locator('[data-check=ok]')).toContainText('게임이 그대로 읽습니다. ch1_intro');
   await shot(page, 'export-sheet');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '내려받기' }).nth(1).click()]);
   const json = JSON.parse(readFileSync((await dl.path())!, 'utf8'));
   expect(Object.keys(json)).toEqual(['ch1_intro']);
   expect(json.ch1_intro.length).toBeGreaterThan(40);
+});
+
+test('game check names the line the game stops on and jumps to it', async ({ page }) => {
+  const md = readFileSync(`${FIX}ch1-01.md`, 'utf8').replace('**태호:** 그러니까 짐은 천천히 풀어.', '**태호:** 그러니까 짐은 천천히 풀어.\n- 메모: 여기 표정 바꾸기');
+  await page.getByRole('button', { name: '붙여넣기' }).click();
+  await page.getByLabel('대본 md').fill(md);
+  await page.getByRole('button', { name: '대본 만들기' }).click();
+  await page.getByRole('button', { name: '내보내기' }).click();
+  const bad = page.locator('[data-check=bad]');
+  await expect(bad).toContainText('메모 줄');
+  await expect(bad.locator('.check-line')).toHaveText('- 메모: 여기 표정 바꾸기');
+  await shot(page, 'export-game-check');
+  await bad.getByRole('button', { name: '그 줄로 가기' }).click();
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  const row = page.locator('.row.sel');
+  await expect(row).toContainText('메모: 여기 표정 바꾸기');
+  await expect(row).toBeInViewport();
 });

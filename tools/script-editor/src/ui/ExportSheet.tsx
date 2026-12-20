@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'preact/hooks';
 import { toGame, type WarningCode } from '../core/game';
+import { checkForGame } from '../core/gameCheck';
 import type { ScriptDoc } from '../core/model';
-import { serialize } from '../core/serialize';
+import { serialize, type Owner } from '../core/serialize';
 import type { Settings } from '../core/settings';
 import { canShareFiles, copyText, downloadFile, isNative, shareFile } from '../io/io';
 import { fileNames } from '../io/names';
@@ -34,8 +35,26 @@ function Outs({ name, text, mime }: { name: string; text: string; mime: string }
   );
 }
 
-/** md for Claude, JSON for the game. The game export lists what to check first. */
-export function ExportSheet({ doc, name, settings, onClose }: { doc: ScriptDoc; name: string; settings: Settings; onClose: () => void }) {
+/** Whether the game reads this md as it is, and if not, the first line it stops on. */
+function GameCheckView({ doc, settings, onJump }: { doc: ScriptDoc; settings: Settings; onJump: (at: Owner) => void }) {
+  const r = useMemo(() => checkForGame(doc, settings), [doc, settings]);
+  if (r.ok) {
+    return <p class="check ok" data-check="ok"><Icon name="check" />게임이 그대로 읽습니다. {r.scripts.map((s) => `${s.id} ${s.lines}줄`).join(', ')}</p>;
+  }
+  return (
+    <div class="check bad" data-check="bad">
+      <p><b>게임이 {r.line}번째 줄에서 멈춥니다.</b> {r.message}</p>
+      {r.text.trim() !== '' && <p class="check-line">{r.text}</p>}
+      <p class="check-detail">{r.detail}</p>
+      {r.at && <button class="btn secondary" onClick={() => onJump(r.at!)}>그 줄로 가기</button>}
+    </div>
+  );
+}
+
+/** md for Claude and the game (checked with the game's own reader), JSON for a downloadable pack. */
+export function ExportSheet({ doc, name, settings, onClose, onJump }: {
+  doc: ScriptDoc; name: string; settings: Settings; onClose: () => void; onJump: (at: Owner) => void;
+}) {
   const names = fileNames(doc, name);
   const md = useMemo(() => serialize(doc), [doc]);
   const game = useMemo(() => {
@@ -46,11 +65,13 @@ export function ExportSheet({ doc, name, settings, onClose }: { doc: ScriptDoc; 
   const groups = game.ok ? Object.entries(game.warnings.reduce<Record<string, number>>((a, w) => ({ ...a, [w.code]: (a[w.code] ?? 0) + 1 }), {})) : [];
   return (
     <Sheet title="내보내기" onClose={onClose}>
-      <h3>md: Claude와 주고받기</h3>
+      <h3>md: Claude와 주고받기, 게임에 넣기</h3>
       <p class="sub" style="margin:0 0 10px">{names.md}</p>
+      <GameCheckView doc={doc} settings={settings} onJump={onJump} />
       <Outs name={names.md} text={md} mime="text/markdown" />
       <section>
-        <h3>게임용 JSON</h3>
+        <h3>꾸러미용 JSON</h3>
+        <p class="sub" style="margin:0 0 8px">게임은 md를 바로 읽습니다. 이 JSON은 서버에서 내려받는 콘텐츠 꾸러미에 넣을 때만 씁니다.</p>
         {game.ok ? (
           <>
             <p class="sub" style="margin:0 0 8px">{names.json}, {Object.entries(game.scripts).map(([k, v]) => `${k} ${v.length}줄`).join(', ')}</p>

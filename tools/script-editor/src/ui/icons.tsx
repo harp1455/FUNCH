@@ -23,6 +23,7 @@ const paths: Record<string, string> = {
   paste: 'M9 4h6v3H9zM7 5H5v16h14V5h-2',
   download: 'M12 4v11M7 10l5 5 5-5M5 19h14',
   restore: 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5',
+  check: 'M5 12l5 5 9-10',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 };
 
