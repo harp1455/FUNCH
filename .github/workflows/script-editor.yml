@@ -1,7 +1,8 @@
 # FUNCH 대본 편집 앱 (tools/script-editor): tests, then the web build to GitHub Pages and a
-# signed debug APK, published to the "script-editor-latest" release (a direct download link for
-# the phone) only when the workflow is run by hand.
-# The app holds no scripts: they live on each device. No secrets are used.
+# signed release APK, published to the "script-editor-latest" release (a direct download link for
+# the phone) only when the workflow is run by hand on main.
+# The app holds no scripts: they live on each device. The only secrets are the APK signing key
+# (SCRIPT_EDITOR_KEYSTORE_B64, SCRIPT_EDITOR_KEYSTORE_PASSWORD), used only on a run by hand.
 # Spec: docs/superpowers/specs/2026-12-20-script-editor-design.md §8
 name: script-editor
 
@@ -78,26 +79,60 @@ jobs:
       - run: npm run build
       - run: npx cap add android
       - run: npx cap sync android
-      # A fixed signing key, so a new APK installs over the old one and keeps the scripts.
-      - run: mkdir -p ~/.android && cp android-signing/debug.keystore ~/.android/debug.keystore
-      - name: Assemble debug APK
+      - name: Assemble release APK (unsigned)
         working-directory: tools/script-editor/android
-        run: ./gradlew assembleDebug --no-daemon
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk funch-script-editor.apk
-      # The release is updated only on request (the user's rule): run this workflow by hand
-      # (Actions > script-editor > Run workflow). A push only checks that the APK builds.
+        run: ./gradlew assembleRelease --no-daemon
+      # A run by hand signs with the private key kept in the repository's secrets, so every
+      # published APK has the same signature and installs over the last one, keeping the scripts.
+      # A push signs with a throwaway key made here: same steps, and its APK is never published.
+      - name: Sign APK
+        env:
+          EVENT: ${{ github.event_name }}
+          KS_B64: ${{ secrets.SCRIPT_EDITOR_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.SCRIPT_EDITOR_KEYSTORE_PASSWORD }}
+          # The certificate of the key above (public). A different key would make the phone
+          # refuse the update, so a run by hand stops if the secrets hold another key.
+          CERT_SHA256: 96be38b6df2c672b42563be984ec5bca9f9d9804af2673251fb256fc39458488
+        run: |
+          KS="$RUNNER_TEMP/sign.p12"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+              echo "::error::APK 서명 키가 없습니다. 저장소 Settings > Secrets and variables > Actions에 SCRIPT_EDITOR_KEYSTORE_B64와 SCRIPT_EDITOR_KEYSTORE_PASSWORD를 넣어 주세요."
+              exit 1
+            fi
+            printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$KS"
+            ALIAS=funch-scripts
+          else
+            KS_PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -storepass "$KS_PASS" \
+              -alias throwaway -keyalg RSA -keysize 2048 -validity 1 -dname "CN=throwaway"
+            ALIAS=throwaway
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-pass env:KS_PASS --ks-key-alias "$ALIAS" \
+            --out funch-script-editor.apk "$RUNNER_TEMP/aligned.apk"
+          rm -f "$KS"
+          "$BT/apksigner" verify --print-certs funch-script-editor.apk | tee "$RUNNER_TEMP/certs.txt"
+          if [ "$EVENT" = workflow_dispatch ] && ! grep -q "SHA-256 digest: $CERT_SHA256" "$RUNNER_TEMP/certs.txt"; then
+            echo "::error::비밀값의 서명 키가 이 앱의 키가 아닙니다(인증서 SHA-256이 다름). 폰에 덮어 설치되지 않으니 멈춥니다."
+            exit 1
+          fi
+      # The release is updated only on request (the user's rule): run this workflow by hand on
+      # main (Actions > script-editor > Run workflow). A push only checks that the APK builds.
       - name: Publish to the script-editor-latest release
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="FUNCH 대본 편집 앱 최신 APK. 빌드: ${GITHUB_SHA::7} (${GITHUB_REF_NAME}), $(date -u +%Y-%m-%dT%H:%MZ). 덮어 설치하면 대본이 그대로 남습니다."
+          NOTES="FUNCH 대본편집 앱 최신 APK. 빌드: ${GITHUB_SHA::7}, $(date -u +%Y-%m-%dT%H:%MZ). 덮어 설치하면 대본이 그대로 남습니다. 옛 'FUNCH 대본' 앱을 쓰셨다면 옛 앱에서 전체 백업을 받고, 이 앱에서 백업 되살리기를 하세요."
           if gh release view script-editor-latest >/dev/null 2>&1; then
             gh release upload script-editor-latest funch-script-editor.apk --clobber
-            gh release edit script-editor-latest --notes "$NOTES"
+            gh release edit script-editor-latest --notes "$NOTES" --title "FUNCH 대본편집 앱 (최신)"
           else
             gh release create script-editor-latest funch-script-editor.apk --prerelease \
-              --title "FUNCH 대본 편집 앱 (최신)" --notes "$NOTES" --target "$GITHUB_SHA"
+              --title "FUNCH 대본편집 앱 (최신)" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
       - uses: actions/upload-artifact@v7
         with:
