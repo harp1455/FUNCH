@@ -41,3 +41,35 @@ export function orderMoves(prev: readonly string[], next: readonly string[]): Or
   const newHead = next.length > 0 && next[0] !== prev[0] ? next[0] : null;
   return { staying, entering, leaving, newHead };
 }
+
+/** The beats of one action, in ms from its start (at the battle's speed). */
+export type ActionBeats = {
+  /** The hit lands: the end of the wind-up and the strike. */
+  impact: number;
+  /** How long the hit holds (the true hit-stop: attacker, target and sparks frozen). */
+  hitStop: number;
+  /** Control goes on to the next actor: the hold, then the attacker's settle back to its slot. */
+  release: number;
+};
+
+/**
+ * When one action's hit lands and when the fight moves on (§3.3, §3.8): the actor winds up
+ * (motion windUp), strikes (strike), the hit holds (hitStop) and the actor settles back (settle).
+ * Every beat is divided by `speed` (1, or config battleFastScale at 2×).
+ * @example actionBeats(theme.motion, 1) // { impact: 200, hitStop: 70, release: 490 }
+ */
+export function actionBeats(m: Record<'windUp' | 'strike' | 'hitStop' | 'settle', { ms: number }>, speed: number): ActionBeats {
+  const impact = (m.windUp.ms + m.strike.ms) / speed, hitStop = m.hitStop.ms / speed;
+  return { impact, hitStop, release: impact + hitStop + m.settle.ms / speed };
+}
+
+/**
+ * The field's offset `k` (0..1) of the way through a hit's shake: `swings` half-swings side to
+ * side (and half as far up and down, out of step), fading linearly from `amp` px to rest, on whole
+ * pixels (no text shimmer). No randomness: the same moment always gives the same offset.
+ * @example field.setPosition(shakeOffset(0.25, knobs.shakePx, knobs.shakeSwings).x, …)
+ */
+export function shakeOffset(k: number, amp: number, swings: number): { x: number; y: number } {
+  const fade = amp * Math.max(0, 1 - k), a = Math.PI * swings * k;
+  return { x: Math.round(fade * Math.sin(a)) || 0, y: Math.round(fade * 0.5 * Math.sin(a * 1.5)) || 0 };
+}

@@ -2,7 +2,7 @@
 // view, and how the turn-order strip's chips move when the queue advances (P1/P2 of the battle
 // feel findings). Pure: no Phaser.
 import { describe, expect, it } from 'vitest';
-import { orderMoves, sameView } from '../../../src/scenes/battleRhythm';
+import { actionBeats, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
 
 describe('sameView', () => {
   it('is true for two views with the same fields', () => {
@@ -40,5 +40,40 @@ describe('orderMoves', () => {
     expect(orderMoves(['a0', 'e0'], ['e0']).newHead).toBe('e0');
     expect(orderMoves(['a0', 'e0'], ['a0', 'e0']).newHead).toBeNull();
     expect(orderMoves(['a0'], []).newHead).toBeNull();
+  });
+});
+
+describe('actionBeats', () => {
+  const m = { windUp: { ms: 90 }, strike: { ms: 110 }, hitStop: { ms: 70 }, settle: { ms: 220 } };
+
+  it('lands the hit after the wind-up and the strike, and hands control back once the actor is home', () => {
+    expect(actionBeats(m, 1)).toEqual({ impact: 200, hitStop: 70, release: 490 });
+  });
+
+  it('plays at the battle speed: 2x halves every beat', () => {
+    expect(actionBeats(m, 2)).toEqual({ impact: 100, hitStop: 35, release: 245 });
+  });
+});
+
+describe('shakeOffset', () => {
+  it('starts and ends at rest', () => {
+    expect(shakeOffset(0, 8, 4)).toEqual({ x: 0, y: 0 });
+    expect(shakeOffset(1, 8, 4)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('stays within the amplitude, on whole pixels, and fades as it goes (linear decay)', () => {
+    let early = 0, late = 0;
+    for (let i = 1; i < 100; i++) {
+      const k = i / 100, o = shakeOffset(k, 8, 4);
+      expect(Math.abs(o.x)).toBeLessThanOrEqual(8);
+      expect(Math.abs(o.y)).toBeLessThanOrEqual(8);
+      expect(Number.isInteger(o.x) && Number.isInteger(o.y)).toBe(true);
+      if (k < 0.5) early = Math.max(early, Math.abs(o.x)); else late = Math.max(late, Math.abs(o.x));
+    }
+    expect(early).toBeGreaterThan(late);
+  });
+
+  it('is the same every time for the same moment (no randomness)', () => {
+    expect(shakeOffset(0.3, 14, 4)).toEqual(shakeOffset(0.3, 14, 4));
   });
 });

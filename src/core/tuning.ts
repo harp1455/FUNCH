@@ -50,9 +50,15 @@ export type BattleTuning = {
   turnGapMs: number;
   /** An ally HP bar turns `danger` below this fraction of max hp. */
   lowHpRatio: number;
-  /** Camera shake on a hit: duration in ms and intensity (fraction of the view, Phaser's camera.shake). */
+  /**
+   * The field's shake on a landed hit (the HUD stays still): duration in ms and amplitude in world
+   * px, a crit's stronger pair, and how many half-swings it makes while it fades.
+   */
   shakeMs: number;
-  shakeIntensity: number;
+  shakeCritMs: number;
+  shakePx: number;
+  shakeCritPx: number;
+  shakeSwings: number;
   /** Number popups: how far (world px) a popup rises over motion damagePop, and its tilt in degrees. */
   popupRise: number;
   popupTiltDeg: number;
@@ -60,8 +66,24 @@ export type BattleTuning = {
   particleCount: number;
   particleLifeMs: number;
   particleSpeed: number;
-  /** How far (world px) an actor lunges toward its target. */
+  /** How far (world px) an actor lunges toward its target (motion strike) and first pulls back (windUp). */
   lungePx: number;
+  windUpPx: number;
+  /** How far (world px) a hit target is pushed away from its attacker (knockback), and a fallen unit sinks (koSink). */
+  knockbackPx: number;
+  koSinkPx: number;
+  /** The actor's "ready" pose before it acts (motion ready): its scale. */
+  readyScale: number;
+  /** A number popup's punch-in: the scale it lands from (damagePunch), and a crit's. */
+  punchScale: number;
+  punchCritScale: number;
+  /**
+   * The battle's tween clock: a frame longer than tweenMaxLagMs moves the battle's animations only
+   * tweenLagSkipMs (Phaser TweenManager.setLagSmooth), so a hitch slows a motion for a frame
+   * instead of making it jump.
+   */
+  tweenMaxLagMs: number;
+  tweenLagSkipMs: number;
   /** Turn-order strip: the scale a chip that newly leads the strip grows from (motion chipLead). */
   chipLeadScale: number;
 };
@@ -73,9 +95,11 @@ type ConfigLike = {
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
-  battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeIntensity?: Entry;
+  battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
+  fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
   fxPopupRise?: Entry; fxPopupTiltDeg?: Entry; fxParticleCount?: Entry; fxParticleLifeMs?: Entry; fxParticleSpeed?: Entry;
-  fxLungePx?: Entry; fxChipLeadScale?: Entry;
+  fxLungePx?: Entry; fxChipLeadScale?: Entry; fxWindUpPx?: Entry; fxKnockbackPx?: Entry; fxKoSinkPx?: Entry;
+  fxReadyScale?: Entry; fxPunchScale?: Entry; fxPunchCritScale?: Entry; fxTweenMaxLagMs?: Entry; fxTweenLagSkipMs?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -109,7 +133,10 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       turnGapMs: (cfg.battleTurnGapMs ?? config.battleTurnGapMs).value,
       lowHpRatio: (cfg.battleLowHpRatio ?? config.battleLowHpRatio).value,
       shakeMs: (cfg.fxShakeMs ?? config.fxShakeMs).value,
-      shakeIntensity: (cfg.fxShakeIntensity ?? config.fxShakeIntensity).value,
+      shakeCritMs: (cfg.fxShakeCritMs ?? config.fxShakeCritMs).value,
+      shakePx: (cfg.fxShakePx ?? config.fxShakePx).value,
+      shakeCritPx: (cfg.fxShakeCritPx ?? config.fxShakeCritPx).value,
+      shakeSwings: (cfg.fxShakeSwings ?? config.fxShakeSwings).value,
       popupRise: (cfg.fxPopupRise ?? config.fxPopupRise).value,
       popupTiltDeg: (cfg.fxPopupTiltDeg ?? config.fxPopupTiltDeg).value,
       particleCount: (cfg.fxParticleCount ?? config.fxParticleCount).value,
@@ -117,6 +144,14 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       particleSpeed: (cfg.fxParticleSpeed ?? config.fxParticleSpeed).value,
       lungePx: (cfg.fxLungePx ?? config.fxLungePx).value,
       chipLeadScale: (cfg.fxChipLeadScale ?? config.fxChipLeadScale).value,
+      windUpPx: (cfg.fxWindUpPx ?? config.fxWindUpPx).value,
+      knockbackPx: (cfg.fxKnockbackPx ?? config.fxKnockbackPx).value,
+      koSinkPx: (cfg.fxKoSinkPx ?? config.fxKoSinkPx).value,
+      readyScale: (cfg.fxReadyScale ?? config.fxReadyScale).value,
+      punchScale: (cfg.fxPunchScale ?? config.fxPunchScale).value,
+      punchCritScale: (cfg.fxPunchCritScale ?? config.fxPunchCritScale).value,
+      tweenMaxLagMs: (cfg.fxTweenMaxLagMs ?? config.fxTweenMaxLagMs).value,
+      tweenLagSkipMs: (cfg.fxTweenLagSkipMs ?? config.fxTweenLagSkipMs).value,
     },
   };
 }

@@ -119,13 +119,16 @@ export class OrderStrip {
       }
       this.ins += 1;
     }
-    // "NEXT ›" after the last chip.
+    // "NEXT ›" after the last chip, moving with it (the last chip's stagger).
     this.next.setVisible(q.length > 0);
     if (q.length > 0) {
       const x = this.leftX(q.length - 1) + (q.length === 1 ? this.geo.nowW : this.geo.chipW) + sp[2] + sp[2];
       this.scene.tweens.killTweensOf(this.next);
-      if (animate) this.scene.tweens.add({ targets: this.next, x, duration: this.ms(m.panelIn.ms), ease: m.panelIn.ease });
-      else this.next.setX(x);
+      if (animate) {
+        this.scene.tweens.add({
+          targets: this.next, x, duration: this.ms(m.panelIn.ms), ease: m.panelIn.ease, delay: this.ms((q.length - 1) * m.staggerTight.ms),
+        });
+      } else this.next.setX(x);
     }
   }
 

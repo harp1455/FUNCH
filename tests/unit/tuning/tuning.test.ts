@@ -39,7 +39,10 @@ describe('tuning: battle pacing and hit effects', () => {
       turnGapMs: config.battleTurnGapMs.value,
       lowHpRatio: config.battleLowHpRatio.value,
       shakeMs: config.fxShakeMs.value,
-      shakeIntensity: config.fxShakeIntensity.value,
+      shakeCritMs: config.fxShakeCritMs.value,
+      shakePx: config.fxShakePx.value,
+      shakeCritPx: config.fxShakeCritPx.value,
+      shakeSwings: config.fxShakeSwings.value,
       popupRise: config.fxPopupRise.value,
       popupTiltDeg: config.fxPopupTiltDeg.value,
       particleCount: config.fxParticleCount.value,
@@ -47,6 +50,14 @@ describe('tuning: battle pacing and hit effects', () => {
       particleSpeed: config.fxParticleSpeed.value,
       lungePx: config.fxLungePx.value,
       chipLeadScale: config.fxChipLeadScale.value,
+      windUpPx: config.fxWindUpPx.value,
+      knockbackPx: config.fxKnockbackPx.value,
+      koSinkPx: config.fxKoSinkPx.value,
+      readyScale: config.fxReadyScale.value,
+      punchScale: config.fxPunchScale.value,
+      punchCritScale: config.fxPunchCritScale.value,
+      tweenMaxLagMs: config.fxTweenMaxLagMs.value,
+      tweenLagSkipMs: config.fxTweenLagSkipMs.value,
     });
   });
 
@@ -55,8 +66,10 @@ describe('tuning: battle pacing and hit effects', () => {
   });
 
   it('keeps every battle knob inside its own min and max', () => {
-    for (const k of ['battleFastScale', 'battleTurnGapMs', 'battleLowHpRatio', 'fxShakeMs', 'fxShakeIntensity', 'fxPopupRise',
-      'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx', 'fxChipLeadScale'] as const) {
+    for (const k of ['battleFastScale', 'battleTurnGapMs', 'battleLowHpRatio', 'fxShakeMs', 'fxShakeCritMs', 'fxShakePx', 'fxShakeCritPx',
+      'fxShakeSwings', 'fxPopupRise', 'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx',
+      'fxChipLeadScale', 'fxWindUpPx', 'fxKnockbackPx', 'fxKoSinkPx', 'fxReadyScale', 'fxPunchScale', 'fxPunchCritScale',
+      'fxTweenMaxLagMs', 'fxTweenLagSkipMs'] as const) {
       const e = config[k];
       expect(e.value, k).toBeGreaterThanOrEqual(e.min);
       expect(e.value, k).toBeLessThanOrEqual(e.max);

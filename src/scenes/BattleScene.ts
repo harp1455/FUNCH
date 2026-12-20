@@ -10,14 +10,20 @@
 //   turns     an ally's turn waits for the player (AUTO off): tap a skill, then (for a one-target
 //             skill) the enemy or ally it is for; tapping the armed skill again disarms it. Enemy
 //             turns, and every turn with AUTO on, play by core autoAct after config battleTurnGapMs.
-//   rhythm    the actor lunges (config fxLungePx, motion panelIn), the hit lands: hit-stop
-//             (motion hitStop), a light camera shake, sparks and the number popups (battleFx),
-//             the bars move; then it steps back (motion panelOut), and the next actor's chip comes
-//             forward in the order strip (motion panelIn). When the turn passes to the other side
-//             the 12° 턴 전환 띠 crosses the field first — 적의 차례, or 아군의 차례 when it comes
-//             back (the fight opens on the player's side, so an enemy moving first gets 적의 차례
-//             right after 전투 개시). 2× divides every battle effect time by config
-//             battleFastScale; button presses keep their pace (§3.8).
+//   rhythm    (§3.3, §3.8; battleRhythm actionBeats) the actor takes its ready pose (motion ready),
+//             winds up (windUp, config fxWindUpPx back) and strikes (strike, fxLungePx toward the
+//             enemies). The hit lands: the number punches in, sparks fly, the target flashes white
+//             and the field shakes (the HUD stays still) while attacker, target and sparks hold
+//             still for hitStop — the true hit-stop; the HUD catches up on the next frame, inside
+//             the hold. Then the target is knocked back (knockback, recover; a fallen one sinks:
+//             koSink), the actor settles home (settle) and the next actor moves; the popups float
+//             on over it. When the turn passes to the other side the 12° 턴 전환 띠 crosses the
+//             field first — 적의 차례, or 아군의 차례 when it comes back (the fight opens on the
+//             player's side, so an enemy moving first gets 적의 차례 right after 전투 개시); the
+//             next actor moves as the band leaves. Between automatic actions there is a short gap
+//             (config battleTurnGapMs) in which the actor takes its ready pose. 2× divides every
+//             battle effect time by config battleFastScale; button presses keep their pace (§3.8).
+//             Every step runs on the scene's tween clock (battleFx wait()).
 //   pause     the pause plate holds the fight at the next action (the one under way finishes) and
 //             greys the field until it is pressed again; the augment descriptions hold it too. While
 //             held, the skill board and the units take no taps (an armed skill stays armed).
@@ -40,7 +46,7 @@ import { damageBySource, intentView, popupsOf, type IntentView } from '../core/b
 import { characterName } from '../core/labels';
 import { alliesFor, hpAfterBattle, onBattleEnd } from '../core/run';
 import type { SkillDef } from '../core/types';
-import { addBackdrop, drawBust } from '../ui/backdrop';
+import { addBackdrop } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
@@ -54,12 +60,14 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { AllyCard, rarityColor } from './AllyCard';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx } from './battleFx';
+import { actionBeats } from './battleRhythm';
 import { getCtx } from './ctx';
 import { publishState } from './hookState';
 import { OrderStrip } from './OrderStrip';
 import { getRun, sessionFor, setRun, type RunSession } from './runSession';
 import { SkillBoard } from './SkillBoard';
 import { uiBounds } from './uiBounds';
+import { UnitFigure } from './UnitFigure';
 
 // §3.8 layout (world px).
 /** A1..A5: front row A1-A3 (A1 nearest the enemies), back row A4-A5 at 0.85×. */
@@ -90,11 +98,8 @@ const AIM = { width: 3, dash: 14, gap: 8, sight: 12 } as const;
 /** Draw order: the field, then the HUD, the pause veil, the controls above the veil. */
 const DEPTH = { hud: 10, veil: 900, controls: 950 } as const;
 
-/**
- * One unit on the field: its figure (lunges), its tap zone and slot; an enemy also has its bar and
- * number under it (`shownHp`: the hp they were last drawn for, so an unchanged bar is not redrawn).
- */
-type Figure = { uid: string; box: Phaser.GameObjects.Container; slot: Rect; hp?: Phaser.GameObjects.Graphics; hpText?: Phaser.GameObjects.Text; shownHp?: number };
+/** An enemy's bar and number under it; `shown` is the hp they were last drawn for (an unchanged bar is not redrawn). */
+type EnemyBar = { g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; slot: Rect; shown: number | null };
 
 /** The battle screen. */
 export class BattleScene extends Phaser.Scene {
@@ -114,7 +119,8 @@ export class BattleScene extends Phaser.Scene {
   /** The battle rules threw: the run was settled as lost (fail()). */
   private broken = false;
   private nextScene: 'Augment' | 'Run' | 'Result' | null = null;
-  private figures = new Map<string, Figure>();
+  private figures = new Map<string, UnitFigure>();
+  private bars = new Map<string, EnemyBar>();
   /** Each enemy's intent badge; `drawn` is what its plate was last drawn for (kind), so an unchanged plate is kept. */
   private badges = new Map<string, { box: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; rect: Rect; drawn: string }>();
   private aim!: Phaser.GameObjects.Graphics;
@@ -134,7 +140,13 @@ export class BattleScene extends Phaser.Scene {
   private pauseBtn!: Button;
   private veil!: Phaser.GameObjects.Container;
   private modal: Modal | null = null;
-  private gapTimer: Phaser.Time.TimerEvent | null = null;
+  /** The gap before an automatic action (a timer on the tween clock), while it runs. */
+  private gapTimer: Phaser.Tweens.Tween | null = null;
+  /** The turn band has just started to leave: the next action follows at once, with no gap. */
+  private afterBand = false;
+  /** Between this scene's preupdate and postupdate: a publish waits for the end of the frame (one per frame). */
+  private stepping = false;
+  private publishDue = false;
   /** The side whose turn it is, as the turn band last announced it. */
   private side: Unit['side'] = 'ally';
 
@@ -154,7 +166,11 @@ export class BattleScene extends Phaser.Scene {
     this.modal = null;
     this.gapTimer = null;
     this.figures = new Map();
+    this.bars = new Map();
     this.badges = new Map();
+    this.afterBand = false;
+    this.stepping = false;
+    this.publishDue = false;
     this.cards = [];
     this.side = 'ally';
     this.aimDrawn = '';
@@ -187,14 +203,21 @@ export class BattleScene extends Phaser.Scene {
     }
     if (allies.length > ALLY_SLOTS.length) console.warn(`battle: ${allies.length} allies, the field has ${ALLY_SLOTS.length} slots`);
 
+    // Publishing for the checks: calls made inside a frame wait for its end (one publish a frame);
+    // calls from outside a frame (a tap) publish at once.
+    this.events.on('preupdate', () => { this.stepping = true; });
+    this.events.on('postupdate', () => {
+      this.stepping = false;
+      if (this.publishDue) this.publish();
+    });
     this.paintField();
+    this.fx = new BattleFx(this, t, ctx.tuning.battle, () => this.speed(), () => this.publish());
     this.makeUnits();
     this.aim = this.add.graphics().setDepth(DEPTH.hud);
     this.makeTopBand();
     this.makeAugmentRow();
     this.makeAllyRow();
     this.board = new SkillBoard(this, t, SKILLS, SKILLS.cells, id => this.tapSkill(id));
-    this.fx = new BattleFx(this, t, ctx.tuning.battle, () => this.speed(), () => this.publish());
     this.makeVeil();
     this.refresh();
     if (this.broken) return;
@@ -219,7 +242,7 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
-  /** Figures for every unit: allies as busts, enemies as hunched beasts, each with a tap zone. */
+  /** Figures for every unit on the field (UnitFigure); an enemy also gets its bar, number and name under it, and its badge. */
   private makeUnits(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space;
     const enemies = this.state.units.filter(u => u.side === 'enemy');
@@ -230,40 +253,18 @@ export class BattleScene extends Phaser.Scene {
     for (const u of [...drawOrder, ...enemies]) {
       const i = u.side === 'ally' ? allies.indexOf(u) : enemies.indexOf(u);
       const slot = u.side === 'ally' ? ALLY_SLOTS[i % ALLY_SLOTS.length] : ENEMY_SLOTS[order[i]];
-      const box = this.add.container(slot.x, slot.y);
-      const g = this.add.graphics();
-      if (u.side === 'ally') {
-        drawBust(g, { x: 0, y: 0, w: slot.w, h: slot.h }, mix(col.bg, col.panelEdge, 0.42));
-      } else {
-        this.drawBeast(g, slot, mix(col.bg, col.danger, 0.3));
-      }
-      // A shadow under the feet.
-      g.fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillEllipse(slot.w / 2, slot.h, slot.w * 0.8, sp[5]);
       const name = u.side === 'ally' ? characterName(ctx.pack, u.defId) : ctx.pack.enemies[u.defId].name;
-      const label = addText(this, t, 'caption', name, col.textDim).setOrigin(0.5, 1).setPosition(slot.w / 2, -sp[2]);
-      if (u.side === 'enemy') label.setVisible(false); // enemies are named under their bars
-      const hit = this.add.zone(slot.w / 2, slot.h / 2, slot.w, slot.h).setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => this.tapUnit(u.uid));
-      box.add([g, label, hit]);
-      const fig: Figure = { uid: u.uid, box, slot };
+      const fig = new UnitFigure(this, t, u.uid, u.side, slot, name, this.fx.field, () => this.tapUnit(u.uid));
+      if (u.hp <= 0) fig.setDown();
       if (u.side === 'enemy') {
-        fig.hp = this.add.graphics().setDepth(DEPTH.hud);
-        fig.hpText = addText(this, t, 'numberSmall', '', col.text).setOrigin(1, 0).setPosition(slot.x + slot.w, ENEMY_HP.y + ENEMY_HP.h + sp[1]).setDepth(DEPTH.hud);
+        const g = this.add.graphics().setDepth(DEPTH.hud);
+        const text = addText(this, t, 'numberSmall', '', col.text).setOrigin(1, 0).setPosition(slot.x + slot.w, ENEMY_HP.y + ENEMY_HP.h + sp[1]).setDepth(DEPTH.hud);
         addText(this, t, 'caption', name, col.textDim).setOrigin(0, 0).setPosition(slot.x, ENEMY_HP.y + ENEMY_HP.h + sp[1]).setDepth(DEPTH.hud);
+        this.bars.set(u.uid, { g, text, slot, shown: null });
         this.makeBadge(u.uid, slot);
       }
       this.figures.set(u.uid, fig);
     }
-  }
-
-  /** A hunched beast silhouette filling `slot` (placeholder enemy art): a mound with two horns. */
-  private drawBeast(g: Phaser.GameObjects.Graphics, slot: Rect, color: string): void {
-    const X = (f: number): number => f * slot.w, Y = (f: number): number => f * slot.h;
-    g.fillStyle(hexToInt(color));
-    g.fillEllipse(X(0.5), Y(0.72), slot.w * 0.9, slot.h * 0.56);
-    g.fillEllipse(X(0.5), Y(0.4), slot.w * 0.5, slot.h * 0.3);
-    g.fillPoints(vecs([{ x: X(0.3), y: Y(0.36) }, { x: X(0.18), y: Y(0.16) }, { x: X(0.4), y: Y(0.3) }]), true);
-    g.fillPoints(vecs([{ x: X(0.7), y: Y(0.36) }, { x: X(0.82), y: Y(0.16) }, { x: X(0.6), y: Y(0.3) }]), true);
   }
 
   /** An enemy's intent badge: a plate over its head with the icon and the number or word. */
@@ -344,16 +345,14 @@ export class BattleScene extends Phaser.Scene {
   /** Re-reads the battle state into every readout. */
   private refresh(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, s = this.state;
-    // Units: fallen ones fade; enemy bars and numbers.
-    for (const f of this.figures.values()) {
-      const u = this.unit(f.uid);
-      f.box.setAlpha(u.hp > 0 ? 1 : t.shape.frameLineAlpha);
-      if (f.hp && f.hpText && f.shownHp !== u.hp) {
-        f.shownHp = u.hp;
-        f.hp.clear();
-        drawBar(f.hp, t, { x: f.slot.x, y: ENEMY_HP.y, w: f.slot.w, h: ENEMY_HP.h }, u.hp / u.stats.hp, col.danger);
-        f.hpText.setText(`${formatNumber(u.hp)} / ${formatNumber(u.stats.hp)}`);
-      }
+    // Enemy bars and numbers (a fallen unit's figure sinks when its hit plays: play()).
+    for (const [uid, b] of this.bars) {
+      const u = this.unit(uid);
+      if (b.shown === u.hp) continue;
+      b.shown = u.hp;
+      b.g.clear();
+      drawBar(b.g, t, { x: b.slot.x, y: ENEMY_HP.y, w: b.slot.w, h: ENEMY_HP.h }, u.hp / u.stats.hp, col.danger);
+      b.text.setText(`${formatNumber(u.hp)} / ${formatNumber(u.stats.hp)}`);
     }
     this.paintIntents();
     this.paintOrder();
@@ -460,8 +459,11 @@ export class BattleScene extends Phaser.Scene {
     if (s.result !== 'ongoing') return this.finish();
     const actor = this.unit(s.turnQueue[0]);
     if (actor.side !== this.side) return this.turnBand(actor.side);
+    const knobs = ctx.tuning.battle, fig = this.figures.get(actor.uid)!;
     if (this.waitsForPlayer()) {
       this.awaiting = true;
+      this.afterBand = false;
+      fig.ready(true, knobs.readyScale, ms => this.fx.ms(ms));
       this.refresh();
       this.publish();
       return;
@@ -469,7 +471,11 @@ export class BattleScene extends Phaser.Scene {
     this.awaiting = false;
     this.armed = null;
     this.refresh();
-    this.gapTimer = this.time.delayedCall(this.fx.ms(ctx.tuning.battle.turnGapMs), () => {
+    // The gap reads as anticipation: the actor takes its ready pose. Right after a band, none.
+    fig.ready(true, knobs.readyScale, ms => this.fx.ms(ms));
+    const gap = this.afterBand ? 0 : this.fx.ms(knobs.turnGapMs);
+    this.afterBand = false;
+    this.gapTimer = this.fx.wait(gap, () => {
       this.gapTimer = null;
       if (this.paused || this.modal || this.leaving) return;
       // AUTO may have been turned off during the gap: then this ally's turn is the player's.
@@ -492,7 +498,10 @@ export class BattleScene extends Phaser.Scene {
     return getCtx(this).pack.characters[actor.defId].skills.some(id => (actor.cooldowns[id] ?? 0) === 0);
   }
 
-  /** The 턴 전환 띠 (§3.8): the turn passes to `side`; the fight goes on once the band has left. */
+  /**
+   * The 턴 전환 띠 (§3.8): the turn passes to `side`. The fight goes on as the band starts to
+   * leave: the next actor moves under it, with no gap (C3 of the battle feel findings).
+   */
   private turnBand(side: Unit['side']): void {
     const col = this.theme.colors, enemy = side === 'enemy';
     this.side = side;
@@ -500,8 +509,9 @@ export class BattleScene extends Phaser.Scene {
     this.awaiting = false;
     this.armed = null;
     this.refresh();
-    this.fx.banner(enemy ? '적의 차례' : '아군의 차례', enemy ? col.danger : col.accent, () => {
+    this.fx.banner(enemy ? '적의 차례' : '아군의 차례', enemy ? col.danger : col.accent, () => this.publish(), 'turn', () => {
       this.busy = false;
+      this.afterBand = true;
       this.next();
       this.publish();
     });
@@ -509,47 +519,71 @@ export class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * Plays one action from the current state to `next`: the actor lunges, the hit lands
-   * (hit-stop, shake, sparks, popups, bars), the actor steps back, and the loop goes on.
+   * Plays one action from the current state to `next` (§3.8 rhythm, battleRhythm actionBeats):
+   * wind-up and strike; the hit (popups, sparks, flash, shake) and the true hit-stop, with the HUD
+   * brought up to date on the next frame inside the hold; then knockback or the fall, the actor
+   * settles home and the loop goes on.
    */
   private play(next: BattleState): void {
-    const t = this.theme, col = t.colors, knobs = getCtx(this).tuning.battle;
+    const t = this.theme, m = t.motion, knobs = getCtx(this).tuning.battle;
     const prev = this.state, events = next.log.slice(prev.log.length);
     const actorUid = prev.turnQueue[0];
     this.busy = true;
     this.awaiting = false;
     this.armed = null;
-    const fig = this.figures.get(actorUid)!;
-    const popups = popupsOf(events);
+    const fig = this.figures.get(actorUid)!, home = fig.home, ms = (v: number): number => this.fx.ms(v);
+    const toward = fig.side === 'ally' ? 1 : -1; // allies stand left and strike right
     const first = events.find(e => (e.t === 'damage' || e.t === 'heal') && e.src === actorUid);
-    const toward = this.unit(actorUid).side === 'ally' ? 1 : -1; // allies stand left and lunge right
-    const hits = popups.some(p => p.style === 'normal' || p.style === 'crit' || p.style === 'reflect');
-    const lunge = first?.t === 'damage' ? { x: fig.slot.x + toward * knobs.lungePx } : { y: fig.slot.y - knobs.lungePx / 2 };
-    const inn = t.motion.panelIn, out = t.motion.panelOut, stop = t.motion.hitStop, pop = t.motion.damagePop;
+    // A strike goes toward the enemies; a self or heal skill is a hop up from a dip.
+    const strikes = first?.t === 'damage';
+    const back = strikes ? { x: home.x - toward * knobs.windUpPx } : { y: home.y + knobs.windUpPx / 2 };
+    const out = strikes ? { x: home.x + toward * knobs.lungePx } : { y: home.y - knobs.lungePx / 2 };
     this.refresh();
+    this.tweens.killTweensOf(fig.box);
     this.tweens.add({
-      targets: fig.box, ...lunge, duration: this.fx.ms(inn.ms), ease: inn.ease,
-      onComplete: () => {
-        // Impact: the new state shows, the effects fire, the hit holds for hitStop.
-        this.state = next;
-        popups.forEach((p, i) => {
-          const f = this.figures.get(p.dst)!;
-          const cx = f.slot.x + f.slot.w / 2, cy = f.slot.y + f.slot.h / 2;
-          this.fx.popup(cx, cy, p, i * t.motion.stagger.ms);
-          if (p.style !== 'heal') this.fx.burst(cx, cy, p.style === 'crit' ? col.accent : p.style === 'reflect' ? col.gold : col.text);
-        });
-        if (hits) this.fx.shake();
-        this.refresh();
+      targets: fig.box, ...back, scale: knobs.readyScale, duration: ms(m.windUp.ms), ease: m.windUp.ease,
+      onComplete: () => this.tweens.add({
+        targets: fig.box, ...out, duration: ms(m.strike.ms), ease: m.strike.ease, onComplete: () => this.impact(next, fig, events),
+      }),
+    });
+  }
+
+  /** The hit lands (play()): effects now, the HUD on the next frame, all inside the hit-stop. */
+  private impact(next: BattleState, fig: UnitFigure, events: BattleState['log']): void {
+    const t = this.theme, col = t.colors, m = t.motion, knobs = getCtx(this).tuning.battle;
+    const ms = (v: number): number => this.fx.ms(v), beats = actionBeats(m, this.speed());
+    this.state = next;
+    const popups = popupsOf(events);
+    const struck = new Set<UnitFigure>();
+    popups.forEach((p, i) => {
+      const f = this.figures.get(p.dst)!;
+      this.fx.popup(f.center.x, f.center.y, p, i * m.stagger.ms, m.hitStop.ms);
+      if (p.style === 'heal') return;
+      this.fx.burst(f.center.x, f.center.y, p.style === 'crit' ? col.accent : p.style === 'reflect' ? col.gold : col.text);
+      this.fx.flash(f.body, ms(m.hitFlash.ms));
+      if (f !== fig) struck.add(f);
+    });
+    if (popups.some(p => p.style !== 'heal')) this.fx.shake(popups.some(p => p.style === 'crit'));
+    // The HUD catches up on the next frame, inside the hold (P3: the hit's frame stays light).
+    this.time.delayedCall(0, () => {
+      this.refresh();
+      this.publish();
+    });
+    this.fx.freeze([fig.box, ...[...struck].map(f => f.box)], beats.hitStop, () => {
+      // Every unit now at 0 hp falls; a struck one that stands is knocked back.
+      for (const f of this.figures.values()) {
+        if (!f.down && this.unit(f.uid).hp <= 0) f.fall(knobs.koSinkPx, ms);
+      }
+      for (const f of struck) if (!f.down) f.knockback(f.side === 'ally' ? -1 : 1, knobs.knockbackPx, ms);
+      if (!fig.down) {
+        const home = fig.home;
+        this.tweens.add({ targets: fig.box, x: home.x, y: home.y, scale: 1, duration: ms(m.settle.ms), ease: m.settle.ease });
+      }
+      this.fx.wait(beats.release - beats.impact - beats.hitStop, () => {
+        this.busy = false;
+        this.next();
         this.publish();
-        this.time.delayedCall(this.fx.ms(stop.ms), () => {
-          this.tweens.add({ targets: fig.box, x: fig.slot.x, y: fig.slot.y, duration: this.fx.ms(out.ms), ease: out.ease });
-        });
-        this.time.delayedCall(this.fx.ms(stop.ms + Math.max(out.ms, popups.length > 0 ? pop.ms : 0)), () => {
-          this.busy = false;
-          this.next();
-          this.publish();
-        });
-      },
+      });
     });
   }
 
@@ -574,7 +608,7 @@ export class BattleScene extends Phaser.Scene {
       this.publish();
       if (this.nextScene === 'Augment') this.openAugment();
       else wipeTo(this, t, this.nextScene!);
-    });
+    }, 'result');
   }
 
   /**
@@ -583,6 +617,8 @@ export class BattleScene extends Phaser.Scene {
    */
   private openAugment(): void {
     this.input.enabled = false;
+    this.stepping = false;
+    this.publish(); // the scene pauses next: no frame end will publish for it
     this.scene.launch('Augment', { over: this.scene.key });
     this.scene.bringToTop('Augment');
     this.scene.pause();
@@ -697,11 +733,17 @@ export class BattleScene extends Phaser.Scene {
 
   // --- checks --------------------------------------------------------------------------------
 
+  /** Publishes the battle's summary for the checks (inside a frame: once, at its end). */
   private publish(): void {
     if (!this.state) return;
+    if (this.stepping) {
+      this.publishDue = true;
+      return;
+    }
+    this.publishDue = false;
     const ctx = getCtx(this), s = this.state, rs = this.session.rs;
     const btn = (b: Button): { rect: Rect; enabled: boolean } => ({ rect: b.bounds(), enabled: !b.disabled });
-    const rect = (f: Figure): Rect => ({ ...f.slot });
+    const rect = (f: UnitFigure): Rect => ({ ...f.slot });
     publishState(this, 'battle', {
       ready: this.ready && !this.leaving,
       runId: rs.runId,
@@ -728,8 +770,8 @@ export class BattleScene extends Phaser.Scene {
       targets: {
         auto: btn(this.autoBtn), slow: btn(this.slow), fast: btn(this.fast), pause: btn(this.pauseBtn),
         skills: this.board.targets().filter(c => c.id !== null),
-        enemies: Object.fromEntries([...this.figures.values()].filter(f => this.unit(f.uid).side === 'enemy').map(f => [f.uid, rect(f)])),
-        allies: Object.fromEntries([...this.figures.values()].filter(f => this.unit(f.uid).side === 'ally').map(f => [f.uid, rect(f)])),
+        enemies: Object.fromEntries([...this.figures.values()].filter(f => f.side === 'enemy').map(f => [f.uid, rect(f)])),
+        allies: Object.fromEntries([...this.figures.values()].filter(f => f.side === 'ally').map(f => [f.uid, rect(f)])),
       },
     });
     publishState(this, 'bounds', uiBounds(this));

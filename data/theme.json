@@ -79,13 +79,25 @@
     "cardDeal": { "ms": 280, "ease": "Quart.easeOut" },
     "stagger": { "ms": 70, "ease": "Linear" },
     "skipGuard": { "ms": 200, "ease": "Linear" },
-    "hitStop": { "ms": 60, "ease": "Linear" },
+    "hitStop": { "ms": 70, "ease": "Linear" },
     "damagePop": { "ms": 480, "ease": "Expo.easeOut" },
     "countUp": { "ms": 600, "ease": "Quart.easeOut" },
     "rewardReveal": { "ms": 420, "ease": "Back.easeOut" },
     "blink": { "ms": 1400, "ease": "Sine.easeInOut" },
     "idleBreath": { "ms": 3600, "ease": "Sine.easeInOut" },
     "chipLead": { "ms": 240, "ease": "Back.easeOut" },
-    "staggerTight": { "ms": 35, "ease": "Linear" }
+    "staggerTight": { "ms": 35, "ease": "Linear" },
+    "windUp": { "ms": 90, "ease": "Sine.easeOut" },
+    "strike": { "ms": 110, "ease": "Quad.easeIn" },
+    "settle": { "ms": 220, "ease": "Cubic.easeOut" },
+    "knockback": { "ms": 90, "ease": "Quad.easeOut" },
+    "recover": { "ms": 200, "ease": "Cubic.easeOut" },
+    "hitFlash": { "ms": 40, "ease": "Linear" },
+    "damagePunch": { "ms": 140, "ease": "Back.easeOut" },
+    "popupRise": { "ms": 520, "ease": "Cubic.easeOut" },
+    "bandIn": { "ms": 280, "ease": "Quart.easeOut" },
+    "bandHold": { "ms": 160, "ease": "Linear" },
+    "ready": { "ms": 120, "ease": "Back.easeOut" },
+    "koSink": { "ms": 360, "ease": "Cubic.easeIn" }
   }
 }
