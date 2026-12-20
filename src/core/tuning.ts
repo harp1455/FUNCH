@@ -15,6 +15,16 @@ export type Tuning = {
   loseExpRatio: number;
   /** Maximum party/ally size. */
   partyMax: number;
+  /**
+   * The ultimate gauge (spec 2026-12-20-battle-ultimate §1): an ally's gauge is full at `ultMax`;
+   * it gains `ultGainAct` when the ally acts (a skill, a guard included) and `ultGainHit` when it
+   * takes damage (reflected damage too). With `ultAuto` (config 1) AUTO uses a full gauge's
+   * ultimate first.
+   */
+  ultMax: number;
+  ultGainAct: number;
+  ultGainHit: number;
+  ultAuto: boolean;
   /** Dialogue typewriter speed in characters (UTF-16 code units) per second. */
   textSpeed: number;
   /** Auto mode: base wait in ms after a line finishes, before the next line. */
@@ -114,6 +124,7 @@ type Entry = { value: number };
 type ConfigLike = {
   meta: { startChapter: string };
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
+  ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
@@ -135,6 +146,10 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     battleRoundLimit: (cfg.battleRoundLimit ?? config.battleRoundLimit).value,
     loseExpRatio: (cfg.loseExpRatio ?? config.loseExpRatio).value,
     partyMax: (cfg.partyMax ?? config.partyMax).value,
+    ultMax: (cfg.ultMax ?? config.ultMax).value,
+    ultGainAct: (cfg.ultGainAct ?? config.ultGainAct).value,
+    ultGainHit: (cfg.ultGainHit ?? config.ultGainHit).value,
+    ultAuto: (cfg.ultAuto ?? config.ultAuto).value === 1,
     textSpeed: (cfg.textSpeed ?? config.textSpeed).value,
     autoWaitBaseMs: (cfg.autoWaitBaseMs ?? config.autoWaitBaseMs).value,
     autoWaitPerCharMs: (cfg.autoWaitPerCharMs ?? config.autoWaitPerCharMs).value,

@@ -60,7 +60,8 @@ const TARGETS: Record<SkillDef['kind'], readonly SkillDef['target'][]> = {
 
 /**
  * Checks every cross-reference in a pack, and that the battle engine and the screens can run it
- * (skill targets per kind, non-empty enemy patterns and run battles, PACK_LIMITS). Returns
+ * (skill targets per kind, an ultimate that is a known skill outside the normal skills, non-empty
+ * enemy patterns and run battles, PACK_LIMITS). Returns
  * messages `<collection>.<id>.<field>: <problem>` (e.g. `unknown <kind> '<ref>'`); empty means valid.
  */
 export function validatePack(p: ContentPack): string[] {
@@ -98,6 +99,11 @@ export function validatePack(p: ContentPack): string[] {
   }
   for (const ch of Object.values(p.characters)) {
     for (const s of ch.skills) need(`characters.${ch.id}.skills`, 'skill', s, p.skills);
+    // The ultimate is a skill of its own (its kind's target rules are checked with every skill above).
+    if (ch.ultimate !== undefined) {
+      need(`characters.${ch.id}.ultimate`, 'skill', ch.ultimate, p.skills);
+      if (ch.skills.includes(ch.ultimate)) errs.push(`characters.${ch.id}.ultimate: '${ch.ultimate}' is also in skills`);
+    }
     for (const o of ch.outfits) checkConds(`characters.${ch.id}.outfits`, o.requires);
   }
   for (const e of Object.values(p.enemies)) {

@@ -4,7 +4,7 @@ import { loadBasePack } from '../../../src/core/content';
 import { newProgress } from '../../../src/core/progress';
 import { defaultTuning } from '../../../src/core/tuning';
 import { effectiveStats } from '../../../src/core/stats';
-import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, alliesFor, hpAfterBattle } from '../../../src/core/run';
+import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, alliesFor, hpAfterBattle, ultAfterBattle } from '../../../src/core/run';
 import type { RunState } from '../../../src/core/run';
 import type { StatBlock } from '../../../src/core/types';
 
@@ -203,5 +203,36 @@ describe('hpAfterBattle', () => {
     // Carried into the next battle: the fallen member stays out, the survivor keeps its hp.
     const next = onBattleEnd(rs, 'win', hp, pack, makeRng(1));
     expect(alliesFor(next, newProgress(pack), pack).map((a) => [a.defId, a.hp])).toEqual([['ren', 44]]);
+  });
+});
+
+describe('ultimate gauge across a run (spec battle-ultimate §1, R8)', () => {
+  it('a new run starts with every gauge at 0', () => {
+    const rs = startRun(RUN, party, pack, makeRng(1));
+    expect(rs.partyUlt).toEqual({});
+    expect(alliesFor(rs, newProgress(pack), pack).map((a) => a.ult)).toEqual([0, 0]);
+  });
+
+  it('a won battle carries each gauge into the next battle of the run, like hp', () => {
+    const rng = makeRng(1);
+    const rs0 = startRun(RUN, party, pack, rng);
+    const ult = ultAfterBattle([{ defId: 'kai', ult: 75 }, { defId: 'ren', ult: 100 }]);
+    expect(ult).toEqual({ kai: 75, ren: 100 });
+    const rs = onBattleEnd(rs0, 'win', hpAll(rs0), pack, rng, ult);
+    expect(rs.partyUlt).toEqual({ kai: 75, ren: 100 });
+    expect(alliesFor(rs, newProgress(pack), pack).map((a) => [a.defId, a.ult])).toEqual([['kai', 75], ['ren', 100]]);
+  });
+
+  it('a won battle that passes no gauges keeps the ones carried in', () => {
+    const rng = makeRng(1);
+    const rs0: RunState = { ...startRun(RUN, party, pack, rng), partyUlt: { kai: 40 } };
+    const rs = onBattleEnd(rs0, 'win', hpAll(rs0), pack, rng);
+    expect(rs.partyUlt).toEqual({ kai: 40 });
+  });
+
+  it('a missing key is an empty gauge, and the next run starts from 0 again', () => {
+    const rs: RunState = { ...startRun(RUN, party, pack, makeRng(1)), partyUlt: { kai: 100 } };
+    expect(alliesFor(rs, newProgress(pack), pack).map((a) => a.ult)).toEqual([100, 0]);
+    expect(startRun(RUN, party, pack, makeRng(1)).partyUlt).toEqual({});
   });
 });

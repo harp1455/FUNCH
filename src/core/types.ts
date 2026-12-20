@@ -17,6 +17,12 @@ export type CharacterDef = {
   name: string;
   base: StatBlock;
   skills: string[];
+  /**
+   * The character's ultimate (필살기): a skill id, not one of `skills`. Used only on the ally's
+   * own turn with a full gauge; its cooldown is ignored (spec 2026-12-20-battle-ultimate §1).
+   * Optional: a character without one never shows the ultimate button.
+   */
+  ultimate?: string;
   outfits: { id: string; requires: Condition[] }[];
   portrait: string;
 };

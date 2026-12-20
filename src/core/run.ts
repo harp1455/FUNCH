@@ -16,11 +16,16 @@ export type RunState = {
   party: string[];
   /** Carried hp by character id; a missing key means full hp. */
   partyHp: Record<string, number>;
+  /**
+   * Carried ultimate gauges by character id (spec 2026-12-20-battle-ultimate §1): a won battle's
+   * gauges go on into the run's next battle; a missing key means an empty gauge (0).
+   */
+  partyUlt: Record<string, number>;
   status: 'battle' | 'pick' | 'won' | 'lost';
 };
 
 /**
- * Starts a run at battle 0.
+ * Starts a run at battle 0, every gauge empty.
  * @throws Error on unknown run or character, or a party size outside 1..`tuning.partyMax`.
  */
 export function startRun(
@@ -31,7 +36,7 @@ export function startRun(
     throw new Error(`party must be 1-${tuning.partyMax}, got ${party.length}`);
   }
   for (const c of party) if (!pack.characters[c]) throw new Error(`unknown character: ${c}`);
-  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, status: 'battle' };
+  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, partyUlt: {}, status: 'battle' };
 }
 
 /**
@@ -67,18 +72,21 @@ export function pickAugment(rs: RunState, augId: string, pack: ContentPack): Run
 
 /**
  * Applies a battle result. 'lose' ends the run as 'lost'. 'win' carries `hpLeft`
- * (by character id) and either finishes the run ('won' after the last battle)
- * or advances to the next battle and offers augments. A 'win' that leaves no
- * party member with hp > 0 cannot go on (R31): after the last battle it still
- * wins the run, before it the run is 'lost' (nobody is left for the next battle).
+ * and `ultLeft` (by character id; without `ultLeft` the gauges carried in stay)
+ * and either finishes the run ('won' after the last battle) or advances to the
+ * next battle and offers augments. A 'win' that leaves no party member with
+ * hp > 0 cannot go on (R31): after the last battle it still wins the run, before
+ * it the run is 'lost' (nobody is left for the next battle).
+ * @example onBattleEnd(rs, 'win', hpAfterBattle(rs, allies), pack, rng, ultAfterBattle(allies))
  * @throws Error unless status is 'battle'.
  */
 export function onBattleEnd(
   rs: RunState, result: 'win' | 'lose', hpLeft: Record<string, number>, pack: ContentPack, rng: () => number,
+  ultLeft?: Record<string, number>,
 ): RunState {
   if (rs.status !== 'battle') throw new Error(`cannot end a battle in status ${rs.status}`);
   if (result === 'lose') return { ...rs, status: 'lost' };
-  const next: RunState = { ...rs, partyHp: { ...hpLeft } };
+  const next: RunState = { ...rs, partyHp: { ...hpLeft }, partyUlt: { ...(ultLeft ?? rs.partyUlt) } };
   if (rs.index >= pack.runs[rs.runId].battles.length - 1) return { ...next, status: 'won' };
   if (!rs.party.some((c) => (next.partyHp[c] ?? 1) > 0)) return { ...next, status: 'lost' };
   return offerAugments({ ...next, index: rs.index + 1 }, pack, rng);
@@ -106,16 +114,26 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
 
 /**
  * Battle-ready allies: party members still alive (carried hp > 0, or no entry),
- * in party order, with stats including run mods. Augment hp mods raise max hp
- * but do not heal current hp (a carried hp stays as is).
+ * in party order, with stats including run mods and their carried gauge (`ult`,
+ * 0 when none). Augment hp mods raise max hp but do not heal current hp (a
+ * carried hp stays as is).
  */
-export function alliesFor(rs: RunState, p: Progress, pack: ContentPack): { defId: string; stats: StatBlock; hp: number }[] {
+export function alliesFor(rs: RunState, p: Progress, pack: ContentPack): { defId: string; stats: StatBlock; hp: number; ult: number }[] {
   return rs.party
     .filter((c) => (rs.partyHp[c] ?? 1) > 0)
     .map((c) => {
       const stats = effectiveStats(c, p, pack, rs.mods);
-      return { defId: c, stats, hp: rs.partyHp[c] ?? stats.hp };
+      return { defId: c, stats, hp: rs.partyHp[c] ?? stats.hp, ult: rs.partyUlt?.[c] ?? 0 };
     });
+}
+
+/**
+ * The `ultLeft` to pass to `onBattleEnd` after a won battle: each ally's gauge as the battle left
+ * it, by character id (the fallen keep theirs; a member who sat the battle out has no key, 0).
+ * @example onBattleEnd(rs, 'win', hpAfterBattle(rs, allies), pack, rng, ultAfterBattle(allies))
+ */
+export function ultAfterBattle(allies: readonly { defId: string; ult: number }[]): Record<string, number> {
+  return Object.fromEntries(allies.map((a) => [a.defId, a.ult]));
 }
 
 /**

@@ -126,6 +126,27 @@ describe('validatePack: what the battle engine and the screens can run', () => {
     expect(errs).toEqual([]);
   });
 
+  it('reports an ultimate that names no skill, or one also in the character normal skills', () => {
+    const errs = validatePack(packWith((p) => {
+      p.characters.kai.ultimate = 'nope';
+      p.characters.ren.ultimate = p.characters.ren.skills[0];
+    }));
+    expect(errs).toContain("characters.kai.ultimate: unknown skill 'nope'");
+    expect(errs).toContain(`characters.ren.ultimate: '${loadBasePack().characters.ren.skills[0]}' is also in skills`);
+  });
+
+  it('holds an ultimate to the same target rules as any skill of its kind', () => {
+    const errs = validatePack(packWith((p) => {
+      p.skills.t_ult = { id: 't_ult', name: '[시험 필살]', target: 'ally', power: 3, kind: 'damage', cooldown: 0 };
+      p.characters.kai.ultimate = 't_ult';
+    }));
+    expect(errs).toContain("skills.t_ult.target: a damage skill cannot target 'ally'");
+  });
+
+  it('accepts a character without an ultimate (an older or hand-written pack, R5)', () => {
+    expect(validatePack(packWith((p) => { delete p.characters.kai.ultimate; }))).toEqual([]);
+  });
+
   it('reports an enemy with an empty pattern', () => {
     const errs = validatePack(packWith((p) => { p.enemies.slime.pattern = []; }));
     expect(errs).toContain('enemies.slime.pattern: empty');
