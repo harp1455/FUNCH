@@ -385,6 +385,7 @@ test('@run while paused, skill and enemy taps do nothing; after resuming the arm
   expect({ turn: b.turn, armed: b.armed, units: b.units }).toEqual(held);
   expect(b.paused).toBe(true);
   expect(b.targets.skills.every(k => !k.enabled)).toBe(true); // the board takes no taps under the veil
+  await page.screenshot({ path: `${EVIDENCE}/final-battle-paused.png` });
   // Resumed, the armed skill still waits for its target and hits it.
   await tap(page, b.targets.pause.rect);
   await expect.poll(async () => (await battle(page)).paused).toBe(false);
