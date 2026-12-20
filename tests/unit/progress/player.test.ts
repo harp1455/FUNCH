@@ -1,11 +1,11 @@
 // Vitest: the blank, player-named protagonist (R24) and the lobby's care action.
 import { describe, expect, it } from 'vitest';
 import config from '../../../data/config.json';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { addAffection, newProgress, normalizePlayerName } from '../../../src/core/progress';
 import { defaultTuning } from '../../../src/core/tuning';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 
 describe('newProgress: player name', () => {
   it('starts with no name, so the title asks for one', () => {

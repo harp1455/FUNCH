@@ -2,7 +2,7 @@
 // party may be saved, combat power, and the detail panel's stat rows with their upgrade offer.
 import { describe, expect, it } from 'vitest';
 import config from '../../../data/config.json';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { formatStat } from '../../../src/core/labels';
 import { combatPower, isPartyValid, partyPower, statRows, toggleMember } from '../../../src/core/party';
 import { newProgress, type Progress } from '../../../src/core/progress';
@@ -10,7 +10,7 @@ import { STAT_KEYS, effectiveStats, upgradeCost } from '../../../src/core/stats'
 import { defaultTuning } from '../../../src/core/tuning';
 import type { ContentPack, StatBlock } from '../../../src/core/types';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const fresh = (): Progress => newProgress(pack);
 /** Weights that make power read straight off the numbers (boundary values are the point here). */
 const WEIGHTS: StatBlock = { hp: 1, atk: 5, def: 4, spd: 3, crit: 200, reflect: 200 };

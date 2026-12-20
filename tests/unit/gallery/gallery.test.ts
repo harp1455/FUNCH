@@ -1,7 +1,7 @@
 // Vitest: plain-Korean condition text (docs/ui/ui-direction.md §3.12) and the gallery's three
 // states (R11): seen, unlocked-but-unseen (NEW), locked with the missing conditions listed.
 import { describe, expect, it } from 'vitest';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { evaluate } from '../../../src/core/conditions';
 import { galleryEntries, galleryHasNew, newlyUnlocked, nextAffectionGoal } from '../../../src/core/gallery';
 import { describeCondition, formatCondition, modsLine, questTitle, runSummary, sceneTitle, skillEffect, tagName } from '../../../src/core/labels';
@@ -9,7 +9,7 @@ import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
 import type { Condition, ContentPack, StatBlock } from '../../../src/core/types';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const statsFor = (pk: ContentPack, p: Progress) => (char: string) => effectiveStats(char, p, pk);
 const describe1 = (c: Condition, p: Progress = newProgress(pack), pk: ContentPack = pack) =>
   describeCondition(c, pk, p, statsFor(pk, p));

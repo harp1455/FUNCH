@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
 import {
   advance, applyStory, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor,
@@ -8,7 +9,7 @@ import type { ContentPack, ScriptLine } from '../../../src/core/types';
 
 /** Base pack clone with an extra synthetic script `t`. */
 function packWithScript(script: ScriptLine[]): ContentPack {
-  const p = structuredClone(loadBasePack());
+  const p = structuredClone(loadTestPack());
   p.scripts.t = script;
   return p;
 }
@@ -94,8 +95,8 @@ describe('story runner', () => {
     expect(backlog(cur, pack, -3)).toEqual([]);
   });
 
-  it('works with the base pack ch1_intro script', () => {
-    const base = loadBasePack();
+  it('works with the fixture pack ch1_intro script', () => {
+    const base = loadTestPack();
     let cur = startStory('ch1_intro', base);
     cur = step(cur, base);
     cur = step(cur, base);
@@ -106,7 +107,7 @@ describe('story runner', () => {
 
 describe('applyStory', () => {
   it('merges flags and affection into a new Progress without mutating inputs', () => {
-    const base = loadBasePack();
+    const base = loadTestPack();
     const p = { ...newProgress(base), flags: ['old', 'f1'] };
     p.affection = { kai: 3 };
     const cur: StoryCursor = { scriptId: 't', i: 0, flagsSet: ['f1', 'f2'], affectionDelta: { kai: 2, mia: 1 }, history: [] };
@@ -188,7 +189,7 @@ describe('atEnd', () => {
 });
 
 describe('finishStory', () => {
-  const base = loadBasePack();
+  const base = loadTestPack();
 
   it('the first time applies the choices, then the scene\'s onComplete, and marks it seen', () => {
     const p = { ...newProgress(base), seenScenes: ['ch1_intro'], questsDone: ['q_ch1_hunt1'] };

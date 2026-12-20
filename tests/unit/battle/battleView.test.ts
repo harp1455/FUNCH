@@ -4,11 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import { autoAct, previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
 import { damageBySource, intentView, popupsOf } from '../../../src/core/battleView';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { makeRng } from '../../../src/core/rng';
 import type { StatBlock } from '../../../src/core/types';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const ally = (defId: string, over: Partial<StatBlock> = {}) => ({ defId, stats: { ...pack.characters[defId].base, ...over } });
 /** A battle of kai against a crit-free wolf whose next move is pattern step `step`. */
 function wolfAt(step: number): BattleState {

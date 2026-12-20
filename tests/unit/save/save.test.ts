@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { newProgress, PROGRESS_VERSION } from '../../../src/core/progress';
 import {
   SAVE_CORRUPT_KEY,
@@ -12,7 +12,7 @@ import {
   type KeyValueStore,
 } from '../../../src/core/save';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 
 /** Map-backed in-memory store. */
 function memoryStore(initial: Record<string, string> = {}): KeyValueStore & { data: Map<string, string> } {

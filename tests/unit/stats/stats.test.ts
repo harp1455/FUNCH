@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { buyUpgrade, effectiveStats, unlockedOutfits, upgradeCost } from '../../../src/core/stats';
 import type { UpgradeDef } from '../../../src/core/types';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const def = (stat: string): UpgradeDef => pack.upgrades.find((u) => u.stat === stat)!;
 const fresh = (): Progress => newProgress(pack);
 

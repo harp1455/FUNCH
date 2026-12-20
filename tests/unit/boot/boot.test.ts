@@ -3,10 +3,10 @@
 // a warning, and boot never waits longer than the given timeout.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadContent, withTimeout } from '../../../src/core/boot';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import type { ContentPack } from '../../../src/core/types';
 
-const base = loadBasePack();
+const base = loadTestPack();
 
 /** A tiny pack that only replaces kai_adult_1's script (the form the handoff guide recommends). */
 function scriptOnlyPack(): ContentPack {

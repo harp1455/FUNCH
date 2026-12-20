@@ -5,14 +5,14 @@
 // ultimate to kai and ren (the base pack's own ultimates are checked in content.test.ts).
 import { describe, expect, it } from 'vitest';
 import { act, autoAct, canUltimate, startBattle, type BattleState } from '../../../src/core/battle';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { makeRng } from '../../../src/core/rng';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { ContentPack, StatBlock } from '../../../src/core/types';
 
 /** The base pack plus test ultimates: kai's hits one enemy hard (cooldown 3, ignored), ren's hits every enemy. */
 function ultPack(): ContentPack {
-  const p = structuredClone(loadBasePack());
+  const p = structuredClone(loadTestPack());
   p.skills.t_kai_ult = { id: 't_kai_ult', name: '[시험 필살 1]', target: 'enemy', power: 3, kind: 'damage', cooldown: 3 };
   p.skills.t_ren_ult = { id: 't_ren_ult', name: '[시험 필살 2]', target: 'allEnemies', power: 2, kind: 'damage', cooldown: 0 };
   p.characters.kai.ultimate = 't_kai_ult';

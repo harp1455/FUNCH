@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { PACK_LIMITS, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import type { ContentPack } from '../../../src/core/types';
 
 /** Builds a test pack as a modified deep copy of the base pack. */
 function packWith(edit: (p: ContentPack) => void): ContentPack {
-  const p = structuredClone(loadBasePack());
+  const p = structuredClone(loadTestPack());
   edit(p);
   return p;
 }
@@ -132,7 +133,7 @@ describe('validatePack: what the battle engine and the screens can run', () => {
       p.characters.ren.ultimate = p.characters.ren.skills[0];
     }));
     expect(errs).toContain("characters.kai.ultimate: unknown skill 'nope'");
-    expect(errs).toContain(`characters.ren.ultimate: '${loadBasePack().characters.ren.skills[0]}' is also in skills`);
+    expect(errs).toContain(`characters.ren.ultimate: '${loadTestPack().characters.ren.skills[0]}' is also in skills`);
   });
 
   it('holds an ultimate to the same target rules as any skill of its kind', () => {
@@ -179,7 +180,7 @@ describe('validatePack: what the battle engine and the screens can run', () => {
   });
 
   it('reports an augment with more stat mods than its card has rows', () => {
-    const id = Object.keys(loadBasePack().augments)[0];
+    const id = Object.keys(loadTestPack().augments)[0];
     const errs = validatePack(packWith((p) => { p.augments[id].mods = { hp: 1, atk: 1, def: 1, spd: 1 }; }));
     expect(errs).toContain(`augments.${id}.mods: 4 stats, at most ${PACK_LIMITS.augmentStats}`);
   });
@@ -215,7 +216,7 @@ describe('base pack content', () => {
 
 describe('mergePacks', () => {
   it('lets a later pack override ids, scripts and upgrades, and takes its id/version', () => {
-    const base = loadBasePack();
+    const base = loadTestPack();
     const adult = packWith((p) => {
       p.id = 'adult';
       p.version = '9.9.9';
@@ -242,7 +243,7 @@ describe('mergePacks', () => {
   });
 
   it('does not mutate its inputs', () => {
-    const base = loadBasePack();
+    const base = loadTestPack();
     const snapshot = structuredClone(base);
     mergePacks([base, packWith((p) => { p.characters.kai.name = 'X'; })]);
     expect(base).toEqual(snapshot);

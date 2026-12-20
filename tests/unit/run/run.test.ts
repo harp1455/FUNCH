@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { makeRng } from '../../../src/core/rng';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
 import { defaultTuning } from '../../../src/core/tuning';
 import { effectiveStats } from '../../../src/core/stats';
@@ -8,7 +8,7 @@ import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, alliesFor
 import type { RunState } from '../../../src/core/run';
 import type { StatBlock } from '../../../src/core/types';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const RUN = 'ch1_hunt1';
 const runDef = pack.runs[RUN];
 const party = ['kai', 'ren'];

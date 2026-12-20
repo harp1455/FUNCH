@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { makeRng } from '../../../src/core/rng';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { defaultTuning } from '../../../src/core/tuning';
 import { startBattle, act, autoAct, intentOf } from '../../../src/core/battle';
 import type { BattleState } from '../../../src/core/battle';
 import type { StatBlock } from '../../../src/core/types';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const ally = (defId: string, over: Partial<StatBlock> = {}) => ({
   defId,
   stats: { ...pack.characters[defId].base, ...over },

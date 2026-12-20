@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { conditionMet, evaluate } from '../../../src/core/conditions';
 import { completeScene, newProgress, PROGRESS_VERSION } from '../../../src/core/progress';
 import { tuningFrom } from '../../../src/core/tuning';
 import type { Condition, StatBlock } from '../../../src/core/types';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const statsOf = (char: string): StatBlock => ({ ...pack.characters[char].base });
 
 describe('newProgress', () => {

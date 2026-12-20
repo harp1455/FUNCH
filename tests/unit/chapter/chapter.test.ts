@@ -2,12 +2,12 @@
 // state (done / open / locked with the missing conditions), and the next node on the main path.
 import { describe, expect, it } from 'vitest';
 import { chapterNodes, chapterNumber, nextNode, sortieRun } from '../../../src/core/chapter';
-import { loadBasePack } from '../../../src/core/content';
+import { loadTestPack } from '../fixtures/pack';
 import { formatCondition } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
 
-const pack = loadBasePack();
+const pack = loadTestPack();
 const nodesFor = (p: Progress) => chapterNodes(pack, p, (c) => effectiveStats(c, p, pack));
 
 describe('chapterNodes', () => {
