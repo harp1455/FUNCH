@@ -536,6 +536,36 @@ test('@run the turn band shows when the turn passes to the enemies and back; the
   expect(errors).toEqual([]);
 });
 
+test('@run a hit shows its number on the frame it lands and clears it after; an enemy hit lands on the ally (feel evidence)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  const ally = b.units.find(u => u.side === 'ally')!;
+  await tap(page, strike.rect);
+  await tap(page, b.targets.enemies[foe.uid]);
+  // Mid-hit: the number is up in the same published frame as the foe's lower hp.
+  await expect.poll(async () => (await battle(page)).fx.live, { intervals: [16], timeout: 10_000 }).toBeGreaterThan(0);
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-hit.png` });
+  b = await battle(page);
+  expect(b.units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  // The slime's turn: its hit lands on the only ally while its number is up.
+  await expect.poll(async () => {
+    const x = await battle(page);
+    return x.units.find(u => u.uid === ally.uid)!.hp < ally.max && x.fx.live > 0;
+  }, { intervals: [16], timeout: 30_000 }).toBe(true);
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-enemy-turn.png` });
+  expect((await battle(page)).fx.banners).toContain('적의 차례');
+  // Every number leaves the screen once its hit is over (the popups are pooled; none stays up).
+  await expect.poll(async () => (await battle(page)).fx.live, { timeout: 10_000 }).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test('@run a won battle that leaves nobody standing never soft-locks the run: it ends as 토벌 실패 (R31)', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);

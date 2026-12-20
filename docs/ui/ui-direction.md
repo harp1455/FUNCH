@@ -128,18 +128,39 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 | `panelIn` | 240 | `Cubic.easeOut` | 패널·팝업 등장 (아래에서 24px + 투명→불투명) |
 | `panelOut` | 160 | `Cubic.easeIn` | 패널·팝업 퇴장 (들어올 때보다 짧게) |
 | `sceneWipe` | 280 | `Sine.easeInOut` | 화면 전환: 12° 사선의 `bg` 막이 왼쪽→오른쪽으로 덮고 걷힘 |
-| `bannerSlash` | 360 | `Expo.easeOut` | 결과 배너, 턴 전환 띠, "전투 개시" |
+| `bannerSlash` | 360 | `Expo.easeOut` | 결과 배너(승리·패배): 들어와서 같은 시간 머문다 |
 | `cardDeal` | 280 | `Quart.easeOut` | 증강 카드·보상 줄이 아래에서 올라옴 |
 | `stagger` | 70 | `Linear` | 여러 개가 차례로 나올 때 항목 사이 지연 (ease 없음) |
 | `skipGuard` | 200 | `Linear` | 연출 시작 직후 탭을 무시하는 시간 (ease 없음) |
-| `hitStop` | 60 | `Linear` | 타격 순간 정지 (ease 없음) |
+| `hitStop` | 70 | `Linear` | 타격 순간 정지: 공격자·맞은 대상·불꽃이 실제로 멈춘다 (ease 없음) |
 | `damagePop` | 480 | `Expo.easeOut` | 피해 숫자가 튀어 올라 80px 위로 |
 | `countUp` | 600 | `Quart.easeOut` | 결과 숫자가 0에서 올라감 |
 | `rewardReveal` | 420 | `Back.easeOut` | 해금 카드·NEW 표시 등장 |
 | `blink` | 1400 | `Sine.easeInOut` | "화면을 터치하세요", 대사 다음 표시 (왕복) |
 | `idleBreath` | 3600 | `Sine.easeInOut` | 로비·스토리 스탠딩 숨쉬기 1.0↔1.008배 (왕복) |
+| `chipLead` | 240 | `Back.easeOut` | 순서 줄: 새로 맨 앞이 된 칩이 0.85배에서 커짐 |
+| `staggerTight` | 35 | `Linear` | 순서 줄 칩·스킬 판 칸이 차례로 움직일 때 사이 지연 |
+| `ready` | 120 | `Back.easeOut` | 전투: 행동할 유닛이 준비 자세(1.04배) |
+| `windUp` | 90 | `Sine.easeOut` | 전투: 공격 전 뒤로 12px 당김 |
+| `strike` | 110 | `Quad.easeIn` | 전투: 대상 쪽으로 96px 돌진 (가속해서 맞힌다) |
+| `hitFlash` | 40 | `Linear` | 전투: 맞은 몸·치명타 숫자가 흰색으로 번쩍 |
+| `damagePunch` | 140 | `Back.easeOut` | 전투: 피해 숫자가 1.6배(치명타 2배)에서 1배로 박힘 |
+| `popupRise` | 520 | `Cubic.easeOut` | 전투: 정지가 끝난 뒤 피해 숫자가 80px 떠오르며 사라짐 |
+| `knockback` · `recover` | 90 · 200 | `Quad.easeOut` · `Cubic.easeOut` | 전투: 맞은 대상이 16px 밀렸다가 돌아옴 |
+| `settle` | 220 | `Cubic.easeOut` | 전투: 공격자가 제자리로 |
+| `koSink` | 360 | `Cubic.easeIn` | 전투: 쓰러진 유닛이 24px 가라앉으며 흐려짐 |
+| `bandIn` · `bandHold` | 280 · 160 | `Quart.easeOut` · `Linear` | 턴 전환 띠·"전투 개시"가 들어오고 머무는 시간 |
+| `hpDrain` | 360 | `Cubic.easeOut` | HP 막대: 잔상이 120ms 머문 뒤 줄어듦, 회복은 막대가 자람 |
+| `hpCount` | 300 | `Quart.easeOut` | HP 숫자가 새 값까지 세어 감 (최대 8단계) |
+| `flinch` | 120 | `Linear` | 맞은 아군 카드가 옆으로 6px 흔들리고 `danger` 테가 사라짐 |
+| `boardOut` | 120 | `Cubic.easeIn` | 스킬 판 칸이 16px 내려가며 사라짐 (들어올 땐 `panelIn`) |
+| `dim` | 160 | `Cubic.easeOut` | 스킬 칸이 흐려지거나 밝아짐 |
+| `turnPulse` | 900 | `Sine.easeInOut` | 내 차례를 기다리는 동안 쓸 수 있는 칸이 1.03배로 숨쉼 (왕복) |
+| `badgeIn` | 200 | `Back.easeOut` | 적 의도 배지가 0.8배에서 나타남 (사라질 땐 `panelOut`) |
+| `numberPunch` | 160 | `Back.easeOut` | 바뀐 의도 숫자가 1.2배에서 박힘 |
+| `aimIn` | 200 | `Cubic.easeOut` | 바뀐 대상 지정선이 서서히 나타남 |
 
-규칙: 기본은 `*.easeOut`(시작이 빨라 반응이 즉시 보인다 [5]). 들어올 때보다 나갈 때 짧게. 모든 연출은 탭으로 끝 상태까지 건너뛸 수 있고(시작 후 `skipGuard` 이후), 설정 "연출 줄이기"를 켜면 `panelIn`·`cardDeal`·`bannerSlash`·`countUp`은 절반, `idleBreath`·화면 흔들림·`hitStop`은 끈다(설정 화면은 후속 작업).
+규칙: 기본은 `*.easeOut`(시작이 빨라 반응이 즉시 보인다 [5]). 들어올 때보다 나갈 때 짧게. 전투 토큰은 2×에서 모두 절반. 전투의 픽셀·배율 값(돌진 96px, 흔들림 8/14px 등)은 `data/config.json`의 `fx*` 항목이다. 전투의 모든 대기는 장면의 트윈 시계 위에서 돌고, 한 프레임이 50ms를 넘으면 그 프레임의 진행은 33ms로 끊는다(`fxTweenMaxLagMs`·`fxTweenLagSkipMs`: 끊김이 순간이동 대신 잠깐 느려짐으로 보인다). 모든 연출은 탭으로 끝 상태까지 건너뛸 수 있고(시작 후 `skipGuard` 이후), 설정 "연출 줄이기"를 켜면 `panelIn`·`cardDeal`·`bannerSlash`·`countUp`은 절반, `idleBreath`·화면 흔들림·`hitStop`은 끈다(설정 화면은 후속 작업).
 
 ### 3.4 타이틀
 
@@ -221,21 +242,24 @@ FUNCH의 UI는 이 공간의 **금속 장식**처럼 행동한다. 화면의 주
 | 적 칸 E1 / E2 / E3 | 1064 / 1316 / 1568 | 300 / 260 / 300 | 224 | 420 / 460 / 420 | E2가 우두머리 자리(크고 높게) |
 | 적 의도 배지 | 1100 / 1352 / 1604 | 224 / 184 / 224 | 152 | 56 | Plate. 공격=칼 아이콘 + 예상 피해 / 방어=방패 + "방어" / 회복=십자 / 특수기=마름모 칸(남은 턴) |
 | 대상 지정선 | 배지 아래 → 대상 아군 머리 | | | | `danger` 3px 점선(14/8) + 대상 위 45° 마름모 조준 |
-| 적 HP | 적 x | 736 | 224 | 16 | `danger` 막대 + 아래 `numberSmall` "1,860 / 3,000" |
+| 적 HP | 적 x | 736 | 224 | 16 | `danger` 막대 + 아래 `numberSmall` "1,860 / 3,000". 맞으면 막대는 바로 줄고 `text` 잔상이 `hpDrain`으로 따라 줄며, 숫자는 `hpCount`로 세어 내려감 |
 | 행동 순서 | 72 | 16 | 840 | 80 | 칩 72×64(현재 88×80, 위 띠 `accent`), 적 칩은 위 띠 `danger`, 끝에 "NEXT ›" |
 | 라운드 | 880 | 12 | 160 | 84 | "R03" `numberLarge` + "/30", 아래 "BATTLE 2/3" |
 | 배속 토글 | 1400 | 16 | 200 | 64 | Plate 토글 1× / 2×, 켜진 쪽 `gold` 면 |
 | AUTO | 1616 | 16 | 152 | 64 | Plate, 켜지면 `accent2` 면 |
 | 일시정지 | 1784 | 16 | 64 | 64 | Plate |
 | 증강 줄 | 72 | 112 | 600 | 56 | 아이콘 48, 간격 8, 탭하면 설명 |
-| 아군 상태 줄 | 72 | 872 | 1000 | 168 | 카드 188×168 간격 15: 초상 + 이름 + HP 막대(`accent2`, 25% 미만 `danger`) + HP 숫자 + 상태 아이콘. 행동 중인 카드는 `gold` 테 + 16px 올라옴. 빈 자리는 빗금 |
-| 스킬 판 | 1104 | 872 | 744 | 168 | 스킬 3칸 232×168 간격 24: 아이콘 64 + 이름 `labelSmall` + 효과 `caption`. 쿨다운 중이면 흐리게 + 오른쪽 위 남은 턴 `numberLarge` |
+| 아군 상태 줄 | 72 | 872 | 1000 | 168 | 카드 188×168 간격 15: 초상 + 이름 + HP 막대(`accent2`, 25% 미만 `danger`) + HP 숫자 + 상태 아이콘. 행동 중인 카드는 `gold` 테 + 16px 올라옴. 빈 자리는 빗금. 맞으면 HP는 적 HP와 같이 움직이고 카드가 `flinch`로 흔들림 |
+| 스킬 판 | 1104 | 872 | 744 | 168 | 스킬 3칸 232×168 간격 24: 아이콘 64 + 이름 `labelSmall` + 효과 `caption`. 쿨다운 중이면 흐리게 + 오른쪽 위 남은 턴 `numberLarge`. 다음 아군으로 바뀔 때 칸마다 `boardOut` → `panelIn`(`staggerTight` 간격), 흐림은 `dim`, 내 차례 대기 중엔 쓸 수 있는 칸이 `turnPulse` |
 | 피해 숫자 | 대상 중심 | | | | `numberHero` 96. 일반 `text`, 치명타 `accent` + "CRIT", 회복 `accent2` + "+", 반사 `gold` + "반사" `caption`. −6° 기울임, 딱딱한 그림자 0 4px 0 |
-| 턴 전환 띠 | view.x | 456 | view.w | 120 | 12° 사선 띠 "전투 개시", 차례가 적 편으로 넘어갈 때 "적의 차례"(`danger` 선), 아군 편으로 돌아올 때 "아군의 차례"(`accent` 선). 띠가 빠져나간 뒤 다음 행동 |
+| 턴 전환 띠 | view.x | 456 | view.w | 120 | 12° 사선 띠 "전투 개시", 차례가 적 편으로 넘어갈 때 "적의 차례"(`danger` 선), 아군 편으로 돌아올 때 "아군의 차례"(`accent` 선). `bandIn`으로 들어와 `bandHold` 머물고, 빠져나가기 시작할 때 다음 행동자가 움직인다. "전투 개시"는 띠가 다 빠진 뒤 시작. 승리·패배 띠는 `bannerSlash` |
 
 - 시선: 오른쪽 위 적 의도(이번 턴의 위협) → 대상 지정선을 따라 내 캐릭터 → 오른쪽 아래 스킬 판(선택) → 적 탭(대상). 왼쪽 위 순서 줄은 "다음에 누가"를 확인할 때만 본다.
 - 위계: 스킬 판이 사실상 주 행동(누르면 바로 실행되므로 Primary 칼날 모양은 쓰지 않는다). 메타 조작(배속·AUTO·일시정지)은 오른쪽 위 한 덩어리 [12].
-- 리듬: 스킬 선택 `tapDown` → 아군 돌진 → 타격 순간 `hitStop` 60ms + 가벼운 흔들림 → `damagePop` → 다음 행동자 칩이 `panelIn`으로 앞으로. 2×에서는 모든 전투 연출 시간을 절반(UI 반응 `tapDown`/`tapUp`은 그대로).
+- 리듬(한 행동): 행동자 `ready` → `windUp` → `strike` → 타격 프레임: 피해 숫자 `damagePunch`, 불꽃, 맞은 몸 `hitFlash`, 필드 흔들림 → `hitStop` 70ms 동안 공격자·대상·불꽃 정지 → 대상 `knockback`(쓰러지면 `koSink`), 공격자 `settle` → 다음 행동. 자동 행동 사이 간격은 `battleTurnGapMs` 120ms이고 그동안 다음 행동자가 준비 자세를 취한다. 적 공격 한 번은 띠 포함 약 1.4초(이전 3.1초). 2×에서는 모든 전투 연출 시간을 절반(UI 반응 `tapDown`/`tapUp`은 그대로).
+- HUD는 두 박자로 반응한다. 타격 박자(타격 다음 프레임, 정지 안): 이 타격에 관한 것만 — HP 막대·숫자, 맞은 아군 카드 `flinch`. 정리 박자(정지가 끝날 때): 차례가 넘어간 것 — 순서 줄 칩 이동, 카드 올라옴·내려감, 스킬 판 교체, 적 의도 배지(`badgeIn`·`panelOut`, 숫자 `numberPunch`)와 대상 지정선(`aimIn`). 승리·패배 띠는 쓰러진 유닛이 다 가라앉은 뒤.
+- 흔들림은 필드(유닛·피해 숫자·불꽃)만 흔든다. HUD는 가만히 있다. 정해진 곡선으로 흔들리며 줄어든다(일반 100ms·8px, 치명타 160ms·14px, `fx*`). 화면 전체 카메라 흔들림은 쓰지 않는다.
+- 타격 프레임에는 새 오브젝트를 만들지 않는다: 피해 숫자와 띠는 미리 만들어 둔 것을 다시 쓰고, HUD 갱신은 다음 프레임으로 미룬다.
 
 ### 3.9 증강 선택 (미리보기 그림 있음)
 
