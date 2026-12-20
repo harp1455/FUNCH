@@ -566,6 +566,45 @@ test('@run a hit shows its number on the frame it lands and clears it after; an 
   expect(errors).toEqual([]);
 });
 
+test('@run arming a skill, disarming it and the actions that follow leave the unchanged enemy targeting lines steady', async ({ page }) => {
+  test.setTimeout(60_000);
+  // One ally against the slime: its line always runs to that ally, so it never changes.
+  const id = roster[0];
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  let b = await battle(page);
+  const me = b.turn;
+  const drawn = b.aim.drawn;
+  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [] });
+  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  // Armed: the gold sight comes up on the foe; the red line stays as it was.
+  await tap(page, strike.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(strike.id);
+  expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [foe.uid] });
+  await page.waitForTimeout(400); // the sight's aimIn has ended
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-armed.png` });
+  // Disarmed: the sight goes; the line stays.
+  await tap(page, strike.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBeNull();
+  expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [] });
+  // The strike, the slime's answer, and the player's next turn: the line is never drawn again.
+  await tap(page, strike.rect);
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  expect((await battle(page)).aim.drawn).toBe(drawn);
+  await expect.poll(async () => {
+    const x = await battle(page);
+    return x.awaiting && x.turn === me && x.fx.banners.includes('아군의 차례');
+  }, { timeout: 30_000 }).toBe(true);
+  b = await battle(page);
+  expect(b.units.find(u => u.uid === me)!.hp).toBeLessThan(b.units.find(u => u.uid === me)!.max); // the slime did strike
+  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [] });
+  expect(errors).toEqual([]);
+});
+
 test('@run when one ally hands the turn straight to the next, the skill cells swap and come to rest level', async ({ page }) => {
   test.setTimeout(60_000);
   // The two fastest characters (both faster than battle 1's slime): the first one's hit hands the
@@ -591,6 +630,7 @@ test('@run when one ally hands the turn straight to the next, the skill cells sw
   // The cells that took the second ally's skills end where they rest: none stays part-way up.
   await expect.poll(async () => (await battle(page)).targets.skills.map(k => k.faceY), { timeout: 3_000 })
     .toEqual(b.targets.skills.map(() => 0));
+  await page.screenshot({ path: `${EVIDENCE}/t16-feel-handoff.png` });
   expect(errors).toEqual([]);
 });
 

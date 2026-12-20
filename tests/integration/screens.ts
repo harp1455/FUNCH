@@ -135,6 +135,11 @@ export type BattleView = {
   band: string | null;
   /** The turn order strip: the acting unit's chip, and how many times a new one came forward (panelIn). */
   order: { head: string | null; ins: number };
+  /**
+   * The enemies' targeting lines: how many times they were drawn (each time they fade in over
+   * aimIn), their opacity now, and the units the armed skill's gold sights are on.
+   */
+  aim: { drawn: number; alpha: number; sights: string[] };
   fx: { popups: Record<'normal' | 'crit' | 'heal' | 'reflect', number>; live: number; shakes: number; bursts: number; banners: string[] };
   targets: {
     auto: Btn; slow: Btn; fast: Btn; pause: Btn;

@@ -124,9 +124,16 @@ export class BattleScene extends Phaser.Scene {
   private bars = new Map<string, EnemyBar>();
   /** Each enemy's intent badge; `drawn` is what its plate was last drawn for (kind), so an unchanged plate is kept. */
   private badges = new Map<string, { box: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; rect: Rect; drawn: string; shown: boolean }>();
+  /** The enemies' targeting lines (red dashes and diamonds). */
   private aim!: Phaser.GameObjects.Graphics;
+  /** The armed skill's gold sights: their own layer, so arming or disarming never touches the lines. */
+  private sightMarks!: Phaser.GameObjects.Graphics;
   /** What the targeting lines were last drawn for, so unchanged lines are kept. */
   private aimDrawn = '';
+  /** How many times the targeting lines were drawn (each time they fade in), for the checks. */
+  private linesDrawn = 0;
+  /** The units the armed skill's gold sights are on (as last drawn). */
+  private sighted: string[] = [];
   private strip!: OrderStrip;
   private roundText!: Phaser.GameObjects.Text;
   private roundLimit!: Phaser.GameObjects.Text;
@@ -178,6 +185,8 @@ export class BattleScene extends Phaser.Scene {
     this.side = 'ally';
     this.shownActor = null;
     this.aimDrawn = '';
+    this.linesDrawn = 0;
+    this.sighted = [];
     this.input.enabled = true;
     centerCamera(this);
 
@@ -218,6 +227,7 @@ export class BattleScene extends Phaser.Scene {
     this.fx = new BattleFx(this, t, ctx.tuning.battle, () => this.speed(), () => this.publish());
     this.makeUnits();
     this.aim = this.add.graphics().setDepth(DEPTH.hud);
+    this.sightMarks = this.add.graphics().setDepth(DEPTH.hud);
     this.makeTopBand();
     this.makeAugmentRow();
     this.makeAllyRow();
@@ -401,13 +411,14 @@ export class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * Intent badges and the dashed lines to their targets (living enemies, ongoing battle). Once the
-   * fight runs a badge grows in (badgeIn from config fxBadgeInScale) and leaves (panelOut), a changed
-   * number punches (numberPunch from fxNumberPunchScale), and changed lines fade in (aimIn).
+   * Intent badges and the dashed lines to their targets (living enemies, ongoing battle), and the
+   * armed skill's gold sights. Once the fight runs a badge grows in (badgeIn from config
+   * fxBadgeInScale) and leaves (panelOut), a changed number punches (numberPunch from
+   * fxNumberPunchScale), and changed lines or sights fade in (aimIn): each only when it changes.
    */
   private paintIntents(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sh = t.shape;
-    // The lines to draw, as a key: the badges' targets and the armed skill's sights.
+    // The lines to draw: from each attacking badge to the allies it aims at.
     const lines: { from: Rect; to: string }[] = [];
     const m = t.motion, knobs = ctx.tuning.battle, moving = this.ready;
     for (const [uid, b] of this.badges) {
@@ -436,13 +447,22 @@ export class BattleScene extends Phaser.Scene {
       if (iv.kind === 'attack') for (const target of iv.targets) if (this.figures.has(target)) lines.push({ from: b.rect, to: target });
     }
     const sights = this.armed ? this.validTargets(ctx.pack.skills[this.armed]).map(u => u.uid) : [];
-    const key = `${lines.map(l => `${l.from.x}>${l.to}`).join(',')}|${sights.join(',')}`;
+    this.paintLines(lines, moving);
+    this.paintSights(sights, moving);
+  }
+
+  /**
+   * The targeting lines, redrawn only when a line changes (a badge's target): then, once the fight
+   * runs, they fade in over aimIn. Unchanged lines stay as they are.
+   */
+  private paintLines(lines: readonly { from: Rect; to: string }[], moving: boolean): void {
+    const t = this.theme, col = t.colors, m = t.motion;
+    const key = lines.map(l => `${l.from.x}>${l.to}`).join(',');
     if (key === this.aimDrawn) return;
     this.aimDrawn = key;
+    this.linesDrawn++;
     this.aim.clear();
-    this.tweens.killTweensOf(this.aim);
-    this.aim.setAlpha(moving ? 0 : 1);
-    if (moving) this.tweens.add({ targets: this.aim, alpha: 1, duration: this.fx.ms(m.aimIn.ms), ease: m.aimIn.ease });
+    this.fadeIn(this.aim, moving, m.aimIn);
     for (const { from, to } of lines) {
       const f = this.figures.get(to)!;
       // The sight sits on the slot's top edge, over the head and under the name label.
@@ -450,11 +470,26 @@ export class BattleScene extends Phaser.Scene {
       drawDashed(this.aim, { x: from.x + from.w / 2, y: from.y + from.h }, head, AIM.width, AIM.dash, AIM.gap, col.danger);
       drawDiamond(this.aim, t, head.x, head.y, AIM.sight, col.danger, false);
     }
-    // The armed skill's valid targets get a gold sight.
+  }
+
+  /** The armed skill's valid targets get a gold sight (fading in over aimIn); disarmed, they go at once. */
+  private paintSights(sights: readonly string[], moving: boolean): void {
+    const t = this.theme;
+    if (sights.join(',') === this.sighted.join(',')) return;
+    this.sighted = [...sights];
+    this.sightMarks.clear();
+    this.fadeIn(this.sightMarks, moving && sights.length > 0, t.motion.aimIn);
     for (const uid of sights) {
       const f = this.figures.get(uid)!;
-      drawDiamond(this.aim, t, f.slot.x + f.slot.w / 2, f.slot.y + f.slot.h / 2, AIM.sight * 2, col.gold, false);
+      drawDiamond(this.sightMarks, t, f.slot.x + f.slot.w / 2, f.slot.y + f.slot.h / 2, AIM.sight * 2, t.colors.gold, false);
     }
+  }
+
+  /** Shows `g` at once, or (with `moving`) from transparent over the motion `m` at the battle's speed. */
+  private fadeIn(g: Phaser.GameObjects.Graphics, moving: boolean, m: { ms: number; ease: string }): void {
+    this.tweens.killTweensOf(g);
+    g.setAlpha(moving ? 0 : 1);
+    if (moving) this.tweens.add({ targets: g, alpha: 1, duration: this.fx.ms(m.ms), ease: m.ease });
   }
 
   /** A badge comes (grows in over badgeIn) or goes (fades over panelOut); before the fight runs it just shows or hides. */
@@ -823,6 +858,7 @@ export class BattleScene extends Phaser.Scene {
       next: this.nextScene,
       band: this.fx ? this.fx.band : null,
       order: { head: this.strip.head, ins: this.strip.ins },
+      aim: { drawn: this.linesDrawn, alpha: this.aim.alpha, sights: [...this.sighted] },
       fx: this.fx ? structuredClone(this.fx.counts) : null,
       targets: {
         auto: btn(this.autoBtn), slow: btn(this.slow), fast: btn(this.fast), pause: btn(this.pauseBtn),
