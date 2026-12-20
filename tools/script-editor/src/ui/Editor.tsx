@@ -1,0 +1,430 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { fromChip } from '../core/count';
+import { convert, setHeader, setHeading, speakersIn, textOf } from '../core/docs';
+import { parseEffects } from '../core/game';
+import type { Choice, Item, ItemKind, ScriptDoc } from '../core/model';
+import * as ops from '../core/ops';
+import { parse } from '../core/parse';
+import { serialize, type Owner } from '../core/serialize';
+import type { Settings } from '../core/settings';
+import type { Store, StoredDoc, Version } from '../store/store';
+import { go } from './App';
+import { ExportSheet } from './ExportSheet';
+import { Icon, type IconName } from './icons';
+import { Items, type RowCtx } from './Rows';
+import { Confirm, Sheet, toast } from './Sheet';
+
+type SheetState =
+  | { t: 'speaker'; itemId: string | null }
+  | { t: 'tag'; itemId: string }
+  | { t: 'choice'; choiceId: string }
+  | { t: 'effects'; optionId: string }
+  | { t: 'info' }
+  | { t: 'export' }
+  | { t: 'delete'; itemId: string };
+
+const UNDO_MAX = 50;
+const SAVE_MS = 500;
+const clean = (s: string) => fromChip(s).replace(/\s*\n\s*/g, ' ').trim();
+
+export function Editor({ store, id, settings }: { store: Store; id: string; settings: Settings }) {
+  const [stored, setStored] = useState<StoredDoc | null>(null);
+  const [doc, setDocState] = useState<ScriptDoc | null>(null);
+  const [si, setSi] = useState(0);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [, bump] = useState(0);
+  const docRef = useRef<ScriptDoc | null>(null);
+  const storedRef = useRef<StoredDoc | null>(null);
+  const editingRef = useRef<string | null>(null);
+  const anchor = useRef<string | null>(null);
+  const live = useRef('');
+  const undo = useRef<ScriptDoc[]>([]);
+  const redo = useRef<ScriptDoc[]>([]);
+
+  const setEdit = (v: string | null) => { editingRef.current = v; setEditing(v); if (v && !v.startsWith('o:')) anchor.current = v; };
+
+  // load, and keep a version of what was there when the doc was opened
+  useEffect(() => {
+    void (async () => {
+      const d = await store.get(id);
+      if (!d) { go('#/'); return; }
+      storedRef.current = d;
+      setStored(d);
+      const p = parse(d.md);
+      docRef.current = p;
+      setDocState(p);
+      const [last] = await store.versions(id);
+      if (!last || last.md !== d.md) await store.addVersion({ docId: id, at: Date.now(), md: d.md });
+    })();
+  }, [id]);
+
+  const saveNow = async () => {
+    const d = docRef.current, s = storedRef.current;
+    if (!d || !s) return;
+    const md = serialize(d);
+    if (md === s.md) return;
+    const next = { ...s, md, name: d.title || s.name, updatedAt: Date.now() };
+    storedRef.current = next;
+    setStored(next);
+    await store.put(next);
+  };
+
+  // autosave shortly after each change; flush when the page hides or the editor closes
+  useEffect(() => {
+    if (!doc) return;
+    const t = setTimeout(() => void saveNow(), SAVE_MS);
+    return () => clearTimeout(t);
+  }, [doc]);
+  useEffect(() => {
+    const hide = () => {
+      if (document.visibilityState === 'hidden') {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        void saveNow();
+      }
+    };
+    document.addEventListener('visibilitychange', hide);
+    addEventListener('pagehide', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      removeEventListener('pagehide', hide);
+      void saveNow();
+    };
+  }, []);
+
+  /** Makes `next` the document; by default the previous state goes on the undo stack. */
+  const apply = (next: ScriptDoc, keepUndo = true) => {
+    const cur = docRef.current;
+    if (!cur || next === cur) return;
+    if (keepUndo) {
+      undo.current.push(cur);
+      if (undo.current.length > UNDO_MAX) undo.current.shift();
+      redo.current = [];
+    }
+    docRef.current = next;
+    setDocState(next);
+  };
+
+  /** Saves what is typed in the open edit box (used before a toolbar action runs). */
+  const flushEdit = () => {
+    const e = editingRef.current;
+    if (!e) return;
+    if (e.startsWith('o:')) commitOption(e.slice(2), live.current);
+    else commit(e, live.current, 'blur');
+  };
+
+  const commit = (itemId: string, raw: string, how: 'enter' | 'blur', rest?: string[]) => {
+    if (editingRef.current !== itemId) return;
+    const cur = docRef.current!;
+    const loc = ops.find(cur, itemId);
+    if (!loc) { setEdit(null); return; }
+    const it = loc.list[loc.index];
+    const text = it.kind === 'memo' ? fromChip(raw) : clean(raw);
+    const textual = it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration';
+    let next = cur;
+    if (!text && textual) {
+      next = ops.remove(cur, itemId);
+      apply(next);
+      setEdit(null);
+      return;
+    }
+    if (text !== textOf(it)) next = ops.update(next, itemId, (it.kind === 'memo' ? { raw: text } : { text }) as Partial<Item>);
+    if (how === 'enter' && (textual || it.kind === 'direction')) {
+      let after = itemId;
+      const kind: ItemKind = it.kind === 'direction' ? 'narration' : it.kind;
+      for (const line of rest ?? []) {
+        const extra = { ...ops.blank(kind, it), text: clean(line) } as Item;
+        next = ops.insertAfter(next, si, after, extra);
+        after = extra.id;
+      }
+      const fresh = ops.blank(kind, it);
+      next = ops.insertAfter(next, si, after, fresh);
+      apply(next);
+      setEdit(fresh.id);
+      return;
+    }
+    apply(next);
+    setEdit(null);
+  };
+
+  const commitOption = (optionId: string, raw: string) => {
+    if (editingRef.current !== `o:${optionId}`) return;
+    const cur = docRef.current!;
+    const c = ops.choiceOf(cur, optionId);
+    const o = c?.options.find(x => x.id === optionId);
+    const text = clean(raw);
+    if (o && text !== o.text) apply(ops.updateOption(cur, optionId, { text }));
+    setEdit(null);
+  };
+
+  /** Inserts a new item after the anchor (the row being edited or selected), or at the end. */
+  const insert = (item: Item, editAfter = true) => {
+    flushEdit();
+    const cur = docRef.current!;
+    const at = selected ?? anchor.current;
+    const loc = at ? ops.find(cur, at) : null;
+    const inScript = loc && cur.scripts[si] && ops.find({ ...cur, scripts: [cur.scripts[si]] }, at!);
+    apply(ops.insertAfter(cur, si, inScript ? at : null, item));
+    setSelected(null);
+    if (editAfter) setEdit(item.kind === 'choice' ? `o:${item.options[0].id}` : item.id);
+  };
+
+  const ctx: RowCtx = {
+    editing, selected, settings, live,
+    tap: it => { if (selected) { setSelected(selected === it.id ? null : it.id); return; } flushEdit(); setEdit(it.id); },
+    hold: it => { flushEdit(); setEdit(null); setSelected(it.id); anchor.current = it.id; },
+    tagTap: it => { flushEdit(); setSheet(it.kind === 'direction' ? { t: 'tag', itemId: it.id } : { t: 'speaker', itemId: it.id }); },
+    commit, commitOption,
+    editOption: optionId => { flushEdit(); setEdit(`o:${optionId}`); },
+    openChoice: c => { flushEdit(); setSheet({ t: 'choice', choiceId: c.id }); },
+    openEffects: optionId => { flushEdit(); setSheet({ t: 'effects', optionId }); },
+    addToBranch: optionId => {
+      flushEdit();
+      const fresh = ops.blank('narration');
+      apply(ops.insertIntoBranch(docRef.current!, optionId, fresh));
+      setEdit(fresh.id);
+    },
+  };
+
+  if (!doc || !stored) return <div class="page" />;
+  const script = doc.scripts[si] ?? doc.scripts[0];
+  /** Shows a row the game check pointed at: its script tab, selected, scrolled into the middle. */
+  const jump = (at: Owner) => {
+    flushEdit(); setEdit(null); setSheet(null);
+    setSi(at.scriptIdx); setSelected(at.itemId); anchor.current = at.itemId;
+    requestAnimationFrame(() => document.querySelector(`[data-id="${at.itemId}"]`)?.scrollIntoView({ block: 'center' }));
+  };
+  const sel = selected ? ops.find(doc, selected) : null;
+  const selItem = sel ? sel.list[sel.index] : null;
+
+  const tool = (icon: IconName, label: string, run: () => void, cls = '') => (
+    <button class={`tool ${cls}`} onMouseDown={e => e.preventDefault()} onClick={run}><Icon name={icon} />{label}</button>
+  );
+
+  return (
+    <div class="page">
+      <div class="bar">
+        <button class="ib" aria-label="내 대본으로" onClick={() => { flushEdit(); void saveNow().then(() => go('#/')); }}><Icon name="back" /></button>
+        <button class="title-btn" onClick={() => { flushEdit(); setSheet({ t: 'info' }); }} aria-label="대본 정보"><h1>{doc.title || stored.name || '제목 없음'}</h1></button>
+        <button class="ib" aria-label="되돌리기" disabled={!undo.current.length} onMouseDown={e => e.preventDefault()} onClick={() => {
+          flushEdit();
+          const prev = undo.current.pop();
+          if (!prev) return;
+          redo.current.push(docRef.current!);
+          docRef.current = prev; setDocState(prev); setEdit(null); bump(x => x + 1);
+        }}><Icon name="undo" /></button>
+        <button class="ib" aria-label="다시 하기" disabled={!redo.current.length} onClick={() => {
+          const nxt = redo.current.pop();
+          if (!nxt) return;
+          undo.current.push(docRef.current!);
+          docRef.current = nxt; setDocState(nxt); bump(x => x + 1);
+        }}><Icon name="redo" /></button>
+        <button class="ib" aria-label="미리보기" onClick={() => { flushEdit(); void saveNow().then(() => go(`#/doc/${id}/play/${si}`)); }}><Icon name="play" /></button>
+        <button class="ib" aria-label="내보내기" onClick={() => { flushEdit(); setSheet({ t: 'export' }); }}><Icon name="share" /></button>
+      </div>
+      {doc.scripts.length > 1 && (
+        <div class="tabs" role="tablist">
+          {doc.scripts.map((s, k) => (
+            <button key={k} role="tab" aria-selected={k === si} onClick={() => { flushEdit(); setSelected(null); setSi(k); }}>{s.scriptId ?? `대본 ${k + 1}`}</button>
+          ))}
+        </div>
+      )}
+      <div class="rows" onClick={e => { if (e.target === e.currentTarget && selected) setSelected(null); }}>
+        {script.items.length === 0 && <p class="empty">빈 대본입니다. 아래 버튼으로 첫 줄을 넣으세요.</p>}
+        <Items items={script.items} ctx={ctx} />
+      </div>
+
+      <div class="tools">
+        <div class="tools-in">
+          {selItem ? (
+            <>
+              {tool('up', '위로', () => apply(ops.move(doc, selItem.id, -1)))}
+              {tool('down', '아래로', () => apply(ops.move(doc, selItem.id, 1)))}
+              {tool('copy', '복제', () => apply(ops.duplicate(doc, selItem.id)))}
+              {tool('trash', '삭제', () => (selItem.kind === 'choice' ? setSheet({ t: 'delete', itemId: selItem.id }) : (apply(ops.remove(doc, selItem.id)), setSelected(null))), 'danger')}
+              {tool('eye', '여기서 보기', () => void saveNow().then(() => go(`#/doc/${id}/play/${si}/${selItem.id}`)))}
+              {tool('close', '선택 끝', () => setSelected(null))}
+            </>
+          ) : (
+            <>
+              {tool('speech', '대사', () => { flushEdit(); setSheet({ t: 'speaker', itemId: null }); })}
+              {tool('hero', '🅄', () => insert(ops.blank('player')))}
+              {tool('narr', '지문', () => insert(ops.blank('narration')))}
+              {tool('scene', '배경', () => insert({ ...ops.blank('direction'), tag: '배경' } as Item))}
+              {tool('cue', '연출', () => insert({ ...ops.blank('direction'), tag: '연출' } as Item))}
+              {tool('choice', '선택지', () => insert(ops.blank('choice')))}
+            </>
+          )}
+        </div>
+      </div>
+
+      {sheet?.t === 'speaker' && (
+        <SpeakerSheet
+          doc={doc} settings={settings} isNew={sheet.itemId === null}
+          onClose={() => setSheet(null)}
+          onPick={(kind, speaker) => {
+            setSheet(null);
+            if (sheet.itemId === null) {
+              insert(kind === 'speech' ? ({ ...ops.blank('speech'), speaker } as Item) : ops.blank(kind));
+              return;
+            }
+            const loc = ops.find(doc, sheet.itemId);
+            if (loc) apply(ops.replace(doc, sheet.itemId, convert(loc.list[loc.index], kind, speaker)));
+          }}
+        />
+      )}
+      {sheet?.t === 'tag' && (() => {
+        const loc = ops.find(doc, sheet.itemId);
+        const it = loc?.list[loc.index];
+        if (!it || it.kind !== 'direction') return null;
+        return <TagSheet current={it.tag} onClose={() => setSheet(null)} onPick={tag => { setSheet(null); apply(ops.update(doc, it.id, { tag } as Partial<Item>)); }} />;
+      })()}
+      {sheet?.t === 'choice' && (() => {
+        const loc = ops.find(doc, sheet.choiceId);
+        const c = loc?.list[loc.index] as Choice | undefined;
+        if (!c) return null;
+        return <ChoiceSheet c={c} onClose={() => setSheet(null)}
+          onTitle={title => apply(ops.updateChoice(doc, c.id, { title: title.startsWith('선택지') ? title : `선택지 ${title}` }))}
+          onJoin={join => apply(ops.updateChoice(doc, c.id, { join }))}
+          onAdd={() => apply(ops.addOption(doc, c.id))}
+          onDelete={() => { setSheet({ t: 'delete', itemId: c.id }); }} />;
+      })()}
+      {sheet?.t === 'effects' && (() => {
+        const c = ops.choiceOf(doc, sheet.optionId);
+        const o = c?.options.find(x => x.id === sheet.optionId);
+        if (!c || !o) return null;
+        return <EffectsSheet value={o.effects} settings={settings} canRemove={c.options.length > 1} onClose={() => setSheet(null)}
+          onSave={effects => { setSheet(null); apply(ops.updateOption(doc, o.id, { effects })); }}
+          onRemove={() => { setSheet(null); apply(ops.removeOption(doc, o.id)); }} />;
+      })()}
+      {sheet?.t === 'delete' && (
+        <Confirm title="선택지 지우기" sub="선택지와 그 갈래의 줄이 모두 지워집니다. 되돌리기로 살릴 수 있습니다." yes="지우기" danger
+          onClose={() => setSheet(null)} onYes={() => { apply(ops.remove(doc, sheet.itemId)); setSelected(null); }} />
+      )}
+      {sheet?.t === 'info' && (
+        <InfoSheet doc={doc} si={si} store={store} id={id} onClose={() => setSheet(null)}
+          onHeader={text => apply(si === 0 ? setHeader(doc, text) : setHeading(doc, si, text))}
+          onRestore={(v: Version) => { setSheet(null); apply(parse(v.md)); toast('그 판으로 되돌렸습니다'); }}
+          onDelete={async () => { await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
+      )}
+      {sheet?.t === 'export' && <ExportSheet doc={doc} name={stored.name} settings={settings} onClose={() => setSheet(null)} onJump={jump} />}
+    </div>
+  );
+}
+
+function SpeakerSheet({ doc, settings, isNew, onPick, onClose }: { doc: ScriptDoc; settings: Settings; isNew: boolean; onPick: (k: 'speech' | 'player' | 'narration', speaker?: string) => void; onClose: () => void }) {
+  const [name, setName] = useState('');
+  const cast = settings.cast.map(c => ({ name: c.names[0], color: c.color }));
+  const others = speakersIn(doc).filter(n => !settings.cast.some(c => c.names.includes(n)));
+  return (
+    <Sheet title={isNew ? '누구의 대사인가요' : '화자 바꾸기'} onClose={onClose}>
+      <div class="grid">
+        {cast.map(c => <button key={c.name} class="tag plate pick" style={{ '--c': c.color }} onClick={() => onPick('speech', c.name)}>{c.name}</button>)}
+        {others.map(n => <button key={n} class="btn secondary pick" onClick={() => onPick('speech', n)}>{n}</button>)}
+      </div>
+      {!isNew && (
+        <div class="grid">
+          <button class="btn secondary" onClick={() => onPick('player')}>🅄 담당관</button>
+          <button class="btn secondary" onClick={() => onPick('narration')}>지문</button>
+        </div>
+      )}
+      <label for="new-speaker">다른 이름</label>
+      <div style="display:flex;gap:8px">
+        <input id="new-speaker" value={name} onInput={e => setName(e.currentTarget.value)} placeholder="예: 오 지부장" />
+        <button class="btn primary" disabled={!name.trim()} onClick={() => onPick('speech', name.trim())}>적용</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function TagSheet({ current, onPick, onClose }: { current: string; onPick: (t: string) => void; onClose: () => void }) {
+  const [v, setV] = useState('');
+  return (
+    <Sheet title="지시문 종류" sub={`지금: ${current}`} onClose={onClose}>
+      <div class="grid">
+        {['배경', '연출', '시스템'].map(t => <button key={t} class={`btn ${t === current ? 'primary' : 'secondary'}`} onClick={() => onPick(t)}>{t}</button>)}
+      </div>
+      <label for="tag-other">다른 종류</label>
+      <div style="display:flex;gap:8px">
+        <input id="tag-other" value={v} onInput={e => setV(e.currentTarget.value)} placeholder="예: 효과음" />
+        <button class="btn primary" disabled={!v.trim() || v.includes(':') || v.includes(']')} onClick={() => onPick(v.trim())}>적용</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function ChoiceSheet({ c, onTitle, onJoin, onAdd, onDelete, onClose }: { c: Choice; onTitle: (t: string) => void; onJoin: (j: boolean) => void; onAdd: () => void; onDelete: () => void; onClose: () => void }) {
+  const [title, setTitle] = useState(c.title);
+  return (
+    <Sheet title="선택지" onClose={() => { if (title.trim() && title !== c.title) onTitle(title.trim()); onClose(); }}>
+      <label for="choice-title">머리글 (md의 굵은 글씨)</label>
+      <input id="choice-title" value={title} onInput={e => setTitle(e.currentTarget.value)} onBlur={() => title.trim() && title !== c.title && onTitle(title.trim())} />
+      <label style="display:flex;align-items:center;gap:10px;font-size:15px;color:inherit">
+        <input type="checkbox" style="width:22px;height:22px" checked={c.join} onChange={e => onJoin(e.currentTarget.checked)} />
+        갈래가 끝나면 합류해서 이어 가기
+      </label>
+      <div class="acts">
+        <button class="btn danger" onClick={onDelete}>선택지 지우기</button>
+        <button class="btn secondary" onClick={onAdd} disabled={c.options.length >= 3}>선택지 하나 더</button>
+      </div>
+      {c.options.length >= 3 && <p class="sub" style="margin-top:8px">게임은 선택지를 3개까지 보여 줍니다.</p>}
+    </Sheet>
+  );
+}
+
+function EffectsSheet({ value, settings, canRemove, onSave, onRemove, onClose }: { value: string | null; settings: Settings; canRemove: boolean; onSave: (v: string | null) => void; onRemove: () => void; onClose: () => void }) {
+  const [v, setV] = useState(value ?? '');
+  const fx = parseEffects(v || null);
+  const add = (piece: string) => setV(cur => (cur.trim() ? `${cur.trim()}, ${piece}` : piece));
+  return (
+    <Sheet title="선택 효과" sub="화살표(→) 뒤에 적히는 글입니다. 예: 이준 호감도 +1, 플래그 ch1_brave" onClose={onClose}>
+      <input value={v} onInput={e => setV(e.currentTarget.value)} aria-label="효과" />
+      <div class="grid" style="margin-top:10px">
+        {settings.cast.map(c => (
+          <span key={c.charId} style="display:inline-flex;gap:4px">
+            <button class="chip" onClick={() => add(`${c.names[0]} 호감도 +1`)}>{c.names[0]} +1</button>
+            <button class="chip" onClick={() => add(`${c.names[0]} 호감도 -1`)}>−1</button>
+          </span>
+        ))}
+      </div>
+      {fx.rest.length > 0 && <p class="sub">게임용으로 읽지 못하는 부분: {fx.rest.join(', ')}</p>}
+      <div class="acts">
+        {canRemove && <button class="btn danger" onClick={onRemove}>이 선택지 지우기</button>}
+        <button class="btn quiet" onClick={() => onSave(null)}>효과 없음</button>
+        <button class="btn primary" onClick={() => onSave(v.trim() || null)}>저장</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function InfoSheet({ doc, si, store, id, onHeader, onRestore, onDelete, onClose }: { doc: ScriptDoc; si: number; store: Store; id: string; onHeader: (t: string) => void; onRestore: (v: Version) => void; onDelete: () => void; onClose: () => void }) {
+  const initial = si === 0 ? doc.header.join('\n') : doc.scripts[si].heading ?? '';
+  const [text, setText] = useState(initial);
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [askDelete, setAskDelete] = useState(false);
+  useEffect(() => { void store.versions(id).then(setVersions); }, [id]);
+  const fmt = useMemo(() => new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }), []);
+  if (askDelete) return <Confirm title="대본 지우기" sub="이 기기에서 대본과 저장된 판이 모두 지워집니다. 되돌릴 수 없습니다." yes="지우기" danger onYes={onDelete} onClose={() => setAskDelete(false)} />;
+  return (
+    <Sheet title={si === 0 ? '대본 정보' : '이 대본의 제목 줄'} sub={si === 0 ? '제목(#), 스크립트 ID 같은 머리말을 md 그대로 고칩니다.' : '## 이름 (`id`) 모양으로 씁니다.'} onClose={() => { if (text !== initial) onHeader(text); onClose(); }}>
+      <textarea rows={si === 0 ? 6 : 2} value={text} onInput={e => setText(e.currentTarget.value)} aria-label="머리말" style="font-size:16px" />
+      <div class="acts">
+        <button class="btn primary" disabled={text === initial} onClick={() => { onHeader(text); onClose(); }}>머리말 저장</button>
+      </div>
+      <section>
+        <h3>저장된 판</h3>
+        <p class="sub" style="margin:0 0 8px">대본을 열 때마다 그때 내용이 남습니다(최근 10개).</p>
+        {versions.map(v => (
+          <div key={v.at} style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0">
+            <span>{fmt.format(v.at)}</span>
+            <button class="btn quiet" onClick={() => onRestore(v)}>이 판으로 되돌리기</button>
+          </div>
+        ))}
+      </section>
+      <section>
+        <button class="btn danger" onClick={() => setAskDelete(true)}>대본 지우기</button>
+      </section>
+    </Sheet>
+  );
+}

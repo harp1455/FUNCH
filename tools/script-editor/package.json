@@ -1,0 +1,33 @@
+{
+  "name": "funch-script-editor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "FUNCH 대본 편집 앱 (웹 + APK). 설계: docs/superpowers/specs/2026-12-20-script-editor-design.md",
+  "engines": {
+    "node": "^22.12 || ^24 || >=26"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4317 --strictPort",
+    "test:unit": "vitest run",
+    "test:e2e": "npm run build && playwright test",
+    "test": "npm run test:unit && npm run test:e2e"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.1.0",
+    "@capacitor/core": "9.1.0",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/share": "9.0.2",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.0",
+    "@playwright/test": "1.63.0",
+    "fake-indexeddb": "6.2.9",
+    "typescript": "7.0.2",
+    "vite": "8.3.4",
+    "vitest": "5.0.5"
+  }
+}
