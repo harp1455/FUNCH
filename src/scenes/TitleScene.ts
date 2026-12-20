@@ -58,6 +58,10 @@ export class TitleScene extends Phaser.Scene {
   private counter: Phaser.GameObjects.Text | null = null;
   private hint: Phaser.GameObjects.Text | null = null;
   private prompt!: Phaser.GameObjects.Text;
+  /** The version label's tap zone (five taps open the diagnostics panel). */
+  private versionZone: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  /** The line under the logo when the save could not be read, else null. */
+  private saveLine: string | null = null;
 
   constructor() { super('Title'); }
 
@@ -103,11 +107,11 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5).setPosition(PROMPT.x + PROMPT.w / 2, PROMPT.y + PROMPT.h / 2).setAlpha(0);
     addText(this, t, 'caption', '성인 전용 · 18+', col.textDim).setOrigin(0.5, 0).setPosition(SAFE.w / 2, ADULT_NOTICE_Y);
     const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}`, col.textDim).setPosition(VERSION.x, VERSION.y);
-    if (ctx.recovered) {
-      const line = ctx.saveLocked
-        ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
-        : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
-      addText(this, t, 'caption', line, col.danger)
+    this.saveLine = !ctx.recovered ? null : ctx.saveLocked
+      ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
+      : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
+    if (this.saveLine) {
+      addText(this, t, 'caption', this.saveLine, col.danger)
         .setOrigin(0.5, 0).setPosition(SAFE.w / 2, PROMPT.y - sp[8]);
     }
 
@@ -139,7 +143,9 @@ export class TitleScene extends Phaser.Scene {
    */
   private addMeterSwitch(version: Phaser.GameObjects.Text): void {
     const pad = this.theme.space[4];
-    const zone = this.add.zone(version.x - pad, version.y - pad, version.width + 2 * pad, version.height + 2 * pad).setOrigin(0).setInteractive();
+    this.versionZone = { x: version.x - pad, y: version.y - pad, w: version.width + 2 * pad, h: version.height + 2 * pad };
+    const z = this.versionZone;
+    const zone = this.add.zone(z.x, z.y, z.w, z.h).setOrigin(0).setInteractive();
     let taps: number[] = [];
     zone.on('pointerup', () => {
       const now = this.time.now;
@@ -149,9 +155,10 @@ export class TitleScene extends Phaser.Scene {
       const run = this.registry.get(DIAG_REGISTRY_KEY) as DiagRun | undefined;
       if (!run) return;
       this.diagOpen = true;
+      this.publish();
       openDiagPanel({
         theme: this.theme, running: run.running, kept: readDiag(run.defaults), defaults: run.defaults,
-        meter: meterOn(), onMeter: setMeter, onClose: () => { this.diagOpen = false; }, restart: () => location.reload(),
+        meter: meterOn(), onMeter: setMeter, onClose: () => { this.diagOpen = false; this.publish(); }, restart: () => location.reload(),
       });
     });
   }
@@ -245,7 +252,9 @@ export class TitleScene extends Phaser.Scene {
     publishState(this, 'title', {
       ready: this.ready && !this.leaving,
       modal: this.modal ? 'name' : null,
-      targets: { start: { x: SAFE.w / 2 - PROMPT.w / 2, y: PROMPT.y, w: PROMPT.w, h: PROMPT.h } },
+      targets: { start: { x: SAFE.w / 2 - PROMPT.w / 2, y: PROMPT.y, w: PROMPT.w, h: PROMPT.h }, version: this.versionZone },
+      diag: this.diagOpen,
+      saveLine: this.saveLine,
       confirm: c ? { rect: c.bounds(), enabled: !c.disabled } : null,
       panel: this.modal ? this.modal.bounds() : null,
       nameLength: this.field?.value.length ?? 0,
