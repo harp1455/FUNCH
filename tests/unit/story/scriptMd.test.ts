@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ScriptMdError, parseScriptMd, scriptIdOf } from '../../../src/core/scriptMd';
+import { ScriptMdError, parseScriptMd, parseScriptsMd, scriptIdOf, scriptIdsOf } from '../../../src/core/scriptMd';
 
 const DIR = 'design/narrative/scripts';
 const read = (f: string): string => readFileSync(resolve(DIR, f), 'utf8');
-const CAST = { 태호: 'taeho', 이준: 'ijun', 강태호: 'taeho', 백이준: 'ijun' };
+const CAST = { 태호: 'taeho', 이준: 'ijun', 강태호: 'taeho', 백이준: 'ijun', 서도윤: 'doyun', 도윤: 'doyun', 무진: 'mujin', 한기석: 'giseok', 기석: 'giseok' };
 
 const world = parseScriptMd(read('ch0-world-intro-draft.md'), { file: 'ch0-world-intro-draft.md', cast: CAST });
 const intro = parseScriptMd(read('ch1-01-assignment-draft.md'), { file: 'ch1-01-assignment-draft.md', cast: CAST });
@@ -124,8 +124,7 @@ describe('parseScriptMd: a writer\'s typo is an error naming file and line', () 
     expect(err('질문?\n\n> **선택지**\n> 1. 가\n\n**(1 선택)**\n일')).toMatch(/^x\.md:\d+:/);
   });
 
-  it('an option with no branch, and a branch twice', () => {
-    expect(err(ok.replace('**(2 선택)**\n이\n\n', ''))).toMatch(/^x\.md:\d+:.*2/);
+  it('a branch twice', () => {
     expect(err(ok.replace('**(2 선택)**', '**(1 선택)**'))).toMatch(/^x\.md:\d+:/);
   });
 
@@ -163,5 +162,122 @@ describe('parseScriptMd: a writer\'s typo is an error naming file and line', () 
   it('reports the 1-based file line of the problem', () => {
     // header is 5 lines (title, blank, id, blank, ---), then a blank: the body starts at line 7
     expect(err('> **선택지**\n> 1. 가')).toMatch(/^x\.md:7:/);
+  });
+});
+
+const ids = (md: string) => parseScriptsMd(md, { file: 'x.md', cast: CAST });
+const texts = (body: string) => parse(body).lines.map((l) => l.text);
+
+describe('the script editor\'s format (Task 5)', () => {
+  it('reads all four md drafts of the folder from disk', () => {
+    for (const f of ['ch0-world-intro-draft.md', 'ch1-01-assignment-draft.md', 'ch1-02-first-dispatch-draft.md', 'ch1-04-first-overheat-draft.md']) {
+      expect(() => parseScriptsMd(read(f), { file: f, cast: CAST }), f).not.toThrow();
+    }
+    const f = 'ch1-02-first-dispatch-draft.md';
+    expect(scriptIdsOf(read(f))).toEqual(['ch1_dispatch', 'ch1_dispatch_after']);
+    const [d, after] = parseScriptsMd(read(f), { file: f, cast: CAST });
+    expect(d.id).toBe('ch1_dispatch');
+    expect(d.lines[d.lines.length - 1].end).toBe(true);
+    expect(d.lines.filter((l) => l.choice).map((l) => l.choice!.length)).toEqual([2]);
+    expect(after).toMatchObject({ id: 'ch1_dispatch_after', title: '토벌 후 마무리' });
+    expect(after.lines[after.lines.length - 1].end).toBe(true);
+  });
+
+  it('G1/G2: a choice header with a description, effects as comma parts', () => {
+    const o = (e: string) => parse(`질문?\n\n> **선택지 (튜토리얼: 아무거나)**\n> 1. 가 ${e}\n\n끝`).lines[0].choice![0];
+    expect(o('→ 이준 호감도 +1, 플래그 ch1_brave')).toMatchObject({ affection: { char: 'ijun', delta: 1 }, set: ['ch1_brave'] });
+    expect(o('→ 플래그 a b').set).toEqual(['a', 'b']);
+    expect(o('→ 이준 호감도 −1').affection).toEqual({ char: 'ijun', delta: -1 });
+    expect(o('→ 이준 호감도 -2').affection!.delta).toBe(-2);
+  });
+
+  it('G2: two 호감도 parts, an unknown part and an unknown name are errors on their line', () => {
+    const bad = (e: string) => err(`질문?\n> **선택지**\n> 1. 가 ${e}\n\n끝`);
+    expect(bad('→ 이준 호감도 +1, 태호 호감도 +1')).toMatch(/^x\.md:9:.*호감도/);
+    expect(bad('→ 기분 좋음')).toMatch(/^x\.md:9:.*기분 좋음/);
+    expect(bad('→ 없는사람 호감도 +1')).toMatch(/^x\.md:9:.*없는사람/);
+    expect(bad('→ 플래그')).toMatch(/^x\.md:9:/);
+  });
+
+  it('G3: a block with no branches goes on to the next line', () => {
+    const p = parse('질문?\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n다음 줄.\n끝');
+    expect(p.lines[0].choice!.map((c) => c.goto)).toEqual([1, 1]);
+    expect(() => parse('질문?\n\n> **선택지**\n> 1. 가\n\n**(합류)**\n끝')).toThrow(/^x\.md:\d+: 갈래 없는 선택지 뒤 \(합류\)/);
+  });
+
+  it('G5: a branch that ends needs no goto; the other joins', () => {
+    const p = parse('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n[장면 끝]\n\n**(2 선택)**\n이\n\n**(합류)**\n끝');
+    expect(texts('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n[장면 끝]\n\n**(2 선택)**\n이\n\n**(합류)**\n끝')).toEqual(['질문?', '일', '이', '끝']);
+    expect(p.lines[1]).toMatchObject({ end: true });
+    expect(p.lines[1].goto).toBeUndefined();
+    expect(p.lines[2].goto).toBe(3);
+  });
+
+  it('G5: an end marker may be any [..] line that is not a directive', () => {
+    const l = parse('끝났다.\n[→ 토벌 ① 「폭주 헬스장」]').lines;
+    expect(l[0].end).toBe(true);
+    expect(parse('끝났다.\n[장면 끝 → `ch1_intro`]').lines[0].end).toBe(true);
+  });
+
+  it('G5: when every path ended, the script ends at (합류) and a line after it is an error', () => {
+    const all = '질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n[장면 끝]\n**(2 선택)**\n이\n[장면 끝]\n**(합류)**';
+    expect(parse(all).lines.map((l) => l.end)).toEqual([undefined, true, true]);
+    expect(parse(all.replace('**(합류)**', '')).lines).toHaveLength(3);
+    expect(err(`${all}\n더 있다`)).toMatch(/^x\.md:\d+: text after/);
+  });
+
+  it('G6: a choice nested in a branch rejoins inside, then the outer branch goes on to the outer join', () => {
+    const p = parse([
+      '질문?', '> **선택지**', '> 1. 가', '> 2. 나', '',
+      '**(1 선택)**', '일', '> **선택지**', '> 1. 가가', '> 2. 나나', '',
+      '**(1 선택)**', '일일', '**(2 선택)**', '일이', '**(합류)**', '일 뒤', '',
+      '**(2 선택)**', '이', '**(합류)**', '마지막',
+    ].join('\n'));
+    const t = p.lines.map((l) => l.text);
+    const at = (x: string) => t.indexOf(x);
+    expect(p.lines[at('일')].choice!.map((c) => c.goto)).toEqual([at('일일'), at('일이')]);
+    expect(p.lines[at('일일')].goto).toBe(at('일 뒤'));
+    expect(p.lines[at('일이')].goto).toBe(at('일 뒤'));
+    expect(p.lines[at('일 뒤')].goto).toBe(at('마지막'));
+    expect(p.lines[at('이')].goto).toBe(at('마지막'));
+    expect(p.lines[0].choice!.map((c) => c.goto)).toEqual([at('일'), at('이')]);
+  });
+
+  it('G6: an inner block with no branches settles, so the outer markers still match the outer block', () => {
+    const p = parse('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n> **선택지**\n> 1. 안\n\n안 뒤.\n**(2 선택)**\n이\n**(합류)**\n마지막');
+    const t = p.lines.map((l) => l.text);
+    expect(p.lines[t.indexOf('일')].choice![0].goto).toBe(t.indexOf('안 뒤.'));
+    expect(p.lines[t.indexOf('안 뒤.')].goto).toBe(t.indexOf('마지막'));
+    expect(p.lines[0].choice![1].goto).toBe(t.indexOf('이'));
+  });
+
+  it('G4: an option without a branch goes to the (합류) line; without (합류) it is an error', () => {
+    const p = parse('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n**(합류)**\n끝');
+    expect(p.lines[0].choice!.map((c) => c.goto)).toEqual([1, 2]);
+    expect(p.lines[1].goto).toBe(2);
+    expect(err('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n[장면 끝]')).toMatch(/^x\.md:\d+: .*2/);
+  });
+
+  it('G7: --- plus a ## heading with an id starts the next script', () => {
+    const two = ids(`${md('첫째.')}\n---\n\n## 마무리 (\`x_after\`)\n\n둘째.\n`);
+    expect(two.map((s) => [s.id, s.title])).toEqual([['x', '시험'], ['x_after', '마무리']]);
+    expect(two[1].lines).toEqual([{ text: '둘째.' }]);
+    expect(scriptIdsOf(`${md('첫째.')}\n---\n\n## 마무리 (\`x_after\`)\n둘째.`)).toEqual(['x', 'x_after']);
+    expect(parseScriptMd(`${md('첫째.')}\n---\n## 마무리 (\`x_after\`)\n둘째.`, { file: 'x.md', cast: CAST }).id).toBe('x');
+  });
+
+  it('G7: a lone ---, a ## heading with no id, a ## with no --- are errors', () => {
+    expect(() => ids(`${md('첫째.')}\n---\n둘째.`)).toThrow(/^x\.md:\d+: .*---/);
+    expect(() => ids(`${md('첫째.')}\n---`)).toThrow(/^x\.md:\d+: .*---/);
+    expect(() => ids(`${md('첫째.')}\n---\n## 마무리\n둘째.`)).toThrow(/^x\.md:\d+: .*id/);
+    expect(() => ids(`${md('첫째.')}\n## 마무리 (\`y\`)\n둘째.`)).toThrow(/^x\.md:\d+: .*heading/);
+    expect(() => ids(`${md('첫째.')}\n---\n## 마무리 (\`x\`)\n둘째.`)).toThrow(/used twice/);
+  });
+});
+
+describe('a system notice before the scene end', () => {
+  it('becomes the last line, carrying the end', () => {
+    expect(parse('첫째.\n[시스템: 케어가 열렸습니다]\n[장면 끝]').lines).toEqual([{ text: '첫째.' }, { text: '케어가 열렸습니다', end: true }]);
+    expect(err('첫째.\n[연출: 혼자]\n[장면 끝]')).toMatch(/^x\.md:\d+:/);
   });
 });

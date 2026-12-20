@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { scriptSources } from '../../../src/core/baseScripts';
 import { scriptIdOf } from '../../../src/core/scriptMd';
-import { loadBasePack } from '../../../src/core/content';
+import { loadBasePack, mdScripts } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
 import {
@@ -289,5 +289,20 @@ describe('base pack ch1_intro (from the md)', () => {
     expect(out.affection.ijun).toBe(1);
     expect(out.seenScenes).toEqual(['ch1_intro']);
     expect(play(startStory('ch1_intro', base), [1, 1]).affectionDelta).toEqual({ taeho: 1 });
+  });
+});
+
+describe('mdScripts (the loader picks scripts by every id of a file)', () => {
+  const hdr = (id: string) => `# t\n\n- 스크립트 ID: \`${id}\`\n\n---\n\n`;
+  const two = `${hdr('a')}첫째.\n\n---\n\n## 뒤 (\`a_after\`)\n\n둘째.\n`;
+
+  it('loads an id from a file\'s second script, and skips files with no wanted id', () => {
+    const out = mdScripts({ 'x.md': two, 'bad.md': '깨진 파일' }, new Set(['a_after']), {});
+    expect(Object.keys(out)).toEqual(['a_after']);
+    expect(out.a_after).toEqual([{ text: '둘째.' }]);
+  });
+
+  it('throws naming both files when two sources hold the same wanted id', () => {
+    expect(() => mdScripts({ '../../x/one.md': two, 'two.md': `${hdr('a_after')}셋째.` }, new Set(['a_after']), {})).toThrow(/a_after.*x\/one\.md.*two\.md/);
   });
 });

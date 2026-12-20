@@ -1,8 +1,8 @@
 // The md story scripts as the game reads them, for specs that drive them (Playwright runs in Node,
-// where the game's Vite glob is not available): parseScriptMd on the file whose header id matches.
+// where the game's Vite glob is not available): parseScriptsMd on the file that holds the id.
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parseScriptMd, scriptIdOf } from '../../src/core/scriptMd';
+import { parseScriptsMd, scriptIdsOf } from '../../src/core/scriptMd';
 import type { ScriptLine } from '../../src/core/types';
 
 const DIR = resolve('design/narrative/scripts');
@@ -19,7 +19,7 @@ for (const [id, c] of Object.entries(characters)) for (const label of [c.name, .
 export function mdScript(id: string): ScriptLine[] {
   for (const f of readdirSync(DIR).filter(n => n.endsWith('.md'))) {
     const md = readFileSync(resolve(DIR, f), 'utf8');
-    if (scriptIdOf(md) === id) return parseScriptMd(md, { file: f, cast }).lines;
+    if (scriptIdsOf(md).includes(id)) return parseScriptsMd(md, { file: f, cast }).find((s) => s.id === id)!.lines;
   }
   throw new Error(`no md script '${id}'`);
 }

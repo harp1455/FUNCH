@@ -1,6 +1,6 @@
 import { scriptSources } from './baseScripts';
-import { parseScriptMd, scriptIdOf } from './scriptMd';
-import type { Condition, ContentPack, SkillDef, UpgradeDef } from './types';
+import { parseScriptsMd, scriptIdsOf } from './scriptMd';
+import type { Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
 import manifest from '../../data/base/manifest.json';
 import characters from '../../data/base/characters.json';
 import skills from '../../data/base/skills.json';
@@ -26,6 +26,30 @@ export function castOf(pack: ContentPack): Record<string, string> {
 }
 
 /**
+ * Parses the md sources that hold a wanted script id and returns those scripts by id (every script
+ * of a file counts, not only the header's). Sources holding no wanted id are never parsed. Throws
+ * ScriptMdError on a typo, and an Error naming both files when two sources hold the same wanted id.
+ * @example mdScripts({ 'a.md': md }, new Set(['ch1_intro']), castOf(pack))
+ */
+export function mdScripts(
+  sources: Record<string, string>, wanted: ReadonlySet<string>, cast: Record<string, string>,
+): Record<string, ScriptLine[]> {
+  const out: Record<string, ScriptLine[]> = {};
+  const from: Record<string, string> = {};
+  for (const [path, md] of Object.entries(sources)) {
+    if (!scriptIdsOf(md).some((id) => wanted.has(id))) continue;
+    const file = path.replace(/^(\.\.\/)+/, '');
+    for (const script of parseScriptsMd(md, { file, cast })) {
+      if (!wanted.has(script.id)) continue;
+      if (from[script.id]) throw new Error(`script id '${script.id}' is in two md files: ${from[script.id]} and ${file}`);
+      from[script.id] = file;
+      out[script.id] = script.lines;
+    }
+  }
+  return out;
+}
+
+/**
  * Loads the repository's base content pack (`data/base`), as a fresh deep copy. A scene's script
  * is read from the md in design/narrative/scripts/ whose header id matches (the md wins over a
  * JSON script of the same id); md files no scene names are never parsed. Throws ScriptMdError on
@@ -38,11 +62,8 @@ export function loadBasePack(): ContentPack {
     characters, skills, enemies, augments, runs, scenes, chapters, upgrades, scripts,
   }) as ContentPack;
   const cast = castOf(pack);
-  const files = Object.entries(scriptSources).map(([path, md]) => ({ path, md, id: scriptIdOf(md) }));
-  for (const scene of Object.values(pack.scenes)) {
-    const file = files.find((f) => f.id === scene.script);
-    if (file) pack.scripts[scene.script] = parseScriptMd(file.md, { file: file.path.replace(/^(\.\.\/)+/, ''), cast }).lines;
-  }
+  const wanted = new Set(Object.values(pack.scenes).map((scene) => scene.script));
+  Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast));
   return pack;
 }
 
