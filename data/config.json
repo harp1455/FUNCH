@@ -8,7 +8,7 @@
   "loseExpRatio": { "value": 0.5, "min": 0, "max": 1, "step": 0.05 },
   "partyMax": { "value": 5, "min": 1, "max": 8, "step": 1 },
   "ultMax": { "value": 100, "min": 1, "max": 1000, "step": 1 },
-  "ultGainAct": { "value": 25, "min": 0, "max": 1000, "step": 1 },
+  "ultGainAct": { "value": 45, "min": 0, "max": 1000, "step": 1 },
   "ultGainHit": { "value": 10, "min": 0, "max": 1000, "step": 1 },
   "ultAuto": { "value": 1, "min": 0, "max": 1, "step": 1 },
   "textSpeed": { "value": 40, "min": 10, "max": 120, "step": 5 },

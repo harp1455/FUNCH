@@ -15,7 +15,7 @@
 //   --battles <n>      battles of the hunt to play                       (3)
 //   --speed 1|2        the battle speed AUTO plays at (2 = the 2x plate) (1)
 //   --party <n>        the first n characters of the roster in the party (5; 1 = kai alone,
-//                      whose fights run long enough for AUTO to use full-gauge ultimates)
+//                      who fires the most ultimates: about one a battle on AUTO)
 //   --build <file>     the single-file build to open                     (dist-single/index.html)
 //   --out <dir>        where recordings go (git-ignored)                 (tools/perf/out)
 //   --browser <exe>    Chromium to use; else PAGE_SHOT_BROWSER, else .claude/scripts/page-shot.sh --which

@@ -235,9 +235,12 @@ const testPack = {
     test_wall: { id: 'test_wall', name: '[시험 벽]', base: { hp: 9999, atk: 999, def: 999, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_dummy: { id: 'test_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_glass: { id: 'test_glass', name: '[시험 유리]', base: { hp: 1, atk: 99, def: 0, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
-    test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 150, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
-    // Outlives three of kai's strikes even if all crit (3 x 27), and falls to the ultimate after them (3 x 18 + 54).
-    test_stake: { id: 'test_stake', name: '[시험 말뚝]', base: { hp: 100, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // kai's gauge fills in two strikes and the bites between them (config ultGainAct 45, ultGainHit 10: 2 x 55).
+    // The post stands through two strikes and the ultimate after them (2 x 18 + 54 = 90), then falls to
+    // strikes before the gauge is full again (90 + 2 x 18 = 126), so the won battle leaves a gauge to carry.
+    test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 120, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // Outlives those two strikes even if both crit (2 x 27), and falls to the ultimate after them (2 x 18 + 54).
+    test_stake: { id: 'test_stake', name: '[시험 말뚝]', base: { hp: 80, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
   },
   runs: {
     test_lose: { id: 'test_lose', battles: [['test_wall']], augmentChoices: 3, rewards: { exp: 60, currency: 100 } },

@@ -100,12 +100,12 @@ describe('tuning: battle pacing and hit effects', () => {
 });
 
 describe('tuning: the ultimate gauge (spec battle-ultimate §1)', () => {
-  it('reads the gauge knobs from the shipped config: 100 to fill, 25 an action, 10 a hit, AUTO uses it', () => {
+  it('reads the gauge knobs from the shipped config: 100 to fill, 45 an action, 10 a hit, AUTO uses it (R9: tools/balance)', () => {
     expect(defaultTuning.ultMax).toBe(config.ultMax.value);
     expect(defaultTuning.ultGainAct).toBe(config.ultGainAct.value);
     expect(defaultTuning.ultGainHit).toBe(config.ultGainHit.value);
     expect(defaultTuning.ultAuto).toBe(config.ultAuto.value === 1);
-    expect([config.ultMax.value, config.ultGainAct.value, config.ultGainHit.value, config.ultAuto.value]).toEqual([100, 25, 10, 1]);
+    expect([config.ultMax.value, config.ultGainAct.value, config.ultGainHit.value, config.ultAuto.value]).toEqual([100, 45, 10, 1]);
   });
 
   it('keeps every gauge knob inside its own min and max', () => {

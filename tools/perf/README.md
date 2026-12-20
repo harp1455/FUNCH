@@ -37,8 +37,8 @@ recording.
   them has played out, AUTO at 1× (`--speed 2`: at 2×), the first augment card between battles.
   AUTO stays on into the next battle (the run keeps it). The seed fixes every roll, so every build
   and throttle plays the same fight.
-- The ultimate cut-in: the five-member party wins before any gauge is full, so measure it with
-  `--party 1` (kai alone; AUTO uses the full gauge's ultimate in the longer fights):
+- The ultimate cut-in: kai alone fires the most of them (about one a battle on AUTO; see
+  tools/balance), so measure it with `--party 1`:
 
   ```sh
   node tools/perf/battle-perf.cjs --label ult --rates 6 --party 1
