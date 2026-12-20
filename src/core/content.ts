@@ -1,5 +1,6 @@
 import { scriptSources } from './baseScripts';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
+import { STAT_KEYS } from './stats';
 import type { Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
 import manifest from '../../data/base/manifest.json';
 import characters from '../../data/base/characters.json';
@@ -112,6 +113,11 @@ const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 const PLACES = ['left', 'center', 'right'];
 const isPlaced = (v: unknown): boolean =>
   isObj(v) && typeof v.char === 'string' && PLACES.includes(v.pos as string) && (v.pose === undefined || typeof v.pose === 'string');
+/** A finite number (a string "2" or JSON's 1e400 is not one). */
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isCount = (v: unknown): boolean => isNum(v) && v >= 0;
+/** A choice's affection: a character id and a number to add. */
+const isAffection = (v: unknown): boolean => isObj(v) && typeof v.char === 'string' && isNum(v.delta);
 
 /**
  * The first line (in order) that the story can reach from line 0 but from which no path ends the
@@ -209,13 +215,40 @@ export function validatePack(p: ContentPack): string[] {
     });
     const n = r.augmentChoices;
     if (!Number.isInteger(n) || n < 0 || n > PACK_LIMITS.augmentChoices) errs.push(`runs.${r.id}.augmentChoices: out of range ${n}`);
+    for (const k of ['exp', 'currency'] as const) {
+      if (!isCount((r.rewards as Partial<typeof r.rewards> | undefined)?.[k])) errs.push(`runs.${r.id}.rewards.${k}: not a number 0 or more`);
+    }
+  }
+  // Review I-1: every number below is added into the save; a "2" there makes the next launch
+  // unable to read the save (G-04), so the player would start over.
+  for (const u of p.upgrades) {
+    const w = `upgrades.${u.stat}`;
+    if (!STAT_KEYS.includes(u.stat)) errs.push(`${w}.stat: unknown stat '${u.stat}'`);
+    if (!isNum(u.perLevel)) errs.push(`${w}.perLevel: not a number`);
+    if (!isCount(u.costBase)) errs.push(`${w}.costBase: not a number 0 or more`);
+    if (!isCount(u.costGrowth)) errs.push(`${w}.costGrowth: not a number 0 or more`);
+    if (!(Number.isInteger(u.maxLevel) && u.maxLevel >= 0)) errs.push(`${w}.maxLevel: not a whole number 0 or more`);
   }
   for (const s of Object.values(p.scenes)) {
     const w = `scenes.${s.id}`;
     need(`${w}.script`, 'script', s.script, p.scripts);
     if (s.char !== undefined) need(`${w}.char`, 'character', s.char, p.characters);
-    if (s.onComplete.statBonus) need(`${w}.onComplete.statBonus`, 'character', s.onComplete.statBonus.char, p.characters);
-    if (s.onComplete.affection) need(`${w}.onComplete.affection`, 'character', s.onComplete.affection.char, p.characters);
+    const { statBonus, affection } = s.onComplete;
+    if (statBonus) {
+      need(`${w}.onComplete.statBonus`, 'character', statBonus.char, p.characters);
+      const mods: unknown = statBonus.mods;
+      if (!isObj(mods)) errs.push(`${w}.onComplete.statBonus.mods: not a set of stat numbers`);
+      else {
+        for (const [k, v] of Object.entries(mods)) {
+          if (!(STAT_KEYS as readonly string[]).includes(k)) errs.push(`${w}.onComplete.statBonus.mods: unknown stat '${k}'`);
+          else if (!isNum(v)) errs.push(`${w}.onComplete.statBonus.mods: '${k}' is not a number`);
+        }
+      }
+    }
+    if (affection) {
+      need(`${w}.onComplete.affection`, 'character', affection.char, p.characters);
+      if (!isNum(affection.delta)) errs.push(`${w}.onComplete.affection.delta: not a number`);
+    }
     checkConds(`${w}.requires`, s.requires);
     if (s.next) {
       if ('scene' in s.next) need(`${w}.next`, 'scene', s.next.scene, p.scenes);
@@ -244,7 +277,8 @@ export function validatePack(p: ContentPack): string[] {
       if (!isObj(l)) return bad('line', 'is not an object');
       if (typeof l.text !== 'string') bad('text', 'is not text');
       for (const k of ['speaker', 'bg', 'cg', 'direction'] as const) {
-        if (l[k] !== undefined && typeof l[k] !== 'string') bad(k, 'is not text');
+        // null for a background or a CG is drawn as none (stageAt), as before these checks.
+        if (l[k] !== undefined && typeof l[k] !== 'string' && !(l[k] === null && (k === 'bg' || k === 'cg'))) bad(k, 'is not text');
       }
       if (l.end !== undefined && typeof l.end !== 'boolean') bad('end', 'is not true or false');
       if (l.portrait !== undefined && !(Array.isArray(l.portrait) && l.portrait.every(isPlaced))) {
@@ -254,6 +288,9 @@ export function validatePack(p: ContentPack): string[] {
       if (!Array.isArray(l.choice)) return bad('choice', 'is not a list');
       if (!l.choice.every((c) => isObj(c) && typeof c.text === 'string')) bad('choice.text', 'is not text');
       if (!l.choice.every((c) => !isObj(c) || c.set === undefined || isStrList(c.set))) bad('choice.set', 'is not a list of flags');
+      if (!l.choice.every((c) => !isObj(c) || c.affection === undefined || isAffection(c.affection))) {
+        bad('choice.affection', 'is not a character and a number');
+      }
     });
     if (errs.length > before) continue; // the shape is wrong: the checks below would read it wrongly
     for (const l of lines) {
