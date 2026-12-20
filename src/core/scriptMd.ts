@@ -204,10 +204,18 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     }
   };
 
-  /** Ends the branch being read: it must hold a line, and it joins unless it ended. */
-  const closeBranch = (frame: Frame, row: number): void => {
+  /**
+   * Ends the branch being read (closed by the next `(N 선택)` or by `(합류)`): it joins unless it
+   * ended. A branch with no line is the editor's default shape: its option goes on to the join.
+   */
+  const closeBranch = (frame: Frame): void => {
     if (frame.cur === 0) return;
-    if (startOf) fail(row, `branch (${frame.cur} 선택) has no line`);
+    if (startOf) {
+      frame.pending.push({ at: frame.at, opt: frame.cur - 1 });
+      startOf = null;
+      frame.hoisted = false;
+      return;
+    }
     if (!frame.hoisted && !ended) frame.pending.push({ at: lines.length - 1 });
     frame.hoisted = false;
   };
@@ -222,6 +230,9 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     const s = rows[i].trim();
     if (s === '') continue;
     if (s.startsWith('#')) fail(row, `a heading in the body (the header holds the title): ${s}`);
+    if (/^-\s/.test(s) || s.startsWith('<') || s.startsWith('|') || s.startsWith('```')) {
+      fail(row, `a memo line the game cannot show (a line starting with "- ", "<", "|" or a code fence is a note, not story text): ${s}`);
+    }
 
     if (s.startsWith('>')) {
       if (!CHOICE_HEAD.test(s)) fail(row, `a ">" line outside a choice block: ${s}`);
@@ -250,7 +261,9 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
           text = before;
         }
         const q = QUOTED.exec(text.trim());
-        options.push({ text: q ? q[1] : text.trim(), goto: -1, ...effects });
+        const shown = (q ? q[1] : text).trim();
+        if (shown === '') fail(i + 1, `a choice option with no text: ${rows[i].trim()}`);
+        options.push({ text: shown, goto: -1, ...effects });
       }
       if (options.length === 0) fail(row, 'a choice block with no options');
       lines[lines.length - 1].choice = options;
@@ -269,7 +282,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       const f = target(row, n);
       if (n < 1 || n > f.options) fail(row, `(${n} 선택) but the choice has ${f.options} options`);
       if (f.seen.has(n)) fail(row, `(${n} 선택) twice`);
-      closeBranch(f, row);
+      closeBranch(f);
       f.seen.add(n);
       f.cur = n;
       startOf = { frame: f, n };
@@ -281,7 +294,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       noPendingBefore('(합류)');
       const f = target(row);
       if (f.seen.size === 0) fail(row, '갈래 없는 선택지 뒤 (합류): a choice block with no (N 선택) branches needs no (합류)');
-      closeBranch(f, row);
+      closeBranch(f);
       for (let n = 1; n <= f.options; n++) if (!f.seen.has(n)) f.pending.push({ at: f.at, opt: n - 1 }); // no branch: goes to the join
       if (f.pending.length === 0) { // every path ended: the script ends here
         stack.pop();
@@ -319,6 +332,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       if (!d) { fail(row, `a directive must read [name: text]: ${s}`); continue; }
       const [, name, value] = d;
       if (directions.length === 0 && bg === undefined) pendingRow = row;
+      if (value.trim() === '') fail(row, `a directive with no text: ${s}`);
       if (name.trim() === '시스템') push({ text: value.trim() }); // a system notice is always a line of its own
       else if (name.trim() === '배경') bg = value.trim();
       else if (name.trim() === '연출') directions.push(value.trim());
@@ -329,13 +343,18 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     const sp = SPEAKER.exec(s);
     if (sp) {
       const label = sp[1].trim();
+      if (sp[2].trim() === '') fail(row, `a speaker line with no text: ${s}`);
       const line: ScriptLine = { speaker: label, text: sp[2].trim() };
       if (cast[label]) line.portrait = [{ char: cast[label], pos: 'center' }];
       push(line);
       continue;
     }
     const q = QUOTED.exec(s);
-    if (q) { push({ speaker: '{{user}}', text: q[1].trim() }); continue; }
+    if (q) {
+      if (q[1].trim() === '') fail(row, `a quoted line with no text: ${s}`);
+      push({ speaker: '{{user}}', text: q[1].trim() });
+      continue;
+    }
     if (s.includes('**')) fail(row, `a "**" in a narration line (a speaker line reads "**이름:** 대사"): ${s}`);
     push({ text: s });
   }

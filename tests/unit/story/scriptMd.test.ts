@@ -3,7 +3,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ScriptMdError, parseScriptMd, parseScriptsMd, scriptIdOf, scriptIdsOf } from '../../../src/core/scriptMd';
 
-const DIR = 'design/narrative/scripts';
+// The exact-text tests read frozen copies of the shipped md (tests/unit/fixtures/scripts), so the
+// writer revising a script in design/narrative/scripts/ never turns CI red. Only the README is live.
+const DIR = 'tests/unit/fixtures/scripts';
 const read = (f: string): string => readFileSync(resolve(DIR, f), 'utf8');
 const CAST = { 태호: 'taeho', 이준: 'ijun', 강태호: 'taeho', 백이준: 'ijun', 서도윤: 'doyun', 도윤: 'doyun', 무진: 'mujin', 한기석: 'giseok', 기석: 'giseok' };
 
@@ -28,7 +30,7 @@ describe('scriptIdOf', () => {
   it('reads the header id only', () => {
     expect(scriptIdOf(read('ch0-world-intro-draft.md'))).toBe('prologue_world');
     expect(scriptIdOf(read('ch1-01-assignment-draft.md'))).toBe('ch1_intro');
-    expect(scriptIdOf(read('README.md'))).toBeNull();
+    expect(scriptIdOf(readFileSync(resolve('design/narrative/scripts/README.md'), 'utf8'))).toBeNull();
     expect(scriptIdOf('# t\n---\n- 스크립트 ID: `later`')).toBeNull();
   });
 });
@@ -136,7 +138,8 @@ describe('parseScriptMd: a writer\'s typo is an error naming file and line', () 
   it('an unknown name in an effect, a stray (합류), an empty branch', () => {
     expect(err('질문?\n> **선택지**\n> 1. 가 → 누구 호감도 +1\n\n**(1 선택)**\n일\n**(합류)**\n끝')).toMatch(/^x\.md:\d+:.*누구/);
     expect(err('**(합류)**\n끝')).toMatch(/^x\.md:\d+:/);
-    expect(err(ok.replace('일\n\n', ''))).toMatch(/^x\.md:\d+:/);
+    expect(err('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n**(2 선택)**\n[장면 끝]')).toMatch(/^x\.md:\d+: branch \(2 선택\) has no line/);
+    expect(err('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n**(2 선택)**')).toMatch(/^x\.md:\d+: branch \(2 선택\) has no line/);
   });
 
   it('a direction with nothing after it, a missing header id, a missing ---', () => {
@@ -174,7 +177,7 @@ const ids = (md: string) => parseScriptsMd(md, { file: 'x.md', cast: CAST });
 const texts = (body: string) => parse(body).lines.map((l) => l.text);
 
 describe('the script editor\'s format (Task 5)', () => {
-  it('reads all four md drafts of the folder from disk', () => {
+  it('reads all four frozen md drafts (the editor-parity coverage, held ones included)', () => {
     for (const f of ['ch0-world-intro-draft.md', 'ch1-01-assignment-draft.md', 'ch1-02-first-dispatch-draft.md', 'ch1-04-first-overheat-draft.md']) {
       expect(() => parseScriptsMd(read(f), { file: f, cast: CAST }), f).not.toThrow();
       for (const sc of parseScriptsMd(read(f), { file: f, cast: CAST })) routed(sc);
@@ -339,5 +342,43 @@ describe('a system notice (R7)', () => {
     expect(parse('첫째.\n[시스템: 케어가 열렸습니다]\n[장면 끝]').lines).toEqual([{ text: '첫째.' }, { text: '케어가 열렸습니다', end: true }]);
     expect(parse('첫째.\n[연출: 혼자]\n[시스템: 알림]\n둘째.').lines).toEqual([{ text: '첫째.' }, { text: '알림', direction: '혼자' }, { text: '둘째.' }]);
     expect(err('첫째.\n[연출: 혼자]\n[장면 끝]')).toMatch(/^x\.md:\d+:/);
+  });
+});
+
+describe('final review: the editor\'s default shapes and unreadable lines', () => {
+  it('F2: an empty branch closed by the next marker or by (합류) sends its option to the join', () => {
+    const one = parse('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n\n**(2 선택)**\n이\n\n**(합류)**\n끝');
+    expect(one.lines.map((l) => l.text)).toEqual(['질문?', '이', '끝']);
+    expect(one.lines[0].choice!.map((c) => c.goto)).toEqual([2, 1]);
+    expect(one.lines[1].goto).toBe(2);
+    const last = parse('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n\n**(2 선택)**\n\n**(합류)**\n끝');
+    expect(last.lines[0].choice!.map((c) => c.goto)).toEqual([1, 2]);
+    expect(last.lines[1].goto).toBe(2);
+  });
+
+  it('F2: every branch empty sends every option to the join', () => {
+    const p = parse('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n\n**(2 선택)**\n\n**(합류)**\n끝');
+    expect(p.lines.map((l) => l.text)).toEqual(['질문?', '끝']);
+    expect(p.lines[0].choice!.map((c) => c.goto)).toEqual([1, 1]);
+  });
+
+  it('F2: an empty branch at an end marker or at the end of the file stays an error', () => {
+    expect(err('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n**(2 선택)**\n[장면 끝]')).toMatch(/^x\.md:\d+: branch \(2 선택\) has no line/);
+    expect(err('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n**(2 선택)**')).toMatch(/^x\.md:\d+: branch \(2 선택\) has no line/);
+  });
+
+  it('F3: a memo-like line (list dash, html comment, table row, code fence) is an error', () => {
+    for (const memo of ['- 메모', '<!-- TODO -->', '| a | b |', '```']) {
+      expect(err(`첫째.\n${memo}\n둘째.`), memo).toMatch(/^x\.md:8: .*memo/);
+    }
+    expect(texts('첫째.\n-- 둘째.\n…없다')).toEqual(['첫째.', '-- 둘째.', '…없다']);
+  });
+
+  it('F7: a speaker, quoted, system or option with no text is an error on its line', () => {
+    expect(err('첫째.\n**태호:**')).toMatch(/^x\.md:8: .*no text/);
+    expect(err('첫째.\n""')).toMatch(/^x\.md:8: .*no text/);
+    expect(err('첫째.\n[시스템: ]')).toMatch(/^x\.md:8: .*no text/);
+    expect(err('질문?\n> **선택지**\n> 1. \n\n끝')).toMatch(/^x\.md:9: .*no text/);
+    expect(err('질문?\n> **선택지**\n> 1. "" → 이준 호감도 +1\n\n끝')).toMatch(/^x\.md:9: .*no text/);
   });
 });
