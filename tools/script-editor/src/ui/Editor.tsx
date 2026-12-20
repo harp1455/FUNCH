@@ -5,8 +5,10 @@ import { parseEffects } from '../core/game';
 import type { Choice, Item, ItemKind, ScriptDoc } from '../core/model';
 import * as ops from '../core/ops';
 import { parse } from '../core/parse';
+import { positionOf } from '../core/play';
 import { serialize, type Owner } from '../core/serialize';
 import type { Settings } from '../core/settings';
+import { makeSaver, type Saver } from '../store/saver';
 import type { Store, StoredDoc, Version } from '../store/store';
 import { go } from './App';
 import { ExportSheet } from './ExportSheet';
@@ -30,13 +32,16 @@ const clean = (s: string) => fromChip(s).replace(/\s*\n\s*/g, ' ').trim();
 export function Editor({ store, id, settings }: { store: Store; id: string; settings: Settings }) {
   const [stored, setStored] = useState<StoredDoc | null>(null);
   const [doc, setDocState] = useState<ScriptDoc | null>(null);
-  const [si, setSi] = useState(0);
+  const [siRaw, setSi] = useState(0);
+  // a restored version or an undo can have fewer scripts than the tab that was open (review E-05)
+  const si = Math.max(0, Math.min(siRaw, (doc?.scripts.length ?? 1) - 1));
   const [editing, setEditing] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [, bump] = useState(0);
   const docRef = useRef<ScriptDoc | null>(null);
   const storedRef = useRef<StoredDoc | null>(null);
+  const saver = useRef<Saver | null>(null);
   const editingRef = useRef<string | null>(null);
   const anchor = useRef<string | null>(null);
   const live = useRef('');
@@ -52,6 +57,10 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
       if (!d) { go('#/'); return; }
       storedRef.current = d;
       setStored(d);
+      saver.current = makeSaver(x => store.put(x), d, st => {
+        if (st === 'failed') toast('저장하지 못했습니다. 잠시 뒤 다시 저장합니다');
+        storedRef.current = saver.current!.written;
+      });
       const p = parse(d.md);
       docRef.current = p;
       setDocState(p);
@@ -60,15 +69,12 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
     })();
   }, [id]);
 
+  /** Writes the doc now. A failed write is kept and retried by the saver (review E-01). */
   const saveNow = async () => {
-    const d = docRef.current, s = storedRef.current;
-    if (!d || !s) return;
-    const md = serialize(d);
-    if (md === s.md) return;
-    const next = { ...s, md, name: d.title || s.name, updatedAt: Date.now() };
-    storedRef.current = next;
-    setStored(next);
-    await store.put(next);
+    const d = docRef.current, sv = saver.current;
+    if (!d || !sv) return;
+    await sv.save(serialize(d), d.title || sv.written.name);
+    storedRef.current = sv.written;
   };
 
   // autosave shortly after each change; flush when the page hides or the editor closes
@@ -120,8 +126,17 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
     const loc = ops.find(cur, itemId);
     if (!loc) { setEdit(null); return; }
     const it = loc.list[loc.index];
-    const text = it.kind === 'memo' ? fromChip(raw) : clean(raw);
+    let text = it.kind === 'memo' ? fromChip(raw) : clean(raw);
     const textual = it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration';
+    let lines = rest ?? [];
+    // pasted text that starts with a line break: its first line is the first one with words (review E-02)
+    if (!text && textual && lines.length) { text = clean(lines[0]); lines = lines.slice(1); }
+    // a row that cannot be followed by new rows keeps the pasted lines on its own line
+    if (lines.length && !(textual || it.kind === 'direction')) {
+      text = [text, ...lines.map(l => (it.kind === 'memo' ? fromChip(l) : clean(l)))].filter(Boolean).join(' ');
+      lines = [];
+      toast('여러 줄을 한 줄로 이었습니다');
+    }
     let next = cur;
     if (!text && textual) {
       next = ops.remove(cur, itemId);
@@ -133,7 +148,7 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
     if (how === 'enter' && (textual || it.kind === 'direction')) {
       let after = itemId;
       const kind: ItemKind = it.kind === 'direction' ? 'narration' : it.kind;
-      for (const line of rest ?? []) {
+      for (const line of lines) {
         const extra = { ...ops.blank(kind, it), text: clean(line) } as Item;
         next = ops.insertAfter(next, si, after, extra);
         after = extra.id;
@@ -148,12 +163,14 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
     setEdit(null);
   };
 
-  const commitOption = (optionId: string, raw: string) => {
+  const commitOption = (optionId: string, raw: string, rest?: string[]) => {
     if (editingRef.current !== `o:${optionId}`) return;
     const cur = docRef.current!;
     const c = ops.choiceOf(cur, optionId);
     const o = c?.options.find(x => x.id === optionId);
-    const text = clean(raw);
+    // a choice is one line: pasted lines are joined, not dropped
+    const text = [raw, ...(rest ?? [])].map(clean).filter(Boolean).join(' ');
+    if (rest?.length) toast('선택지는 한 줄이라 붙여 넣은 줄을 이었습니다');
     if (o && text !== o.text) apply(ops.updateOption(cur, optionId, { text }));
     setEdit(null);
   };
@@ -243,7 +260,7 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
               {tool('down', '아래로', () => apply(ops.move(doc, selItem.id, 1)))}
               {tool('copy', '복제', () => apply(ops.duplicate(doc, selItem.id)))}
               {tool('trash', '삭제', () => (selItem.kind === 'choice' ? setSheet({ t: 'delete', itemId: selItem.id }) : (apply(ops.remove(doc, selItem.id)), setSelected(null))), 'danger')}
-              {tool('eye', '여기서 보기', () => void saveNow().then(() => go(`#/doc/${id}/play/${si}/${selItem.id}`)))}
+              {tool('eye', '여기서 보기', () => void saveNow().then(() => go(`#/doc/${id}/play/${si}/${positionOf(script.items, selItem.id) ?? ''}`)))}
               {tool('close', '선택 끝', () => setSelected(null))}
             </>
           ) : (
@@ -306,7 +323,7 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
         <InfoSheet doc={doc} si={si} store={store} id={id} onClose={() => setSheet(null)}
           onHeader={text => apply(si === 0 ? setHeader(doc, text) : setHeading(doc, si, text))}
           onRestore={(v: Version) => { setSheet(null); apply(parse(v.md)); toast('그 판으로 되돌렸습니다'); }}
-          onDelete={async () => { await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
+          onDelete={async () => { saver.current?.stop(); await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
       )}
       {sheet?.t === 'export' && <ExportSheet doc={doc} name={stored.name} settings={settings} onClose={() => setSheet(null)} onJump={jump} />}
     </div>

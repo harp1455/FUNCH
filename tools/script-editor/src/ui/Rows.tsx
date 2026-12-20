@@ -18,7 +18,7 @@ export type RowCtx = {
   tagTap: (it: Item) => void;
   commit: (id: string, text: string, how: 'enter' | 'blur', rest?: string[]) => void;
   editOption: (optionId: string) => void;
-  commitOption: (optionId: string, text: string) => void;
+  commitOption: (optionId: string, text: string, rest?: string[]) => void;
   openChoice: (c: Choice) => void;
   openEffects: (optionId: string) => void;
   addToBranch: (optionId: string) => void;
@@ -158,7 +158,7 @@ export function ChoiceView({ c, ctx }: { c: Choice; ctx: RowCtx }) {
           <div class="opt" key={o.id} data-option={o.id}>
             <span class="opt-n">{k + 1}</span>
             {editing
-              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onDone={t => ctx.commitOption(o.id, t)} />
+              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onDone={(t, _how, rest) => ctx.commitOption(o.id, t, rest)} />
               : <div class={`text${o.text ? '' : ' blank'}`} role="button" tabIndex={0} onClick={() => ctx.editOption(o.id)}>{toChip(o.text)}</div>}
             <div class="fx">
               <Count n={n} lim={LIMITS.choice} />
