@@ -5,7 +5,9 @@
 // has the gold edge and rises by space[4]; a fallen member's card is dimmed with its bar empty; an
 // empty slot is hatched. In the battle (a `pace` given) an hp change plays — the bar's ghost drains
 // and the number counts — and a struck member's card flinches with a `danger` edge (flinch()); the
-// rise goes at the battle's speed.
+// rise goes at the battle's speed. A battle card made with the gauge (spec 2026-12-20-battle-
+// ultimate §2) has the ultimate gauge under the hp bar: a thin `gold` bar that grows over hpDrain;
+// full, the card's edge breathes `gold` (motion blink) and a "필살" tag shows over the bar.
 import * as Phaser from 'phaser';
 import { drawBust } from '../ui/backdrop';
 import { hexToInt, mix } from '../ui/color';
@@ -17,8 +19,17 @@ import type { Theme } from '../ui/theme';
 import { sameView, shakeOffset } from './battleRhythm';
 import { HpMeter, type MeterPace } from './HpMeter';
 
-/** What one card shows; null is an empty slot. */
-export type AllyCardView = { name: string; hp: number; max: number; guard?: boolean; acting?: boolean } | null;
+/**
+ * What one card shows; null is an empty slot. `ult` / `ultMax` are the member's ultimate gauge
+ * (only for a member with an ultimate, on a card made with the gauge).
+ */
+export type AllyCardView = { name: string; hp: number; max: number; guard?: boolean; acting?: boolean; ult?: number; ultMax?: number } | null;
+
+/** The ultimate gauge's parts on a card: the track, the gold fill, the full card's tag and breathing edge. */
+type Gauge = {
+  track: Phaser.GameObjects.Rectangle; fill: Phaser.GameObjects.Rectangle; tag: Phaser.GameObjects.Text; glow: Phaser.GameObjects.Graphics;
+  shown: number | null; growing: Phaser.Tweens.Tween | null; breathing: Phaser.Tweens.Tween | null;
+};
 
 /** A party member's status card; `(x, y)` is its top-left. */
 export class AllyCard extends Phaser.GameObjects.Container {
@@ -42,12 +53,15 @@ export class AllyCard extends Phaser.GameObjects.Container {
   /** What the card face (everything but the hp) was last drawn for. */
   private face = '';
   private flinching: Phaser.Tweens.Tween | null = null;
+  /** The ultimate gauge (a card made with `gauge`), else null. */
+  private readonly gauge: Gauge | null = null;
 
   /**
    * Makes the card (empty) and adds it to the scene. `lowRatio` is config battleLowHpRatio.
-   * `pace` (the battle's) makes hp changes play and the rise go at the battle's speed.
+   * `pace` (the battle's) makes hp changes play and the rise go at the battle's speed. With
+   * `gauge` the hp bar moves up by space[1] twice to make room for the ultimate gauge under it.
    */
-  constructor(scene: Phaser.Scene, theme: Theme, x: number, y: number, w: number, h: number, lowRatio: number, private readonly pace: MeterPace | null = null) {
+  constructor(scene: Phaser.Scene, theme: Theme, x: number, y: number, w: number, h: number, lowRatio: number, private readonly pace: MeterPace | null = null, gauge = false) {
     super(scene, x, y);
     this.theme = theme;
     this.lowRatio = lowRatio;
@@ -60,11 +74,25 @@ export class AllyCard extends Phaser.GameObjects.Container {
     this.nameText = addText(scene, theme, 'labelSmall', '', theme.colors.text).setOrigin(0, 0.5)
       .setPosition(sp[3] + port + sp[3], sp[3] + port / 2);
     this.hpText = addText(scene, theme, 'numberSmall', '', theme.colors.text).setOrigin(0, 1).setPosition(sp[3], h - sp[3]);
-    const barY = h - sp[3] - theme.text.numberSmall.size - sp[2] - sp[2];
+    const barY = h - sp[3] - theme.text.numberSmall.size - sp[2] - sp[2] - (gauge ? 2 * sp[1] : 0);
     this.meter = new HpMeter(scene, theme, { x: sp[3], y: barY, w: w - 2 * sp[3], h: sp[2] }, this.hpText, null);
     this.hurt = scene.add.graphics().setAlpha(0);
     this.hurt.lineStyle(2 * theme.shape.edge, hexToInt(theme.colors.danger)).strokePoints(vecs(tagPoints(w, h, theme.shape.tagCut)), true);
-    this.add([this.g, ...this.meter.parts, this.nameText, this.hpText, this.hurt]);
+    const extra: Phaser.GameObjects.GameObject[] = [];
+    if (gauge) {
+      const col = theme.colors, gy = barY + sp[2] + sp[1];
+      const bar = (color: string, alpha: number): Phaser.GameObjects.Rectangle =>
+        scene.add.rectangle(sp[3], gy, w - 2 * sp[3], sp[1], hexToInt(color), alpha).setOrigin(0, 0).setVisible(false);
+      const glow = scene.add.graphics().setAlpha(0);
+      glow.lineStyle(2 * theme.shape.edge, hexToInt(col.gold)).strokePoints(vecs(tagPoints(w, h, theme.shape.tagCut)), true);
+      this.gauge = {
+        track: bar(col.text, theme.shape.frameLineAlpha / 2), fill: bar(col.gold, 1).setScale(0, 1),
+        tag: addText(scene, theme, 'caption', '필살', col.gold).setOrigin(1, 1).setPosition(w - sp[3], barY - sp[1]).setVisible(false),
+        glow, shown: null, growing: null, breathing: null,
+      };
+      extra.push(this.gauge.track, this.gauge.fill, this.gauge.tag);
+    }
+    this.add([this.g, ...(this.gauge ? [this.gauge.glow] : []), ...this.meter.parts, ...extra, this.nameText, this.hpText, this.hurt]);
     scene.add.existing(this);
   }
 
@@ -99,6 +127,7 @@ export class AllyCard extends Phaser.GameObjects.Container {
       this.hpText.setText('');
       this.setAlpha(1);
       this.rise(false);
+      this.showGauge(null, false);
       return this;
     }
     if (redraw) {
@@ -118,7 +147,48 @@ export class AllyCard extends Phaser.GameObjects.Container {
     setTextColor(this.hpText, fallen ? col.danger : col.text);
     this.setAlpha(fallen ? sh.disabledAlpha : 1);
     this.rise(v.acting === true && !fallen);
+    this.showGauge(v.ultMax !== undefined && v.ultMax > 0 ? { ult: v.ult ?? 0, max: v.ultMax } : null, fallen, before !== null && before !== undefined);
     return this;
+  }
+
+  /**
+   * The ultimate gauge: hidden without one; the fill grows (or empties) over hpDrain at the
+   * battle's pace once shown; full on a standing member, the tag shows and the edge breathes.
+   */
+  private showGauge(g: { ult: number; max: number } | null, fallen: boolean, moving = false): void {
+    const gauge = this.gauge;
+    if (!gauge) return;
+    const parts = [gauge.track, gauge.fill];
+    if (!g) {
+      parts.forEach(p => p.setVisible(false));
+      gauge.shown = null;
+      this.breathe(gauge, false);
+      return;
+    }
+    parts.forEach(p => p.setVisible(true));
+    const k = Math.max(0, Math.min(1, g.ult / g.max)), m = this.theme.motion.hpDrain;
+    if (gauge.shown !== k) {
+      gauge.growing?.remove();
+      gauge.growing = null;
+      if (moving && this.pace && gauge.shown !== null) {
+        gauge.growing = this.scene.tweens.add({ targets: gauge.fill, scaleX: k, duration: this.pace.pace(m.ms), ease: m.ease, onComplete: () => { gauge.growing = null; } });
+      } else gauge.fill.setScale(k, 1);
+      gauge.shown = k;
+    }
+    this.breathe(gauge, k >= 1 && !fallen);
+  }
+
+  /** The full gauge's cue: the "필살" tag and the gold edge breathing over motion blink (round trip). */
+  private breathe(gauge: Gauge, on: boolean): void {
+    gauge.tag.setVisible(on);
+    if (on === (gauge.breathing !== null)) return;
+    gauge.breathing?.remove();
+    gauge.breathing = null;
+    gauge.glow.setAlpha(0);
+    if (!on) return;
+    const m = this.theme.motion.blink;
+    gauge.glow.setAlpha(this.theme.shape.disabledAlpha);
+    gauge.breathing = this.scene.tweens.add({ targets: gauge.glow, alpha: 1, duration: m.ms / 2, ease: m.ease, yoyo: true, repeat: -1 });
   }
 
   /**

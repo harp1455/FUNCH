@@ -24,6 +24,14 @@
 //             (config battleTurnGapMs) in which the actor takes its ready pose. 2× divides every
 //             battle effect time by config battleFastScale; button presses keep their pace (§3.8).
 //             Every step runs on the scene's tween clock (battleFx wait()).
+//   ultimate  (spec 2026-12-20-battle-ultimate §2) each ally card has the gauge under its hp bar
+//             (gold; full: the edge breathes gold and "필살" shows). While the shown ally's gauge is
+//             full the gold 필살기 button stands over the skill board (UltButton): a tap arms the
+//             ultimate like a skill (an all-enemies or self one acts at once), then the foe. The
+//             action plays as the cut-in (CutIn: dim, the 12° band with the picture or the name,
+//             hold, the band leaves as the actor strikes) and lands as a big hit (config
+//             fxCutinShakeMs/Px, numbers from fxCutinPunchScale); a tap after skipGuard skips to the
+//             hit. AUTO with config ultAuto uses a full gauge's ultimate first, with the same cut-in.
 //   pause     the pause plate holds the fight at the next action (the one under way finishes) and
 //             greys the field until it is pressed again; the augment descriptions hold it too. While
 //             held, the skill board and the units take no taps (an armed skill stays armed).
@@ -43,11 +51,12 @@
 //             the screen never freezes.
 // Started without a run in progress (?scene=Battle) it begins the default run's first battle.
 import * as Phaser from 'phaser';
-import { act, autoAct, startBattle, type BattleState, type Unit } from '../core/battle';
+import { act, autoAct, canUltimate, startBattle, type BattleState, type Unit } from '../core/battle';
 import { damageBySource, intentView, popupsOf, type IntentView } from '../core/battleView';
 import { characterName } from '../core/labels';
-import { alliesFor, hpAfterBattle, onBattleEnd } from '../core/run';
+import { alliesFor, hpAfterBattle, onBattleEnd, ultAfterBattle } from '../core/run';
 import type { SkillDef } from '../core/types';
+import { textureResolver } from '../ui/art';
 import { addBackdrop } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -64,13 +73,15 @@ import type { AugmentScene } from './AugmentScene';
 import { HpMeter, type MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx } from './battleFx';
-import { actionBeats } from './battleRhythm';
+import { actionBeats, cutinBeats } from './battleRhythm';
 import { getCtx } from './ctx';
+import { CutIn } from './CutIn';
 import { publishState } from './hookState';
 import { OrderStrip } from './OrderStrip';
 import { getRun, sessionFor, setRun, type RunSession } from './runSession';
 import { SkillBoard } from './SkillBoard';
 import { uiBounds } from './uiBounds';
+import { UltButton } from './UltButton';
 import { UnitFigure } from './UnitFigure';
 
 // §3.8 layout (world px).
@@ -97,10 +108,12 @@ const PAUSE = { x: 1784, y: 16, w: 64, h: 64 } as const;
 const AUG_ROW = { x: 72, y: 112, icon: 48 } as const;
 const ALLY_ROW = { x: 72, y: 872, w: 1000, h: 168, gap: 15 } as const;
 const SKILLS = { x: 1104, y: 872, w: 744, h: 168, cells: 3 } as const;
+/** The ultimate button: the skill board's width, 56 tall, space[3] (12) over it. */
+const ULT = { x: SKILLS.x, y: SKILLS.y - 12 - 56, w: SKILLS.w, h: 56 } as const;
 /** §3.8 targeting line: 3px, 14 on / 8 off, and the sight diamond's radius over the target's head. */
 const AIM = { width: 3, dash: 14, gap: 8, sight: 12 } as const;
-/** Draw order: the field, then the HUD, the pause veil, the controls above the veil. */
-const DEPTH = { hud: 10, veil: 900, controls: 950 } as const;
+/** Draw order: the field, then the HUD, the cut-in (over the effects), the pause veil, the controls above the veil. */
+const DEPTH = { hud: 10, cutin: 80, veil: 900, controls: 950 } as const;
 
 /** An enemy's hp bar and number under it (an HpMeter: a hit drains the bar and counts the number). */
 type EnemyBar = { meter: HpMeter };
@@ -162,6 +175,14 @@ export class BattleScene extends Phaser.Scene {
   private side: Unit['side'] = 'ally';
   /** The actor the HUD last showed (the hit beat keeps it; the settle beat moves it on). */
   private shownActor: string | null = null;
+  private ultBtn!: UltButton;
+  private cutIn!: CutIn;
+  /** Ultimate hits landed this battle (for the checks). */
+  private ultHits = 0;
+  /** The gauges the battle started with, by character id (carried in from the run). */
+  private carried: Record<string, number> = {};
+  /** The frame the scene was created in: nothing is built in it (it carries the create). */
+  private createFrame = true;
 
   constructor() { super('Battle'); }
 
@@ -190,6 +211,9 @@ export class BattleScene extends Phaser.Scene {
     this.aimDrawn = '';
     this.linesDrawn = 0;
     this.sighted = [];
+    this.ultHits = 0;
+    this.carried = {};
+    this.createFrame = true;
     this.input.enabled = true;
     centerCamera(this);
 
@@ -217,6 +241,7 @@ export class BattleScene extends Phaser.Scene {
       this.fail(e);
       return;
     }
+    this.carried = Object.fromEntries(allies.map(a => [a.defId, a.ult]));
     if (allies.length > ALLY_SLOTS.length) console.warn(`battle: ${allies.length} allies, the field has ${ALLY_SLOTS.length} slots`);
 
     // Publishing for the checks: calls made inside a frame wait for its end (one publish a frame);
@@ -235,9 +260,11 @@ export class BattleScene extends Phaser.Scene {
     this.makeAugmentRow();
     this.makeAllyRow();
     const knobs = ctx.tuning.battle;
-    this.board = new SkillBoard(this, t, SKILLS, SKILLS.cells, id => this.tapSkill(id), {
-      pace: ms => this.fx.ms(ms), outPx: knobs.boardOutPx, inPx: knobs.boardInPx, pulseScale: knobs.turnPulseScale, rested: () => this.publish(),
-    });
+    const motion = { pace: (ms: number) => this.fx.ms(ms), outPx: knobs.boardOutPx, inPx: knobs.boardInPx, pulseScale: knobs.turnPulseScale, rested: () => this.publish() };
+    this.board = new SkillBoard(this, t, SKILLS, SKILLS.cells, id => this.tapSkill(id), motion);
+    // The ultimate arms and acts through the same tap rules as a skill cell.
+    this.ultBtn = new UltButton(this, t, ULT, DEPTH.hud, id => this.tapSkill(id), motion);
+    this.makeCutIn();
     this.makeVeil();
     this.refresh();
     if (this.broken) return;
@@ -337,9 +364,28 @@ export class BattleScene extends Phaser.Scene {
     const ctx = getCtx(this), t = this.theme, max = ctx.tuning.partyMax;
     const w = (ALLY_ROW.w - (max - 1) * ALLY_ROW.gap) / max;
     for (let i = 0; i < max; i++) {
-      const card = new AllyCard(this, t, ALLY_ROW.x + i * (w + ALLY_ROW.gap), ALLY_ROW.y, w, ALLY_ROW.h, ctx.tuning.battle.lowHpRatio, this.meterPace()).setDepth(DEPTH.hud);
+      const card = new AllyCard(this, t, ALLY_ROW.x + i * (w + ALLY_ROW.gap), ALLY_ROW.y, w, ALLY_ROW.h, ctx.tuning.battle.lowHpRatio, this.meterPace(), true).setDepth(DEPTH.hud);
       this.cards.push(card);
     }
+  }
+
+  /** The ultimate cut-in (CutIn), and each ally's face in it, queued to be built over the first frames (update()). */
+  private makeCutIn(): void {
+    const ctx = getCtx(this);
+    this.cutIn = new CutIn(this, this.theme, ctx.tuning.battle, DEPTH.cutin, textureResolver(this.textures), () => !this.paused, () => this.publish());
+    this.cutIn.prepare(this.state.units.flatMap(u => {
+      const id = u.side === 'ally' ? ctx.pack.characters[u.defId].ultimate : undefined;
+      return id ? [{ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId), skillName: ctx.pack.skills[id].name }] : [];
+    }));
+  }
+
+  /** Builds the cut-in faces, a frame's budget at a time (none in the frame the battle was created in). */
+  update(): void {
+    if (this.createFrame) {
+      this.createFrame = false;
+      return;
+    }
+    if (this.cutIn && !this.leaving) this.cutIn.update(getCtx(this).tuning.battle.buildBudgetMs);
   }
 
   /** The pause veil: a scrim over the field with the word, under the top-band controls. */
@@ -398,16 +444,20 @@ export class BattleScene extends Phaser.Scene {
     this.veil.setVisible(this.paused);
   }
 
-  /** Ally cards: the party in run order (members who fell in an earlier battle show 0); `actor`'s card has risen. */
+  /**
+   * Ally cards: the party in run order (members who fell in an earlier battle show 0); `actor`'s
+   * card has risen; a member with an ultimate shows its gauge.
+   */
   private paintCards(actor: string | null): void {
     const ctx = getCtx(this), s = this.state;
     this.session.rs.party.forEach((id, i) => {
       const u = s.units.find(x => x.side === 'ally' && x.defId === id);
       const card = this.cards[i];
       if (!card) return;
+      const gauge = ctx.pack.characters[id].ultimate !== undefined ? { ult: u?.ult ?? 0, ultMax: ctx.tuning.ultMax } : {};
       card.show({
         name: characterName(ctx.pack, id), hp: u?.hp ?? 0, max: u?.stats.hp ?? ctx.pack.characters[id].base.hp,
-        guard: u?.guard, acting: u !== undefined && u.uid === actor,
+        guard: u?.guard, acting: u !== undefined && u.uid === actor, ...gauge,
       });
     });
     for (let i = this.session.rs.party.length; i < this.cards.length; i++) this.cards[i].show(null);
@@ -523,17 +573,26 @@ export class BattleScene extends Phaser.Scene {
     }), this.ready || this.strip.head !== null);
   }
 
-  /** The skill board: the acting ally's skills (or the next ally's, dimmed, while others act). */
+  /**
+   * The skill board: the acting ally's skills (or the next ally's, dimmed, while others act); over
+   * it the ultimate button while that ally's gauge is full (taking taps on the same terms).
+   */
   private paintBoard(): void {
     const ctx = getCtx(this), s = this.state;
     const actor = s.turnQueue[0] ? this.unit(s.turnQueue[0]) : null;
     const shown = actor?.side === 'ally' ? actor : s.turnQueue.map(uid => this.unit(uid)).find(u => u.side === 'ally') ?? null;
-    if (!shown) return this.board.show([], this.ready);
+    if (!shown) {
+      this.ultBtn.show(null, this.ready);
+      return this.board.show([], this.ready);
+    }
     const mine = shown === actor && this.awaiting && !this.paused;
     this.board.show(ctx.pack.characters[shown.defId].skills.map(id => {
       const cd = shown.cooldowns[id] ?? 0;
       return { skill: ctx.pack.skills[id], cooldown: cd, enabled: mine && cd === 0, armed: this.armed === id };
     }), this.ready);
+    const ult = ctx.pack.characters[shown.defId].ultimate;
+    const full = ult !== undefined && s.result === 'ongoing' && canUltimate(s, shown.uid, ctx.pack, ctx.tuning);
+    this.ultBtn.show(full ? { skill: ctx.pack.skills[ult], enabled: mine, armed: this.armed === ult } : null, this.ready);
   }
 
   // --- the turn loop -------------------------------------------------------------------------
@@ -577,11 +636,12 @@ export class BattleScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** The current actor is an ally with a usable skill and AUTO is off: its turn is the player's. */
+  /** The current actor is an ally with a usable skill (or a full gauge) and AUTO is off: its turn is the player's. */
   private waitsForPlayer(): boolean {
-    const actor = this.unit(this.state.turnQueue[0]);
+    const ctx = getCtx(this), actor = this.unit(this.state.turnQueue[0]);
     if (actor.side !== 'ally' || this.session.auto) return false;
-    return getCtx(this).pack.characters[actor.defId].skills.some(id => (actor.cooldowns[id] ?? 0) === 0);
+    return ctx.pack.characters[actor.defId].skills.some(id => (actor.cooldowns[id] ?? 0) === 0)
+      || canUltimate(this.state, actor.uid, ctx.pack, ctx.tuning);
   }
 
   /**
@@ -608,7 +668,7 @@ export class BattleScene extends Phaser.Scene {
    * Plays one action from the current state to `next` (§3.8 rhythm, battleRhythm actionBeats):
    * wind-up and strike; the hit (popups, sparks, flash, shake) and the true hit-stop, with the HUD
    * brought up to date on the next frame inside the hold; then knockback or the fall, the actor
-   * settles home and the loop goes on.
+   * settles home and the loop goes on. An ultimate plays its cut-in instead of the wind-up (cutin()).
    */
   private play(next: BattleState): void {
     const t = this.theme, m = t.motion, knobs = getCtx(this).tuning.battle;
@@ -626,6 +686,7 @@ export class BattleScene extends Phaser.Scene {
     const out = strikes ? { x: home.x + toward * knobs.lungePx } : { y: home.y - knobs.lungePx / 2 };
     this.refresh();
     this.tweens.killTweensOf(fig.box);
+    if (events.some(e => e.t === 'ultimate' && e.src === actorUid)) return this.cutin(next, fig, events, out);
     this.tweens.add({
       targets: fig.box, ...back, scale: knobs.readyScale, duration: ms(m.windUp.ms), ease: m.windUp.ease,
       onComplete: () => this.tweens.add({
@@ -634,8 +695,33 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
-  /** The hit lands (play()): effects now, the HUD on the next frame, all inside the hit-stop. */
-  private impact(next: BattleState, fig: UnitFigure, events: BattleState['log']): void {
+  /**
+   * The ultimate (spec 2026-12-20-battle-ultimate §2): the actor takes its ready pose while the
+   * cut-in plays (CutIn, cutinBeats); as the band leaves it strikes to `out`, and the hit lands as
+   * the band has gone — at once, the actor at the end of its strike, when a tap skips the cut-in.
+   */
+  private cutin(next: BattleState, fig: UnitFigure, events: BattleState['log'], out: { x?: number; y?: number }): void {
+    const ctx = getCtx(this), m = this.theme.motion, knobs = ctx.tuning.battle;
+    const beats = cutinBeats(m, this.speed()), home = fig.home;
+    this.tweens.add({ targets: fig.box, scale: knobs.readyScale, duration: this.fx.ms(m.ready.ms), ease: m.ready.ease });
+    this.cutIn.play(fig.uid, ctx.pack.characters[this.unit(fig.uid).defId].ultimate ?? '', beats, {
+      out: () => this.tweens.add({ targets: fig.box, ...out, duration: Math.max(1, beats.out), ease: m.strike.ease }),
+      hit: skipped => {
+        if (skipped) {
+          this.tweens.killTweensOf(fig.box);
+          fig.box.setPosition(out.x ?? home.x, out.y ?? home.y).setScale(knobs.readyScale);
+        }
+        this.impact(next, fig, events, true);
+      },
+    });
+  }
+
+  /**
+   * The hit lands (play()): effects now, the HUD on the next frame, all inside the hit-stop. An
+   * ultimate's hit shakes harder (config fxCutinShakeMs/Px) and its numbers punch in bigger
+   * (fxCutinPunchScale).
+   */
+  private impact(next: BattleState, fig: UnitFigure, events: BattleState['log'], ultimate = false): void {
     const t = this.theme, col = t.colors, m = t.motion, knobs = getCtx(this).tuning.battle;
     const ms = (v: number): number => this.fx.ms(v), beats = actionBeats(m, this.speed());
     this.state = next;
@@ -643,13 +729,14 @@ export class BattleScene extends Phaser.Scene {
     const struck = new Set<UnitFigure>();
     popups.forEach((p, i) => {
       const f = this.figures.get(p.dst)!;
-      this.fx.popup(f.center.x, f.center.y, p, i * m.stagger.ms, m.hitStop.ms);
+      this.fx.popup(f.center.x, f.center.y, p, i * m.stagger.ms, m.hitStop.ms, ultimate ? knobs.cutinPunchScale : undefined);
       if (p.style === 'heal') return;
       this.fx.burst(f.center.x, f.center.y, p.style === 'crit' ? col.accent : p.style === 'reflect' ? col.gold : col.text);
       this.fx.flash(f.body, ms(m.hitFlash.ms));
       if (f !== fig) struck.add(f);
     });
-    if (popups.some(p => p.style !== 'heal')) this.fx.shake(popups.some(p => p.style === 'crit'));
+    if (popups.some(p => p.style !== 'heal')) this.fx.shake(ultimate ? 'ultimate' : popups.some(p => p.style === 'crit') ? 'crit' : 'hit');
+    if (ultimate) this.ultHits += 1;
     // The hit beat of the HUD comes on the next frame, inside the hold (P3: the hit's frame stays
     // light): only the hp readouts move, and a struck ally's card flinches.
     const hurt = new Set(popups.filter(p => p.style !== 'heal').map(p => this.unit(p.dst)).filter(u => u.side === 'ally').map(u => u.defId));
@@ -692,7 +779,7 @@ export class BattleScene extends Phaser.Scene {
     const allies = s.units.filter(u => u.side === 'ally');
     const dealt = { ...this.session.dealt };
     for (const [id, n] of Object.entries(damageBySource(s.log, s.units))) dealt[id] = (dealt[id] ?? 0) + n;
-    const rs = onBattleEnd(this.session.rs, won ? 'win' : 'lose', hpAfterBattle(this.session.rs, allies), ctx.pack, ctx.rng);
+    const rs = onBattleEnd(this.session.rs, won ? 'win' : 'lose', hpAfterBattle(this.session.rs, allies), ctx.pack, ctx.rng, ultAfterBattle(allies));
     this.session = { ...this.session, rs, dealt };
     setRun(this, this.session);
     this.nextScene = rs.status === 'pick' ? 'Augment' : rs.status === 'battle' ? 'Run' : 'Result';
@@ -731,7 +818,7 @@ export class BattleScene extends Phaser.Scene {
     return this.state.units.filter(u => u.side === side && u.hp > 0);
   }
 
-  /** A skill cell: self / all-enemy skills act at once; one-target skills arm (again disarms). */
+  /** A skill cell or the ultimate button: self / all-enemy skills act at once; one-target skills arm (again disarms). */
   private tapSkill(id: string): void {
     if (!this.awaiting || this.busy || this.leaving || this.paused || this.modal) return;
     const sk = getCtx(this).pack.skills[id];
@@ -853,7 +940,11 @@ export class BattleScene extends Phaser.Scene {
       awaiting: this.awaiting,
       armed: this.armed,
       paused: this.paused,
-      units: s.units.map(u => ({ uid: u.uid, defId: u.defId, side: u.side, hp: u.hp, max: u.stats.hp, guard: u.guard })),
+      units: s.units.map(u => ({ uid: u.uid, defId: u.defId, side: u.side, hp: u.hp, max: u.stats.hp, guard: u.guard, ult: u.ult })),
+      ultimate: {
+        max: ctx.tuning.ultMax, carried: { ...this.carried }, cutin: this.cutIn?.current ?? null,
+        played: this.cutIn?.played ?? 0, skipped: this.cutIn?.skipped ?? 0, hits: this.ultHits,
+      },
       intents: [...this.badges].filter(([uid]) => this.unit(uid).hp > 0 && s.result === 'ongoing').flatMap(([uid, b]) => {
         const iv = this.intent(uid);
         return iv ? [{ ...iv, badge: { ...b.rect }, text: b.text.text, visible: b.box.visible }] : [];
@@ -869,6 +960,7 @@ export class BattleScene extends Phaser.Scene {
       targets: {
         auto: btn(this.autoBtn), slow: btn(this.slow), fast: btn(this.fast), pause: btn(this.pauseBtn),
         skills: this.board.targets().filter(c => c.id !== null),
+        ult: this.ultBtn?.target() ?? null,
         enemies: Object.fromEntries([...this.figures.values()].filter(f => f.side === 'enemy').map(f => [f.uid, rect(f)])),
         allies: Object.fromEntries([...this.figures.values()].filter(f => f.side === 'ally').map(f => [f.uid, rect(f)])),
       },

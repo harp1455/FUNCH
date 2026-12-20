@@ -14,18 +14,18 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce,
+  EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce,
 } from './game';
 import { anyReady, autoFast, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
-import type { Screen, Screens } from './screens';
+import type { BattleView, Screen, Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale', { value: number }>;
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
   battles: string[][]; augmentChoices: number; rewards: { exp: number; currency: number }; completesQuest?: string;
 }>;
-const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { base: Record<string, number>; skills: string[] }>;
-const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string }>;
+const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { base: Record<string, number>; skills: string[]; ultimate: string }>;
+const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string; power: number }>;
 const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number }[];
 const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number> }>;
 const roster = Object.keys(characters);
@@ -219,7 +219,8 @@ const loseExp = (exp: number): number => Math.floor(exp * config.loseExpRatio.va
  * made of them — one to lose, one that offers two augments, one that offers none. And the R31
  * wipe: a one-hp ally that reflects every hit, against a one-hp enemy that strikes first and kills
  * it — under the old rules the reflect killed the enemy too and the battle was "won" with nobody
- * left for the next one. Dummy text only.
+ * left for the next one. And a slow, harmless post that outlasts a few rounds, so a gauge fills
+ * (the ultimate checks). Dummy text only.
  */
 const testPack = {
   id: 'test_run', version: '0.1.5',
@@ -234,12 +235,14 @@ const testPack = {
     test_wall: { id: 'test_wall', name: '[시험 벽]', base: { hp: 9999, atk: 999, def: 999, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_dummy: { id: 'test_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_glass: { id: 'test_glass', name: '[시험 유리]', base: { hp: 1, atk: 99, def: 0, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 150, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
   },
   runs: {
     test_lose: { id: 'test_lose', battles: [['test_wall']], augmentChoices: 3, rewards: { exp: 60, currency: 100 } },
     test_two: { id: 'test_two', battles: [['test_dummy'], ['test_dummy']], augmentChoices: 2, rewards: { exp: 10, currency: 10 } },
     test_none: { id: 'test_none', battles: [['test_dummy'], ['test_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     test_wipe: { id: 'test_wipe', battles: [['test_glass'], ['test_dummy']], augmentChoices: 3, rewards: { exp: 10, currency: 10 } },
+    test_ult: { id: 'test_ult', battles: [['test_post'], ['test_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
   },
 };
 
@@ -694,5 +697,140 @@ test('@run keeps the battle inside the safe area on a 20:9 screen', async ({ pag
   expect(s.view.w).toBe(2400);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/t14-run-battle-2400x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+// --- the ultimate (spec 2026-12-20-battle-ultimate) ----------------------------------------------
+
+const KAI = 'kai';
+
+/**
+ * The player's turns until the acting ally's gauge is full: each turn strikes the post (2x speed),
+ * and until the gauge is full no ultimate button shows. Returns the battle at the full gauge's turn.
+ */
+async function strikeUntilCharged(page: Page): Promise<BattleView> {
+  for (let turn = 0; turn < 8; turn++) {
+    await expect.poll(async () => (await battle(page)).awaiting, { timeout: 20_000 }).toBe(true);
+    const b = await battle(page);
+    const me = b.units.find(u => u.uid === b.turn)!;
+    if (me.ult >= b.ultimate.max) return b;
+    expect(b.targets.ult, `turn ${turn}: gauge ${me.ult}`).toBeNull();
+    const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+    const foe = b.units.find(u => u.side === 'enemy' && u.hp > 0)!;
+    await tap(page, strike.rect);
+    await tap(page, b.targets.enemies[foe.uid]);
+    await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
+  }
+  throw new Error('the gauge never filled');
+}
+
+test('@run the gauge fills over a few turns; at full the ultimate button shows; aimed, the cut-in plays, a tap skips it to the hit and the gauge empties', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [KAI] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  b = await strikeUntilCharged(page);
+  const me = b.turn!, ult = characters[KAI].ultimate;
+  expect(b.units.find(u => u.uid === me)!.ult).toBe(b.ultimate.max);
+  expect(b.targets.ult).toMatchObject({ id: ult, enabled: true, armed: false });
+  expect((await state(page)).bounds!.some(x => x.name === 'text:필살')).toBe(true); // the full card's tag
+  await page.waitForTimeout(400); // the button's entrance has ended
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-ready.png` });
+
+  // At 1x from here, so the hit can be caught on screen. Armed like a skill, then the foe: the
+  // cut-in comes up before anything lands.
+  await tap(page, b.targets.slow.rect);
+  await expect.poll(async () => (await battle(page)).speed).toBe(1);
+  await tap(page, b.targets.ult!.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(ult);
+  expect((await battle(page)).targets.ult!.armed).toBe(true);
+  const foe = b.units.find(u => u.side === 'enemy')!;
+  await tap(page, b.targets.enemies[foe.uid]);
+  await expect.poll(async () => (await battle(page)).ultimate.cutin, { intervals: [16] }).toMatchObject({ actor: me, skill: ult });
+  expect((await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBe(foe.hp);
+
+  // A tap (once skipGuard has passed) goes straight to the hit: the ultimate's damage, the gauge empty.
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.skippable, { intervals: [16] }).toBe(true);
+  await tap(page, { x: SAFE.x + SAFE.w / 2 - 1, y: SAFE.y + SAFE.h / 2 - 1, w: 2, h: 2 });
+  await expect.poll(async () => (await battle(page)).ultimate.hits, { intervals: [16], timeout: 5_000 }).toBe(1);
+  b = await battle(page);
+  expect(b.ultimate).toMatchObject({ cutin: null, played: 1, skipped: 1, hits: 1 });
+  const least = skills[ult].power * characters[KAI].base.atk - testPack.enemies.test_post.base.def;
+  expect(foe.hp - b.units.find(u => u.uid === foe.uid)!.hp).toBeGreaterThanOrEqual(least);
+  expect(b.units.find(u => u.uid === me)!.ult).toBe(0);
+  expect(b.fx.live).toBeGreaterThan(0);
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-hit.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@run AUTO uses a full gauge ultimate by itself and plays the cut-in through; the gauge carries into the next battle', async ({ page }) => {
+  test.setTimeout(180_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [KAI] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  expect(b.ultimate.carried).toEqual({ [KAI]: 0 });
+  await tap(page, b.targets.auto.rect);
+  // Nobody presses anything: the cut-in plays at 1x through its hold to the hit.
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.phase, { intervals: [16], timeout: 30_000 }).toBe('hold');
+  b = await battle(page);
+  expect(b.ultimate.cutin).toMatchObject({ actor: b.units.find(u => u.side === 'ally')!.uid, skill: characters[KAI].ultimate, art: false });
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-cutin.png` });
+  await expect.poll(async () => (await battle(page)).ultimate.hits, { timeout: 10_000 }).toBe(1);
+  expect((await battle(page)).ultimate).toMatchObject({ played: 1, skipped: 0 });
+
+  // On to the end of the battle at 2x: the gauge as the battle left it starts the next one.
+  await autoFast(page);
+  await expect.poll(async () => (await battle(page)).result, { timeout: 90_000 }).toBe('win');
+  const left = (await battle(page)).units.find(u => u.side === 'ally')!.ult;
+  expect(left).toBeGreaterThan(0);
+  const s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  b = (await arrive(page, 'Battle')).battle!;
+  expect(b.index).toBe(1);
+  expect(b.ultimate.carried).toEqual({ [KAI]: left });
+  expect(errors).toEqual([]);
+});
+
+test('@run while paused the ultimate button takes no taps; resumed, it arms', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [KAI] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  let b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.fast.rect);
+  b = await strikeUntilCharged(page);
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).paused).toBe(true);
+  b = await battle(page);
+  expect(b.targets.ult).toMatchObject({ enabled: false });
+  await tapsAtOnce(page, [b.targets.ult!.rect]);
+  await page.waitForTimeout(600);
+  b = await battle(page);
+  expect(b.armed).toBeNull();
+  expect(b.ultimate.played).toBe(0);
+  await tap(page, b.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).targets.ult?.enabled).toBe(true);
+  await tap(page, (await battle(page)).targets.ult!.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(characters[KAI].ultimate);
+  expect(errors).toEqual([]);
+});
+
+test('@run keeps the ultimate cut-in inside the safe area on a 20:9 screen', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [KAI] }));
+  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1', 2400, 1080);
+  const b = (await arrive(page, 'Battle')).battle!;
+  await tap(page, b.targets.auto.rect);
+  await expect.poll(async () => (await battle(page)).ultimate.cutin?.phase, { intervals: [16], timeout: 30_000 }).toBe('hold');
+  const s = await state(page);
+  expect(s.view.w).toBe(2400);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/t16-ult-cutin-2400x1080.png` });
   expect(errors).toEqual([]);
 });

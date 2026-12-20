@@ -125,7 +125,21 @@ export type BattleView = {
   armed: string | null;
   /** The pause plate holds the fight. */
   paused: boolean;
-  units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean }[];
+  /** Every unit; `ult` is an ally's ultimate gauge (0 for enemies). */
+  units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean; ult: number }[];
+  /**
+   * The ultimate (spec 2026-12-20-battle-ultimate): the full gauge (`max`), the gauges the battle
+   * started with by character id (`carried`), the cut-in on screen now (its phase, and whether a
+   * tap skips it yet), and how many cut-ins played, were skipped and ultimate hits landed.
+   */
+  ultimate: {
+    max: number;
+    carried: Record<string, number>;
+    cutin: { actor: string; skill: string; phase: 'in' | 'hold' | 'out'; skippable: boolean; art: boolean } | null;
+    played: number;
+    skipped: number;
+    hits: number;
+  };
   intents: { uid: string; kind: 'attack' | 'guard' | 'heal'; skill: string; damage: number | null; targets: string[]; badge: Rect; text: string; visible: boolean }[];
   auto: boolean;
   speed: number;
@@ -145,6 +159,8 @@ export type BattleView = {
     auto: Btn; slow: Btn; fast: Btn; pause: Btn;
     /** The skill cells; `faceY` is how far a cell's face is off its resting place (px). */
     skills: (Btn & { id: string; faceY: number })[];
+    /** The ultimate button over the skill board while the shown ally's gauge is full, else null. */
+    ult: (Btn & { id: string; armed: boolean }) | null;
     enemies: Record<string, Rect>;
     allies: Record<string, Rect>;
   };

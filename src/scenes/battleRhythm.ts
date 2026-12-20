@@ -87,3 +87,28 @@ export function countValue(from: number, to: number, k: number, steps: number): 
   const size = Math.max(1, Math.ceil(d / Math.max(1, steps)));
   return from + Math.sign(to - from) * Math.min(d, Math.ceil((k * d) / size) * size);
 }
+
+/** The beats of the ultimate cut-in, in ms (at the battle's speed). */
+export type CutinBeats = {
+  /** The dim and the band come in. */
+  in: number;
+  /** The band holds (the picture's moment). */
+  hold: number;
+  /** The band leaves while the actor strikes; the hit lands at its end. */
+  out: number;
+  /** The whole cut-in, start to hit: motion cutin. */
+  total: number;
+};
+
+/**
+ * The ultimate cut-in's beats (spec 2026-12-20-battle-ultimate §2): over motion cutin in all, the
+ * band comes in over bandIn, holds, and leaves over panelOut — the hit lands as it has left. A
+ * cutin shorter than bandIn + panelOut shares its time between them (no hold). Divided by
+ * `speed` (1, or config battleFastScale at 2×).
+ * @example cutinBeats(theme.motion, 1) // { in: 280, hold: 460, out: 160, total: 900 }
+ */
+export function cutinBeats(m: Record<'cutin' | 'bandIn' | 'panelOut', { ms: number }>, speed: number): CutinBeats {
+  const total = m.cutin.ms;
+  const inn = Math.min(m.bandIn.ms, total / 2), out = Math.min(m.panelOut.ms, total - inn);
+  return { in: inn / speed, hold: (total - inn - out) / speed, out: out / speed, total: total / speed };
+}

@@ -2,7 +2,7 @@
 // view, and how the turn-order strip's chips move when the queue advances (P1/P2 of the battle
 // feel findings). Pure: no Phaser.
 import { describe, expect, it } from 'vitest';
-import { actionBeats, countValue, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
+import { actionBeats, countValue, cutinBeats, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
 
 describe('sameView', () => {
   it('is true for two views with the same fields', () => {
@@ -100,5 +100,22 @@ describe('countValue', () => {
 
   it('shows the end at once for a change smaller than a step', () => {
     expect(countValue(5, 4, 0.5, 8)).toBe(4);
+  });
+});
+
+describe('cutinBeats', () => {
+  const m = { cutin: { ms: 900 }, bandIn: { ms: 280 }, panelOut: { ms: 160 } };
+
+  it('splits the cut-in into the band coming in (bandIn), holding, and leaving (panelOut), over the whole cutin time', () => {
+    expect(cutinBeats(m, 1)).toEqual({ in: 280, hold: 460, out: 160, total: 900 });
+  });
+
+  it('plays at half time at 2x', () => {
+    expect(cutinBeats(m, 2)).toEqual({ in: 140, hold: 230, out: 80, total: 450 });
+  });
+
+  it('never holds for less than nothing: a short cutin shares its time between coming in and leaving', () => {
+    const b = cutinBeats({ ...m, cutin: { ms: 300 } }, 1);
+    expect(b).toEqual({ in: 150, hold: 0, out: 150, total: 300 });
   });
 });

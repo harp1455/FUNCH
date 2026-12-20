@@ -7,7 +7,7 @@
 // circle and the shake swings on a fixed curve (battleRhythm shakeOffset), so nothing here draws on
 // randomness. It also counts what it showed, for the checks.
 //
-// Built for reuse (the ultimate cut-in builds on it): everything is made once and kept — the
+// Built for reuse (the ultimate cut-in, CutIn.ts, builds on it): everything is made once and kept — the
 // popups are a pool per style, the band is one object — so a hit, a band or a cut-in starting
 // makes no new game objects in the frame it starts (battle feel findings P3). Every wait runs on
 // the scene's tween clock (wait()), the same clock as the motion it waits for.
@@ -128,9 +128,10 @@ export class BattleFx {
    * flash) over motion damagePunch while the hit holds for `holdMs`, then rises config
    * fxPopupRise over popupRise and fades over panelOut. `delayMs` staggers several popups of one
    * action. Crit is ember with "CRIT", heal verdigris with "+", reflect brass with "반사" (§3.8).
+   * `punch` overrides the scale it lands from (an ultimate's big number: config fxCutinPunchScale).
    * Every time here is already at the battle's speed except `delayMs` and `holdMs`, which are too.
    */
-  popup(x: number, y: number, p: Popup, delayMs = 0, holdMs = 0): void {
+  popup(x: number, y: number, p: Popup, delayMs = 0, holdMs = 0, punch?: number): void {
     const t = this.theme, m = t.motion, crit = p.style === 'crit';
     const view = this.popups[p.style].find(v => !v.busy) ?? this.grow(p.style);
     const { box, num, tag } = view;
@@ -138,7 +139,7 @@ export class BattleFx {
     num.setText(`${p.style === 'heal' ? '+' : ''}${formatNumber(p.amount)}`);
     tag?.setX(num.width / 2 + t.space[1]);
     this.scene.tweens.killTweensOf(box);
-    box.setPosition(x, y).setScale(crit ? this.knobs.punchCritScale : this.knobs.punchScale).setAlpha(1).setVisible(delayMs <= 0);
+    box.setPosition(x, y).setScale(punch ?? (crit ? this.knobs.punchCritScale : this.knobs.punchScale)).setAlpha(1).setVisible(delayMs <= 0);
     this.counts.popups[p.style] += 1;
     this.counts.live += 1;
     this.onChange();
@@ -175,10 +176,12 @@ export class BattleFx {
 
   /**
    * The field's shake on a landed hit (config fxShakeMs / fxShakePx, a crit fxShakeCritMs /
-   * fxShakeCritPx): the units, popups and sparks swing and settle; the HUD stays still.
+   * fxShakeCritPx, an ultimate's hit fxCutinShakeMs / fxCutinShakePx): the units, popups and sparks
+   * swing and settle; the HUD stays still.
    */
-  shake(crit = false): void {
-    const ms = crit ? this.knobs.shakeCritMs : this.knobs.shakeMs, px = crit ? this.knobs.shakeCritPx : this.knobs.shakePx;
+  shake(kind: 'hit' | 'crit' | 'ultimate' = 'hit'): void {
+    const k = this.knobs;
+    const [ms, px] = kind === 'ultimate' ? [k.cutinShakeMs, k.cutinShakePx] : kind === 'crit' ? [k.shakeCritMs, k.shakeCritPx] : [k.shakeMs, k.shakePx];
     if (ms <= 0 || px <= 0) return;
     this.shaking?.remove();
     const swing = (k: number): void => {
