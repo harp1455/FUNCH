@@ -114,6 +114,59 @@ describe('validatePack', () => {
   });
 });
 
+// P-01: a pack that passed validatePack could still trap the story in a loop or hold a line with
+// no text, so the first scene never finished (or threw while drawing its first line).
+describe('validatePack: scripts the story screen can play to the end', () => {
+  const withScript = (lines: unknown) => packWith((p) => { (p.scripts as Record<string, unknown>).ch1_intro = lines; });
+
+  it('reports a script with no lines', () => {
+    expect(validatePack(withScript([]))).toContain('scripts.ch1_intro: no lines');
+  });
+
+  it('reports a line that loops on itself with no way out', () => {
+    expect(validatePack(withScript([{ text: '반복', goto: 0 }]))).toContain('scripts.ch1_intro: line 0 never reaches an end');
+  });
+
+  it('reports a choice whose every option leads back into a closed loop', () => {
+    const errs = validatePack(withScript([
+      { text: '처음' },
+      { text: '선택', choice: [{ text: '가', goto: 2 }, { text: '나', goto: 2 }] },
+      { text: '돌아가', goto: 1 },
+      { text: '끝' },
+    ]));
+    // Line 0 already leads only into the loop, so it is the first line that cannot end.
+    expect(errs).toEqual(['scripts.ch1_intro: line 0 never reaches an end']);
+  });
+
+  it('accepts a loop that has a way out, and branches that share a later line', () => {
+    expect(validatePack(withScript([
+      { text: '질문', choice: [{ text: '다시', goto: 0 }, { text: '그만', goto: 1 }] },
+      { text: '가', goto: 3 },
+      { text: '나' },
+      { text: '합류' },
+    ]))).toEqual([]);
+  });
+
+  it('accepts a line marked end inside a loop, and ignores lines no path reaches', () => {
+    expect(validatePack(withScript([{ text: '끝', end: true }, { text: '못 옴', goto: 1 }]))).toEqual([]);
+  });
+
+  it.each([
+    ['text: line 0 is not text', [{ text: null }]],
+    ['text: line 1 is not text', [{ text: '가' }, { speaker: '태호' }]],
+    ['speaker: line 0 is not text', [{ speaker: 3, text: '가' }]],
+    ['direction: line 0 is not text', [{ direction: {}, text: '가' }]],
+    ['end: line 0 is not true or false', [{ text: '가', end: 'yes' }]],
+    ['choice: line 0 is not a list', [{ text: '가', choice: { text: '나', goto: 0 } }]],
+    ['choice.text: line 0 is not text', [{ text: '가', choice: [{ goto: 1 }] }, { text: '나' }]],
+    ['choice.set: line 0 is not a list of flags', [{ text: '가', choice: [{ text: '나', goto: 1, set: 'f' }] }, { text: '다' }]],
+    ['portrait: line 0 is not a list of placed characters', [{ text: '가', portrait: [{ char: 'kai', pos: 'top' }] }]],
+    ['line: line 0 is not an object', [null]],
+  ])('reports %s', (msg, lines) => {
+    expect(validatePack(withScript(lines))).toContain(`scripts.ch1_intro.${msg}`);
+  });
+});
+
 describe('validatePack: what the battle engine and the screens can run', () => {
   it('reports skills aimed at a target their kind cannot use (damage: enemy/allEnemies; heal, guard: ally/self)', () => {
     const errs = validatePack(packWith((p) => {

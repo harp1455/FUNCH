@@ -106,6 +106,41 @@ const TARGETS: Record<SkillDef['kind'], readonly SkillDef['target'][]> = {
   guard: ['ally', 'self'],
 };
 
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+const PLACES = ['left', 'center', 'right'];
+const isPlaced = (v: unknown): boolean =>
+  isObj(v) && typeof v.char === 'string' && PLACES.includes(v.pos as string) && (v.pose === undefined || typeof v.pose === 'string');
+
+/**
+ * The first line (in order) that the story can reach from line 0 but from which no path ends the
+ * scene — a loop with no way out — or null when every reachable line can end. Follows story.ts
+ * `advance`: a line with options goes to each option's `goto`; else `end` ends; else `goto`; else
+ * the next line, and the last line ends. Jumps must already be in range.
+ */
+export function trappedLine(lines: readonly ScriptLine[]): number | null {
+  const n = lines.length;
+  const next = (i: number): number[] => {
+    const l = lines[i];
+    if (l.choice && l.choice.length > 0) return l.choice.map((c) => c.goto);
+    if (l.end) return [];
+    if (l.goto !== undefined) return [l.goto];
+    return i >= n - 1 ? [] : [i + 1];
+  };
+  const ends = (i: number): boolean => next(i).length === 0;
+  const reached = new Set<number>([0]);
+  for (const todo = [0]; todo.length > 0; ) for (const j of next(todo.pop()!)) if (!reached.has(j)) { reached.add(j); todo.push(j); }
+  const into: number[][] = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i++) for (const j of next(i)) into[j].push(i);
+  const canEnd = new Set<number>();
+  const todo: number[] = [];
+  for (let i = 0; i < n; i++) if (ends(i)) { canEnd.add(i); todo.push(i); }
+  while (todo.length > 0) for (const k of into[todo.pop()!]) if (!canEnd.has(k)) { canEnd.add(k); todo.push(k); }
+  for (let i = 0; i < n; i++) if (reached.has(i) && !canEnd.has(i)) return i;
+  return null;
+}
+
 /**
  * Checks every cross-reference in a pack, and that the battle engine and the screens can run it
  * (skill targets per kind, an ultimate that is a known skill outside the normal skills, non-empty
@@ -124,7 +159,11 @@ export function validatePack(p: ContentPack): string[] {
   const flags = new Set<string>();
   for (const s of Object.values(p.scenes)) for (const f of s.onComplete.setFlags ?? []) flags.add(f);
   for (const lines of Object.values(p.scripts)) {
-    for (const l of lines) for (const c of l.choice ?? []) for (const f of c.set ?? []) flags.add(f);
+    if (!Array.isArray(lines)) continue; // reported below
+    for (const l of lines) {
+      if (!isObj(l) || !Array.isArray(l.choice)) continue;
+      for (const c of l.choice) if (isObj(c) && isStrList(c.set)) for (const f of c.set) flags.add(f);
+    }
   }
 
   const checkConds = (where: string, conds: Condition[]) => {
@@ -194,6 +233,29 @@ export function validatePack(p: ContentPack): string[] {
     checkConds(`chapters.${c.id}.nextRequires`, c.nextRequires);
   }
   for (const [id, lines] of Object.entries(p.scripts)) {
+    // P-01: a line the story screen cannot draw, or a loop with no way out, would stop a scene.
+    if (!Array.isArray(lines) || lines.length === 0) {
+      errs.push(`scripts.${id}: no lines`);
+      continue;
+    }
+    const before = errs.length;
+    lines.forEach((l: unknown, i) => {
+      const bad = (field: string, what: string) => errs.push(`scripts.${id}.${field}: line ${i} ${what}`);
+      if (!isObj(l)) return bad('line', 'is not an object');
+      if (typeof l.text !== 'string') bad('text', 'is not text');
+      for (const k of ['speaker', 'bg', 'cg', 'direction'] as const) {
+        if (l[k] !== undefined && typeof l[k] !== 'string') bad(k, 'is not text');
+      }
+      if (l.end !== undefined && typeof l.end !== 'boolean') bad('end', 'is not true or false');
+      if (l.portrait !== undefined && !(Array.isArray(l.portrait) && l.portrait.every(isPlaced))) {
+        bad('portrait', 'is not a list of placed characters');
+      }
+      if (l.choice === undefined) return;
+      if (!Array.isArray(l.choice)) return bad('choice', 'is not a list');
+      if (!l.choice.every((c) => isObj(c) && typeof c.text === 'string')) bad('choice.text', 'is not text');
+      if (!l.choice.every((c) => !isObj(c) || c.set === undefined || isStrList(c.set))) bad('choice.set', 'is not a list of flags');
+    });
+    if (errs.length > before) continue; // the shape is wrong: the checks below would read it wrongly
     for (const l of lines) {
       const n = l.choice?.length ?? 0;
       if (n > PACK_LIMITS.choices) errs.push(`scripts.${id}.choice: ${n} choices, at most ${PACK_LIMITS.choices}`);
@@ -207,6 +269,9 @@ export function validatePack(p: ContentPack): string[] {
         errs.push(`scripts.${id}.goto: out of range ${l.goto}`);
       }
     }
+    if (errs.length > before) continue; // a jump out of range: where it leads is already reported
+    const trapped = trappedLine(lines);
+    if (trapped !== null) errs.push(`scripts.${id}: line ${trapped} never reaches an end`);
   }
   return errs;
 }

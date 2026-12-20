@@ -377,4 +377,45 @@ describe('updateContent', () => {
     const res = await updateContent({ baseUrl, appVersion: '0.1.0', store: memStore(), fetchBytes: server(r) });
     expect(res).toBe('failed');
   });
+
+  // P-02: a pack whose files hash right but whose content is wrong replaced the good version,
+  // and the next launch fell back to the base pack with the good version's files gone.
+  it('a new version that fails the check -> invalid; the installed version and its files stay', async () => {
+    const store = memStore();
+    const v1 = await build('1.0.0', { 'pack.json': JSON.stringify({ good: 1 }), 'img/a.png': 'A' });
+    expect(await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes: server(v1) })).toBe('updated');
+    const before = [...store.files.keys()].sort();
+    const v2 = await build('2.0.0', { 'pack.json': JSON.stringify({ broken: 1 }), 'img/a.png': 'A' });
+    const seen: unknown[] = [];
+    const check = (pack: unknown) => {
+      seen.push(pack);
+      return (pack as { broken?: number }).broken ? ['scenes.ch1_intro.script: unknown script \'absent\''] : [];
+    };
+    const opts = { baseUrl, appVersion: '0.1.0', store, fetchBytes: server(v2), check };
+    expect(await updateContent(opts)).toBe('invalid');
+    expect(seen).toEqual([{ broken: 1 }]);
+    expect([...store.files.keys()].sort()).toEqual(before);
+    expect(await loadInstalledPack(store, 'adult')).toEqual({ good: 1 });
+    expect(await updateContent(opts)).toBe('invalid'); // checked again next launch, never 'none'
+  });
+
+  it('with a check, a pack.json that is missing, not JSON, or makes the check throw -> invalid', async () => {
+    const check = () => [];
+    for (const contents of [{ 'a.bin': 'A' }, { 'pack.json': '{oops' }]) {
+      const r = await build('1.0.0', contents);
+      const store = memStore();
+      expect(await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes: server(r), check })).toBe('invalid');
+      expect(store.files.size).toBe(0);
+    }
+    const r = await build('1.0.0', { 'pack.json': '{}' });
+    const throwing = () => { throw new Error('merge failed'); };
+    expect(await updateContent({ baseUrl, appVersion: '0.1.0', store: memStore(), fetchBytes: server(r), check: throwing })).toBe('invalid');
+  });
+
+  it('a new version that passes the check is installed as before', async () => {
+    const store = memStore();
+    const r = await build('1.0.0', { 'pack.json': JSON.stringify({ ok: 1 }) });
+    expect(await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes: server(r), check: () => [] })).toBe('updated');
+    expect(await loadInstalledPack(store, 'adult')).toEqual({ ok: 1 });
+  });
 });

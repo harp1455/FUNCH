@@ -13,7 +13,7 @@
 // error is logged and one plain line says the game could not start — never a silent black screen.
 import * as Phaser from 'phaser';
 import config from '../../data/config.json';
-import { loadContent } from '../core/boot';
+import { loadContent, packProblems } from '../core/boot';
 import { loadBasePack } from '../core/content';
 import { makeRng } from '../core/rng';
 import { chooseSeed } from '../core/seed';
@@ -75,14 +75,19 @@ export class BootScene extends Phaser.Scene {
     const tuning = defaultTuning;
     const { appVersion, contentBaseUrl, contentPackId, playerTitle } = config.meta;
     const files = defaultFileStore();
+    const base = loadBasePack();
     const pack = await loadContent({
-      base: loadBasePack(),
+      base,
       loadInstalled: () => loadInstalledPack(files, contentPackId),
       timeoutMs: tuning.packLoadTimeoutMs,
       warn: (...args) => console.warn(...args),
     });
     if (contentBaseUrl !== '') {
-      void updateContent({ baseUrl: contentBaseUrl, appVersion, fetchBytes, store: files, localPackId: contentPackId })
+      // P-02: a new version replaces the installed one only if the game could boot with it.
+      void updateContent({
+        baseUrl: contentBaseUrl, appVersion, fetchBytes, store: files, localPackId: contentPackId,
+        check: installed => packProblems(base, installed),
+      })
         .then(result => console.info(`content update: ${result}${result === 'updated' ? ' (applies on next launch)' : ''}`));
     }
     const store = defaultStore();

@@ -34,6 +34,21 @@ export type LoadContentOptions = {
 const LATE = Symbol('late');
 
 /**
+ * Why the game would not boot with `installed` over `base`: validatePack's errors for the merged
+ * pack, or one line when the merge itself fails (a malformed pack). Empty = usable. The same test
+ * decides at boot (loadContent) and before a download replaces the installed version (P-02).
+ * @example updateContent({ ..., check: installed => packProblems(base, installed) })
+ */
+export function packProblems(base: ContentPack, installed: unknown): string[] {
+  if (typeof installed !== 'object' || installed === null || Array.isArray(installed)) return ['pack: not an object'];
+  try {
+    return validatePack(mergePacks([base, installed as ContentPack]));
+  } catch (e) {
+    return [`pack: malformed (${e instanceof Error ? e.message : String(e)})`];
+  }
+}
+
+/**
  * The pack to play with: `base` merged with the installed pack when the merge is valid, else
  * `base` (with one warning naming why). Never rejects.
  * @example const pack = await loadContent({ base: loadBasePack(), loadInstalled, timeoutMs, warn: console.warn });
@@ -52,16 +67,10 @@ export async function loadContent(opts: LoadContentOptions): Promise<ContentPack
     return base;
   }
   if (installed === null) return base;
-  try {
-    const merged = mergePacks([base, installed]);
-    const errors = validatePack(merged);
-    if (errors.length > 0) {
-      warn('content: the installed pack does not validate; using the base pack', errors);
-      return base;
-    }
-    return merged;
-  } catch (e) {
-    warn('content: the installed pack is malformed; using the base pack', e);
+  const problems = packProblems(base, installed);
+  if (problems.length > 0) {
+    warn('content: the installed pack does not validate; using the base pack', problems);
     return base;
   }
+  return mergePacks([base, installed]);
 }

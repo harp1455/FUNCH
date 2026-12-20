@@ -28,9 +28,21 @@ export interface FileStore {
 
 /**
  * Outcome of {@link updateContent}. 'wrongPack': the server's manifest names another pack than the
- * one the game loads (`localPackId`), so nothing was installed.
+ * one the game loads (`localPackId`), so nothing was installed. 'invalid': the new version's files
+ * downloaded and verified, but its `pack.json` failed the content check (P-02), so the installed
+ * version was kept.
  */
-export type UpdateResult = 'disabled' | 'none' | 'updated' | 'needAppUpdate' | 'failed' | 'offline' | 'wrongPack';
+export type UpdateResult = 'disabled' | 'none' | 'updated' | 'needAppUpdate' | 'failed' | 'offline' | 'wrongPack' | 'invalid';
+
+/**
+ * Checks a downloaded `pack.json` (parsed, any shape) before it replaces the installed version:
+ * the problems found, none when the game can boot with it (boot.ts packProblems: merged with the
+ * base pack, validatePack).
+ */
+export type PackCheck = (pack: unknown) => string[];
+
+/** Thrown inside applyUpdate when the content check rejects the staged pack. */
+class InvalidPack extends Error {}
 
 const MANIFEST_NAME = 'manifest.json';
 const PACK_FILE = 'pack.json';
@@ -114,22 +126,25 @@ async function verified(data: Uint8Array | null, entry: ManifestFile): Promise<b
  * Install remote version V under `packs/<packId>/<V>/` (the version dir is the staging area; nothing
  * references it until commit). Files in `plan.files` are fetched; the others are copied from the
  * currently installed version when they still verify, else fetched. Every file is checked against its
- * manifest size and sha256. Commit = writing the remote manifest to the pointer
- * `packs/<packId>/manifest.json` LAST; after that the old version's files are removed (best effort).
- * Any failure before the pointer write removes what was written under the new version dir and returns
- * 'failed', leaving the old pointer and old files untouched. An invalid manifest, or one whose version
- * equals the installed one, fails without writes. Never throws.
+ * manifest size and sha256. With `check`, the staged `pack.json` must then parse and pass it (P-02);
+ * a missing, unparsable or rejected one is 'invalid'. Commit = writing the remote manifest to the
+ * pointer `packs/<packId>/manifest.json` LAST; after that the old version's files are removed (best
+ * effort). Any failure before the pointer write removes what was written under the new version dir
+ * and returns 'failed' (or 'invalid'), leaving the old pointer and old files untouched. An invalid
+ * manifest, or one whose version equals the installed one, fails without writes. Never throws.
  */
 export async function applyUpdate(
   plan: UpdatePlan,
   remote: Manifest,
   fetchFile: (path: string) => Promise<Uint8Array>,
   store: FileStore,
-): Promise<'ok' | 'failed'> {
+  check?: PackCheck,
+): Promise<'ok' | 'failed' | 'invalid'> {
   if (plan.action !== 'download') return 'ok';
   if (!isManifest(remote)) return 'failed';
   const written: string[] = [];
   let current: Manifest | null = null;
+  let packBytes: Uint8Array | null = null;
   try {
     current = await readLocalManifest(store, remote.packId);
     if (current !== null && current.version === remote.version) return 'failed';
@@ -152,9 +167,20 @@ export async function applyUpdate(
       const dest = installedPath(remote, entry.path);
       written.push(dest);
       await store.write(dest, data);
+      if (entry.path === PACK_FILE) packBytes = data;
+    }
+    if (check) {
+      let problems: string[];
+      try {
+        if (packBytes === null) throw new Error(`no ${PACK_FILE}`);
+        problems = check(JSON.parse(new TextDecoder().decode(packBytes)));
+      } catch (e) {
+        throw new InvalidPack(String(e));
+      }
+      if (problems.length > 0) throw new InvalidPack(problems.join('; '));
     }
     await store.write(pointerPath(remote.packId), new TextEncoder().encode(JSON.stringify(remote)));
-  } catch {
+  } catch (e) {
     for (const p of written) {
       try {
         await store.remove(p);
@@ -162,7 +188,7 @@ export async function applyUpdate(
         /* best effort */
       }
     }
-    return 'failed';
+    return e instanceof InvalidPack ? 'invalid' : 'failed';
   }
   if (current !== null) {
     for (const f of current.files) {
@@ -220,7 +246,9 @@ export async function loadInstalledPack(store: FileStore, packId: string): Promi
  * Empty `baseUrl` disables updates; an unreachable or malformed remote manifest yields 'offline'.
  * With `localPackId` (the pack the game loads, config meta.contentPackId), a remote manifest for
  * another packId is refused as 'wrongPack' before anything is fetched or written: installed under
- * the other id it would never be loaded. Never throws.
+ * the other id it would never be loaded. With `check` (the game passes boot.ts packProblems), a new
+ * version whose pack.json fails it is not installed: 'invalid', the installed version stays (P-02).
+ * Never throws.
  */
 export async function updateContent(opts: {
   baseUrl: string;
@@ -228,6 +256,7 @@ export async function updateContent(opts: {
   fetchBytes: (url: string) => Promise<Uint8Array>;
   store: FileStore;
   localPackId?: string;
+  check?: PackCheck;
 }): Promise<UpdateResult> {
   if (opts.baseUrl === '') return 'disabled';
   const root = opts.baseUrl.replace(/\/+$/, '');
@@ -245,8 +274,8 @@ export async function updateContent(opts: {
     const plan = planUpdate(local, remote, opts.appVersion);
     if (plan.action === 'needAppUpdate') return 'needAppUpdate';
     if (plan.action === 'none') return 'none';
-    const res = await applyUpdate(plan, remote, (p) => opts.fetchBytes(`${root}/${p}`), opts.store);
-    return res === 'ok' ? 'updated' : 'failed';
+    const res = await applyUpdate(plan, remote, (p) => opts.fetchBytes(`${root}/${p}`), opts.store, opts.check);
+    return res === 'ok' ? 'updated' : res;
   } catch {
     return 'failed';
   }

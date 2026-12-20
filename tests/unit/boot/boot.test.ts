@@ -2,7 +2,7 @@
 // only when the merged pack passes validatePack; anything else falls back to the base pack with
 // a warning, and boot never waits longer than the given timeout.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadContent, withTimeout } from '../../../src/core/boot';
+import { loadContent, packProblems, withTimeout } from '../../../src/core/boot';
 import { loadTestPack } from '../fixtures/pack';
 import type { ContentPack } from '../../../src/core/types';
 
@@ -65,6 +65,22 @@ describe('loadContent', () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(await result).toEqual(base);
     expect(log.calls).toHaveLength(1);
+  });
+});
+
+describe('packProblems (P-02: the same test before a download replaces the installed pack)', () => {
+  it('is empty for a pack the game can boot with, and lists validatePack errors otherwise', () => {
+    expect(packProblems(base, scriptOnlyPack())).toEqual([]);
+    const bad = scriptOnlyPack();
+    bad.scenes.ch1_intro = { ...base.scenes.ch1_intro, script: 'absent' };
+    expect(packProblems(base, bad)).toContain("scenes.ch1_intro.script: unknown script 'absent'");
+  });
+
+  it('names a pack that is not an object or cannot be merged', () => {
+    expect(packProblems(base, null)).toEqual(['pack: not an object']);
+    expect(packProblems(base, [1])).toEqual(['pack: not an object']);
+    // No `upgrades` list: the merge itself throws.
+    expect(packProblems(base, { id: 'adult', version: '1.0.0' })).toEqual([expect.stringMatching(/^pack: malformed \(/)]);
   });
 });
 
