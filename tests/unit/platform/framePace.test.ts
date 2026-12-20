@@ -53,7 +53,7 @@ describe('frame pacing', () => {
 });
 
 describe('frame meter', () => {
-  it('counts steps and refreshes per second over the window, the longest gap and the hitches', () => {
+  it('counts steps and refreshes per second over the window, and the gaps between steps', () => {
     const refresh = ticks(120, 241);
     const steps = refresh.filter((_, i) => i % 2 === 0);
     steps.splice(30, 2); // two missed steps: one 50 ms gap
@@ -61,14 +61,32 @@ describe('frame meter', () => {
     expect(s.hz).toBe(120);
     expect(s.fps).toBe(59);
     expect(Math.round(s.longest)).toBe(50);
-    expect(s.hitches).toBe(1);
+    expect(Math.round(s.p95)).toBe(17);
+    expect(s.slow).toBe(0.9); // 1 of the window's 117 gaps is over 25 ms
+  });
+
+  // F-01: the old meter counted only gaps over 1.5x the median as hitches, so a game stepping
+  // evenly on every fourth refresh (30 per second) showed no hitches at all.
+  it.each([
+    ['every other refresh (60 per second)', 2, 60, 17, 0],
+    ['every fourth refresh (30 per second)', 4, 30, 33, 100],
+  ])('shows a game stepping on %s by its step gaps, not by the refresh rate', (_, every, fps, p95, slow) => {
+    const refresh = ticks(120, 241);
+    const steps = refresh.filter((_, i) => i % every === 0);
+    const s = meterStats(steps, refresh, 2000, 2000);
+    expect(s.hz).toBe(120);
+    expect(s.fps).toBe(fps);
+    expect(Math.round(s.p95)).toBe(p95);
+    expect(Math.round(s.p99)).toBe(p95);
+    expect(s.slow).toBe(slow);
   });
 
   it('reads as one short line', () => {
-    expect(meterText({ fps: 59, hz: 120, longest: 50.2, hitches: 1 })).toBe('FPS 59 · 화면 120Hz · 최장 50ms · 끊김 1');
+    expect(meterText({ fps: 60, hz: 120, p95: 16.7, p99: 17.1, longest: 33.4, slow: 0.4 }))
+      .toBe('FPS 60 · 화면 120Hz · 간격 p95 17 · p99 17 · 최장 33ms · 25ms 넘음 0.4%');
   });
 
   it('shows zeros before any frame', () => {
-    expect(meterStats([], [], 1000, 2000)).toEqual({ fps: 0, hz: 0, longest: 0, hitches: 0 });
+    expect(meterStats([], [], 1000, 2000)).toEqual({ fps: 0, hz: 0, p95: 0, p99: 0, longest: 0, slow: 0 });
   });
 });

@@ -1,23 +1,39 @@
-// The frame meter: a line of text in the top-left corner showing how the game is running on this
-// device (steps per second, the screen's refresh rate, the longest gap and how many hitches in the
-// last two seconds). It is off by default; five taps on the title's version label turn it on or
-// off, and the choice is kept on the device. It is plain HTML over the canvas, so it costs the
-// game no texture uploads.
+// The frame meter: two lines of text in the top-left corner showing how the game is running on
+// this device. The first line is the pace of the game's own steps — steps per second, the screen's
+// refresh rate, the gaps between steps (p95, p99, longest) and the share of gaps over SLOW_GAP_MS —
+// measured between consecutive steps, so a game that steps evenly but slowly (every other or every
+// fourth refresh) shows it (perf review F-01). The second line says what is being measured: build,
+// GPU, canvas size, MSAA, frame cap and the screen (party and speed in a battle). It is off by
+// default; the diagnostics panel (five taps on the title's version label) turns it on or off, and
+// the choice is kept on the device. It is plain HTML over the canvas, so it costs the game no
+// texture uploads.
 
 /** Where the on/off choice is kept (localStorage). */
 const METER_KEY = 'funch.meter';
 /** The window the meter reports on, and how often it updates (ms). */
-const WINDOW_MS = 2000;
+const WINDOW_MS = 5000;
 const UPDATE_MS = 500;
+/** A gap between steps longer than this (ms) is slow: one and a half 60 Hz frames. */
+export const SLOW_GAP_MS = 25;
 
 /** The meter's numbers. */
-export type MeterStats = { fps: number; hz: number; longest: number; hitches: number };
+export type MeterStats = {
+  /** Game steps per second. */
+  fps: number;
+  /** Refreshes (requestAnimationFrame callbacks) per second: what the WebView asks for, not the panel. */
+  hz: number;
+  /** Gaps between consecutive steps (ms): 95th and 99th percentile and the longest. */
+  p95: number;
+  p99: number;
+  longest: number;
+  /** Percent of the gaps longer than SLOW_GAP_MS, one decimal. */
+  slow: number;
+};
 
 /**
  * Summarises the steps and refreshes (timestamps in ms, ascending) that fall in the `windowMs`
- * before `now`: steps and refreshes per second, the longest gap between steps, and the hitches —
- * gaps more than 1.5 times the usual (median) gap.
- * @example meterStats(stepTimes, refreshTimes, performance.now(), 2000)
+ * before `now`: steps and refreshes per second, and the gaps between consecutive steps.
+ * @example meterStats(stepTimes, refreshTimes, performance.now(), 5000)
  */
 export function meterStats(steps: number[], refresh: number[], now: number, windowMs: number): MeterStats {
   const from = now - windowMs;
@@ -26,18 +42,25 @@ export function meterStats(steps: number[], refresh: number[], now: number, wind
   const gaps: number[] = [];
   for (let i = 1; i < steps.length; i++) if (inWin(steps[i])) gaps.push(steps[i] - steps[i - 1]);
   const sorted = [...gaps].sort((a, b) => a - b);
-  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  const q = (p: number): number => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : 0);
+  const over = gaps.filter(g => g > SLOW_GAP_MS).length;
   return {
     fps: perSec(steps.filter(inWin).length),
     hz: perSec(refresh.filter(inWin).length),
+    p95: q(0.95),
+    p99: q(0.99),
     longest: sorted.length ? sorted[sorted.length - 1] : 0,
-    hitches: gaps.filter(g => g > 1.5 * median).length,
+    slow: gaps.length ? Math.round((1000 * over) / gaps.length) / 10 : 0,
   };
 }
 
-/** The meter's line. @example meterText({ fps: 60, hz: 120, longest: 17, hitches: 0 }) // 'FPS 60 · 화면 120Hz · 최장 17ms · 끊김 0' */
+/**
+ * The meter's first line.
+ * @example meterText({ fps: 60, hz: 120, p95: 16.7, p99: 17.1, longest: 33.4, slow: 0.4 }) // 'FPS 60 · 화면 120Hz · 간격 p95 17 · p99 17 · 최장 33ms · 25ms 넘음 0.4%'
+ */
 export function meterText(s: MeterStats): string {
-  return `FPS ${s.fps} · 화면 ${s.hz}Hz · 최장 ${Math.round(s.longest)}ms · 끊김 ${s.hitches}`;
+  const ms = (x: number): number => Math.round(x);
+  return `FPS ${s.fps} · 화면 ${s.hz}Hz · 간격 p95 ${ms(s.p95)} · p99 ${ms(s.p99)} · 최장 ${ms(s.longest)}ms · ${SLOW_GAP_MS}ms 넘음 ${s.slow}%`;
 }
 
 /** True when the meter is switched on on this device. */
@@ -46,6 +69,8 @@ export function meterOn(): boolean {
 }
 
 let stop: (() => void) | null = null;
+/** The second line's source (set by startMeter). */
+let describe: () => string = () => '';
 
 /** Shows the meter and points the step feed (meterStep) at it. */
 function showMeter(): void {
@@ -54,7 +79,7 @@ function showMeter(): void {
   el.id = 'frame-meter';
   Object.assign(el.style, {
     position: 'fixed', left: 'calc(8px + env(safe-area-inset-left))', top: 'calc(8px + env(safe-area-inset-top))', zIndex: '20', pointerEvents: 'none', padding: '2px 6px',
-    font: '12px/1.4 monospace', color: '#E8E0D4', background: 'rgba(0,0,0,0.6)', whiteSpace: 'nowrap',
+    font: '12px/1.4 monospace', color: '#E8E0D4', background: 'rgba(0,0,0,0.6)', whiteSpace: 'pre',
   });
   document.body.appendChild(el);
   let alive = true;
@@ -64,7 +89,9 @@ function showMeter(): void {
     const now = performance.now(), keep = now - WINDOW_MS - 100;
     while (steps.length && steps[0] < keep) steps.shift();
     while (refresh.length && refresh[0] < keep) refresh.shift();
-    el.textContent = meterText(meterStats(steps, refresh, now, WINDOW_MS));
+    let info = '';
+    try { info = describe(); } catch { /* the second line is best effort */ }
+    el.textContent = meterText(meterStats(steps, refresh, now, WINDOW_MS)) + (info ? `\n${info}` : '');
   }, UPDATE_MS);
   stop = () => { alive = false; clearInterval(timer); el.remove(); stop = null; };
   feed = () => { steps.push(performance.now()); };
@@ -76,16 +103,19 @@ let feed: () => void = () => {};
 /** Call on every game step: feeds the meter when it is shown. */
 export function meterStep(): void { feed(); }
 
-/** Shows the meter when it is switched on on this device. Call once at boot. */
-export function startMeter(): void {
+/**
+ * Shows the meter when it is switched on on this device. Call once at boot, with what the second
+ * line says (build, GPU, canvas, settings, screen).
+ * @example startMeter(() => `빌드 ${build} · ${scene}`);
+ */
+export function startMeter(info: () => string = () => ''): void {
+  describe = info;
   if (meterOn() && !stop) showMeter();
 }
 
-/** Turns the meter on or off on this device (and shows or hides it now). Returns whether it is on. */
-export function toggleMeter(): boolean {
-  const on = !meterOn();
+/** Turns the meter on or off on this device (and shows or hides it now). */
+export function setMeter(on: boolean): void {
   try { localStorage.setItem(METER_KEY, on ? '1' : '0'); } catch { /* not kept: shown for this session only */ }
   if (on && !stop) showMeter();
   if (!on && stop) { stop(); feed = () => {}; }
-  return on;
 }

@@ -1,0 +1,16 @@
+// Globals the build defines (vite.config.ts `define`) and the page carries.
+import type * as Phaser from 'phaser';
+
+declare global {
+  /** The commit this bundle was built from (7 characters), or 'local' outside git. */
+  const __FUNCH_BUILD__: string;
+  interface Window {
+    /**
+     * The Phaser game, for the frame-time instrument (tools/perf/instrument.js) when it is pasted
+     * into a device's console after the game has started (perf review F-02).
+     */
+    __phaserGame?: Phaser.Game;
+  }
+}
+
+export {};
