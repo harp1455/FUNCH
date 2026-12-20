@@ -43,6 +43,12 @@ describe('ops', () => {
     expect(texts(c1.options[0].branch)).toEqual(texts(b1));
   });
 
+  it('removing a branch first line keeps the next line tight to the marker', () => {
+    const doc = ch1();
+    const b1 = choices(doc)[0].options[0].branch!;
+    expect(serialize(remove(doc, b1[0].id))).toContain('**(1 선택)**\n**오 지부장:** 자네 하나야.');
+  });
+
   it('move at edge is a no-op', () => {
     const doc = ch1();
     const first = doc.scripts[0].items[0];
@@ -80,5 +86,17 @@ describe('ops', () => {
     expect(c.options.every(o => Array.isArray(o.branch) && o.branch.length === 0)).toBe(true);
     expect(c.join).toBe(true);
     expect(c.gap).toBe(1);
+  });
+});
+
+describe('replace and updateChoice', () => {
+  it('replace swaps kind but keeps id and gap', async () => {
+    const { replace, updateChoice } = await import('../../src/core/ops');
+    const doc = ch1();
+    const old = doc.scripts[0].items[1];
+    const next = replace(doc, old.id, { ...blank('speech'), speaker: '태호', text: '바뀜' } as Item);
+    expect(next.scripts[0].items[1]).toMatchObject({ id: old.id, gap: old.gap, kind: 'speech', speaker: '태호' });
+    const c = choices(doc)[0];
+    expect((updateChoice(doc, c.id, { join: false }).scripts[0].items.find(i => i.id === c.id) as Choice).join).toBe(false);
   });
 });

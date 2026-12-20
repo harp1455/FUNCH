@@ -127,9 +127,13 @@ export function update(doc: ScriptDoc, id: string, patch: Partial<Item>): Script
   });
 }
 
-/** Removes one item (a choice goes with its branches). */
+/** Removes one item (a choice goes with its branches). The next line takes over its blank-line spacing. */
 export function remove(doc: ScriptDoc, id: string): ScriptDoc {
-  return editDoc(doc, id, (list, i) => [...list.slice(0, i), ...list.slice(i + 1)]);
+  return editDoc(doc, id, (list, i) => {
+    const rest = list.slice(i + 1);
+    if (rest.length) rest[0] = { ...rest[0], gap: list[i].gap };
+    return [...list.slice(0, i), ...rest];
+  });
 }
 
 /** Moves an item one place up (-1) or down (1) within its own list. At the edge it returns `doc` itself. */
@@ -202,4 +206,22 @@ export function blank(kind: ItemKind, like?: Item): Item {
     case 'memo': return { ...base, kind, raw: '' };
     case 'choice': return { ...base, kind, title: '선택지', options: [blankOption(), blankOption()], join: true, joinGap: 1 };
   }
+}
+
+/** Puts `item` in place of the item with id `id` (kind changes allowed; `item` keeps the old id). */
+export function replace(doc: ScriptDoc, id: string, item: Item): ScriptDoc {
+  return editDoc(doc, id, (list, i) => {
+    const copy = list.slice();
+    copy[i] = { ...item, id, gap: list[i].gap } as Item;
+    return copy;
+  });
+}
+
+/** Sets a choice's title or join flag. */
+export function updateChoice(doc: ScriptDoc, choiceId: string, patch: Partial<Pick<Choice, 'title' | 'join'>>): ScriptDoc {
+  return editDoc(doc, choiceId, (list, i) => {
+    const copy = list.slice();
+    copy[i] = { ...(list[i] as Choice), ...patch };
+    return copy;
+  });
 }
