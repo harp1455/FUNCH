@@ -304,7 +304,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
         const top = stack[stack.length - 1];
         if (top?.joined) {
           const loose = top.pending.find((e) => e.opt !== undefined);
-          if (loose) fail(row, `the scene ends where option ${loose.opt! + 1} of the choice at line ${top.row} would rejoin`);
+          if (loose) fail(row, `the scene ends where option ${loose.opt! + 1} of the choice at line ${choiceRows.get(loose.at)} would rejoin`);
           for (const e of top.pending) lines[e.at].end = true;
           stack.pop();
         } else if (top && top.seen.size === 0) {
@@ -350,7 +350,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       fail(lastRow, `the choice block of line ${f.row} has nothing after it`);
     } else if (!ended || f.pending.length > 0) {
       const loose = f.pending.find((e) => e.opt !== undefined);
-      if (loose) fail(lastRow, `option ${loose.opt! + 1} of the choice at line ${f.row} has nowhere to go (no (${loose.opt! + 1} 선택) branch, and the (합류) of an inner block was passed on)`);
+      if (loose) fail(lastRow, `option ${loose.opt! + 1} of the choice at line ${choiceRows.get(loose.at)} has nowhere to go (no (${loose.opt! + 1} 선택) branch, and the (합류) of an inner block was passed on)`);
       fail(lastRow, `the choice block of line ${f.row} has no (합류)`);
     } else {
       for (let n = 1; n <= f.options; n++) if (!f.seen.has(n)) fail(lastRow, `option ${n} of the choice at line ${f.row} has no (${n} 선택) branch`);

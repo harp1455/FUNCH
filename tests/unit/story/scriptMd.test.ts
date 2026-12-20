@@ -288,7 +288,12 @@ const HEAD = 'q / > **선택지** / > 1. 가 / > 2. 나 / ';
 describe('review round 1: nothing loads silently wrong', () => {
   it('I1/P1: an inner option with no branch and nowhere to go is an error', () => {
     expect(err(rows(`${HEAD}**(1 선택)** / 일 / > **선택지** / > 1. a / > 2. b / **(1 선택)** / 일a / [장면 끝] / **(합류)** / **(2 선택)** / 이 / [장면 끝]`)))
-      .toMatch(/^x\.md:\d+: option 2 .*nowhere to go/);
+      .toMatch(/^x\.md:\d+: option 2 of the choice at line 13 has nowhere to go/);
+  });
+
+  it('I1/P1b: the scene end where a loose inner option would rejoin names the inner choice', () => {
+    expect(err(rows(`${HEAD}**(2 선택)** / 이 / **(1 선택)** / 일 / > **선택지** / > 1. a / > 2. b / **(1 선택)** / 일a / [장면 끝] / **(합류)** / **(합류)** / [장면 끝]`)))
+      .toMatch(/^x\.md:23: the scene ends where option 2 of the choice at line 15 would rejoin/);
   });
 
   it('I1/P2: the same one level deeper, closed by an outer (2 선택), is an error', () => {
