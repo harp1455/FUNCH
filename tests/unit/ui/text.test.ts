@@ -1,6 +1,7 @@
 // Vitest: theme text styles become Phaser text configs by the rules of docs/ui/ui-direction.md §4.2-4.4.
-import { describe, expect, it } from 'vitest';
-import { formatNumber, letterSpacingFor, textMetrics, textStyle } from '../../../src/ui/text';
+import { describe, expect, it, vi } from 'vitest';
+import type * as Phaser from 'phaser';
+import { formatNumber, letterSpacingFor, setTextColor, textMetrics, textStyle } from '../../../src/ui/text';
 import { loadTheme } from '../../../src/ui/theme';
 
 const theme = loadTheme();
@@ -55,5 +56,26 @@ describe('formatNumber', () => {
 
   it('rounds to a whole number first', () => {
     expect(formatNumber(999.6)).toBe('1,000');
+  });
+});
+
+describe('setTextColor', () => {
+  /** A Text stand-in: Phaser's setColor re-renders and re-uploads the text every time it is called. */
+  const fakeText = (color: string) => {
+    const t = { style: { color }, setColor: vi.fn((c: string) => { t.style.color = c; return t; }) };
+    return t;
+  };
+
+  it('re-colours a text whose colour changes', () => {
+    const t = fakeText('#000000');
+    setTextColor(t as unknown as Phaser.GameObjects.Text, '#FFFFFF');
+    expect(t.setColor).toHaveBeenCalledTimes(1);
+    expect(t.style.color).toBe('#FFFFFF');
+  });
+
+  it('leaves a text alone when the colour is the same (no re-render, no upload)', () => {
+    const t = fakeText('#C42537');
+    setTextColor(t as unknown as Phaser.GameObjects.Text, '#C42537');
+    expect(t.setColor).not.toHaveBeenCalled();
   });
 });

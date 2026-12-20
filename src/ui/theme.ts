@@ -29,6 +29,8 @@ export type TextStyle = { font: FontRole; weight: number; size: number; lineHeig
 export const MOTION_TOKENS = [
   'tapDown', 'tapUp', 'panelIn', 'panelOut', 'sceneWipe', 'bannerSlash', 'cardDeal', 'stagger',
   'skipGuard', 'hitStop', 'damagePop', 'countUp', 'rewardReveal', 'blink', 'idleBreath',
+  // The battle feel pass (docs/ui/ui-direction.md §3.3, §3.8).
+  'chipLead', 'staggerTight',
 ] as const;
 /** One motion token name. */
 export type MotionToken = (typeof MOTION_TOKENS)[number];

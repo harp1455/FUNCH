@@ -23,7 +23,7 @@ import type { Rect } from './layout';
 import {
   bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, type Pt,
 } from './shapes';
-import { addText } from './text';
+import { addText, setTextColor } from './text';
 import { holdProgress } from './timing';
 import { loadTheme, type ColorToken, type Theme } from './theme';
 
@@ -171,6 +171,7 @@ export class Button extends Phaser.GameObjects.Container {
 
   /** Shows the selected / toggled-on look (tabs, auto and skip toggles). */
   setSelected(on: boolean): this {
+    if (on === this.isSelected) return this;
     this.isSelected = on;
     this.draw();
     return this;
@@ -294,8 +295,9 @@ export class Button extends Phaser.GameObjects.Container {
         g.fillPoints(vecs(at(bladePoints(w, h, slant))), true);
         g.lineStyle(sh.chevronStroke, hexToInt(this.c(col.bg)));
         g.strokePoints(vecs(at(chevronPoints(w - slant / 2 - t.space[5], h / 2, sh.chevron, 'right'))), false);
-        this.label.setColor(this.c(col.bg));
-        this.sub?.setColor(this.c(col.bg)).setAlpha(0.7);
+        setTextColor(this.label, this.c(col.bg));
+        if (this.sub) setTextColor(this.sub, this.c(col.bg));
+        this.sub?.setAlpha(0.7);
         break;
       }
       case 'secondary': {
@@ -304,8 +306,8 @@ export class Button extends Phaser.GameObjects.Container {
         g.fillPoints(vecs(at(outer)), true);
         g.fillStyle(hexToInt(this.c(col.panel)));
         g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
-        this.label.setColor(this.c(col.text));
-        this.caption?.setColor(this.c(col.textDim));
+        setTextColor(this.label, this.c(col.text));
+        if (this.caption) setTextColor(this.caption, this.c(col.textDim));
         break;
       }
       case 'plate': {
@@ -331,7 +333,7 @@ export class Button extends Phaser.GameObjects.Container {
           g.fillStyle(ink);
           for (const x of [-d / 2, d / 2]) g.fillRect(x - stroke / 2, -d - stroke / 2, stroke, 2 * d + stroke);
         }
-        this.label.setColor(this.c(on ? col.bg : col.text));
+        setTextColor(this.label, this.c(on ? col.bg : col.text));
         break;
       }
       case 'ghost': {
@@ -339,7 +341,7 @@ export class Button extends Phaser.GameObjects.Container {
         const ink = this.c(on ? col.text : col.textDim);
         g.fillStyle(hexToInt(ink));
         g.fillRect(-sh.ghostBarW / 2, h / 2 - sh.ghostBarH, sh.ghostBarW, sh.ghostBarH);
-        this.label.setColor(ink);
+        setTextColor(this.label, ink);
         break;
       }
       case 'danger': {
@@ -356,7 +358,7 @@ export class Button extends Phaser.GameObjects.Container {
           g.fillStyle(hexToInt(this.c(col.danger)));
           g.fillPoints(vecs(at(clipLeftOf(inner, left + this.fill * (right - left)))), true);
         }
-        this.label.setColor(this.c(this.pressed || this.fill > 0 ? col.text : col.danger));
+        setTextColor(this.label, this.c(this.pressed || this.fill > 0 ? col.text : col.danger));
         break;
       }
     }

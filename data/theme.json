@@ -84,6 +84,8 @@
     "countUp": { "ms": 600, "ease": "Quart.easeOut" },
     "rewardReveal": { "ms": 420, "ease": "Back.easeOut" },
     "blink": { "ms": 1400, "ease": "Sine.easeInOut" },
-    "idleBreath": { "ms": 3600, "ease": "Sine.easeInOut" }
+    "idleBreath": { "ms": 3600, "ease": "Sine.easeInOut" },
+    "chipLead": { "ms": 240, "ease": "Back.easeOut" },
+    "staggerTight": { "ms": 35, "ease": "Linear" }
   }
 }

@@ -46,6 +46,7 @@ describe('tuning: battle pacing and hit effects', () => {
       particleLifeMs: config.fxParticleLifeMs.value,
       particleSpeed: config.fxParticleSpeed.value,
       lungePx: config.fxLungePx.value,
+      chipLeadScale: config.fxChipLeadScale.value,
     });
   });
 
@@ -55,7 +56,7 @@ describe('tuning: battle pacing and hit effects', () => {
 
   it('keeps every battle knob inside its own min and max', () => {
     for (const k of ['battleFastScale', 'battleTurnGapMs', 'battleLowHpRatio', 'fxShakeMs', 'fxShakeIntensity', 'fxPopupRise',
-      'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx'] as const) {
+      'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx', 'fxChipLeadScale'] as const) {
       const e = config[k];
       expect(e.value, k).toBeGreaterThanOrEqual(e.min);
       expect(e.value, k).toBeLessThanOrEqual(e.max);

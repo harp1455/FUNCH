@@ -10,8 +10,9 @@ import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { drawBar, drawHatch, drawIcon } from '../ui/marks';
 import { insetPolygon, tagPoints } from '../ui/shapes';
-import { addText, formatNumber } from '../ui/text';
+import { addText, formatNumber, setTextColor } from '../ui/text';
 import type { Theme } from '../ui/theme';
+import { sameView } from './battleRhythm';
 
 /** What one card shows; null is an empty slot. */
 export type AllyCardView = { name: string; hp: number; max: number; guard?: boolean; acting?: boolean } | null;
@@ -29,6 +30,8 @@ export class AllyCard extends Phaser.GameObjects.Container {
   private readonly nameText: Phaser.GameObjects.Text;
   private readonly hpText: Phaser.GameObjects.Text;
   private acting = false;
+  /** What the card shows now (undefined before the first show), so an unchanged card is not redrawn. */
+  private view: AllyCardView | undefined = undefined;
 
   /** Makes the card (empty) and adds it to the scene. `lowRatio` is config battleLowHpRatio. */
   constructor(scene: Phaser.Scene, theme: Theme, x: number, y: number, w: number, h: number, lowRatio: number) {
@@ -53,8 +56,10 @@ export class AllyCard extends Phaser.GameObjects.Container {
     return { x: m.tx, y: m.ty - (this.y - this.baseY), w: this.faceW, h: this.faceH };
   }
 
-  /** Shows a member (or an empty slot). The acting card rises over motion panelIn. */
+  /** Shows a member (or an empty slot). The acting card rises over motion panelIn. Same view: nothing is redrawn. */
   show(v: AllyCardView): this {
+    if (this.view !== undefined && sameView(this.view, v)) return this;
+    this.view = v === null ? null : { ...v };
     const t = this.theme, col = t.colors, sp = t.space, sh = t.shape, g = this.g;
     const w = this.faceW, h = this.faceH, port = this.portrait();
     g.clear();
@@ -80,7 +85,8 @@ export class AllyCard extends Phaser.GameObjects.Container {
     const barY = h - sp[3] - t.text.numberSmall.size - sp[2] - sp[2];
     drawBar(g, t, { x: sp[3], y: barY, w: w - 2 * sp[3], h: sp[2] }, ratio, ratio < this.lowRatio ? col.danger : col.accent2);
     this.nameText.setText(v.name);
-    this.hpText.setText(`${formatNumber(v.hp)} / ${formatNumber(v.max)}`).setColor(fallen ? col.danger : col.text);
+    this.hpText.setText(`${formatNumber(v.hp)} / ${formatNumber(v.max)}`);
+    setTextColor(this.hpText, fallen ? col.danger : col.text);
     this.setAlpha(fallen ? sh.disabledAlpha : 1);
     this.rise(v.acting === true && !fallen);
     return this;

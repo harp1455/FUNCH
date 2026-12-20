@@ -33,6 +33,7 @@
   "fxParticleLifeMs": { "value": 420, "min": 50, "max": 2000, "step": 10 },
   "fxParticleSpeed": { "value": 520, "min": 0, "max": 2000, "step": 10 },
   "fxLungePx": { "value": 64, "min": 0, "max": 300, "step": 4 },
+  "fxChipLeadScale": { "value": 0.85, "min": 0.5, "max": 1, "step": 0.05 },
   "meta": {
     "appVersion": "0.1.0",
     "contentBaseUrl": "",

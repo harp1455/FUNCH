@@ -89,3 +89,12 @@ export function formatNumber(n: number): string {
   const s = Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return n < 0 && Math.round(n) !== 0 ? `-${s}` : s;
 }
+
+/**
+ * Sets a text's colour only when it differs. Phaser's `setColor` re-renders the text's canvas and
+ * re-uploads its texture on every call, even with the same colour (battle feel findings P2).
+ * @example setTextColor(this.hpText, fallen ? theme.colors.danger : theme.colors.text);
+ */
+export function setTextColor(text: Phaser.GameObjects.Text, color: string): void {
+  if (text.style.color !== color) text.setColor(color);
+}

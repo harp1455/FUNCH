@@ -48,7 +48,7 @@ import { centerCamera, viewArea, type Rect } from '../ui/layout';
 import { drawBar, drawCrest, drawDashed, drawDiamond, drawIcon } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
 import { insetPolygon, platePoints, tagPoints } from '../ui/shapes';
-import { addText, formatNumber } from '../ui/text';
+import { addText, formatNumber, setTextColor } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { AllyCard, rarityColor } from './AllyCard';
@@ -56,6 +56,7 @@ import { openAugmentInfo } from './augmentInfo';
 import { BattleFx } from './battleFx';
 import { getCtx } from './ctx';
 import { publishState } from './hookState';
+import { OrderStrip } from './OrderStrip';
 import { getRun, sessionFor, setRun, type RunSession } from './runSession';
 import { SkillBoard } from './SkillBoard';
 import { uiBounds } from './uiBounds';
@@ -89,8 +90,11 @@ const AIM = { width: 3, dash: 14, gap: 8, sight: 12 } as const;
 /** Draw order: the field, then the HUD, the pause veil, the controls above the veil. */
 const DEPTH = { hud: 10, veil: 900, controls: 950 } as const;
 
-/** One unit on the field: its figure (lunges), its tap zone and slot. */
-type Figure = { uid: string; box: Phaser.GameObjects.Container; slot: Rect; hp?: Phaser.GameObjects.Graphics; hpText?: Phaser.GameObjects.Text };
+/**
+ * One unit on the field: its figure (lunges), its tap zone and slot; an enemy also has its bar and
+ * number under it (`shownHp`: the hp they were last drawn for, so an unchanged bar is not redrawn).
+ */
+type Figure = { uid: string; box: Phaser.GameObjects.Container; slot: Rect; hp?: Phaser.GameObjects.Graphics; hpText?: Phaser.GameObjects.Text; shownHp?: number };
 
 /** The battle screen. */
 export class BattleScene extends Phaser.Scene {
@@ -111,9 +115,12 @@ export class BattleScene extends Phaser.Scene {
   private broken = false;
   private nextScene: 'Augment' | 'Run' | 'Result' | null = null;
   private figures = new Map<string, Figure>();
-  private badges = new Map<string, { box: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; rect: Rect }>();
+  /** Each enemy's intent badge; `drawn` is what its plate was last drawn for (kind), so an unchanged plate is kept. */
+  private badges = new Map<string, { box: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; rect: Rect; drawn: string }>();
   private aim!: Phaser.GameObjects.Graphics;
-  private order!: Phaser.GameObjects.Container;
+  /** What the targeting lines were last drawn for, so unchanged lines are kept. */
+  private aimDrawn = '';
+  private strip!: OrderStrip;
   private roundText!: Phaser.GameObjects.Text;
   private roundLimit!: Phaser.GameObjects.Text;
   /** The run's battle index this fight is (rs.index moves on when the battle ends). */
@@ -130,10 +137,6 @@ export class BattleScene extends Phaser.Scene {
   private gapTimer: Phaser.Time.TimerEvent | null = null;
   /** The side whose turn it is, as the turn band last announced it. */
   private side: Unit['side'] = 'ally';
-  /** The unit whose chip leads the order strip, and how many times a new one came forward. */
-  private orderHead: string | null = null;
-  private chipIns = 0;
-  private headChip: Phaser.GameObjects.Container | null = null;
 
   constructor() { super('Battle'); }
 
@@ -154,9 +157,7 @@ export class BattleScene extends Phaser.Scene {
     this.badges = new Map();
     this.cards = [];
     this.side = 'ally';
-    this.orderHead = null;
-    this.chipIns = 0;
-    this.headChip = null;
+    this.aimDrawn = '';
     this.input.enabled = true;
     centerCamera(this);
 
@@ -273,13 +274,13 @@ export class BattleScene extends Phaser.Scene {
     const g = this.add.graphics();
     const text = addText(this, t, 'numberStat', '', col.danger).setOrigin(0, 0.5).setPosition(BADGE.h, BADGE.h / 2);
     box.add([g, text]);
-    this.badges.set(uid, { box, g, text, rect });
+    this.badges.set(uid, { box, g, text, rect, drawn: '' });
   }
 
   /** The top band: turn order, round, speed toggle, AUTO, pause. */
   private makeTopBand(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors;
-    this.order = this.add.container(0, 0).setDepth(DEPTH.hud);
+    this.strip = new OrderStrip(this, t, ORDER, DEPTH.hud, ms => ms / this.speed(), ctx.tuning.battle.chipLeadScale);
     this.roundText = addText(this, t, 'numberLarge', '', col.text).setPosition(ROUND.x, ROUND.y).setDepth(DEPTH.hud);
     this.roundLimit = addText(this, t, 'numberSmall', `/${ctx.tuning.battleRoundLimit}`, col.textDim).setDepth(DEPTH.hud);
     const rs = this.session.rs, n = ctx.pack.runs[rs.runId].battles.length;
@@ -347,7 +348,8 @@ export class BattleScene extends Phaser.Scene {
     for (const f of this.figures.values()) {
       const u = this.unit(f.uid);
       f.box.setAlpha(u.hp > 0 ? 1 : t.shape.frameLineAlpha);
-      if (f.hp && f.hpText) {
+      if (f.hp && f.hpText && f.shownHp !== u.hp) {
+        f.shownHp = u.hp;
         f.hp.clear();
         drawBar(f.hp, t, { x: f.slot.x, y: ENEMY_HP.y, w: f.slot.w, h: ENEMY_HP.h }, u.hp / u.stats.hp, col.danger);
         f.hpText.setText(`${formatNumber(u.hp)} / ${formatNumber(u.stats.hp)}`);
@@ -381,7 +383,8 @@ export class BattleScene extends Phaser.Scene {
   /** Intent badges and the dashed lines to their targets (living enemies, ongoing battle). */
   private paintIntents(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sh = t.shape;
-    this.aim.clear();
+    // The lines to draw, as a key: the badges' targets and the armed skill's sights.
+    const lines: { from: Rect; to: string }[] = [];
     for (const [uid, b] of this.badges) {
       const u = this.unit(uid);
       const show = u.hp > 0 && this.state.result === 'ongoing';
@@ -392,78 +395,47 @@ export class BattleScene extends Phaser.Scene {
         b.box.setVisible(false);
         continue;
       }
-      const g = b.g;
       const edge = iv.kind === 'attack' ? col.danger : iv.kind === 'heal' ? col.accent2 : col.panelEdge;
-      const outer = platePoints(BADGE.w, BADGE.h, sh.plateCut);
-      g.clear();
-      g.fillStyle(hexToInt(edge)).fillPoints(vecs(outer), true);
-      g.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
-      drawIcon(g, t, iv.kind === 'attack' ? 'sword' : iv.kind === 'heal' ? 'cross' : 'shield', BADGE.h / 2, BADGE.h / 2, BADGE.h / 2, edge === col.panelEdge ? col.text : edge);
-      b.text.setText(iv.kind === 'attack' ? String(iv.damage ?? '') : iv.kind === 'heal' ? '회복' : '방어')
-        .setColor(iv.kind === 'attack' ? col.danger : col.text);
-      // The targeting line: from under the badge to the head of each ally it aims at.
-      if (iv.kind !== 'attack') continue;
-      for (const target of iv.targets) {
-        const f = this.figures.get(target);
-        if (!f) continue;
-        // The sight sits on the slot's top edge, over the head and under the name label.
-        const head = { x: f.slot.x + f.slot.w / 2, y: f.slot.y + AIM.sight };
-        drawDashed(this.aim, { x: b.rect.x + b.rect.w / 2, y: b.rect.y + b.rect.h }, head, AIM.width, AIM.dash, AIM.gap, col.danger);
-        drawDiamond(this.aim, t, head.x, head.y, AIM.sight, col.danger, false);
+      if (b.drawn !== iv.kind) {
+        const g = b.g, outer = platePoints(BADGE.w, BADGE.h, sh.plateCut);
+        b.drawn = iv.kind;
+        g.clear();
+        g.fillStyle(hexToInt(edge)).fillPoints(vecs(outer), true);
+        g.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
+        drawIcon(g, t, iv.kind === 'attack' ? 'sword' : iv.kind === 'heal' ? 'cross' : 'shield', BADGE.h / 2, BADGE.h / 2, BADGE.h / 2, edge === col.panelEdge ? col.text : edge);
       }
+      b.text.setText(iv.kind === 'attack' ? String(iv.damage ?? '') : iv.kind === 'heal' ? '회복' : '방어');
+      setTextColor(b.text, iv.kind === 'attack' ? col.danger : col.text);
+      // The targeting line: from under the badge to the head of each ally it aims at.
+      if (iv.kind === 'attack') for (const target of iv.targets) if (this.figures.has(target)) lines.push({ from: b.rect, to: target });
+    }
+    const sights = this.armed ? this.validTargets(ctx.pack.skills[this.armed]).map(u => u.uid) : [];
+    const key = `${lines.map(l => `${l.from.x}>${l.to}`).join(',')}|${sights.join(',')}`;
+    if (key === this.aimDrawn) return;
+    this.aimDrawn = key;
+    this.aim.clear();
+    for (const { from, to } of lines) {
+      const f = this.figures.get(to)!;
+      // The sight sits on the slot's top edge, over the head and under the name label.
+      const head = { x: f.slot.x + f.slot.w / 2, y: f.slot.y + AIM.sight };
+      drawDashed(this.aim, { x: from.x + from.w / 2, y: from.y + from.h }, head, AIM.width, AIM.dash, AIM.gap, col.danger);
+      drawDiamond(this.aim, t, head.x, head.y, AIM.sight, col.danger, false);
     }
     // The armed skill's valid targets get a gold sight.
-    if (this.armed) {
-      const sk = ctx.pack.skills[this.armed];
-      for (const u of this.validTargets(sk)) {
-        const f = this.figures.get(u.uid)!;
-        drawDiamond(this.aim, t, f.slot.x + f.slot.w / 2, f.slot.y + f.slot.h / 2, AIM.sight * 2, col.gold, false);
-      }
+    for (const uid of sights) {
+      const f = this.figures.get(uid)!;
+      drawDiamond(this.aim, t, f.slot.x + f.slot.w / 2, f.slot.y + f.slot.h / 2, AIM.sight * 2, col.gold, false);
     }
   }
 
-  /**
-   * The turn order strip: the actor's chip big with an ember band, then the queue, then "NEXT ›".
-   * When a new unit leads it, its chip comes forward (§3.8: motion panelIn, from space[5] below).
-   */
+  /** The turn order strip (OrderStrip): the queue while the fight goes on, empty once it is over. */
   private paintOrder(): void {
-    const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space;
-    if (this.headChip) this.tweens.killTweensOf(this.headChip);
-    this.headChip = null;
-    this.order.removeAll(true);
-    const q = this.state.result === 'ongoing' ? this.state.turnQueue : [];
-    let x = ORDER.x;
-    const bottom = ORDER.y + ORDER.h;
-    const room = Math.floor((ORDER.w - ORDER.nowW - sp[8] - sp[8]) / (ORDER.chipW + sp[2])) + 1;
-    let chip: Phaser.GameObjects.Container | null = null;
-    for (const [i, uid] of q.slice(0, room).entries()) {
-      const u = this.unit(uid), now = i === 0;
-      const w = now ? ORDER.nowW : ORDER.chipW, h = now ? ORDER.nowH : ORDER.chipH;
-      const g = this.add.graphics();
-      const outer = tagPoints(w, h, t.shape.tagCut / 2).map(p => ({ x: p.x + x, y: p.y + bottom - h }));
-      g.fillStyle(hexToInt(col.panelEdge)).fillPoints(vecs(outer), true);
-      g.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, t.shape.edge)), true);
-      g.fillStyle(hexToInt(now ? col.accent : u.side === 'enemy' ? col.danger : col.panelEdge)).fillRect(x, bottom - h, w, ORDER.band);
-      const name = u.side === 'ally' ? characterName(ctx.pack, u.defId) : ctx.pack.enemies[u.defId].name;
-      const label = addText(this, t, 'caption', name, now ? col.text : col.textDim).setOrigin(0.5).setPosition(x + w / 2, bottom - h / 2 + ORDER.band / 2);
-      if (now) {
-        chip = this.add.container(0, 0, [g, label]);
-        this.order.add(chip);
-      } else {
-        this.order.add([g, label]);
-      }
-      x += w + sp[2];
-    }
-    this.headChip = chip;
-    if (q.length > 0) this.order.add(addText(this, t, 'numberSmall', 'NEXT ›', col.textDim).setOrigin(0, 0.5).setPosition(x + sp[2], bottom - ORDER.chipH / 2));
-    const head = q[0] ?? null;
-    if (head === this.orderHead) return;
-    this.orderHead = head;
-    if (!chip) return;
-    const m = t.motion.panelIn;
-    chip.setY(sp[5]).setAlpha(0);
-    this.tweens.add({ targets: chip, y: 0, alpha: 1, duration: this.fx.ms(m.ms), ease: m.ease });
-    this.chipIns += 1;
+    const ctx = getCtx(this), s = this.state;
+    const q = s.result === 'ongoing' ? s.turnQueue : [];
+    this.strip.show(q.map(uid => {
+      const u = this.unit(uid);
+      return { uid, side: u.side, name: u.side === 'ally' ? characterName(ctx.pack, u.defId) : ctx.pack.enemies[u.defId].name };
+    }), this.ready || this.strip.head !== null);
   }
 
   /** The skill board: the acting ally's skills (or the next ally's, dimmed, while others act). */
@@ -751,7 +723,7 @@ export class BattleScene extends Phaser.Scene {
       result: s.result,
       next: this.nextScene,
       band: this.fx ? this.fx.band : null,
-      order: { head: this.orderHead, ins: this.chipIns },
+      order: { head: this.strip.head, ins: this.strip.ins },
       fx: this.fx ? structuredClone(this.fx.counts) : null,
       targets: {
         auto: btn(this.autoBtn), slow: btn(this.slow), fast: btn(this.fast), pause: btn(this.pauseBtn),

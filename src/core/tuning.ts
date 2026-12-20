@@ -62,6 +62,8 @@ export type BattleTuning = {
   particleSpeed: number;
   /** How far (world px) an actor lunges toward its target. */
   lungePx: number;
+  /** Turn-order strip: the scale a chip that newly leads the strip grows from (motion chipLead). */
+  chipLeadScale: number;
 };
 
 type Entry = { value: number };
@@ -73,7 +75,7 @@ type ConfigLike = {
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeIntensity?: Entry;
   fxPopupRise?: Entry; fxPopupTiltDeg?: Entry; fxParticleCount?: Entry; fxParticleLifeMs?: Entry; fxParticleSpeed?: Entry;
-  fxLungePx?: Entry;
+  fxLungePx?: Entry; fxChipLeadScale?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -114,6 +116,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       particleLifeMs: (cfg.fxParticleLifeMs ?? config.fxParticleLifeMs).value,
       particleSpeed: (cfg.fxParticleSpeed ?? config.fxParticleSpeed).value,
       lungePx: (cfg.fxLungePx ?? config.fxLungePx).value,
+      chipLeadScale: (cfg.fxChipLeadScale ?? config.fxChipLeadScale).value,
     },
   };
 }
