@@ -110,3 +110,30 @@ Grammar (spec D3, README): body = after the first line that is exactly `---`. Pe
 - [ ] **Step 1: failing tests** — unit: `afterScene` returns `next` on a first play and null on a replay; `openingDue`. e2e `@flow a new player names the protagonist, reads the prologue and 발령, and lands on the first hunt's party`: name → Story `prologue_world` → (skip to end) → Story `ch1_intro` → skip → Party with run `ch1_hunt1` and party `taeho, ijun`; reload during the prologue then tap the title → prologue again; replaying `ch1_intro` from the chapter list → back to Lobby. Update the existing `@flow` name test (it expected Lobby after 결정). Run → FAIL.
 - [ ] **Step 2:** Implement. Unit + e2e → PASS (full e2e suite). Keep the flow screenshots (`t12-name`, new prologue / 발령 / party shots).
 - [ ] **Step 3:** Commit `feat(flow): a first run plays the prologue and 발령, then opens the first hunt`.
+
+---
+
+### Task 5: The parser reads everything the script editor writes
+
+Added during execution (ruling R6): the script editor app (PR #3, `tools/script-editor/FORMAT.md` and `src/core/parse.ts` on branch `claude/project-thread-44ywed`, commit `3de6222`) is how the user edits these md files on the phone, and its format is wider than Task 3's grammar. Every md the editor can write must load in the game or fail with `<file>:<line>: …`; nothing may load silently wrong. The held drafts `ch1-02-first-dispatch-draft.md` and `ch1-04-first-overheat-draft.md` are the editor's own reference fixtures: they must parse in unit tests (read from disk) and stay out of the bundle.
+
+**Files:**
+- Modify: `src/core/scriptMd.ts`, `src/core/content.ts` (loader picks scripts by every id in a file), `tests/unit/story/scriptMd.test.ts`, `tests/unit/content/content.test.ts` or `tests/unit/story/story.test.ts` (loader), `design/narrative/scripts/README.md` (name the added forms, point to the editor's FORMAT.md as the shared format).
+
+**Interfaces:**
+- Produces: `parseScriptsMd(md: string, opts: ParseOptions): ParsedScript[]` — every script in the file, in order; `parseScriptMd` stays and returns the first. `scriptIdsOf(md: string): string[]` — the header id then each `## …` heading id; `scriptIdOf` stays (first or null).
+- `content.ts`: a pure `mdScripts(sources: Record<string, string>, wanted: ReadonlySet<string>, cast: Record<string, string>): Record<string, ScriptLine[]>` used by `loadBasePack`; it throws when two sources hold the same wanted id (names both files).
+
+Grammar added to Task 3's (G1–G7; reference: the editor's `parse.ts` and `game.ts`):
+- G1: a choice header is `> **선택지…**` (text may follow 선택지 inside the bold, e.g. `> **선택지 (튜토리얼: …)**`).
+- G2: effects after ` → ` are comma-separated parts: `<이름> 호감도 ±N` (`+`, `-` or `−`) → `affection { char: cast[이름], delta }`; `플래그 a b …` → `set: ['a', 'b']`. Errors: an unknown name, a second 호감도 part in one option (the game holds one), any other part.
+- G3: a choice block whose next content line is not `**(N 선택)**` has no branches: every option's `goto` is the index of that next line.
+- G4: in a block with branches, an option without its `**(N 선택)**` goes to the `**(합류)**` line; when that block has no `(합류)`, error.
+- G5: end markers are `[장면 끝…]` and any `[…]` line that is not a `[태그: 글]` directive (e.g. `[→ 토벌 ① 「폭주 헬스장」]`) → `end: true` on the last line of the current path. A branch that ends needs no `goto`. `(합류)` is required only when some path of the block continues; when every path ended, the script ends there, and a content line after it is an error.
+- G6: a choice block inside a branch is allowed; `(N 선택)` and `(합류)` attach to the innermost open choice. A choice that already has a line after it and no marker is settled as branch-less (G3), so later markers belong to the enclosing choice (the editor's `settle`).
+- G7: `---` followed (blank lines allowed) by `## <제목> (\`id\`)` starts the next script of the file (title = the heading without the id part). A `---` not followed by `## `, or a `## ` heading without a `` `id` ``, is an error; `#` / `###` lines stay errors.
+- More than 3 options stays a `validatePack` error (`PACK_LIMITS.choices`).
+
+- [ ] **Step 1: failing tests** — (a) all four md files in `design/narrative/scripts/` parse with the base cast; `ch1-02` gives ids `['ch1_dispatch', 'ch1_dispatch_after']`, `ch1_dispatch`'s last line has `end: true` (from `[→ 토벌 ① …]`), its choice block (header with a description) has 2 options; (b) `→ 이준 호감도 +1, 플래그 ch1_brave` → affection ijun +1 and `set: ['ch1_brave']`; `→ 플래그 a b` → `set: ['a','b']`; `→ 이준 호감도 −1` → delta −1; two 호감도 parts, `→ 기분 좋음`, `→ 없는사람 호감도 +1` → errors pinning the line; (c) branch-less block → both options go to the next line; (d) branch 1 ends with `[장면 끝]` (end, no goto), branch 2 goes to `(합류)`; (e) every branch ends and no `(합류)` → valid, a line after it → error; (f) a choice nested in branch 1: inner branches rejoin at the inner `(합류)`, then branch 1 goes on to the outer `(합류)`; (g) an option without a branch goes to `(합류)`; without `(합류)` → error; (h) `---` + `## 마무리 (\`x_after\`)` → second script `x_after` titled `마무리`; a lone `---` → error; `## 마무리` without id → error; (i) `mdScripts`: an id from a file's second script loads; the same id in two sources → error naming both. Run → FAIL.
+- [ ] **Step 2:** Implement. `npx vitest run tests/unit/story tests/unit/content` → PASS; `npm run test:unit`, `npx tsc --noEmit`, `node tools/balance/ult-sim.mjs --party taeho,ijun` → pass; `npm run build` then grep `dist/` for a ch1-02-only phrase → no match.
+- [ ] **Step 3:** `@story` e2e → pass (the shipped scripts do not change). Commit `feat(story): the game reads every md the script editor writes`.
