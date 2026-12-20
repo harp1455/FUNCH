@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadTestPack } from '../fixtures/pack';
+import { loadBasePack } from '../../../src/core/content';
 import { newProgress, PROGRESS_VERSION } from '../../../src/core/progress';
 import { defaultTuning } from '../../../src/core/tuning';
 import {
@@ -14,6 +15,7 @@ import {
 } from '../../../src/core/save';
 
 const pack = loadTestPack();
+const real = loadBasePack();
 
 /** Map-backed in-memory store. */
 function memoryStore(initial: Record<string, string> = {}): KeyValueStore & { data: Map<string, string> } {
@@ -79,13 +81,39 @@ describe('save', () => {
     }
   });
 
-  it('migrates version 1 to 2: adds an empty playerName and keeps everything else', async () => {
+  it('migrates version 1 to current: adds an empty playerName and keeps everything else', async () => {
     const { playerName: _n, ...v1 } = { ...newProgress(pack), version: 1, currency: 9, questsDone: ['q_ch1_hunt1'] };
     const store = memoryStore({ [SAVE_KEY]: JSON.stringify(v1) });
     const r = await loadSave(store, pack);
     expect(r.recovered).toBe(false);
-    expect(r.progress).toEqual({ ...v1, version: 2, playerName: '' });
+    expect(r.progress).toEqual({ ...v1, version: SAVE_VERSION, playerName: '' });
     expect(store.data.has(SAVE_CORRUPT_KEY)).toBe(false);
+  });
+
+  // these use the shipped pack: its cast holds taeho/ijun (joined) and doyun (joins on join_doyun)
+  it('migrates version 2 to 3: drops a character whose joins are unmet from roster and party, once', async () => {
+    // the real old shape: the old cast kai/ren/doyun/haru/jin, every pack character on the roster
+    const old = { ...newProgress(real), version: 2, roster: ['kai', 'ren', 'doyun', 'haru', 'jin'], party: ['kai', 'doyun'] };
+    const r = await loadSave(memoryStore({ [SAVE_KEY]: JSON.stringify(old) }), real);
+    expect(r.recovered).toBe(false);
+    expect(r.progress.version).toBe(SAVE_VERSION);
+    expect(r.progress.roster).toEqual(['kai', 'ren', 'haru', 'jin', 'taeho', 'ijun']);
+    expect(r.progress.party).toEqual(['taeho', 'ijun']);
+  });
+
+  it('keeps a joined character through the 2 to 3 migration and in a v3 save', async () => {
+    const joined = { ...newProgress(real), roster: ['taeho', 'ijun', 'doyun'], party: ['taeho', 'doyun'], flags: ['join_doyun'] };
+    for (const version of [2, 3]) {
+      const r = await loadSave(memoryStore({ [SAVE_KEY]: JSON.stringify({ ...joined, version }) }), real);
+      expect(r.progress.roster, `v${version}`).toEqual(['taeho', 'ijun', 'doyun']);
+      expect(r.progress.party, `v${version}`).toEqual(['taeho', 'doyun']);
+    }
+  });
+
+  it('a v3 save is not migrated again: never removes a roster member', async () => {
+    const odd = { ...newProgress(real), roster: ['taeho', 'ijun', 'doyun'], party: ['taeho', 'ijun'] };
+    const r = await loadSave(memoryStore({ [SAVE_KEY]: JSON.stringify(odd) }), real);
+    expect(r.progress.roster).toEqual(['taeho', 'ijun', 'doyun']);
   });
 
   it('treats a non-string playerName as unreadable', async () => {

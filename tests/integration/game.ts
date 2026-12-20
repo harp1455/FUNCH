@@ -48,11 +48,11 @@ export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBo
   sceneBonuses?: Record<string, Record<string, number>>;
 };
 
-/** A whole v2 save (PROGRESS_VERSION 2 is the format under test) for the base pack, with overrides. */
+/** A whole v3 save (PROGRESS_VERSION 3 is the format under test) for the base pack, with overrides. */
 export function seedSave(over: SaveOverrides = {}): string {
   const zero = Object.fromEntries(roster.map(id => [id, 0]));
   return JSON.stringify({
-    version: 2, chapter: 'ch1', questsDone: [], flags: [], seenScenes: [], affection: { ...zero },
+    version: 3, chapter: 'ch1', questsDone: [], flags: [], seenScenes: [], affection: { ...zero },
     upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party: [roster[0]], roster, exp: { ...zero }, currency: 0,
     playerName: '한결', ...over, ...(over.affection ? { affection: { ...zero, ...over.affection } } : {}),
   });

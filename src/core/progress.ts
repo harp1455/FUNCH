@@ -5,8 +5,9 @@ import { defaultTuning, type Tuning } from './tuning';
 /**
  * Schema version of `Progress`; the save layer aliases this as its save version.
  * v2 added `playerName` (R24: the protagonist is a blank character the player names).
+ * v3 migrates old saves off characters whose `joins` were never met (the story cast joins).
  */
-export const PROGRESS_VERSION = 2;
+export const PROGRESS_VERSION = 3;
 
 /** All persistent player progress. Plain JSON-serialisable data. */
 export type Progress = {

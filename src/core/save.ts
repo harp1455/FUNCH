@@ -23,6 +23,16 @@ const migrations: Record<number, (raw: Raw, pack: ContentPack) => Raw> = {
   0: (raw, pack) => ({ ...newProgress(pack), ...raw, version: 1 }),
   // v1 -> v2: the player-named protagonist (R24). A v1 save has no name yet, so the title asks.
   1: (raw) => ({ ...raw, playerName: typeof raw.playerName === 'string' ? raw.playerName : '', version: 2 }),
+  // v2 -> v3: the story cast joins (D8). Before it every pack character went on the roster at once, so
+  // an old save holds characters whose `joins` are not met (doyun without join_doyun). Drop those known
+  // ids, once, from roster and party; sanitize then refills the party. Ids the pack does not know stay.
+  2: (raw, pack) => {
+    const out: Raw = { ...raw, version: 3 };
+    if (!isStrArr(raw.roster) || !isStrArr(raw.party) || !isStrArr(raw.flags)) return out; // isProgress rejects it
+    const joined = new Set(joinedIds(pack, raw as unknown as Progress));
+    const keep = (id: string): boolean => !(id in pack.characters) || joined.has(id);
+    return { ...out, roster: raw.roster.filter(keep), party: raw.party.filter(keep) };
+  },
 };
 
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
