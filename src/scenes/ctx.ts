@@ -4,7 +4,7 @@
 // Scenes read it with getCtx() and change progress only through commitProgress(), which swaps
 // the registry copy and saves — a failed save is logged once and play goes on.
 import type * as Phaser from 'phaser';
-import type { Progress } from '../core/progress';
+import { withJoined, type Progress } from '../core/progress';
 import type { KeyValueStore } from '../core/save';
 import { effectiveStats } from '../core/stats';
 import type { Tuning } from '../core/tuning';
@@ -71,12 +71,14 @@ export function getCtx(scene: Phaser.Scene): GameCtx {
 /**
  * Makes `next` the current progress and saves it. Returns the save's promise (false when the
  * write failed; the game keeps going either way, and the first failure is warned on the console).
- * @example void commitProgress(this, addAffection(ctx.progress, 'kai', ctx.tuning.talkAffection));
+ * @example void commitProgress(this, addAffection(ctx.progress, 'taeho', ctx.tuning.talkAffection));
  */
 export function commitProgress(scene: Phaser.Scene, next: Progress): Promise<boolean> {
   const ctx = getCtx(scene);
-  scene.registry.set(CTX_KEY, { ...ctx, progress: next });
-  return ctx.save(next);
+  const stats = (char: string) => effectiveStats(char, next, ctx.pack);
+  const progress = withJoined(next, ctx.pack, stats);
+  scene.registry.set(CTX_KEY, { ...ctx, progress });
+  return ctx.save(progress);
 }
 
 /**

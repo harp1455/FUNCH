@@ -15,6 +15,13 @@ export type Condition =
 export type CharacterDef = {
   id: string;
   name: string;
+  /** Short forms the story calls this character by (e.g. 태호 for 강태호); the script parser maps them to the id. */
+  aka?: string[];
+  /**
+   * What must hold for this character to join the roster; all of them (see joinedIds in progress.ts).
+   * Absent or empty: the character is there from the first game.
+   */
+  joins?: Condition[];
   base: StatBlock;
   skills: string[];
   /**
@@ -53,6 +60,8 @@ export type AugmentDef = {
 /** A hunt run: a list of battles, each a group of enemy ids. */
 export type RunDef = {
   id: string;
+  /** What the hunt is called (e.g. 머슬팩토리); `runTitle` shows "<name> 토벌". Absent: the chapter's slot title. */
+  name?: string;
   battles: string[][];
   augmentChoices: number;
   rewards: { exp: number; currency: number };

@@ -221,18 +221,18 @@ describe('base pack ch1_intro', () => {
     expect(script.some((l) => l.speaker === '{{user}}')).toBe(true);
   });
 
-  it('its second option sets a flag and raises kai\'s affection, both reaching progress', () => {
+  it('its second option sets a flag and raises taeho\'s affection, both reaching progress', () => {
     let cur = startStory('ch1_intro', base);
     while (!current(cur, base).choice) cur = step(cur, base);
     const second = current(cur, base).choice![1];
     expect(second.set?.length).toBeGreaterThan(0);
-    expect(second.affection?.char).toBe('kai');
+    expect(second.affection?.char).toBe('taeho');
     cur = step(cur, base, 1);
     let next = advance(cur, base);
     while (next !== 'done') { cur = next; next = advance(cur, base); }
     const out = finishStory(newProgress(base), cur, base.scenes.ch1_intro);
     expect(out.flags).toEqual(second.set);
-    expect(out.affection.kai).toBe(second.affection!.delta);
+    expect(out.affection.taeho).toBe(second.affection!.delta);
     expect(out.seenScenes).toEqual(['ch1_intro']);
   });
 });

@@ -1,7 +1,7 @@
 {
-  "slime": {
-    "id": "slime",
-    "name": "슬라임",
+  "dumbbell": {
+    "id": "dumbbell",
+    "name": "폭주 덤벨",
     "base": {
       "hp": 40,
       "atk": 8,
@@ -14,9 +14,9 @@
       "e_bite"
     ]
   },
-  "wolf": {
-    "id": "wolf",
-    "name": "늑대",
+  "treadmill": {
+    "id": "treadmill",
+    "name": "폭주 러닝머신",
     "base": {
       "hp": 55,
       "atk": 10,
@@ -31,26 +31,9 @@
       "e_smash"
     ]
   },
-  "goblin": {
-    "id": "goblin",
-    "name": "고블린",
-    "base": {
-      "hp": 65,
-      "atk": 11,
-      "def": 4,
-      "spd": 8,
-      "crit": 0.05,
-      "reflect": 0
-    },
-    "pattern": [
-      "e_bite",
-      "e_brace",
-      "e_smash"
-    ]
-  },
-  "brute": {
-    "id": "brute",
-    "name": "우두머리",
+  "smith": {
+    "id": "smith",
+    "name": "스미스 머신",
     "base": {
       "hp": 110,
       "atk": 13,

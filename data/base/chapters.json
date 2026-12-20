@@ -23,7 +23,7 @@
       {
         "id": "n3",
         "type": "interact",
-        "ref": "kai",
+        "ref": "taeho",
         "requires": [
           {
             "kind": "quest",
@@ -40,13 +40,13 @@
       {
         "id": "n5",
         "type": "scene",
-        "ref": "kai_adult_1",
+        "ref": "taeho_adult_1",
         "requires": []
       },
       {
         "id": "n6",
         "type": "scene",
-        "ref": "kai_adult_2",
+        "ref": "taeho_adult_2",
         "requires": []
       }
     ],

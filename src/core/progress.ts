@@ -1,4 +1,5 @@
 import type { ContentPack, SceneDef, StatBlock } from './types';
+import { conditionMet } from './conditions';
 import { defaultTuning, type Tuning } from './tuning';
 
 /**
@@ -26,13 +27,48 @@ export type Progress = {
   playerName: string;
 };
 
+/** A character's base stats: the stats a join condition is judged on when the caller gives none. */
+const baseStatsOf = (pack: ContentPack) => (char: string): StatBlock =>
+  pack.characters[char]?.base ?? { hp: 0, atk: 0, def: 0, spd: 0, crit: 0, reflect: 0 };
+
 /**
- * Fresh progress for a new game. Roster is every pack character (pack order),
- * party is the first one, `affection`/`exp` hold an explicit 0 per roster
- * character, and each outfit is the first with no requirements.
+ * The pack's characters (pack order) whose `joins` conditions are all met; one with none has
+ * always joined. `stats` supplies effective stats for a `stat` condition, as the chapter's
+ * conditions get them; it defaults to each character's base stats.
+ * @example joinedIds(pack, progress) // ['taeho', 'ijun'] on a new game
+ */
+export function joinedIds(pack: ContentPack, p: Progress, stats: (char: string) => StatBlock = baseStatsOf(pack)): string[] {
+  return Object.values(pack.characters)
+    .filter((c) => (c.joins ?? []).every((j) => conditionMet(j, p, stats)))
+    .map((c) => c.id);
+}
+
+/**
+ * Progress with every character who has joined (joinedIds) and is not yet on the roster appended,
+ * each with 0 affection and exp and the first open outfit. Never removes a roster member; returns
+ * `p` itself when nobody is new.
+ * @example commitProgress(this, withJoined(completeScene(p, scene), pack))
+ */
+export function withJoined(p: Progress, pack: ContentPack, stats?: (char: string) => StatBlock): Progress {
+  const fresh = joinedIds(pack, p, stats).filter((id) => !p.roster.includes(id));
+  if (fresh.length === 0) return p;
+  const out = structuredClone(p);
+  for (const id of fresh) {
+    out.roster.push(id);
+    out.affection[id] ??= 0;
+    out.exp[id] ??= 0;
+    const open = pack.characters[id].outfits.find((o) => o.requires.length === 0);
+    if (open) out.outfit[id] ??= open.id;
+  }
+  return out;
+}
+
+/**
+ * Fresh progress for a new game. Roster is the characters that have joined (joinedIds), party is
+ * the first `partyMax` of them, `affection`/`exp` hold an explicit 0 per roster character, and each
+ * outfit is the first with no requirements.
  */
 export function newProgress(pack: ContentPack, tuning: Tuning = defaultTuning): Progress {
-  const roster = Object.keys(pack.characters);
   const p: Progress = {
     version: PROGRESS_VERSION,
     chapter: tuning.startChapter,
@@ -43,12 +79,15 @@ export function newProgress(pack: ContentPack, tuning: Tuning = defaultTuning): 
     upgradeLevels: {},
     sceneBonuses: {},
     outfit: {},
-    party: roster.length > 0 ? [roster[0]] : [],
-    roster,
+    party: [],
+    roster: [],
     exp: {},
     currency: 0,
     playerName: '',
   };
+  const roster = joinedIds(pack, p);
+  p.roster = roster;
+  p.party = roster.slice(0, tuning.partyMax);
   for (const id of roster) {
     p.affection[id] = 0;
     p.exp[id] = 0;

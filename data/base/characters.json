@@ -1,77 +1,92 @@
 {
-  "kai": {
-    "id": "kai",
-    "name": "카이",
+  "taeho": {
+    "id": "taeho",
+    "name": "강태호",
+    "aka": [
+      "태호"
+    ],
     "base": {
-      "hp": 100,
-      "atk": 18,
-      "def": 8,
-      "spd": 10,
-      "crit": 0.05,
+      "hp": 130,
+      "atk": 14,
+      "def": 12,
+      "spd": 8,
+      "crit": 0.03,
       "reflect": 0
     },
     "skills": [
-      "kai_strike",
-      "kai_guard"
+      "taeho_strike",
+      "taeho_wall"
     ],
-    "ultimate": "kai_ult",
+    "ultimate": "taeho_ult",
     "outfits": [
       {
-        "id": "kai_default",
+        "id": "taeho_default",
         "requires": []
       },
       {
-        "id": "kai_alt",
+        "id": "taeho_alt",
         "requires": [
           {
             "kind": "stat",
-            "char": "kai",
+            "char": "taeho",
             "stat": "hp",
-            "gte": 110
+            "gte": 140
           }
         ]
       }
     ],
-    "portrait": "kai_portrait"
+    "portrait": "taeho_portrait"
   },
-  "ren": {
-    "id": "ren",
-    "name": "렌",
+  "ijun": {
+    "id": "ijun",
+    "name": "백이준",
+    "aka": [
+      "이준"
+    ],
     "base": {
       "hp": 90,
-      "atk": 20,
-      "def": 6,
-      "spd": 12,
-      "crit": 0.1,
+      "atk": 21,
+      "def": 5,
+      "spd": 14,
+      "crit": 0.12,
       "reflect": 0
     },
     "skills": [
-      "ren_strike",
-      "ren_heal"
+      "ijun_strike",
+      "ijun_rush"
     ],
-    "ultimate": "ren_ult",
+    "ultimate": "ijun_ult",
     "outfits": [
       {
-        "id": "ren_default",
+        "id": "ijun_default",
         "requires": []
       }
     ],
-    "portrait": "ren_portrait"
+    "portrait": "ijun_portrait"
   },
   "doyun": {
     "id": "doyun",
-    "name": "도윤",
+    "name": "서도윤",
+    "aka": [
+      "도윤"
+    ],
+    "joins": [
+      {
+        "kind": "flag",
+        "id": "join_doyun"
+      }
+    ],
     "base": {
-      "hp": 120,
-      "atk": 15,
-      "def": 10,
-      "spd": 8,
+      "hp": 95,
+      "atk": 13,
+      "def": 7,
+      "spd": 11,
       "crit": 0.05,
       "reflect": 0
     },
     "skills": [
       "doyun_strike",
-      "doyun_guard"
+      "doyun_tune"
     ],
     "ultimate": "doyun_ult",
     "outfits": [
@@ -82,52 +97,67 @@
     ],
     "portrait": "doyun_portrait"
   },
-  "haru": {
-    "id": "haru",
-    "name": "하루",
-    "base": {
-      "hp": 85,
-      "atk": 16,
-      "def": 5,
-      "spd": 14,
-      "crit": 0.08,
-      "reflect": 0
-    },
-    "skills": [
-      "haru_strike",
-      "haru_heal"
-    ],
-    "ultimate": "haru_ult",
-    "outfits": [
+  "mujin": {
+    "id": "mujin",
+    "name": "무진",
+    "joins": [
       {
-        "id": "haru_default",
-        "requires": []
+        "kind": "flag",
+        "id": "join_mujin"
       }
     ],
-    "portrait": "haru_portrait"
-  },
-  "jin": {
-    "id": "jin",
-    "name": "진",
     "base": {
-      "hp": 105,
-      "atk": 19,
-      "def": 7,
-      "spd": 9,
+      "hp": 110,
+      "atk": 18,
+      "def": 6,
+      "spd": 10,
       "crit": 0.06,
-      "reflect": 0
+      "reflect": 0.25
     },
     "skills": [
-      "jin_strike",
-      "jin_guard"
+      "mujin_strike",
+      "mujin_beast"
     ],
-    "ultimate": "jin_ult",
+    "ultimate": "mujin_ult",
     "outfits": [
       {
-        "id": "jin_default",
+        "id": "mujin_default",
         "requires": []
       }
     ],
-    "portrait": "jin_portrait"
+    "portrait": "mujin_portrait"
+  },
+  "giseok": {
+    "id": "giseok",
+    "name": "한기석",
+    "aka": [
+      "기석"
+    ],
+    "joins": [
+      {
+        "kind": "flag",
+        "id": "join_giseok"
+      }
+    ],
+    "base": {
+      "hp": 125,
+      "atk": 15,
+      "def": 11,
+      "spd": 7,
+      "crit": 0.04,
+      "reflect": 0
+    },
+    "skills": [
+      "giseok_strike",
+      "giseok_press"
+    ],
+    "ultimate": "giseok_ult",
+    "outfits": [
+      {
+        "id": "giseok_default",
+        "requires": []
+      }
+    ],
+    "portrait": "giseok_portrait"
   }
 }

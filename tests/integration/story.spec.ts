@@ -82,10 +82,10 @@ test('@story ch1_intro from the address shows the player name, takes the second 
 
   // Line 1: {{user}} in the text becomes the saved name; the background carries over.
   s = await next(page);
-  expect(s).toMatchObject({ line: 1, speaker: '카이' });
+  expect(s).toMatchObject({ line: 1, speaker: '강태호' });
   s = await complete(page);
   expect(s.text).toBe('왔구나, 한결. 오늘은 근처 숲을 둘러볼 생각이야.');
-  expect(s.stage).toMatchObject({ bg: 'bg_village', cg: null, portraits: [{ char: 'kai', pose: 'default_smile', pos: 'left', lit: true }] });
+  expect(s.stage).toMatchObject({ bg: 'bg_village', cg: null, portraits: [{ char: 'taeho', pose: 'default_smile', pos: 'left', lit: true }] });
 
   // The choice line: once it is out the choices show and the next mark does not.
   s = await next(page);
@@ -102,11 +102,11 @@ test('@story ch1_intro from the address shows the player name, takes the second 
   await expect.poll(async () => (await story(page)).line).toBe(CHOICE_LINE + 1);
   expect((await story(page)).choices).toBeNull();
 
-  // 렌 speaks: he is lit, 카이 is dimmed.
+  // 백이준 speaks: he is lit, 강태호 is dimmed.
   s = await next(page);
-  expect(s.speaker).toBe('렌');
+  expect(s.speaker).toBe('백이준');
   s = await complete(page);
-  expect(s.stage.portraits.map(p => [p.char, p.pos, p.lit])).toEqual([['kai', 'left', false], ['ren', 'right', true]]);
+  expect(s.stage.portraits.map(p => [p.char, p.pos, p.lit])).toEqual([['taeho', 'left', false], ['ijun', 'right', true]]);
   await settle(page);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t13-story.png` });
@@ -127,7 +127,7 @@ test('@story ch1_intro from the address shows the player name, takes the second 
   const pick = INTRO[CHOICE_LINE].choice![1];
   expect(after.progress!.seenScenes).toContain('ch1_intro');
   expect(after.progress!.flags).toEqual(pick.set);
-  expect(after.progress!.affection.kai).toBe(pick.affection!.delta);
+  expect(after.progress!.affection.taeho).toBe(pick.affection!.delta);
   expect(after.lobby!.nodes.find(n => n.ref === 'ch1_intro')!.state).toBe('done');
 
   // Saved: a fresh load reads it back. (Reloaded until the save shows: a reload in the very next
@@ -135,7 +135,7 @@ test('@story ch1_intro from the address shows the player name, takes the second 
   await expect.poll(async () => {
     await page.goto(build('scene=Lobby'));
     const p = (await arrive(page, 'Lobby')).progress!;
-    return [p.seenScenes.includes('ch1_intro'), p.flags, p.affection.kai];
+    return [p.seenScenes.includes('ch1_intro'), p.flags, p.affection.taeho];
   }, { timeout: 20_000 }).toEqual([true, pick.set, pick.affection!.delta]);
   expect(errors).toEqual([]);
 });
@@ -185,7 +185,7 @@ test('@story while choices wait, taps and skip do nothing; skip also stops on th
   s = await next(page);
   expect(s.done).toBe(true);
   const after = await arrive(page, 'Lobby');
-  expect(after.progress!.affection.kai).toBe(INTRO[CHOICE_LINE].choice![0].affection!.delta);
+  expect(after.progress!.affection.taeho).toBe(INTRO[CHOICE_LINE].choice![0].affection!.delta);
   expect(after.progress!.flags).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -226,19 +226,19 @@ test('@story the backlog pauses auto while open, and a quick close and reopen ke
 });
 
 test('@story an adult scene plays from the gallery, its bonus applies once and a replay adds nothing', async ({ page }) => {
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], affection: { kai: 10 } }));
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], affection: { taeho: 10 } }));
   const errors = await open(page, 'scene=Gallery');
   let g = await arrive(page, 'Gallery');
-  expect(g.gallery!.entries.find(e => e.id === 'kai_adult_1')!.state).toBe('new');
+  expect(g.gallery!.entries.find(e => e.id === 'taeho_adult_1')!.state).toBe('new');
 
   const play = async (): Promise<State> => {
     const gs = await arrive(page, 'Gallery');
-    await tap(page, gs.gallery!.targets.cards.kai_adult_1);
+    await tap(page, gs.gallery!.targets.cards.taeho_adult_1);
     let s = (await arrive(page, 'Story')).story!;
-    expect(s).toMatchObject({ sceneId: 'kai_adult_1', kind: 'adult', from: 'Gallery' });
+    expect(s).toMatchObject({ sceneId: 'taeho_adult_1', kind: 'adult', from: 'Gallery' });
     expect(s.stage).toMatchObject({ bg: null, cg: 'cg_dummy_1', portraits: [] });
     s = await complete(page);
-    expect(s.text).toBe(scripts.kai_adult_1[0].text);
+    expect(s.text).toBe(scripts.taeho_adult_1[0].text);
     return state(page);
   };
 
@@ -252,11 +252,11 @@ test('@story an adult scene plays from the gallery, its bonus applies once and a
   s = await next(page);
   expect(s.done).toBe(true);
   g = await arrive(page, 'Gallery');
-  expect(g.progress!.sceneBonuses).toEqual({ kai: { atk: 3 } });
-  expect(g.progress!.seenScenes).toEqual(['ch1_intro', 'kai_adult_1']);
-  expect(g.gallery!.entries.find(e => e.id === 'kai_adult_1')!.state).toBe('seen');
-  // The bonus reaches the stats: kai_adult_2 asks for attack 25, kai now has 18 + 3.
-  expect(g.gallery!.entries.find(e => e.id === 'kai_adult_2')!.missing).toEqual(['카이 공격력 25 이상 (현재 21)']);
+  expect(g.progress!.sceneBonuses).toEqual({ taeho: { atk: 3 } });
+  expect(g.progress!.seenScenes).toEqual(['ch1_intro', 'taeho_adult_1']);
+  expect(g.gallery!.entries.find(e => e.id === 'taeho_adult_1')!.state).toBe('seen');
+  // The bonus reaches the stats: taeho_adult_2 asks for attack 25, taeho now has 14 + 3.
+  expect(g.gallery!.entries.find(e => e.id === 'taeho_adult_2')!.missing).toEqual(['강태호 공격력 25 이상 (현재 17)']);
 
   // Replay: plays the same, changes nothing.
   await play();
@@ -265,8 +265,8 @@ test('@story an adult scene plays from the gallery, its bonus applies once and a
   s = await next(page);
   expect(s.done).toBe(true);
   g = await arrive(page, 'Gallery');
-  expect(g.progress!.sceneBonuses).toEqual({ kai: { atk: 3 } });
-  expect(g.progress!.seenScenes).toEqual(['ch1_intro', 'kai_adult_1']);
+  expect(g.progress!.sceneBonuses).toEqual({ taeho: { atk: 3 } });
+  expect(g.progress!.seenScenes).toEqual(['ch1_intro', 'taeho_adult_1']);
   expect(errors).toEqual([]);
 });
 

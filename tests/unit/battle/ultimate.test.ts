@@ -1,8 +1,8 @@
 // Vitest: the ultimate gauge (docs/superpowers/specs/2026-12-20-battle-ultimate.md §1). An ally's
 // gauge fills when it acts (ultGainAct) and when it takes damage (ultGainHit), stops at ultMax,
 // and empties when the ultimate is used; the ultimate is used only on a full gauge, on the ally's
-// own turn; AUTO uses it first when ultAuto is on. Enemies have no gauge. The test pack adds an
-// ultimate to kai and ren (the base pack's own ultimates are checked in content.test.ts).
+// own turn; AUTO uses it first when ultAuto is on. Enemies have no gauge. The test pack (the frozen
+// fixture pack) gets an ultimate for kai and ren (the shipped pack's own ultimates are checked in content.test.ts).
 import { describe, expect, it } from 'vitest';
 import { act, autoAct, canUltimate, startBattle, type BattleState } from '../../../src/core/battle';
 import { loadTestPack } from '../fixtures/pack';
@@ -10,7 +10,7 @@ import { makeRng } from '../../../src/core/rng';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { ContentPack, StatBlock } from '../../../src/core/types';
 
-/** The base pack plus test ultimates: kai's hits one enemy hard (cooldown 3, ignored), ren's hits every enemy. */
+/** The fixture pack plus test ultimates: kai's hits one enemy hard (cooldown 3, ignored), ren's hits every enemy. */
 function ultPack(): ContentPack {
   const p = structuredClone(loadTestPack());
   p.skills.t_kai_ult = { id: 't_kai_ult', name: '[시험 필살 1]', target: 'enemy', power: 3, kind: 'damage', cooldown: 3 };

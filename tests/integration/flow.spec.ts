@@ -94,7 +94,7 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   await tap(page, s.title!.targets.start);
   s = await arrive(page, 'Lobby');
   const lobby = s.lobby!;
-  expect(lobby.featured).toMatchObject({ id: 'kai', name: '카이', affection: 0 });
+  expect(lobby.featured).toMatchObject({ id: 'taeho', name: '강태호', affection: 0 });
   expect(lobby.nodes.map(n => [n.id, n.type, n.state])).toEqual([
     ['n1', 'scene', 'open'], ['n2', 'run', 'locked'], ['n3', 'interact', 'locked'],
     ['n4', 'minigame', 'open'], ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'],
@@ -127,29 +127,29 @@ test('@flow the lobby keeps everything inside the safe area on a 20:9 screen', a
 });
 
 test('@flow care follows the chapter care node: locked on a fresh save, the quest it waits on shown', async ({ page }) => {
-  // R25: ch1's interact node n3 (카이 케어) waits on 퀘스트: 제1장 토벌 완료, so the tile does too.
+  // R25: ch1's interact node n3 (태호 케어) waits on 퀘스트: 머슬팩토리 토벌 완료, so the tile does too.
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Lobby');
   const s = await arrive(page, 'Lobby');
-  expect(s.lobby!.nodes.find(n => n.id === 'n3')).toMatchObject({ type: 'interact', ref: 'kai', state: 'locked' });
+  expect(s.lobby!.nodes.find(n => n.id === 'n3')).toMatchObject({ type: 'interact', ref: 'taeho', state: 'locked' });
   const care = s.lobby!.buttons.care;
   expect(care.enabled).toBe(false);
-  expect(care.caption).toBe('퀘스트: 제1장 토벌 완료');
+  expect(care.caption).toBe('퀘스트: 머슬팩토리 토벌 완료');
   await tap(page, care.rect);
   await page.waitForTimeout(300);
   expect((await state(page)).lobby!.featured.affection).toBe(0);
-  expect((await state(page)).progress?.affection.kai).toBe(0);
+  expect((await state(page)).progress?.affection.taeho).toBe(0);
   expect(errors).toEqual([]);
 });
 
 test('@flow care is always there for a featured character the chapter has no care node for', async ({ page }) => {
-  await seed(page, seedSave({ party: ['ren'] }));
+  await seed(page, seedSave({ party: ['ijun'] }));
   const errors = await open(page, 'scene=Lobby');
   const s = await arrive(page, 'Lobby');
-  expect(s.lobby!.featured.id).toBe('ren');
+  expect(s.lobby!.featured.id).toBe('ijun');
   expect(s.lobby!.buttons.care.enabled).toBe(true);
   await tap(page, s.lobby!.buttons.care.rect);
-  await expect.poll(async () => (await state(page)).progress?.affection.ren).toBe(config.talkAffection.value);
+  await expect.poll(async () => (await state(page)).progress?.affection.ijun).toBe(config.talkAffection.value);
   expect(errors).toEqual([]);
 });
 
@@ -163,7 +163,7 @@ test('@flow once the hunt is done care raises the featured affection by talkAffe
   await tap(page, s.lobby!.buttons.care.rect);
   const after = before + config.talkAffection.value;
   await expect.poll(async () => (await state(page)).lobby?.featured.affection).toBe(after);
-  expect((await state(page)).progress?.affection.kai).toBe(after);
+  expect((await state(page)).progress?.affection.taeho).toBe(after);
 
   // Reload until the new page shows it: a reload in the very next moment can still read the old
   // save (the game writes nothing at boot, so a stale load does no harm and a later one is fresh).
@@ -174,15 +174,15 @@ test('@flow once the hunt is done care raises the featured affection by talkAffe
   expect(errors).toEqual([]);
 });
 
-test('@flow a fresh save shows kai_adult_1 locked with its missing conditions', async ({ page }) => {
+test('@flow a fresh save shows taeho_adult_1 locked with its missing conditions', async ({ page }) => {
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
   await tap(page, s.lobby!.buttons.gallery.rect);
   s = await arrive(page, 'Gallery');
-  const e = s.gallery!.entries.find(x => x.id === 'kai_adult_1')!;
+  const e = s.gallery!.entries.find(x => x.id === 'taeho_adult_1')!;
   expect(e.state).toBe('locked');
-  expect(e.missing).toEqual(['퀘스트: 제1장 토벌 완료', '카이 호감도 10 이상 (현재 0)']);
+  expect(e.missing).toEqual(['퀘스트: 머슬팩토리 토벌 완료', '강태호 호감도 10 이상 (현재 0)']);
   expect(s.gallery!.unlocked).toBe(0);
   expectMenuPlate(s.gallery!.targets.menu, s.gallery!.targets.wallet);
   expectInsideSafe(s);
@@ -192,14 +192,14 @@ test('@flow a fresh save shows kai_adult_1 locked with its missing conditions', 
   expect(errors).toEqual([]);
 });
 
-test('@flow a save with the hunt done and affection 10 shows kai_adult_1 as NEW', async ({ page }) => {
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], affection: { kai: 10 }, currency: 12480 }));
+test('@flow a save with the hunt done and affection 10 shows taeho_adult_1 as NEW', async ({ page }) => {
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], affection: { taeho: 10 }, currency: 12480 }));
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.buttons.gallery.isNew).toBe(true);
   await tap(page, s.lobby!.buttons.gallery.rect);
   s = await arrive(page, 'Gallery');
-  expect(s.gallery!.entries.map(x => [x.id, x.state])).toEqual([['kai_adult_1', 'new'], ['kai_adult_2', 'locked']]);
+  expect(s.gallery!.entries.map(x => [x.id, x.state])).toEqual([['taeho_adult_1', 'new'], ['taeho_adult_2', 'locked']]);
   expect(s.gallery!.entries[0].missing).toEqual([]);
   expect(s.gallery!.unlocked).toBe(1);
   expectInsideSafe(s);
@@ -207,12 +207,12 @@ test('@flow a save with the hunt done and affection 10 shows kai_adult_1 as NEW'
   expect(errors).toEqual([]);
 });
 
-test('@flow a save that has seen kai_adult_1 shows it as seen', async ({ page }) => {
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro', 'kai_adult_1'], affection: { kai: 10 } }));
+test('@flow a save that has seen taeho_adult_1 shows it as seen', async ({ page }) => {
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro', 'taeho_adult_1'], affection: { taeho: 10 } }));
   const errors = await open(page, 'scene=Gallery');
   const s = await arrive(page, 'Gallery');
-  expect(s.gallery!.entries.find(x => x.id === 'kai_adult_1')!.state).toBe('seen');
-  expect(s.gallery!.entries.find(x => x.id === 'kai_adult_2')!.missing).toEqual(['카이 공격력 25 이상 (현재 18)']);
+  expect(s.gallery!.entries.find(x => x.id === 'taeho_adult_1')!.state).toBe('seen');
+  expect(s.gallery!.entries.find(x => x.id === 'taeho_adult_2')!.missing).toEqual(['강태호 공격력 25 이상 (현재 14)']);
   await page.screenshot({ path: `${EVIDENCE}/t12-gallery-seen.png` });
   expect(errors).toEqual([]);
 });
@@ -225,7 +225,7 @@ const SCROLL_SCENES = Array.from({ length: 12 }, (_, i) => `test_gallery_${i + 1
 const scrollPack = {
   id: 'test_gallery', version: '0.1.7',
   characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
-  scenes: Object.fromEntries(SCROLL_SCENES.map((id, i) => [id, { id, kind: 'adult', char: 'kai', stage: 10 + i, requires: [], script: id, onComplete: {} }])),
+  scenes: Object.fromEntries(SCROLL_SCENES.map((id, i) => [id, { id, kind: 'adult', char: 'taeho', stage: 10 + i, requires: [], script: id, onComplete: {} }])),
   scripts: Object.fromEntries(SCROLL_SCENES.map(id => [id, [{ text: `[갤러리 시험 ${id}]`, end: true }]])),
 };
 /** docs/ui/ui-direction.md §3.12: the grid shows from the cover under the tabs down to y 1040. */

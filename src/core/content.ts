@@ -98,6 +98,10 @@ export function validatePack(p: ContentPack): string[] {
     if (n > PACK_LIMITS.augmentStats) errs.push(`augments.${a.id}.mods: ${n} stats, at most ${PACK_LIMITS.augmentStats}`);
   }
   for (const ch of Object.values(p.characters)) {
+    if (ch.aka !== undefined && !(Array.isArray(ch.aka) && ch.aka.every((a) => typeof a === 'string'))) {
+      errs.push(`characters.${ch.id}.aka: not a list of strings`);
+    }
+    checkConds(`characters.${ch.id}.joins`, ch.joins ?? []);
     for (const s of ch.skills) need(`characters.${ch.id}.skills`, 'skill', s, p.skills);
     // The ultimate is a skill of its own (its kind's target rules are checked with every skill above).
     if (ch.ultimate !== undefined) {

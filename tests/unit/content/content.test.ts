@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { PACK_LIMITS, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
+import { runTitle } from '../../../src/core/labels';
 import { loadTestPack } from '../fixtures/pack';
 import type { ContentPack } from '../../../src/core/types';
 
-/** Builds a test pack as a modified deep copy of the base pack. */
+/** Builds a test pack as a modified deep copy of the fixture pack. */
 function packWith(edit: (p: ContentPack) => void): ContentPack {
   const p = structuredClone(loadTestPack());
   edit(p);
@@ -18,6 +19,15 @@ describe('validatePack', () => {
   it('reports an unknown skill on a character', () => {
     const errs = validatePack(packWith((p) => { p.characters.kai.skills.push('nope'); }));
     expect(errs).toContain("characters.kai.skills: unknown skill 'nope'");
+  });
+
+  it('reports a join condition that names an unknown flag, and a malformed aka', () => {
+    const errs = validatePack(packWith((p) => {
+      p.characters.doyun.joins = [{ kind: 'flag', id: 'join_typo' }];
+      p.characters.ren.aka = [1 as unknown as string];
+    }));
+    expect(errs).toContain("characters.doyun.joins: unknown flag 'join_typo'");
+    expect(errs).toContain('characters.ren.aka: not a list of strings');
   });
 
   it('reports an unknown skill in an enemy pattern', () => {
@@ -190,26 +200,73 @@ describe('base pack content', () => {
   const base = loadBasePack();
 
   it('has the required shape', () => {
-    expect(Object.keys(base.characters).sort()).toEqual(['doyun', 'haru', 'jin', 'kai', 'ren']);
-    expect(Object.keys(base.enemies)).toHaveLength(4);
+    expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
+    expect(Object.keys(base.enemies)).toEqual(['dumbbell', 'treadmill', 'smith']);
     expect(Object.keys(base.augments)).toHaveLength(12);
     expect(base.upgrades).toHaveLength(4);
     expect(base.runs.ch1_hunt1.battles).toHaveLength(3);
     expect(base.runs.ch1_hunt1.completesQuest).toBe('q_ch1_hunt1');
     expect(base.scenes.ch1_intro.requires).toEqual([]);
     expect(base.scripts[base.scenes.ch1_intro.script].some((l) => l.end)).toBe(true);
-    expect(base.characters.kai.base.atk).toBeLessThan(25);
-    expect(base.characters.kai.outfits[1].requires[0].kind).toBe('stat');
+    expect(base.characters.taeho.base.atk).toBeLessThan(25);
+    expect(base.characters.taeho.outfits[1].requires).toEqual([{ kind: 'stat', char: 'taeho', stat: 'hp', gte: 140 }]);
   });
 
-  it('gives every character a damage ultimate of its own with a placeholder name (spec battle-ultimate R5, R6)', () => {
-    for (const ch of Object.values(base.characters)) {
-      const ult = base.skills[ch.ultimate ?? ''];
-      expect(ult, ch.id).toBeDefined();
-      expect(ch.skills, ch.id).not.toContain(ch.ultimate);
-      expect(ult.kind, ch.id).toBe('damage');
-      expect(ult.name, ch.id).toBe(`${ch.name} 필살기 (임시)`);
+  it('has the real cast: stats, aka and the joins of the three who join later', () => {
+    const c = base.characters;
+    expect(c.taeho).toMatchObject({ name: '강태호', aka: ['태호'], base: { hp: 130, atk: 14, def: 12, spd: 8, crit: 0.03, reflect: 0 } });
+    expect(c.ijun).toMatchObject({ name: '백이준', aka: ['이준'], base: { hp: 90, atk: 21, def: 5, spd: 14, crit: 0.12, reflect: 0 } });
+    expect(c.doyun).toMatchObject({ name: '서도윤', aka: ['도윤'], base: { hp: 95, atk: 13, def: 7, spd: 11, crit: 0.05, reflect: 0 } });
+    expect(c.mujin).toMatchObject({ name: '무진', base: { hp: 110, atk: 18, def: 6, spd: 10, crit: 0.06, reflect: 0.25 } });
+    expect(c.mujin.aka).toBeUndefined();
+    expect(c.giseok).toMatchObject({ name: '한기석', aka: ['기석'], base: { hp: 125, atk: 15, def: 11, spd: 7, crit: 0.04, reflect: 0 } });
+    expect(c.taeho.joins).toBeUndefined();
+    expect(c.ijun.joins).toBeUndefined();
+    expect(c.doyun.joins).toEqual([{ kind: 'flag', id: 'join_doyun' }]);
+    expect(c.mujin.joins).toEqual([{ kind: 'flag', id: 'join_mujin' }]);
+    expect(c.giseok.joins).toEqual([{ kind: 'flag', id: 'join_giseok' }]);
+    for (const ch of Object.values(c)) expect(ch.portrait).toBe(`${ch.id}_portrait`);
+  });
+
+  it('gives every character two skills and a damage ultimate, each invented name ending (임시)', () => {
+    const names: Record<string, [string, string, string]> = {
+      taeho: ['어깨치기 (임시)', '방벽 (임시)', '방벽 돌진 (임시)'],
+      ijun: ['로우킥 (임시)', '가속 연타 (임시)', '풀 액셀 (임시)'],
+      doyun: ['제압 (임시)', '조율 (임시)', '역류 조율 (임시)'],
+      mujin: ['할퀴기 (임시)', '수화 (임시)', '야성 해방 (임시)'],
+      giseok: ['짓누르기 (임시)', '중압 (임시)', '중력 붕괴 (임시)'],
+    };
+    for (const [id, [strike, second, ult]] of Object.entries(names)) {
+      const ch = base.characters[id];
+      expect(ch.skills.map((s) => base.skills[s].name), id).toEqual([strike, second]);
+      expect(base.skills[ch.ultimate ?? ''].name, id).toBe(ult);
+      expect(base.skills[ch.ultimate ?? ''].kind, id).toBe('damage');
+      expect(ch.skills[0], id).toBe(`${id}_strike`);
+      expect(ch.ultimate, id).toBe(`${id}_ult`);
     }
+  });
+
+  it('has the first hunt: the Muscle Factory with its three enemies', () => {
+    expect(base.runs.ch1_hunt1.battles).toEqual([['dumbbell'], ['dumbbell', 'treadmill'], ['smith']]);
+    expect(base.runs.ch1_hunt1.name).toBe('머슬팩토리');
+    expect(runTitle(base, 'ch1_hunt1')).toBe('머슬팩토리 토벌');
+    expect(Object.values(base.enemies).map((e) => e.name)).toEqual(['폭주 덤벨', '폭주 러닝머신', '스미스 머신']);
+    expect(['e_bite', 'e_smash', 'e_brace'].map((s) => base.skills[s].name)).toEqual(['들이받기', '내려찍기', '버티기']);
+  });
+
+  it('renames the adult scenes to taeho and keeps their placeholder text', () => {
+    // join_stub only sets the three join flags until Task 3's scripts do; it is in no chapter.
+    expect(Object.keys(base.scenes)).toEqual(['ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'join_stub']);
+    expect(base.scenes.ch1_intro.char).toBe('taeho');
+    expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');
+    for (const id of ['taeho_adult_1', 'taeho_adult_2']) {
+      expect(base.scenes[id].char).toBe('taeho');
+      expect(base.scripts[id].every((l) => /^\[성인 장면 더미 \d단계( 끝)?\]$/.test(l.text))).toBe(true);
+    }
+  });
+
+  it('gives every character an ultimate of its own, outside its normal skills', () => {
+    for (const ch of Object.values(base.characters)) expect(ch.skills, ch.id).not.toContain(ch.ultimate);
     expect(new Set(Object.values(base.characters).map((c) => c.ultimate)).size).toBe(Object.keys(base.characters).length);
   });
 });

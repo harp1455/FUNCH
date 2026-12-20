@@ -5,10 +5,10 @@
     "requires": [],
     "script": "ch1_intro",
     "onComplete": {},
-    "char": "kai"
+    "char": "taeho"
   },
-  "kai_adult_1": {
-    "id": "kai_adult_1",
+  "taeho_adult_1": {
+    "id": "taeho_adult_1",
     "kind": "adult",
     "requires": [
       {
@@ -17,47 +17,60 @@
       },
       {
         "kind": "affection",
-        "char": "kai",
+        "char": "taeho",
         "gte": 10
       }
     ],
-    "script": "kai_adult_1",
+    "script": "taeho_adult_1",
     "onComplete": {
       "statBonus": {
-        "char": "kai",
+        "char": "taeho",
         "mods": {
           "atk": 3
         }
       }
     },
-    "char": "kai",
+    "char": "taeho",
     "stage": 1
   },
-  "kai_adult_2": {
-    "id": "kai_adult_2",
+  "taeho_adult_2": {
+    "id": "taeho_adult_2",
     "kind": "adult",
     "requires": [
       {
         "kind": "sceneSeen",
-        "id": "kai_adult_1"
+        "id": "taeho_adult_1"
       },
       {
         "kind": "stat",
-        "char": "kai",
+        "char": "taeho",
         "stat": "atk",
         "gte": 25
       }
     ],
-    "script": "kai_adult_2",
+    "script": "taeho_adult_2",
     "onComplete": {
       "statBonus": {
-        "char": "kai",
+        "char": "taeho",
         "mods": {
           "hp": 10
         }
       }
     },
-    "char": "kai",
+    "char": "taeho",
     "stage": 2
+  },
+  "join_stub": {
+    "id": "join_stub",
+    "kind": "story",
+    "requires": [],
+    "script": "ch1_intro",
+    "onComplete": {
+      "setFlags": [
+        "join_doyun",
+        "join_mujin",
+        "join_giseok"
+      ]
+    }
   }
 }

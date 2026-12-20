@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress, PROGRESS_VERSION } from '../../../src/core/progress';
+import { defaultTuning } from '../../../src/core/tuning';
 import {
   SAVE_CORRUPT_KEY,
   SAVE_KEY,
@@ -110,11 +111,11 @@ describe('save', () => {
     expect(r.progress.roster).toEqual([second, 'ghost', first, ...rest]);
   });
 
-  it('refills an empty party with the first roster member the pack knows', async () => {
+  it('refills an empty party with the joined characters, up to partyMax', async () => {
     const base = newProgress(pack);
     const p = { ...base, party: ['ghost'], roster: ['ghost', ...base.roster.slice(1)] };
     const r = await loadSave(memoryStore({ [SAVE_KEY]: serialize(p) }), pack);
-    expect(r.progress.party).toEqual([base.roster[1]]);
+    expect(r.progress.party).toEqual(Object.keys(pack.characters).slice(0, defaultTuning.partyMax));
   });
 
   it('treats a future version as unreadable', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadTestPack } from '../fixtures/pack';
 import { conditionMet, evaluate } from '../../../src/core/conditions';
 import { completeScene, newProgress, PROGRESS_VERSION } from '../../../src/core/progress';
-import { tuningFrom } from '../../../src/core/tuning';
+import { defaultTuning, tuningFrom } from '../../../src/core/tuning';
 import type { Condition, StatBlock } from '../../../src/core/types';
 
 const pack = loadTestPack();
@@ -15,7 +15,7 @@ describe('newProgress', () => {
     expect(p.version).toBe(PROGRESS_VERSION);
     expect(p.chapter).toBe('ch1');
     expect(p.roster).toEqual(ids);
-    expect(p.party).toEqual([ids[0]]);
+    expect(p.party).toEqual(ids.slice(0, defaultTuning.partyMax)); // every character here has joined from the start
     expect(p.currency).toBe(0);
     expect(p.affection[ids[0]]).toBe(0);
     expect(p.exp[ids[0]]).toBe(0);

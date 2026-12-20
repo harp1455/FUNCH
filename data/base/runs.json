@@ -1,16 +1,17 @@
 {
   "ch1_hunt1": {
     "id": "ch1_hunt1",
+    "name": "머슬팩토리",
     "battles": [
       [
-        "slime"
+        "dumbbell"
       ],
       [
-        "slime",
-        "wolf"
+        "dumbbell",
+        "treadmill"
       ],
       [
-        "goblin"
+        "smith"
       ]
     ],
     "augmentChoices": 3,

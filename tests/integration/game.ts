@@ -17,7 +17,9 @@ export const EVIDENCE = 'production/qa/evidence';
 /** The 16:9 safe area (docs/ui/ui-direction.md §6). */
 export const SAFE = { x: 0, y: 0, w: 1920, h: 1080 };
 
-const roster = Object.keys(JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, unknown>);
+/** The characters a new game starts with: those with no `joins` condition (data/base/characters.json). */
+const roster = Object.entries(JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { joins?: unknown[] }>)
+  .filter(([, c]) => !c.joins?.length).map(([id]) => id);
 const meta = (JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { meta: { appVersion: string; contentPackId: string } }).meta;
 
 /** A world rectangle. */
@@ -40,6 +42,8 @@ export type BaseState = {
 
 /** The save fields a test may override (progress as saved, not the summary). */
 export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBonuses'>> & {
+  /** The saved roster; absent: the characters a new game starts with. */
+  roster?: string[];
   affection?: Record<string, number>;
   sceneBonuses?: Record<string, Record<string, number>>;
 };

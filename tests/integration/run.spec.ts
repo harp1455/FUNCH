@@ -25,11 +25,12 @@ const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as 
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
   battles: string[][]; augmentChoices: number; rewards: { exp: number; currency: number }; completesQuest?: string;
 }>;
-const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { base: Record<string, number>; skills: string[]; ultimate: string }>;
+const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { base: Record<string, number>; skills: string[]; ultimate: string; joins?: unknown[] }>;
 const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string; power: number }>;
 const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number }[];
 const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number> }>;
-const roster = Object.keys(characters);
+/** The roster a new game starts with: characters with no `joins` condition. */
+const roster = Object.keys(characters).filter(id => !characters[id].joins?.length);
 const MAX = config.partyMax.value;
 
 type State = Screens;
@@ -100,10 +101,11 @@ test('@party picking one ally and completing saves a party of one', async ({ pag
 });
 
 test('@party picking five allies and completing saves all of them in slot order', async ({ page }) => {
-  await seed(page, seedSave({ party: [roster[0]] }));
+  const everyone = Object.keys(characters); // five have joined in this save
+  await seed(page, seedSave({ party: [everyone[0]], roster: everyone }));
   const errors = await open(page, 'scene=Party');
   await arrive(page, 'Party');
-  const five = roster.slice(0, MAX);
+  const five = everyone.slice(0, MAX);
   for (const id of five.slice(1)) await tapChip(page, id);
   let p = await party(page);
   expect(p.slots).toEqual(five);
@@ -229,19 +231,19 @@ const testPack = {
   characters: {
     test_mirror: {
       id: 'test_mirror', name: '[시험 거울]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 1 },
-      skills: ['kai_strike'], outfits: [], portrait: 'test_portrait',
+      skills: ['taeho_strike'], outfits: [], portrait: 'test_portrait',
     },
   },
   enemies: {
     test_wall: { id: 'test_wall', name: '[시험 벽]', base: { hp: 9999, atk: 999, def: 999, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_dummy: { id: 'test_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_glass: { id: 'test_glass', name: '[시험 유리]', base: { hp: 1, atk: 99, def: 0, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
-    // kai's gauge fills in two strikes and the bites between them (config ultGainAct 45, ultGainHit 10: 2 x 55).
-    // The post stands through two strikes and the ultimate after them (2 x 18 + 54 = 90), then falls to
-    // strikes before the gauge is full again (90 + 2 x 18 = 126), so the won battle leaves a gauge to carry.
-    test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 120, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
-    // Outlives those two strikes even if both crit (2 x 27), and falls to the ultimate after them (2 x 18 + 54).
-    test_stake: { id: 'test_stake', name: '[시험 말뚝]', base: { hp: 80, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // taeho's gauge fills in two strikes and the bites between them (config ultGainAct 45, ultGainHit 10: 2 x 55).
+    // The post stands through two strikes and the ultimate after them (2 x 14 + 36 = 64), then falls to
+    // strikes before the gauge is full again (64 + 2 x 14 = 92), so the won battle leaves a gauge to carry.
+    test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 90, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // Outlives those two strikes even if both crit (2 x 21), and falls to the ultimate after them (2 x 14 + 36).
+    test_stake: { id: 'test_stake', name: '[시험 말뚝]', base: { hp: 60, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
   },
   runs: {
     test_lose: { id: 'test_lose', battles: [['test_wall']], augmentChoices: 3, rewards: { exp: 60, currency: 100 } },
@@ -340,7 +342,7 @@ test('@run a one-ally run: depart, AUTO battles, an augment after each win, the 
   expect(s.result).toMatchObject({
     outcome: 'won', title: '토벌 완료', exp: { [id]: HUNT.rewards.exp }, currency: HUNT.rewards.currency,
   });
-  expect(s.result!.unlocked).toEqual(['kai_adult_1']); // quest done + affection 10 (data/base/scenes.json)
+  expect(s.result!.unlocked).toEqual(['taeho_adult_1']); // quest done + affection 10 (data/base/scenes.json)
   expect(s.result!.retry.enabled).toBe(true);
   expect(s.progress?.currency).toBe(HUNT.rewards.currency); // saved on arrival
   await page.screenshot({ path: `${EVIDENCE}/t14-run-result-win.png` });
@@ -634,7 +636,7 @@ test('@run the turn band shows when the turn passes to the enemies and back; the
   expect(b.fx.banners).toEqual(['전투 개시']);
   const ins = b.order.ins;
   await tap(page, b.targets.auto.rect);
-  // One ally against a slime that outlives its first hit: the turn goes to the slime and back.
+  // One ally against a dumbbell that outlives its first hit: the turn goes to the dumbbell and back.
   await expect.poll(async () => (await battle(page)).band, { intervals: [30], timeout: 30_000 }).toBe('적의 차례');
   await page.screenshot({ path: `${EVIDENCE}/t14-run-battle-turn.png` });
   await expect.poll(async () => (await battle(page)).fx.banners, { timeout: 30_000 }).toContain('아군의 차례');
@@ -651,7 +653,7 @@ test('@run AUTO tapped while the 전투 개시 band plays is on at once, and the
   await watchBattle(page);
   await tapAutoAsBattleOpens(page);
   const shown = (x: BattleView): number => Object.values(x.fx.popups).reduce((n, k) => n + k, 0);
-  // The first hit lands (kai moves first at seed 1).
+  // The first hit lands (taeho moves first at seed 1).
   await arrive(page, 'Battle');
   await expect.poll(async () => shown(await battle(page)), { timeout: 15_000 }).toBeGreaterThan(0);
   const seen = await battleSeen(page);
@@ -686,7 +688,7 @@ test('@run a hit shows its number on the frame it lands and clears it after; an 
   b = await battleWhen(page, x => x.fx.live > 0);
   await page.screenshot({ path: `${EVIDENCE}/t16-feel-hit.png` });
   expect(b.units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
-  // The slime's turn: its hit lands on the only ally while its number is up.
+  // The dumbbell's turn: its hit lands on the only ally while its number is up.
   await expect.poll(async () => {
     const x = await battle(page);
     return x.units.find(u => u.uid === ally.uid)!.hp < ally.max && x.fx.live > 0;
@@ -700,7 +702,7 @@ test('@run a hit shows its number on the frame it lands and clears it after; an 
 
 test('@run arming a skill, disarming it and the actions that follow leave the unchanged enemy targeting lines steady', async ({ page }) => {
   test.setTimeout(60_000);
-  // One ally against the slime: its line always runs to that ally, so it never changes.
+  // One ally against the dumbbell: its line always runs to that ally, so it never changes.
   const id = roster[0];
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
   const errors = await open(page, 'scene=Battle&seed=1');
@@ -722,7 +724,7 @@ test('@run arming a skill, disarming it and the actions that follow leave the un
   await tap(page, strike.rect);
   await expect.poll(async () => (await battle(page)).armed).toBeNull();
   expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [] });
-  // The strike, the slime's answer, and the player's next turn: the line is never drawn again.
+  // The strike, the dumbbell's answer, and the player's next turn: the line is never drawn again.
   await tap(page, strike.rect);
   await tap(page, b.targets.enemies[foe.uid]);
   await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
@@ -732,14 +734,14 @@ test('@run arming a skill, disarming it and the actions that follow leave the un
     return x.awaiting && x.turn === me && x.fx.banners.includes('아군의 차례');
   }, { timeout: 30_000 }).toBe(true);
   b = await battle(page);
-  expect(b.units.find(u => u.uid === me)!.hp).toBeLessThan(b.units.find(u => u.uid === me)!.max); // the slime did strike
+  expect(b.units.find(u => u.uid === me)!.hp).toBeLessThan(b.units.find(u => u.uid === me)!.max); // the dumbbell did strike
   expect(b.aim).toEqual({ drawn, alpha: 1, sights: [] });
   expect(errors).toEqual([]);
 });
 
 test('@run when one ally hands the turn straight to the next, the skill cells swap and come to rest level', async ({ page }) => {
   test.setTimeout(60_000);
-  // The two fastest characters (both faster than battle 1's slime): the first one's hit hands the
+  // The two fastest characters (both faster than battle 1's dumbbell): the first one's hit hands the
   // board to the second with no enemy turn between, while the cells are still swapping in.
   const pair = [...roster].sort((a, b) => characters[b].base.spd - characters[a].base.spd).slice(0, 2);
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: pair }));
@@ -803,7 +805,7 @@ test('@run keeps the battle inside the safe area on a 20:9 screen', async ({ pag
 
 // --- the ultimate (spec 2026-12-20-battle-ultimate) ----------------------------------------------
 
-const KAI = 'kai';
+const TAEHO = 'taeho';
 
 /**
  * The player's turns until the acting ally's gauge is full: each turn strikes the post (2x speed),
@@ -828,12 +830,12 @@ async function strikeUntilCharged(page: Page): Promise<BattleView> {
 test('@run the gauge fills over a few turns; at full the ultimate button shows; aimed, the cut-in plays, a tap skips it to the hit and the gauge empties', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [KAI] }));
+  await seed(page, seedSave({ party: [TAEHO] }));
   const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
   let b = (await arrive(page, 'Battle')).battle!;
   await tap(page, b.targets.fast.rect);
   b = await strikeUntilCharged(page);
-  const me = b.turn!, ult = characters[KAI].ultimate;
+  const me = b.turn!, ult = characters[TAEHO].ultimate;
   expect(b.units.find(u => u.uid === me)!.ult).toBe(b.ultimate.max);
   expect(b.targets.ult).toMatchObject({ id: ult, enabled: true, armed: false });
   expect((await state(page)).bounds!.some(x => x.name === 'text:필살')).toBe(true); // the full card's tag
@@ -859,7 +861,7 @@ test('@run the gauge fills over a few turns; at full the ultimate button shows; 
   await expect.poll(async () => (await battle(page)).ultimate.hits, { intervals: [16], timeout: 5_000 }).toBe(1);
   b = await battle(page);
   expect(b.ultimate).toMatchObject({ cutin: null, played: 1, skipped: 1, hits: 1 });
-  const least = skills[ult].power * characters[KAI].base.atk - testPack.enemies.test_post.base.def;
+  const least = Math.round(skills[ult].power * characters[TAEHO].base.atk) - testPack.enemies.test_post.base.def;
   expect(foe.hp - b.units.find(u => u.uid === foe.uid)!.hp).toBeGreaterThanOrEqual(least);
   expect(b.units.find(u => u.uid === me)!.ult).toBe(0);
   expect(b.fx.live).toBeGreaterThan(0);
@@ -870,15 +872,15 @@ test('@run the gauge fills over a few turns; at full the ultimate button shows; 
 test('@run AUTO uses a full gauge ultimate by itself and plays the cut-in through; the gauge carries into the next battle', async ({ page }) => {
   test.setTimeout(180_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [KAI] }));
+  await seed(page, seedSave({ party: [TAEHO] }));
   const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
   let b = (await arrive(page, 'Battle')).battle!;
-  expect(b.ultimate.carried).toEqual({ [KAI]: 0 });
+  expect(b.ultimate.carried).toEqual({ [TAEHO]: 0 });
   await tap(page, b.targets.auto.rect);
   // Nobody presses anything: the cut-in plays at 1x through its hold to the hit.
   await expect.poll(async () => (await battle(page)).ultimate.cutin?.phase, { intervals: [16], timeout: 30_000 }).toBe('hold');
   b = await battle(page);
-  expect(b.ultimate.cutin).toMatchObject({ actor: b.units.find(u => u.side === 'ally')!.uid, skill: characters[KAI].ultimate, art: false });
+  expect(b.ultimate.cutin).toMatchObject({ actor: b.units.find(u => u.side === 'ally')!.uid, skill: characters[TAEHO].ultimate, art: false });
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t16-ult-cutin.png` });
   await expect.poll(async () => (await battle(page)).ultimate.hits, { timeout: 10_000 }).toBe(1);
@@ -893,22 +895,22 @@ test('@run AUTO uses a full gauge ultimate by itself and plays the cut-in throug
   await tap(page, s.run!.cta.rect);
   b = (await arrive(page, 'Battle')).battle!;
   expect(b.index).toBe(1);
-  expect(b.ultimate.carried).toEqual({ [KAI]: left });
+  expect(b.ultimate.carried).toEqual({ [TAEHO]: left });
   expect(errors).toEqual([]);
 });
 
 test('@run at 2x an ultimate that lands the last hit plays its cut-in through and the battle ends as after any last hit', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [KAI] }));
+  await seed(page, seedSave({ party: [TAEHO] }));
   const errors = await open(page, 'scene=Battle&run=test_ult_last&seed=1');
   let b = (await arrive(page, 'Battle')).battle!;
   await tap(page, b.targets.fast.rect);
   await expect.poll(async () => (await battle(page)).speed).toBe(2);
   b = await strikeUntilCharged(page);
-  const ult = characters[KAI].ultimate, foe = b.units.find(u => u.side === 'enemy')!;
+  const ult = characters[TAEHO].ultimate, foe = b.units.find(u => u.side === 'enemy')!;
   expect(foe.hp).toBeGreaterThan(0);
-  expect(foe.hp).toBeLessThanOrEqual(skills[ult].power * characters[KAI].base.atk - testPack.enemies.test_stake.base.def);
+  expect(foe.hp).toBeLessThanOrEqual(Math.round(skills[ult].power * characters[TAEHO].base.atk) - testPack.enemies.test_stake.base.def);
   await tap(page, b.targets.ult!.rect);
   await expect.poll(async () => (await battle(page)).armed).toBe(ult);
   await tap(page, b.targets.enemies[foe.uid]);
@@ -927,7 +929,7 @@ test('@run at 2x an ultimate that lands the last hit plays its cut-in through an
 test('@run while paused the ultimate button takes no taps; resumed, it arms', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [KAI] }));
+  await seed(page, seedSave({ party: [TAEHO] }));
   const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
   let b = (await arrive(page, 'Battle')).battle!;
   await tap(page, b.targets.fast.rect);
@@ -944,14 +946,14 @@ test('@run while paused the ultimate button takes no taps; resumed, it arms', as
   await tap(page, b.targets.pause.rect);
   await expect.poll(async () => (await battle(page)).targets.ult?.enabled).toBe(true);
   await tap(page, (await battle(page)).targets.ult!.rect);
-  await expect.poll(async () => (await battle(page)).armed).toBe(characters[KAI].ultimate);
+  await expect.poll(async () => (await battle(page)).armed).toBe(characters[TAEHO].ultimate);
   expect(errors).toEqual([]);
 });
 
 test('@run keeps the ultimate cut-in inside the safe area on a 20:9 screen', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [KAI] }));
+  await seed(page, seedSave({ party: [TAEHO] }));
   const errors = await open(page, 'scene=Battle&run=test_ult&seed=1', 2400, 1080);
   const b = (await arrive(page, 'Battle')).battle!;
   await tap(page, b.targets.auto.rect);
@@ -966,26 +968,26 @@ test('@run keeps the ultimate cut-in inside the safe area on a 20:9 screen', asy
 test('@run on the enemy turn the board keeps the last ally skills, dimmed and at rest, and a full gauge keeps the 필살기 button over it, dimmed', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [KAI] }));
+  await seed(page, seedSave({ party: [TAEHO] }));
   const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
   const b = (await arrive(page, 'Battle')).battle!;
-  const max = b.ultimate.max, own = characters[KAI].skills;
-  const kai = (x: BattleView): BattleView['units'][number] => x.units.find(u => u.side === 'ally')!;
+  const max = b.ultimate.max, own = characters[TAEHO].skills;
+  const taeho = (x: BattleView): BattleView['units'][number] => x.units.find(u => u.side === 'ally')!;
   await watchBattle(page);
   await tap(page, b.targets.auto.rect);
-  // AUTO, kai alone against the post: kai strikes, the post bites, kai strikes (the gauge is full),
-  // the post bites, kai uses the ultimate. The round has no ally left on both of the post's turns.
+  // AUTO, taeho alone against the post: taeho strikes, the post bites, taeho strikes (the gauge is full),
+  // the post bites, taeho uses the ultimate. The round has no ally left on both of the post's turns.
   await expect.poll(async () => (await battle(page)).ultimate.played, { timeout: 60_000 }).toBe(1);
   const enemyTurn = (await battleSeen(page)).filter(x => x.band === '적의 차례');
-  expect(enemyTurn.filter(x => kai(x).ult < max).length, 'the first enemy turn').toBeGreaterThan(0);
-  expect(enemyTurn.filter(x => kai(x).ult >= max).length, 'the enemy turn with the gauge full').toBeGreaterThan(0);
+  expect(enemyTurn.filter(x => taeho(x).ult < max).length, 'the first enemy turn').toBeGreaterThan(0);
+  expect(enemyTurn.filter(x => taeho(x).ult >= max).length, 'the enemy turn with the gauge full').toBeGreaterThan(0);
   for (const x of enemyTurn) {
-    // kai's skills stay on the board, none taking taps, every cell at rest (no drop-out and rise-in).
+    // taeho's skills stay on the board, none taking taps, every cell at rest (no drop-out and rise-in).
     expect(x.targets.skills.map(k => k.id)).toEqual(own);
     expect(x.targets.skills.map(k => k.enabled)).toEqual(own.map(() => false));
     expect(x.targets.skills.map(k => k.faceY)).toEqual(own.map(() => 0));
     // The full gauge's button stays over it, dimmed; without a full gauge there is none.
-    if (kai(x).ult >= max) expect(x.targets.ult).toMatchObject({ id: characters[KAI].ultimate, enabled: false });
+    if (taeho(x).ult >= max) expect(x.targets.ult).toMatchObject({ id: characters[TAEHO].ultimate, enabled: false });
     else expect(x.targets.ult).toBeNull();
   }
   expect(errors).toEqual([]);
@@ -994,12 +996,12 @@ test('@run on the enemy turn the board keeps the last ally skills, dimmed and at
 test('@run with the ultimate armed the skill cells stop their turn pulse, and with a skill armed the 필살기 button stops its own', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [KAI] }));
+  await seed(page, seedSave({ party: [TAEHO] }));
   const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
   let b = (await arrive(page, 'Battle')).battle!;
   await tap(page, b.targets.fast.rect);
   b = await strikeUntilCharged(page);
-  const ult = characters[KAI].ultimate;
+  const ult = characters[TAEHO].ultimate;
   const usable = (x: BattleView): BattleView['targets']['skills'] => x.targets.skills.filter(k => k.enabled);
   const still = (x: BattleView): boolean[] => x.targets.skills.map(() => false);
   // The turn waits with nothing armed: the usable cells and the button pulse.

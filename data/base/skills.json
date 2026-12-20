@@ -1,127 +1,127 @@
 {
-  "kai_strike": {
-    "id": "kai_strike",
-    "name": "카이 일격",
+  "taeho_strike": {
+    "id": "taeho_strike",
+    "name": "어깨치기 (임시)",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
     "cooldown": 0
   },
-  "kai_guard": {
-    "id": "kai_guard",
-    "name": "카이 방어",
+  "taeho_wall": {
+    "id": "taeho_wall",
+    "name": "방벽 (임시)",
     "target": "self",
-    "power": 0.5,
+    "power": 0.6,
     "kind": "guard",
     "cooldown": 3
   },
-  "kai_ult": {
-    "id": "kai_ult",
-    "name": "카이 필살기 (임시)",
+  "taeho_ult": {
+    "id": "taeho_ult",
+    "name": "방벽 돌진 (임시)",
     "target": "enemy",
-    "power": 3,
+    "power": 2.6,
     "kind": "damage",
     "cooldown": 0
   },
-  "ren_strike": {
-    "id": "ren_strike",
-    "name": "렌 일격",
-    "target": "enemy",
-    "power": 1,
-    "kind": "damage",
-    "cooldown": 0
-  },
-  "ren_heal": {
-    "id": "ren_heal",
-    "name": "렌 치유",
-    "target": "ally",
-    "power": 0.8,
-    "kind": "heal",
-    "cooldown": 3
-  },
-  "ren_ult": {
-    "id": "ren_ult",
-    "name": "렌 필살기 (임시)",
-    "target": "allEnemies",
-    "power": 1.8,
-    "kind": "damage",
-    "cooldown": 0
-  },
-  "doyun_strike": {
-    "id": "doyun_strike",
-    "name": "도윤 일격",
+  "ijun_strike": {
+    "id": "ijun_strike",
+    "name": "로우킥 (임시)",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
     "cooldown": 0
   },
-  "doyun_guard": {
-    "id": "doyun_guard",
-    "name": "도윤 방어",
-    "target": "self",
-    "power": 0.5,
-    "kind": "guard",
-    "cooldown": 3
-  },
-  "doyun_ult": {
-    "id": "doyun_ult",
-    "name": "도윤 필살기 (임시)",
+  "ijun_rush": {
+    "id": "ijun_rush",
+    "name": "가속 연타 (임시)",
     "target": "enemy",
-    "power": 2.8,
-    "kind": "damage",
-    "cooldown": 0
-  },
-  "haru_strike": {
-    "id": "haru_strike",
-    "name": "하루 일격",
-    "target": "enemy",
-    "power": 1,
-    "kind": "damage",
-    "cooldown": 0
-  },
-  "haru_heal": {
-    "id": "haru_heal",
-    "name": "하루 치유",
-    "target": "ally",
-    "power": 0.8,
-    "kind": "heal",
-    "cooldown": 3
-  },
-  "haru_ult": {
-    "id": "haru_ult",
-    "name": "하루 필살기 (임시)",
-    "target": "allEnemies",
     "power": 1.6,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 2
   },
-  "jin_strike": {
-    "id": "jin_strike",
-    "name": "진 일격",
-    "target": "enemy",
-    "power": 1,
-    "kind": "damage",
-    "cooldown": 0
-  },
-  "jin_guard": {
-    "id": "jin_guard",
-    "name": "진 방어",
-    "target": "self",
-    "power": 0.5,
-    "kind": "guard",
-    "cooldown": 3
-  },
-  "jin_ult": {
-    "id": "jin_ult",
-    "name": "진 필살기 (임시)",
+  "ijun_ult": {
+    "id": "ijun_ult",
+    "name": "풀 액셀 (임시)",
     "target": "enemy",
     "power": 3.2,
     "kind": "damage",
     "cooldown": 0
   },
+  "doyun_strike": {
+    "id": "doyun_strike",
+    "name": "제압 (임시)",
+    "target": "enemy",
+    "power": 1,
+    "kind": "damage",
+    "cooldown": 0
+  },
+  "doyun_tune": {
+    "id": "doyun_tune",
+    "name": "조율 (임시)",
+    "target": "ally",
+    "power": 0.8,
+    "kind": "heal",
+    "cooldown": 3
+  },
+  "doyun_ult": {
+    "id": "doyun_ult",
+    "name": "역류 조율 (임시)",
+    "target": "allEnemies",
+    "power": 1.6,
+    "kind": "damage",
+    "cooldown": 0
+  },
+  "mujin_strike": {
+    "id": "mujin_strike",
+    "name": "할퀴기 (임시)",
+    "target": "enemy",
+    "power": 1,
+    "kind": "damage",
+    "cooldown": 0
+  },
+  "mujin_beast": {
+    "id": "mujin_beast",
+    "name": "수화 (임시)",
+    "target": "self",
+    "power": 0.5,
+    "kind": "guard",
+    "cooldown": 3
+  },
+  "mujin_ult": {
+    "id": "mujin_ult",
+    "name": "야성 해방 (임시)",
+    "target": "enemy",
+    "power": 3,
+    "kind": "damage",
+    "cooldown": 0
+  },
+  "giseok_strike": {
+    "id": "giseok_strike",
+    "name": "짓누르기 (임시)",
+    "target": "enemy",
+    "power": 1,
+    "kind": "damage",
+    "cooldown": 0
+  },
+  "giseok_press": {
+    "id": "giseok_press",
+    "name": "중압 (임시)",
+    "target": "allEnemies",
+    "power": 0.7,
+    "kind": "damage",
+    "cooldown": 3
+  },
+  "giseok_ult": {
+    "id": "giseok_ult",
+    "name": "중력 붕괴 (임시)",
+    "target": "allEnemies",
+    "power": 1.8,
+    "kind": "damage",
+    "cooldown": 0
+  },
   "e_bite": {
     "id": "e_bite",
-    "name": "물기",
+    "name": "들이받기",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
@@ -129,7 +129,7 @@
   },
   "e_smash": {
     "id": "e_smash",
-    "name": "내려치기",
+    "name": "내려찍기",
     "target": "enemy",
     "power": 1.5,
     "kind": "damage",
@@ -137,7 +137,7 @@
   },
   "e_brace": {
     "id": "e_brace",
-    "name": "웅크리기",
+    "name": "버티기",
     "target": "self",
     "power": 0.5,
     "kind": "guard",

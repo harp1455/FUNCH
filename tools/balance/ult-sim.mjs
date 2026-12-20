@@ -5,11 +5,12 @@
 //
 //   node tools/balance/ult-sim.mjs                     # data/config.json's values, seeds 1-200
 //   node tools/balance/ult-sim.mjs --act 30 --hit 15   # try other values (also --max, --seeds 1-500)
+//   node tools/balance/ult-sim.mjs --party taeho,ijun # one party by character ids: the hunt's win rate
 //   node tools/balance/ult-sim.mjs --sweep             # act/hit pairs (step 5, --step) that give the
 //                                                      # full party its target, the solo's fewest first
 //
 // Each run plays as the game does on AUTO: the base pack, a new save's base stats, the party the
-// first n characters in pack order (kai first, as a new save), one seeded rng (core/rng.ts) for the
+// first n characters in pack order (or --party, by ids), one seeded rng (core/rng.ts) for the
 // whole run, autoAct until each battle ends, the first augment on offer taken, hp and gauges
 // carried with hpAfterBattle / ultAfterBattle.
 import { register } from 'node:module';
@@ -75,8 +76,9 @@ function playRun(tuning, party, seed) {
  * One party size over every seed: runs with an ultimate, ultimates per run and per battle fought
  * (also by battle of the run), the most in one battle, runs won.
  */
-function measure(tuning, size) {
-  const party = order.slice(0, size);
+function measure(tuning, sizeOrParty) {
+  const party = Array.isArray(sizeOrParty) ? sizeOrParty : order.slice(0, sizeOrParty);
+  const size = party.length;
   const nth = pack.runs[runId].battles.map(() => ({ ults: 0, fought: 0 }));
   let withUlt = 0, ults = 0, battles = 0, most = 0, won = 0;
   for (let seed = seedLo; seed <= seedHi; seed++) {
@@ -94,10 +96,20 @@ function measure(tuning, size) {
   return { size, party, runs, withUlt, perRun: ults / runs, perBattle: ults / battles, byBattle, most, won };
 }
 
+/** `--party a,b` as character ids; null without it. Unknown ids stop the run. */
+const partyArg = arg('party', null)?.split(',') ?? null;
+for (const id of partyArg ?? []) if (!(id in pack.characters)) throw new Error(`--party: unknown character '${id}'`);
+
 const pct = (n, d) => `${Math.round((100 * n) / d)}%`;
 
 const max = Number(arg('max', config.ultMax.value));
-if (process.argv.includes('--sweep')) {
+if (partyArg) {
+  // The shipped hunt as a new game plays it: this party on AUTO, win rate over the seeds.
+  const t = tuningWith(max, Number(arg('act', config.ultGainAct.value)), Number(arg('hit', config.ultGainHit.value)));
+  const m = measure(t, partyArg);
+  const last = pack.runs[runId].battles.at(-1).map((e) => `${e} hp ${pack.enemies[e].base.hp}`).join(', ');
+  console.log(`${runId}, AUTO, seeds ${seedLo}-${seedHi}, party ${partyArg.join(',')}: won ${m.won}/${m.runs} (${pct(m.won, m.runs)}); last battle: ${last}`);
+} else if (process.argv.includes('--sweep')) {
   // Observations only: the pairs that give the full party its target, the solo party's fewest first.
   const step = Number(arg('step', 5));
   const found = [];
