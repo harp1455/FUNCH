@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PACK_LIMITS, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
-import { runTitle } from '../../../src/core/labels';
+import { PACK_LIMITS, castOf, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
+import { runTitle, sceneTitle } from '../../../src/core/labels';
 import { loadTestPack } from '../fixtures/pack';
 import type { ContentPack } from '../../../src/core/types';
 
@@ -254,9 +254,33 @@ describe('base pack content', () => {
     expect(['e_bite', 'e_smash', 'e_brace'].map((s) => base.skills[s].name)).toEqual(['들이받기', '내려찍기', '버티기']);
   });
 
+  it('reads the story scripts from the md files: prologue and 발령, no held script, valid', () => {
+    expect(base.scenes.prologue_world).toMatchObject({ kind: 'story', script: 'prologue_world', title: '프롤로그', requires: [] });
+    expect(base.scripts.prologue_world[0]).toMatchObject({ text: '몇 해 전부터, 도시에 열이 고이기 시작했다.', bg: '검은 화면' });
+    expect(base.scripts.ch1_intro.some((l) => l.choice && l.goto === undefined)).toBe(true);
+    expect(base.scripts.ch1_intro.some((l) => l.goto !== undefined)).toBe(true);
+    expect(base.scripts.ch1_dispatch).toBeUndefined();
+    expect(base.scripts.ch1_overheat).toBeUndefined();
+    expect(Object.keys(base.scripts)).toEqual(['taeho_adult_1', 'taeho_adult_2', 'prologue_world', 'ch1_intro']);
+    expect(validatePack(base)).toEqual([]);
+    expect(sceneTitle(base, 'prologue_world')).toBe('프롤로그');
+  });
+
+  it('castOf maps each name and alias to the character id', () => {
+    const cast = castOf(base);
+    expect(cast).toMatchObject({ 강태호: 'taeho', 태호: 'taeho', 백이준: 'ijun', 이준: 'ijun', 무진: 'mujin', 기석: 'giseok' });
+    expect(Object.keys(cast)).toHaveLength(9);
+  });
+
+  it('validatePack flags a line goto out of range', () => {
+    const p = loadBasePack();
+    p.scripts.ch1_intro[0].goto = 9999;
+    expect(validatePack(p)).toContain('scripts.ch1_intro.goto: out of range 9999');
+  });
+
   it('renames the adult scenes to taeho and keeps their placeholder text', () => {
     // join_stub only sets the three join flags until Task 3's scripts do; it is in no chapter.
-    expect(Object.keys(base.scenes)).toEqual(['ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'join_stub']);
+    expect(Object.keys(base.scenes)).toEqual(['prologue_world', 'ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'join_stub']);
     expect(base.scenes.ch1_intro.char).toBe('taeho');
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');
     for (const id of ['taeho_adult_1', 'taeho_adult_2']) {

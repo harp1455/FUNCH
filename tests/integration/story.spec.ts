@@ -11,6 +11,7 @@ import {
   EVIDENCE, arrive as arriveAt, build, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce,
   type Rect,
 } from './game';
+import { mdScript } from './mdScripts';
 import { advanceTo, choicesUp, complete, next, settle, story } from './play';
 import type { Screens } from './screens';
 
@@ -20,12 +21,14 @@ const STEP_MS = 1000 / 60;
 const motion = (JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { motion: { panelIn: { ms: number } } }).motion;
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'textSpeed' | 'autoWaitBaseMs' | 'autoWaitPerCharMs' | 'skipIntervalMs', Knob> & { meta: { playerTitle: string } };
-const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, {
-  text: string; speaker?: string; portrait?: { char: string }[];
-  choice?: { text: string; set?: string[]; affection?: { char: string; delta: number } }[];
-}[]>;
-const INTRO = scripts.ch1_intro;
+const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, { text: string }[]>;
+/** The story scripts, parsed from their md as the game does. */
+const INTRO = mdScript('ch1_intro');
+const WORLD = mdScript('prologue_world');
 const CHOICE_LINE = INTRO.findIndex(l => l.choice);
+const CHOICE2 = INTRO.findIndex((l, i) => l.choice && i > CHOICE_LINE);
+/** The index of the line starting with `prefix`. */
+const at = (prefix: string): number => INTRO.findIndex(l => l.text.startsWith(prefix));
 
 /**
  * A test-only scene for quick picture changes, installed with seedPack() as if the content
@@ -72,24 +75,32 @@ async function stepUntil(page: Page, ok: (s: State) => boolean): Promise<State> 
 
 test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
 
-test('@story ch1_intro from the address shows the player name, takes the second choice, saves it as seen and returns to the lobby', async ({ page }) => {
+test('@story the 발령 script shows the player name, takes the second choice, saves it as seen and returns to the lobby', async ({ page }) => {
+  test.setTimeout(150_000); // the script is long: every line types itself out in real time
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Story&script=ch1_intro');
   let s = (await arrive(page, 'Story')).story!;
   expect(s).toMatchObject({ sceneId: 'ch1_intro', kind: 'story', from: 'Lobby', replay: false, line: 0, speaker: null, choices: null, done: false });
-  expect(s.stage).toMatchObject({ bg: 'bg_village', cg: null, portraits: [] });
+  expect(s.stage).toMatchObject({ bg: '낡은 3층 건물 앞, 낮', cg: null, direction: null, portraits: [] });
   expect(s.targets.menu.enabled).toBe(false);
 
-  // Line 1: {{user}} in the text becomes the saved name; the background carries over.
-  s = await next(page);
-  expect(s).toMatchObject({ line: 1, speaker: '강태호' });
+  // A line with a direction: the caption shows it, and it goes with the page.
+  s = await advanceTo(page, at('…분수 대신'));
+  await complete(page);
+  expect((await story(page)).stage.direction).toBe(INTRO[at('…분수 대신')].direction);
+  await settle(page);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/t13-direction.png` });
+
+  // 오 지부장 speaks: {{user}} in the text becomes the saved name; the new background carries over.
+  s = await advanceTo(page, at('아, 왔어?'));
+  expect(s).toMatchObject({ speaker: '오 지부장' });
   s = await complete(page);
-  expect(s.text).toBe('왔구나, 한결. 오늘은 근처 숲을 둘러볼 생각이야.');
-  expect(s.stage).toMatchObject({ bg: 'bg_village', cg: null, portraits: [{ char: 'taeho', pose: 'default_smile', pos: 'left', lit: true }] });
+  expect(s.text).toBe('아, 왔어? 신입. 이름이… 한결. 그래, 맞네.');
+  expect(s.stage).toMatchObject({ bg: '지부장실. 서류 더미, 선풍기', cg: null, direction: null, portraits: [] });
 
   // The choice line: once it is out the choices show and the next mark does not.
-  s = await next(page);
-  expect(s.line).toBe(CHOICE_LINE);
+  s = await advanceTo(page, CHOICE_LINE);
   await complete(page);
   s = await choicesUp(page);
   expect(s.choices!.map(c => c.text)).toEqual(INTRO[CHOICE_LINE].choice!.map(c => c.text));
@@ -98,36 +109,42 @@ test('@story ch1_intro from the address shows the player name, takes the second 
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t13-choice.png` });
 
+  const pick = INTRO[CHOICE_LINE].choice![1];
   await tap(page, s.choices![1].rect);
-  await expect.poll(async () => (await story(page)).line).toBe(CHOICE_LINE + 1);
+  await expect.poll(async () => (await story(page)).line).toBe(pick.goto);
   expect((await story(page)).choices).toBeNull();
-
-  // 백이준 speaks: he is lit, 강태호 is dimmed.
-  s = await next(page);
-  expect(s.speaker).toBe('백이준');
   s = await complete(page);
-  expect(s.stage.portraits.map(p => [p.char, p.pos, p.lit])).toEqual([['taeho', 'left', false], ['ijun', 'right', true]]);
+  expect(s.text).toMatch(/^오, 기합 좋고\./);
+
+  // The protagonist speaks (a quoted line): {{user}} as the speaker, the honorific as the plate's title.
+  s = await advanceTo(page, at('오, 오늘 발령받은'));
+  expect(s).toMatchObject({ speaker: '한결', title: config.meta.playerTitle });
+  s = await complete(page);
+  expect(s.text).toBe('오, 오늘 발령받은 담당관 한결입니다!');
+
+  // 태호 speaks (the short md name): his portrait is on stage, lit.
+  s = await advanceTo(page, at('강태호. 여기'));
+  expect(s.speaker).toBe('태호');
+  s = await complete(page);
+  expect(s.stage.portraits.map(p => [p.char, p.pos, p.lit])).toEqual([['taeho', 'center', true]]);
   await settle(page);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t13-story.png` });
 
-  // The protagonist speaks: {{user}} as the speaker, the honorific as the name plate's title,
-  // {{title}} in the text. Nobody on stage is speaking, so nobody is dimmed.
-  s = await next(page);
-  expect(s).toMatchObject({ speaker: '한결', title: config.meta.playerTitle });
-  s = await complete(page);
-  expect(s.text).toBe(`그럼 셋이서 가자. ${config.meta.playerTitle} 일지에는 내가 적어 둘게.`);
-  expect(s.stage.portraits.every(p => p.lit)).toBe(true);
-
-  s = await next(page); // the end line
-  expect(s.speaker).toBeNull();
+  // The second block: its second option raises 태호's affection.
+  s = await advanceTo(page, CHOICE2);
+  await complete(page);
+  s = await choicesUp(page);
+  const pick2 = INTRO[CHOICE2].choice![1];
+  await tap(page, s.choices![1].rect);
+  await expect.poll(async () => (await story(page)).line).toBe(pick2.goto);
+  s = await advanceTo(page, INTRO.length - 1);
   s = await next(page);
   expect(s.done).toBe(true);
   const after = await arrive(page, 'Lobby');
-  const pick = INTRO[CHOICE_LINE].choice![1];
   expect(after.progress!.seenScenes).toContain('ch1_intro');
-  expect(after.progress!.flags).toEqual(pick.set);
-  expect(after.progress!.affection.taeho).toBe(pick.affection!.delta);
+  expect(after.progress!.flags).toEqual([]);
+  expect(after.progress!.affection.taeho).toBe(pick2.affection!.delta);
   expect(after.lobby!.nodes.find(n => n.ref === 'ch1_intro')!.state).toBe('done');
 
   // Saved: a fresh load reads it back. (Reloaded until the save shows: a reload in the very next
@@ -135,27 +152,95 @@ test('@story ch1_intro from the address shows the player name, takes the second 
   await expect.poll(async () => {
     await page.goto(build('scene=Lobby'));
     const p = (await arrive(page, 'Lobby')).progress!;
-    return [p.seenScenes.includes('ch1_intro'), p.flags, p.affection.taeho];
-  }, { timeout: 20_000 }).toEqual([true, pick.set, pick.affection!.delta]);
+    return [p.seenScenes.includes('ch1_intro'), p.affection.taeho];
+  }, { timeout: 20_000 }).toEqual([true, pick2.affection!.delta]);
+  expect(errors).toEqual([]);
+});
+
+test('@story the 발령 script plays its choice branches and rejoins', async ({ page }) => {
+  test.setTimeout(150_000); // the script is long: every line types itself out in real time
+  await seed(page, seedSave());
+  const errors = await open(page, 'scene=Story&script=ch1_intro');
+  await arrive(page, 'Story');
+  await advanceTo(page, CHOICE_LINE);
+  await complete(page);
+  let s = await choicesUp(page);
+  await tap(page, s.choices![0].rect);
+  await expect.poll(async () => (await story(page)).line).toBe(at('원래는 아니지.'));
+  s = await next(page);
+  expect(s.line).toBe(at('자네 하나야.'));
+  s = await next(page); // the other branch is skipped: on to the rejoin
+  expect(s.line).toBe(at('그리고 하나 더.'));
+  s = await complete(page);
+  expect(s.text).toMatch(/^그리고 하나 더\./);
+  expect(s.speaker).toBe('오 지부장');
+  expect(errors).toEqual([]);
+});
+
+/** A test-only scene (seedPack): two on stage with the speaker named by the md's short name, a choice with {{user}}. */
+const LIT = 'test_stage_lit';
+const litPack = {
+  id: 'test_lit', version: '0.1.1',
+  characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
+  scenes: { [LIT]: { id: LIT, kind: 'story', requires: [], script: LIT, onComplete: {} } },
+  scripts: {
+    [LIT]: [
+      { speaker: '이준', text: '내가 말한다.', portrait: [{ char: 'taeho', pos: 'left' }, { char: 'ijun', pos: 'right' }] },
+      { speaker: '{{user}}', text: '나다.', portrait: [{ char: 'taeho', pos: 'left' }, { char: 'ijun', pos: 'right' }], choice: [{ text: '{{user}}, 가자', goto: 2 }] },
+      { text: '끝', end: true },
+    ],
+  },
+};
+
+test('@story the speaker is lit by character id (a short name), the player is no one on stage, a choice shows the player name', async ({ page }) => {
+  await seedPack(page, litPack);
+  await seed(page, seedSave());
+  const errors = await open(page, `scene=Story&script=${LIT}`);
+  await arrive(page, 'Story');
+  let s = await complete(page);
+  expect(s.speaker).toBe('이준');
+  expect(s.stage.portraits.map(p => [p.char, p.lit])).toEqual([['taeho', false], ['ijun', true]]);
+  s = await next(page);
+  expect(s.stage.portraits.every(p => p.lit)).toBe(true);
+  s = await complete(page);
+  s = await choicesUp(page);
+  expect(s.choices!.map(c => c.text)).toEqual(['한결, 가자']);
   expect(errors).toEqual([]);
 });
 
 test('@story a player named like a character on stage lights nobody when the protagonist speaks', async ({ page }) => {
-  const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string }>;
-  const own = INTRO.findIndex(l => l.speaker === '{{user}}');
-  const name = characters[INTRO[own].portrait![0].char].name; // someone standing on stage then
-  await seed(page, seedSave({ playerName: name }));
-  const errors = await open(page, 'scene=Story&script=ch1_intro');
+  await seedPack(page, litPack);
+  await seed(page, seedSave({ playerName: '강태호' }));
+  const errors2 = await open(page, `scene=Story&script=${LIT}`);
   await arrive(page, 'Story');
-  await advanceTo(page, own);
+  await advanceTo(page, 1);
   const s = await complete(page);
-  expect(s.speaker).toBe(name);
-  expect(s.stage.portraits.length).toBeGreaterThan(1);
-  expect(s.stage.portraits.every(p => p.lit)).toBe(true); // the protagonist is not on stage
+  expect(s.speaker).toBe('강태호');
+  expect(s.stage.portraits.every(p => p.lit)).toBe(true);
+  expect(errors2).toEqual([]);
+});
+
+test('@story the prologue plays from its md: black screen, directions, and on to the lobby', async ({ page }) => {
+  test.setTimeout(150_000); // the script is long: every line types itself out in real time
+  await seed(page, seedSave());
+  const errors = await open(page, 'scene=Story&script=prologue_world');
+  let s = (await arrive(page, 'Story')).story!;
+  expect(s).toMatchObject({ sceneId: 'prologue_world', line: 0 });
+  expect(s.stage).toMatchObject({ bg: '검은 화면', direction: null });
+  s = await advanceTo(page, WORLD.findIndex(l => l.direction !== undefined));
+  await complete(page);
+  expect((await story(page)).stage.direction).toBe(WORLD.find(l => l.direction !== undefined)!.direction);
+  await page.screenshot({ path: `${EVIDENCE}/t13-prologue.png` });
+  s = await advanceTo(page, WORLD.length - 1);
+  s = await complete(page);
+  expect(s.text).toBe('그리고 오늘, 한결의 첫 출근 날이다.');
+  expect((await next(page)).done).toBe(true);
+  await arrive(page, 'Lobby');
   expect(errors).toEqual([]);
 });
 
 test('@story while choices wait, taps and skip do nothing; skip also stops on the last line', async ({ page }) => {
+  test.setTimeout(90_000);
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Story&script=ch1_intro');
   let s = (await arrive(page, 'Story')).story!;
@@ -173,9 +258,14 @@ test('@story while choices wait, taps and skip do nothing; skip also stops on th
   expect(s).toMatchObject({ line: CHOICE_LINE, skip: false, waitingChoice: true, nextMark: false });
   expect(s.choices).toHaveLength(2);
 
-  // Pick the first; skip from there stops on the end line rather than leaving the scene.
+  // Pick the first; skip from there follows the rejoin and stops on the second choice.
   await tap(page, s.choices![0].rect);
-  await expect.poll(async () => (await story(page)).line).toBe(CHOICE_LINE + 1);
+  await expect.poll(async () => (await story(page)).line).toBe(INTRO[CHOICE_LINE].choice![0].goto);
+  await tap(page, (await story(page)).targets.skip);
+  s = await choicesUp(page);
+  expect(s).toMatchObject({ line: CHOICE2, skip: false, waitingChoice: true });
+  await tap(page, s.choices![0].rect);
+  await expect.poll(async () => (await story(page)).line).toBe(INTRO[CHOICE2].choice![0].goto);
   await tap(page, (await story(page)).targets.skip);
   await expect.poll(async () => (await story(page)).line, { timeout: 5_000 }).toBe(INTRO.length - 1);
   await page.waitForTimeout(600);
@@ -185,7 +275,7 @@ test('@story while choices wait, taps and skip do nothing; skip also stops on th
   s = await next(page);
   expect(s.done).toBe(true);
   const after = await arrive(page, 'Lobby');
-  expect(after.progress!.affection.taeho).toBe(INTRO[CHOICE_LINE].choice![0].affection!.delta);
+  expect(after.progress!.affection.ijun).toBe(INTRO[CHOICE2].choice![0].affection!.delta);
   expect(after.progress!.flags).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -271,10 +361,11 @@ test('@story an adult scene plays from the gallery, its bonus applies once and a
 });
 
 test('@story a 20:9 screen keeps text and controls inside the safe area while the stage bleeds', async ({ page }) => {
+  test.setTimeout(150_000); // the script is long: every line types itself out in real time
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Story&script=ch1_intro', 2400, 1080);
   await arrive(page, 'Story');
-  await advanceTo(page, INTRO.findIndex(l => l.text.startsWith('둘이서만')));
+  await advanceTo(page, at('문을 열자'));
   await complete(page);
   await settle(page);
   const st = await state(page);

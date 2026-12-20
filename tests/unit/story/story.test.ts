@@ -212,27 +212,68 @@ describe('finishStory', () => {
   });
 });
 
-describe('base pack ch1_intro', () => {
+describe('line goto', () => {
+  const GOTO: ScriptLine[] = [{ text: 'a' }, { text: 'b', goto: 3 }, { text: 'skipped' }, { text: 'd' }];
+
+  it('advance follows a line goto; history and backlog keep what was read', () => {
+    const pack = packWithScript(GOTO);
+    let cur = step(startStory('t', pack), pack);
+    cur = step(cur, pack);
+    expect(cur.i).toBe(3);
+    expect(backlog(cur, pack, 5).map((l) => l.text)).toEqual(['a', 'b', 'd']);
+    expect(advance(cur, pack)).toBe('done');
+    expect(atEnd(cur, pack)).toBe(true);
+    expect(atEnd(step(startStory('t', pack), pack), pack)).toBe(false);
+  });
+
+  it('a goto out of range throws', () => {
+    const pack = packWithScript([{ text: 'a', goto: 7 }, { text: 'b' }]);
+    expect(() => advance(startStory('t', pack), pack)).toThrow(/goto 7/);
+  });
+
+  it('an end line ends even with a goto', () => {
+    const pack = packWithScript([{ text: 'a', end: true, goto: 1 }, { text: 'b' }]);
+    expect(advance(startStory('t', pack), pack)).toBe('done');
+  });
+});
+
+describe('base pack ch1_intro (from the md)', () => {
   const base = loadBasePack();
   const script = base.scripts.ch1_intro;
+  const play = (cur: StoryCursor, picks: number[]): StoryCursor => {
+    let c = cur;
+    for (;;) {
+      const n = advance(c, base, current(c, base).choice ? picks.shift() : undefined);
+      if (n === 'done') return c;
+      c = n;
+    }
+  };
 
-  it('names the protagonist with {{user}} in at least one line and one speaker', () => {
+  it('names the protagonist with {{user}} in a line and in a speaker', () => {
     expect(script.some((l) => l.text.includes('{{user}}'))).toBe(true);
     expect(script.some((l) => l.speaker === '{{user}}')).toBe(true);
   });
 
-  it('its second option sets a flag and raises taeho\'s affection, both reaching progress', () => {
-    let cur = startStory('ch1_intro', base);
-    while (!current(cur, base).choice) cur = step(cur, base);
-    const second = current(cur, base).choice![1];
-    expect(second.set?.length).toBeGreaterThan(0);
-    expect(second.affection?.char).toBe('taeho');
-    cur = step(cur, base, 1);
-    let next = advance(cur, base);
-    while (next !== 'done') { cur = next; next = advance(cur, base); }
-    const out = finishStory(newProgress(base), cur, base.scenes.ch1_intro);
-    expect(out.flags).toEqual(second.set);
-    expect(out.affection.taeho).toBe(second.affection!.delta);
+  it('either first choice reads on to the rejoin line, never through the other branch', () => {
+    for (const pick of [0, 1]) {
+      let cur = startStory('ch1_intro', base);
+      while (!current(cur, base).choice) cur = step(cur, base);
+      cur = step(cur, base, pick);
+      const texts: string[] = [current(cur, base).text];
+      for (let n = advance(cur, base); n !== 'done' && !current(n, base).text.startsWith('그리고 하나 더.'); n = advance(n, base)) {
+        texts.push(current(n, base).text);
+      }
+      expect(texts.some((t) => t.startsWith('원래는 아니지.'))).toBe(pick === 0);
+      expect(texts.some((t) => t.startsWith('오, 기합 좋고.'))).toBe(pick === 1);
+    }
+  });
+
+  it('the second block\'s choices reach progress as affection, and the scene completes', () => {
+    const end = play(startStory('ch1_intro', base), [0, 0]);
+    expect(end.affectionDelta).toEqual({ ijun: 1 });
+    const out = finishStory(newProgress(base), end, base.scenes.ch1_intro);
+    expect(out.affection.ijun).toBe(1);
     expect(out.seenScenes).toEqual(['ch1_intro']);
+    expect(play(startStory('ch1_intro', base), [1, 1]).affectionDelta).toEqual({ taeho: 1 });
   });
 });

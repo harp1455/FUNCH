@@ -76,6 +76,8 @@ export type SceneDef = {
   stage?: number;
   requires: Condition[];
   script: string;
+  /** Display title for a scene no chapter lists (e.g. the prologue). */
+  title?: string;
   onComplete: {
     statBonus?: { char: string; mods: Partial<StatBlock> };
     setFlags?: string[];
@@ -103,6 +105,10 @@ export type ScriptLine = {
   portrait?: { char: string; pose?: string; pos: 'left' | 'center' | 'right' }[];
   choice?: { text: string; goto: number; set?: string[]; affection?: { char: string; delta: number } }[];
   end?: boolean;
+  /** Index of the line that follows this one instead of the next in order (a branch rejoining). */
+  goto?: number;
+  /** A stage direction shown as a caption on the story screen. */
+  direction?: string;
 };
 
 /** A complete content pack. Packs merge by id; later packs win. */

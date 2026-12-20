@@ -65,7 +65,7 @@ function chapterSlot(pack: ContentPack, type: 'scene' | 'run', ref: string, only
 
 /**
  * A scene's title: an adult scene is "<character> · <stage>단계"; a story scene is
- * "<chapter title> <n>화" by its place among the chapter's story scenes; otherwise the id.
+ * "<chapter title> <n>화" by its place among the chapter's story scenes; otherwise its `title`, else the id.
  * @example sceneTitle(pack, 'taeho_adult_1') // '태호 · 1단계'
  */
 export function sceneTitle(pack: ContentPack, sceneId: string): string {
@@ -73,7 +73,7 @@ export function sceneTitle(pack: ContentPack, sceneId: string): string {
   if (!s) return sceneId;
   if (s.kind === 'adult' && s.char && s.stage !== undefined) return `${characterName(pack, s.char)} · ${s.stage}단계`;
   const slot = chapterSlot(pack, 'scene', sceneId, (r) => pack.scenes[r]?.kind === 'story');
-  return slot ? `${slot.title} ${slot.n}화` : sceneId;
+  return slot ? `${slot.title} ${slot.n}화` : s.title ?? sceneId;
 }
 
 /**

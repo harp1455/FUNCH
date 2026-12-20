@@ -1,3 +1,5 @@
+import { scriptSources } from './baseScripts';
+import { parseScriptMd, scriptIdOf } from './scriptMd';
 import type { Condition, ContentPack, SkillDef, UpgradeDef } from './types';
 import manifest from '../../data/base/manifest.json';
 import characters from '../../data/base/characters.json';
@@ -10,13 +12,38 @@ import scenes from '../../data/base/scenes.json';
 import chapters from '../../data/base/chapters.json';
 import scripts from '../../data/base/scripts.json';
 
-/** Loads the repository's base content pack (`data/base`), as a fresh deep copy. */
+/**
+ * Each character's `name` and `aka` entries mapped to its id: how a script's speaker label (the
+ * md writes `**태호:**`) finds the character.
+ * @example castOf(pack)['태호'] // 'taeho'
+ */
+export function castOf(pack: ContentPack): Record<string, string> {
+  const cast: Record<string, string> = {};
+  for (const c of Object.values(pack.characters)) {
+    for (const label of [c.name, ...(c.aka ?? [])]) cast[label] = c.id;
+  }
+  return cast;
+}
+
+/**
+ * Loads the repository's base content pack (`data/base`), as a fresh deep copy. A scene's script
+ * is read from the md in design/narrative/scripts/ whose header id matches (the md wins over a
+ * JSON script of the same id); md files no scene names are never parsed. Throws ScriptMdError on
+ * a typo in a used md.
+ */
 export function loadBasePack(): ContentPack {
-  return structuredClone({
+  const pack = structuredClone({
     id: manifest.id,
     version: manifest.version,
     characters, skills, enemies, augments, runs, scenes, chapters, upgrades, scripts,
   }) as ContentPack;
+  const cast = castOf(pack);
+  const files = Object.entries(scriptSources).map(([path, md]) => ({ path, md, id: scriptIdOf(md) }));
+  for (const scene of Object.values(pack.scenes)) {
+    const file = files.find((f) => f.id === scene.script);
+    if (file) pack.scripts[scene.script] = parseScriptMd(file.md, { file: file.path.replace(/^(\.\.\/)+/, ''), cast }).lines;
+  }
+  return pack;
 }
 
 const COLLECTIONS = ['characters', 'skills', 'enemies', 'augments', 'runs', 'scenes', 'chapters', 'scripts'] as const;
@@ -150,6 +177,9 @@ export function validatePack(p: ContentPack): string[] {
           errs.push(`scripts.${id}.choice.goto: out of range ${c.goto}`);
         }
         if (c.affection) need(`scripts.${id}.choice.affection`, 'character', c.affection.char, p.characters);
+      }
+      if (l.goto !== undefined && (!Number.isInteger(l.goto) || l.goto < 0 || l.goto >= lines.length)) {
+        errs.push(`scripts.${id}.goto: out of range ${l.goto}`);
       }
     }
   }

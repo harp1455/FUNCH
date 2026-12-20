@@ -1,4 +1,12 @@
 {
+  "prologue_world": {
+    "id": "prologue_world",
+    "kind": "story",
+    "requires": [],
+    "script": "prologue_world",
+    "title": "프롤로그",
+    "onComplete": {}
+  },
   "ch1_intro": {
     "id": "ch1_intro",
     "kind": "story",

@@ -2,7 +2,7 @@
 // a relative import without an extension resolves to its `.ts` file, and a `.json` import
 // (data/*.json, imported without an attribute in the source) loads as a module exporting it.
 // Registered by ult-sim.mjs; core only, so nothing here knows of Phaser or the browser.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** Node resolve hook: `./x` → `./x.ts` when that file exists. */
@@ -14,8 +14,18 @@ export async function resolve(specifier, context, next) {
   return next(specifier, context);
 }
 
-/** Node load hook: a `.json` file becomes `export default <its parsed text>`. */
+/** Node load hook: baseScripts.ts is generated from the md folder; a `.json` file becomes `export default <its parsed text>`. */
 export async function load(url, context, next) {
+  // src/core/baseScripts.ts bundles the md scripts with Vite's import.meta.glob; here the same
+  // Record (path as the glob writes it -> md text) is read from disk.
+  if (url.endsWith('/src/core/baseScripts.ts')) {
+    const dir = new URL('../../design/narrative/scripts/', url);
+    const sources = {};
+    for (const f of readdirSync(fileURLToPath(dir)).filter((n) => n.endsWith('.md')).sort()) {
+      sources[`../../design/narrative/scripts/${f}`] = readFileSync(fileURLToPath(new URL(f, dir)), 'utf8');
+    }
+    return { format: 'module', source: `export const scriptSources = ${JSON.stringify(sources)};`, shortCircuit: true };
+  }
   if (url.endsWith('.json')) {
     const json = readFileSync(fileURLToPath(url), 'utf8');
     return { format: 'module', source: `export default ${json};`, shortCircuit: true };

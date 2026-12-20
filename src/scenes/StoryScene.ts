@@ -22,6 +22,7 @@
 //             (bonus, flags) go into progress and are saved (finishStory); a replay changes
 //             nothing. Then back to the screen it came from.
 import * as Phaser from 'phaser';
+import { castOf } from '../core/content';
 import { characterName } from '../core/labels';
 import { advance, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, personalizeLine, type PlayerNames } from '../core/text';
@@ -182,17 +183,23 @@ export class StoryScene extends Phaser.Scene {
   }
 
   /**
-   * The stage for the cursor: core stageAt() with names, the speaker lit when he stands on stage.
-   * The script's own speaker is compared, before the names are filled in: a player who named the
-   * protagonist like a character on stage does not light that character on his own lines.
+   * The stage for the cursor: core stageAt() with names and the line's direction, the speaker lit
+   * when he stands on stage. The script's own speaker label (before the names are filled in) is
+   * mapped to a character id through castOf(), so a short md label (`태호`) lights the portrait
+   * of that character, and a player named like a character on stage does not light him on the
+   * protagonist's own lines.
    */
   private stageView(): StageView {
     const pack = getCtx(this).pack;
     const st = stageAt(this.cur, pack);
-    const speaker = current(this.cur, pack).speaker;
+    const line = current(this.cur, pack);
+    const who = line.speaker === undefined ? undefined : castOf(pack)[line.speaker];
     const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
-    const onStage = speaker !== undefined && cast.some(p => p.name === speaker);
-    return { bg: st.bg, cg: st.cg, portraits: cast.map(p => ({ ...p, lit: !onStage || p.name === speaker })) };
+    const onStage = who !== undefined && cast.some(p => p.char === who);
+    return {
+      bg: st.bg, cg: st.cg, direction: line.direction ?? null,
+      portraits: cast.map(p => ({ ...p, lit: !onStage || p.char === who })),
+    };
   }
 
   /** The name plate's title: the honorific when the protagonist speaks under his own name. */
@@ -320,7 +327,7 @@ export class StoryScene extends Phaser.Scene {
       choicesReady: this.choicesReady && !this.picking,
       backlog: { open: this.log.isOpen, visible: this.log.visible, lines: this.log.lineCount, close: this.log.closeBounds() },
       stage: {
-        bg: stage?.bg ?? null, cg: stage?.cg ?? null,
+        bg: stage?.bg ?? null, cg: stage?.cg ?? null, direction: stage?.direction ?? null,
         portraits: (stage?.portraits ?? []).map(p => ({ char: p.char, pose: p.pose, pos: p.pos, lit: p.lit })),
         layers: this.stage.layerCounts,
       },

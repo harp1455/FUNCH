@@ -37,7 +37,7 @@ export function current(cur: StoryCursor, pack: ContentPack): ScriptLine {
 }
 
 /**
- * Moves to the next line without mutating `cur`. A line with choices needs a
+ * Moves to the next line (the line's `goto` when it has one) without mutating `cur`. A line with choices needs a
  * valid `choiceIndex` (throws otherwise); picking one applies its flags and
  * affection and jumps to its `goto`. Returns 'done' after an `end` line or the
  * last line.
@@ -63,8 +63,13 @@ export function advance(cur: StoryCursor, pack: ContentPack, choiceIndex?: numbe
     return { ...cur, i: pick.goto, flagsSet, affectionDelta, history };
   }
 
-  if (line.end || cur.i >= all.length - 1) return 'done';
-  return { ...cur, i: cur.i + 1, flagsSet: [...cur.flagsSet], affectionDelta: { ...cur.affectionDelta }, history };
+  if (line.end) return 'done';
+  if (line.goto !== undefined) {
+    if (!Number.isInteger(line.goto) || line.goto < 0 || line.goto >= all.length) {
+      throw new Error(`line ${cur.i} goto ${line.goto} out of range in '${cur.scriptId}'`);
+    }
+  } else if (cur.i >= all.length - 1) return 'done';
+  return { ...cur, i: line.goto ?? cur.i + 1, flagsSet: [...cur.flagsSet], affectionDelta: { ...cur.affectionDelta }, history };
 }
 
 /**
@@ -130,7 +135,7 @@ export function stageAt(cur: StoryCursor, pack: ContentPack): Stage {
 export function atEnd(cur: StoryCursor, pack: ContentPack): boolean {
   const line = current(cur, pack);
   if (line.choice && line.choice.length > 0) return false;
-  return line.end === true || cur.i >= lines(cur, pack).length - 1;
+  return line.end === true || (line.goto === undefined && cur.i >= lines(cur, pack).length - 1);
 }
 
 /**

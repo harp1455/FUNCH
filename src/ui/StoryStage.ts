@@ -40,7 +40,13 @@ export type StandingView = {
 };
 
 /** What the stage shows for one page. */
-export type StageView = { bg: string | null; cg: string | null; portraits: readonly StandingView[] };
+export type StageView = {
+  bg: string | null;
+  cg: string | null;
+  /** The page's stage direction, shown as a caption at the top left; null or absent for none. */
+  direction?: string | null;
+  portraits: readonly StandingView[];
+};
 
 /** §3.11 standing slots (world px): centre x per position, top, size. */
 const SLOT = { y: 80, w: 720, h: 1000, cx: { left: 520, center: 960, right: 1400 } } as const;
@@ -82,6 +88,7 @@ export class StoryStage extends Phaser.GameObjects.Container {
   private bg: Piece | null = null;
   private cg: Piece | null = null;
   private current: StageView | null = null;
+  private readonly caption: Phaser.GameObjects.Text;
 
   /** Makes the (empty) stage over the night backdrop and adds it to the scene. */
   constructor(scene: Phaser.Scene, theme: Theme, art: ArtResolver) {
@@ -93,6 +100,11 @@ export class StoryStage extends Phaser.GameObjects.Container {
     this.standLayer = scene.add.container(0, 0);
     this.cgLayer = scene.add.container(0, 0);
     this.add([this.bgLayer, this.standLayer, this.cgLayer]);
+    // The direction caption: under the background placeholder's label, above the pictures.
+    const sp = theme.space;
+    this.caption = addText(scene, theme, 'caption', '', theme.colors.textDim, { wrapWidth: SAFE.w / 2 });
+    this.caption.setPosition(sp[9], sp[6] + theme.text.caption.size * theme.text.caption.lineHeight + sp[1]);
+    this.add(this.caption);
     scene.add.existing(this);
     scene.scale.on('resize', this.repaint, this);
     this.once('destroy', () => {
@@ -151,7 +163,8 @@ export class StoryStage extends Phaser.GameObjects.Container {
     // The speaker in front: lit standings are brought up after the dimmed ones.
     for (const v of view.portraits) if (v.lit) this.standLayer.bringToTop(this.standings.get(v.pos)!.root);
     this.standLayer.setVisible(view.cg === null);
-    this.current = { bg: view.bg, cg: view.cg, portraits: view.portraits.map(p => ({ ...p })) };
+    this.caption.setText(view.direction ?? '');
+    this.current = { bg: view.bg, cg: view.cg, direction: view.direction ?? null, portraits: view.portraits.map(p => ({ ...p })) };
     return this;
   }
 

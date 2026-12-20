@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, state as stateOf, tap } from './game';
 import { advanceTo, complete, depart, next, playToResult, settle, type HuntDef } from './play';
+import { mdScript } from './mdScripts';
 import type { Screen, Screens, Stat } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
@@ -22,7 +23,8 @@ const scenes = read<Record<string, {
   requires: Requirement[];
   onComplete: { statBonus?: { char: string; mods: Partial<Record<Stat, number>> } };
 }>>('data/base/scenes.json');
-const scripts = read<Record<string, { text: string; choice?: { affection?: { char: string; delta: number } }[] }[]>>('data/base/scripts.json');
+const scripts = read<Record<string, { text: string }[]>>('data/base/scripts.json');
+const INTRO_LINES = mdScript('ch1_intro');
 
 /** The name the new player types on the title. */
 const NAME = '서윤';
@@ -40,8 +42,9 @@ const AFFECTION_NEEDED = scenes[ADULT].requires.find(r => r.kind === 'affection'
 const BONUS = scenes[ADULT].onComplete.statBonus!;
 const [BONUS_STAT, BONUS_GAIN] = Object.entries(BONUS.mods)[0] as [Stat, number];
 const BASE_STAT = characters[TAEHO].base[BONUS_STAT];
-/** The ch1_intro choice the story driver takes (advanceTo: the first) and what it gives taeho. */
-const INTRO_AFFECTION = scripts[INTRO].find(l => l.choice)!.choice![0].affection!.delta;
+/** What the first option of each ch1_intro choice (the story driver's pick) gives: only the second block has an effect. */
+const INTRO_EFFECT = INTRO_LINES.flatMap(l => l.choice?.[0].affection ?? [])[0];
+const INTRO_AFFECTION = INTRO_EFFECT.char === TAEHO ? INTRO_EFFECT.delta : 0;
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
@@ -54,7 +57,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 /** Plays the story scene that is up to its end (taking the first choice on the way). */
 async function playStoryToEnd(page: Page, script: string): Promise<void> {
-  await advanceTo(page, scripts[script].length - 1);
+  await advanceTo(page, (script === INTRO ? INTRO_LINES : scripts[script]).length - 1);
   expect((await next(page)).done).toBe(true);
 }
 
@@ -106,7 +109,7 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   await tap(page, view.rect);
   let st = (await arrive(page, 'Story')).story!;
   expect(st).toMatchObject({ sceneId: INTRO, kind: 'story', from: 'Lobby', replay: false });
-  st = await advanceTo(page, scripts[INTRO].findIndex(l => l.text.includes('{{user}}')));
+  st = await advanceTo(page, INTRO_LINES.findIndex(l => l.text.includes('{{user}}')));
   st = await complete(page);
   expect(st.text).toContain(NAME);
   await shot(page, '2-story');
@@ -114,6 +117,7 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   s = await arrive(page, 'Lobby');
   expect(s.progress!.seenScenes).toEqual([INTRO]);
   expect(s.progress!.affection[TAEHO]).toBe(INTRO_AFFECTION);
+  expect(s.progress!.affection[INTRO_EFFECT.char] ?? 0).toBe(INTRO_EFFECT.char === TAEHO ? INTRO_AFFECTION : INTRO_EFFECT.delta);
   expect(s.lobby!.nodes.find(n => n.ref === INTRO)!.state).toBe('done');
   expect(s.lobby!.buttons.sortie.enabled).toBe(true);
   expect(s.lobby!.buttons.care.enabled).toBe(false); // still waits on the hunt
