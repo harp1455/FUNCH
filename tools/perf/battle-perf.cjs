@@ -13,6 +13,7 @@
 //   --vp phone|literal|desktop  phone = CSS 923x415 @2.6 touch (a 2400x1080 phone) (phone)
 //   --manual <n>       player turns per battle before AUTO goes on      (3)
 //   --battles <n>      battles of the hunt to play                       (3)
+//   --speed 1|2        the battle speed AUTO plays at (2 = the 2x plate) (1)
 //   --build <file>     the single-file build to open                     (dist-single/index.html)
 //   --out <dir>        where recordings go (git-ignored)                 (tools/perf/out)
 //   --browser <exe>    Chromium to use; else PAGE_SHOT_BROWSER, else .claude/scripts/page-shot.sh --which
@@ -35,7 +36,7 @@ const opt = (() => {
   for (let i = 0; i < a.length; i += 2) o[a[i].replace(/^--/, '')] = a[i + 1];
   return {
     label: o.label || 'run', rates: (o.rates || '1,4,6').split(',').map(Number), clamp: Number(o.clamp ?? 4), vp: o.vp || 'phone',
-    manual: Number(o.manual ?? 3), battles: Number(o.battles ?? 3), build: path.resolve(ROOT, o.build || 'dist-single/index.html'),
+    manual: Number(o.manual ?? 3), battles: Number(o.battles ?? 3), speed: Number(o.speed ?? 1), build: path.resolve(ROOT, o.build || 'dist-single/index.html'),
     out: path.resolve(ROOT, o.out || 'tools/perf/out'), browser: o.browser,
   };
 })();
@@ -79,6 +80,7 @@ function pollState() {
       ready: b.ready, awaiting: b.awaiting, armed: b.armed, result: b.result, auto: b.auto,
       units: b.units.map(u => ({ uid: u.uid, side: u.side, hp: u.hp })),
       skills: b.targets.skills, enemies: b.targets.enemies, allies: b.targets.allies, autoBtn: b.targets.auto.rect,
+      speed: b.speed, fastBtn: b.targets.fast.rect,
     },
   };
   if (P && P.recording) P.marks.push({ n: 'driver.poll', t, d: performance.now() - t, f: P.frameNo, ph: P.phase });
@@ -168,6 +170,7 @@ async function runAt(rate, exe) {
     if (s.scene === 'Battle' && s.battle.result === 'ongoing') {
       await phase(`b${battleNo}-auto`);
       await tap(s.battle.autoBtn);
+      if (opt.speed > 1 && s.battle.speed === 1) await tap(s.battle.fastBtn);
     }
     s = await until(st => st.scene !== 'Battle' || (st.battle && st.battle.result !== 'ongoing'), 400000, 'the battle end', 500);
     await phase(`b${battleNo}-end`);

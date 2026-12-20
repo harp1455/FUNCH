@@ -49,6 +49,20 @@ function fightWindows(marks) {
   return out;
 }
 
+/**
+ * The augment openings: each 승리 band to the driver's `-augment` phase (the pick has dealt and
+ * waited 500 ms). Covers the band, building the pick over the won battle and its entrance.
+ */
+function augmentWindows(marks) {
+  const out = [];
+  let open = null;
+  for (const m of marks) {
+    if (m.n === 'fx.banner' && m.a === '승리') open = m.t;
+    if (m.n === 'phase' && /-augment$/.test(m.a || '') && open !== null) { out.push([open, m.t]); open = null; }
+  }
+  return out;
+}
+
 /** Frame durations (and whether a driver poll ran in the frame) inside the windows. */
 function framesIn(d, windows) {
   const polls = d.marks.filter(m => m.n === 'driver.poll').map(m => m.t);
@@ -170,6 +184,7 @@ function summarize(d) {
   }
   const js = d.steps.filter(s => s[0] >= start).map(s => s[1] - s[0]);
   const et = enemyTurns(marks);
+  const opening = framesIn(d, augmentWindows(marks)), quiet = opening.filter(f => !f.poll).map(f => f.ms);
   const cs = d.cmdSamples.filter(c => c.t >= start && /Battle/.test(c.scenes));
   return {
     label: d.label, rate: d.rate, clamp: d.clamp, vp: d.vp, build: d.build, battles: d.battles, renderer: d.renderer,
@@ -181,6 +196,7 @@ function summarize(d) {
     turnBand: at(m => m.n === 'Battle.turnBand'),
     battleCreate: at(m => m.n === 'Battle.create'),
     augment: at(m => m.n === 'Augment.create'),
+    augmentOpen: { ...stats(opening.map(f => f.ms)), o33NoPoll: quiet.filter(x => x > OVER_A).length, o50NoPoll: quiet.filter(x => x > OVER_B).length, maxNoPoll: round(Math.max(...quiet)) },
     idle: { jsP50: round(quantile(sorted(idleSteps), 0.5), 2), jsP95: round(quantile(sorted(idleSteps), 0.95), 2), raf: stats(idleFrames) },
     enemyTurn: { n: et.length, msP50: round(quantile(sorted(et.map(e => e.ms)), 0.5), 0), perHitP50: round(quantile(sorted(et.map(e => e.ms / e.hits)), 0.5), 0) },
     autoAlly: { n: autoAllyGaps(marks).length, msP50: round(quantile(sorted(autoAllyGaps(marks)), 0.5), 0) },
@@ -207,6 +223,10 @@ function table(sums) {
     ['action-start frame p50 / max (ms)', s => `${v(s.play.p50)} / ${v(s.play.max)}`],
     ['turn-band frame p50 / max (ms)', s => `${v(s.turnBand.p50)} / ${v(s.turnBand.max)}`],
     ['augment-over-battle frame (ms, max)', s => v(s.augment.max)],
+    ['augment opening frames (n)', s => (s.augmentOpen ? v(s.augmentOpen.n) : '-')],
+    ['augment opening frames >33 / >50 ms', s => (s.augmentOpen ? `${s.augmentOpen.o33} / ${s.augmentOpen.o50}` : '-')],
+    ['  same, without driver-poll frames', s => (s.augmentOpen ? `${s.augmentOpen.o33NoPoll} / ${s.augmentOpen.o50NoPoll}` : '-')],
+    ['augment opening frame max / without poll (ms)', s => (s.augmentOpen ? `${v(s.augmentOpen.max)} / ${v(s.augmentOpen.maxNoPoll)}` : '-')],
     ['idle JS/step p50 / p95 (ms)', s => `${v(s.idle.jsP50)} / ${v(s.idle.jsP95)}`],
     ['enemy turn p50 (ms, band to control back)', s => v(s.enemyTurn.msP50)],
     ['enemy turn per enemy hit p50 (ms)', s => v(s.enemyTurn.perHitP50)],
@@ -221,7 +241,7 @@ function table(sums) {
   return [head, sep, ...rows.map(([name, f]) => `| ${name} | ${sums.map(s => f(s)).join(' | ')} |`)].join('\n');
 }
 
-module.exports = { stats, frameAfter, frameMsAt, fightWindows, enemyTurns, autoAllyGaps, popupSteps, summarize, table };
+module.exports = { stats, frameAfter, frameMsAt, fightWindows, augmentWindows, enemyTurns, autoAllyGaps, popupSteps, summarize, table };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

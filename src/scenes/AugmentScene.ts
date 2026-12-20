@@ -4,9 +4,12 @@
 //   title     "증강 선택" with the ember slash, "BATTLE n CLEAR" and what the pick does.
 //   보유 증강   a ghost top right opens the descriptions of the augments taken so far.
 //   over      the screen is drawn over the battle it follows (§3.9: the scrim over the battle):
-//             BattleScene launches it with { over: 'Battle' } and waits paused underneath; this
-//             screen stops that battle when it leaves. Opened alone (a dev address) it has its own
-//             backdrop and wipe.
+//             BattleScene launches it with { over: 'Battle' } as its 승리 band starts; the screen is
+//             built a frame's budget at a time while the band plays (config fxBuildBudgetMs; battle
+//             feel findings P5: built in one frame it froze the battle 100-200 ms on a slow phone),
+//             hidden and taking no taps, and the battle opens it (open()) when the band has passed
+//             and waits paused underneath; this screen stops that battle when it leaves. Opened
+//             alone (a dev address) it is built at once, with its own backdrop and wipe.
 //   cards     the run's offer, 480×640 each: three at 168 · 720 · 1272, two at 444 · 996, one at
 //             720 (rowXs). A card: the rarity band (common panelEdge / rare gold / epic ember) with
 //             its tag chips on the band's right (R32: a tag the run already holds shows
@@ -39,6 +42,7 @@ import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { rarityColor } from './AllyCard';
 import { openAugmentInfo } from './augmentInfo';
+import { BuildQueue } from './buildQueue';
 import { getCtx } from './ctx';
 import { publishState } from './hookState';
 import { getRun, setRun, type RunSession } from './runSession';
@@ -89,11 +93,20 @@ export class AugmentScene extends Phaser.Scene {
   private modal: Modal | null = null;
   /** The scene drawn underneath (the paused battle), stopped when this screen leaves; null alone. */
   private over: string | null = null;
+  /** Over the battle, until open(): built step by step while hidden, taking no taps, unpublished. */
+  private held = false;
+  /** The build steps still to run: the title group's ('title') and each card's parts (the card). */
+  private queue!: BuildQueue<CardView | 'title'>;
+  private scrim!: Phaser.GameObjects.Graphics;
+  /** The title group: "증강 선택", the ember slash, "BATTLE n CLEAR" and the note (built in steps). */
+  private titleBox!: Phaser.GameObjects.Container;
+  /** The frame the scene started or opened in: no build step runs in it. */
+  private restFrame = false;
 
   constructor() { super('Augment'); }
 
   create(data?: { over?: string }): void {
-    const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors;
     this.over = data?.over ?? null;
     if (this.over) {
       const under = this.over;
@@ -105,6 +118,9 @@ export class AugmentScene extends Phaser.Scene {
     this.selected = null;
     this.cards = [];
     this.modal = null;
+    this.held = false;
+    this.restFrame = false;
+    this.queue = new BuildQueue(() => performance.now());
     this.input.enabled = true;
     centerCamera(this);
     const session = getRun(this);
@@ -120,36 +136,66 @@ export class AugmentScene extends Phaser.Scene {
     // screen has no battle under it and draws the backdrop itself.
     if (!this.over) addBackdrop(this, t);
     const v = viewArea(this);
-    const scrim = this.add.graphics().fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(v.x, v.y, v.w, v.h);
-
-    // Title group.
-    const head = addText(this, t, 'heading', '증강 선택', col.text).setPosition(TITLE.x, TITLE.y);
-    const barY = head.y + head.height + sp[2];
-    const lean = slantOffset(EMBER.h, t.shape.slantDeg);
-    const g = this.add.graphics().fillStyle(hexToInt(col.accent)).fillPoints(vecs([
-      { x: TITLE.x, y: barY + EMBER.h }, { x: TITLE.x + lean, y: barY }, { x: TITLE.x + EMBER.w + lean, y: barY }, { x: TITLE.x + EMBER.w, y: barY + EMBER.h },
-    ]), true);
-    const clear = addText(this, t, 'numberSmall', `BATTLE ${rs.index} CLEAR`, col.gold).setOrigin(0, 0.5)
-      .setPosition(TITLE.x + EMBER.w + lean + sp[4], barY + EMBER.h / 2);
-    const note = addText(this, t, 'caption', '하나를 고르면 이번 토벌이 끝날 때까지 능력치가 오릅니다', col.textDim)
-      .setPosition(TITLE.x, barY + EMBER.h + sp[3]);
-    this.owned = new Button(this, OWNED.x, OWNED.y, {
-      label: '보유 증강 보기', variant: 'ghost', width: OWNED.w, height: OWNED.h, theme: t, onTap: () => this.showOwned(),
-    }).setName('owned');
-
+    this.scrim = this.add.graphics().fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(v.x, v.y, v.w, v.h);
+    this.titleBox = this.add.container(0, 0);
+    this.queueTitle(rs.index);
     const xs = rowXs(rs.offer.length, CARD.w, CARD.gap, SAFE.w / 2);
     rs.offer.forEach((id, i) => this.cards.push(this.makeCard(id, xs[i])));
-    const r = slots(t).cta;
-    this.cta = new Button(this, r.x, r.y, { label: '획득', variant: 'primary', disabled: true, theme: t, onTap: () => this.take() }).setName('cta');
-
-    // Rhythm: scrim and title in, then the cards deal from the left, then taps count. Building
-    // this screen is a long frame (over the battle, in plain view): the tween clock moves at most
-    // config fxTweenLagSkipMs across it, so the scrim's fade starts from the start instead of
-    // jumping (battle feel findings P5).
+    // A long frame moves the tween clock at most config fxTweenLagSkipMs, so a fade starts from
+    // its start instead of jumping (battle feel findings P5).
     const knobs = ctx.tuning.battle;
     this.tweens.setLagSmooth(knobs.tweenMaxLagMs, knobs.tweenLagSkipMs);
-    const mo = t.motion;
-    for (const o of [scrim, head, g, clear, note]) {
+    if (this.over) {
+      // Over the battle: the 승리 band is playing. Built step by step (update), hidden, until the
+      // battle opens it (open()).
+      this.held = true;
+      this.restFrame = true;
+      this.sys.setVisible(false);
+      this.input.enabled = false;
+      return;
+    }
+    // Opened alone: built at once, under its wipe.
+    this.queue.finish();
+    this.enter();
+    wipeIn(this, t);
+    this.publish();
+  }
+
+  /**
+   * While the screen is being built: the next steps, within config fxBuildBudgetMs this frame
+   * (none in the frame the scene started in or opened in, which already carry that work).
+   */
+  update(): void {
+    if (this.restFrame) {
+      this.restFrame = false;
+      return;
+    }
+    if (this.queue.left > 0) this.queue.run(getCtx(this).tuning.battle.buildBudgetMs);
+  }
+
+  /**
+   * Opens the pick built over the battle (BattleScene calls it when its 승리 band has passed): it
+   * shows, takes taps and plays its entrance. A card not fully built yet is finished as it deals in.
+   */
+  open(): void {
+    if (!this.held || this.leaving) return;
+    this.held = false;
+    this.restFrame = true; // this frame shows the screen; the build goes on from the next
+    this.queue.finish('title');
+    this.sys.setVisible(true);
+    this.input.enabled = true;
+    this.enter();
+    this.publish();
+  }
+
+  /**
+   * The entrance: the scrim and the title fade in (panelIn), the cards deal up from below one
+   * after another (cardDeal + stagger; each is finished building as it starts), then taps count
+   * (after skipGuard at the earliest).
+   */
+  private enter(): void {
+    const mo = this.theme.motion, sp = this.theme.space;
+    for (const o of [this.scrim, this.titleBox]) {
       o.setAlpha(0);
       this.tweens.add({ targets: o, alpha: 1, duration: mo.panelIn.ms, ease: mo.panelIn.ease });
     }
@@ -157,19 +203,56 @@ export class AugmentScene extends Phaser.Scene {
       c.box.setAlpha(0).setY(c.rect.y + c.rect.h / 2 + sp[8]);
       this.tweens.add({
         targets: c.box, alpha: 1, y: c.rect.y + c.rect.h / 2, duration: mo.cardDeal.ms, ease: mo.cardDeal.ease,
-        delay: mo.panelIn.ms + i * mo.stagger.ms,
+        delay: mo.panelIn.ms + i * mo.stagger.ms, onStart: () => this.queue.finish(c),
       });
     });
     const dealt = mo.panelIn.ms + (this.cards.length - 1) * mo.stagger.ms + mo.cardDeal.ms;
-    this.time.delayedCall(Math.max(dealt, mo.skipGuard.ms), () => { this.armed = true; this.ready = true; this.publish(); });
-    // Over the battle the scrim's fade is the entrance; alone, the screen wipes in.
-    if (!this.over) wipeIn(this, t);
-    this.publish();
+    this.time.delayedCall(Math.max(dealt, mo.skipGuard.ms), () => {
+      this.queue.finish();
+      this.armed = true;
+      this.ready = true;
+      this.publish();
+    });
   }
 
   // --- building ------------------------------------------------------------------------------
 
-  /** One card at x: band + tags, crest, name, description, rule, stat rows; a tap selects it. */
+  /**
+   * The parts outside the cards as build steps ('title'): "증강 선택" with the ember slash, "BATTLE n
+   * CLEAR" and the note (into titleBox, which fades in as one), then 보유 증강 보기 and 획득.
+   */
+  private queueTitle(battleIndex: number): void {
+    const t = this.theme, col = t.colors, sp = t.space, box = this.titleBox;
+    const lean = slantOffset(EMBER.h, t.shape.slantDeg);
+    let barY = 0;
+    this.queue.add(() => {
+      const head = addText(this, t, 'heading', '증강 선택', col.text).setPosition(TITLE.x, TITLE.y);
+      barY = head.y + head.height + sp[2];
+      const g = this.add.graphics().fillStyle(hexToInt(col.accent)).fillPoints(vecs([
+        { x: TITLE.x, y: barY + EMBER.h }, { x: TITLE.x + lean, y: barY }, { x: TITLE.x + EMBER.w + lean, y: barY }, { x: TITLE.x + EMBER.w, y: barY + EMBER.h },
+      ]), true);
+      box.add([head, g]);
+    }, 'title');
+    this.queue.add(() => box.add(addText(this, t, 'numberSmall', `BATTLE ${battleIndex} CLEAR`, col.gold).setOrigin(0, 0.5)
+      .setPosition(TITLE.x + EMBER.w + lean + sp[4], barY + EMBER.h / 2)), 'title');
+    this.queue.add(() => box.add(addText(this, t, 'caption', '하나를 고르면 이번 토벌이 끝날 때까지 능력치가 오릅니다', col.textDim)
+      .setPosition(TITLE.x, barY + EMBER.h + sp[3])), 'title');
+    this.queue.add(() => {
+      this.owned = new Button(this, OWNED.x, OWNED.y, {
+        label: '보유 증강 보기', variant: 'ghost', width: OWNED.w, height: OWNED.h, theme: t, onTap: () => this.showOwned(),
+      }).setName('owned');
+    }, 'title');
+    this.queue.add(() => {
+      const r = slots(t).cta;
+      this.cta = new Button(this, r.x, r.y, { label: '획득', variant: 'primary', disabled: true, theme: t, onTap: () => this.take() }).setName('cta');
+    }, 'title');
+  }
+
+  /**
+   * One card at x; a tap selects it. Its shell (backing, edge, the tap zone) is made now; what is
+   * on it — band + tags, crest, name, description, rule, stat rows — is queued as build steps of
+   * the card, one text each, added to its face in that order.
+   */
   private makeCard(id: string, x: number): CardView {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, sh = t.shape;
     const a = ctx.pack.augments[id];
@@ -178,21 +261,31 @@ export class AugmentScene extends Phaser.Scene {
     const box = this.add.container(x + CARD.w / 2, CARD.y + CARD.h / 2);
     const at = (px: number, py: number): { x: number; y: number } => ({ x: px - CARD.w / 2, y: py - CARD.h / 2 });
     const edge = this.add.graphics();
-    const face = this.add.graphics();
     const outer = tagPoints(CARD.w, CARD.h, sh.tagCut).map(p => at(p.x, p.y));
-    face.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
+    const hit = this.add.zone(0, 0, CARD.w, CARD.h).setInteractive({ useHandCursor: true });
+    hit.on('pointerup', () => this.tapCard(id));
+    const backing = this.add.graphics().fillStyle(hexToInt(col.bg)).fillPoints(vecs(outer), true);
+    const front = this.add.container(0, 0, [edge]);
+    box.add([backing, front, hit]);
+    const view: CardView = { id, box, face: front, edge, rect };
+    this.paintEdge(view);
+    const step = (run: () => void): void => this.queue.add(run, view);
+
     // The rarity band, its right end leaning like the blade, and the rarity word on it.
     const rc = rarityColor(t, a.rarity), lean = slantOffset(BAND.h, sh.slantDeg);
     const o = at(sh.edge, sh.edge);
-    face.fillStyle(hexToInt(rc)).fillPoints(vecs([
-      { x: o.x + sh.tagCut, y: o.y }, { x: o.x + BAND.w, y: o.y }, { x: o.x + BAND.w - lean, y: o.y + BAND.h }, { x: o.x, y: o.y + BAND.h }, { x: o.x, y: o.y + sh.tagCut },
-    ]), true);
-    const ink = a.rarity === 'common' ? col.text : col.bg;
-    const rarity = addText(this, t, 'numberSmall', RARITY_LABEL[a.rarity], ink).setOrigin(0, 0.5).setPosition(o.x + sp[6], o.y + BAND.h / 2);
+    step(() => {
+      const face = this.add.graphics();
+      face.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
+      face.fillStyle(hexToInt(rc)).fillPoints(vecs([
+        { x: o.x + sh.tagCut, y: o.y }, { x: o.x + BAND.w, y: o.y }, { x: o.x + BAND.w - lean, y: o.y + BAND.h }, { x: o.x, y: o.y + BAND.h }, { x: o.x, y: o.y + sh.tagCut },
+      ]), true);
+      const ink = a.rarity === 'common' ? col.text : col.bg;
+      front.add([face, addText(this, t, 'numberSmall', RARITY_LABEL[a.rarity], ink).setOrigin(0, 0.5).setPosition(o.x + sp[6], o.y + BAND.h / 2)]);
+    });
     // Tag chips on the band, right-aligned; a tag the run holds shows its count with a brass edge.
-    const chips: Phaser.GameObjects.GameObject[] = [];
     let right = o.x + BAND.w - lean - sp[3];
-    for (const tag of [...a.tags].reverse()) {
+    for (const tag of [...a.tags].reverse()) step(() => {
       const have = this.session.rs.augments.filter(h => ctx.pack.augments[h]?.tags.includes(tag)).length;
       const label = addText(this, t, 'caption', have > 0 ? `${tagName(tag)} ${have}` : tagName(tag), have > 0 ? col.gold : col.text);
       const cw = label.width + 2 * sp[3], chH = BAND.h - 2 * sp[2];
@@ -200,29 +293,25 @@ export class AugmentScene extends Phaser.Scene {
       cg.fillStyle(hexToInt(col.bg), sh.scrimAlpha).fillRect(right - cw, o.y + sp[2], cw, chH);
       if (have > 0) cg.lineStyle(sh.edge, hexToInt(col.gold)).strokeRect(right - cw, o.y + sp[2], cw, chH);
       label.setOrigin(0.5).setPosition(right - cw / 2, o.y + BAND.h / 2);
-      chips.push(cg, label);
+      front.add([cg, label]);
       right -= cw + sp[2];
-    }
-    const crest = this.add.graphics();
-    const c0 = at(CREST.x, CREST.y);
-    drawCrest(crest, t, c0.x, c0.y, CREST.size, rc);
-    const n0 = at(NAME.x, NAME.y), d0 = at(DESC.x, DESC.y);
-    const name = addText(this, t, 'subheading', a.name, col.text).setOrigin(0.5, 0).setPosition(n0.x + NAME.w / 2, n0.y);
-    const desc = addText(this, t, 'body', a.text, col.textDim, { wrapWidth: DESC.w, align: 'center' }).setOrigin(0.5, 0).setPosition(d0.x + DESC.w / 2, d0.y);
-    const rule = this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(at(STATS.x, RULE_Y).x, at(0, RULE_Y).y, STATS.w, HAIRLINE);
-    const rows: Phaser.GameObjects.GameObject[] = [];
+    });
+    step(() => {
+      const crest = this.add.graphics();
+      const c0 = at(CREST.x, CREST.y), n0 = at(NAME.x, NAME.y);
+      drawCrest(crest, t, c0.x, c0.y, CREST.size, rc);
+      front.add([crest, addText(this, t, 'subheading', a.name, col.text).setOrigin(0.5, 0).setPosition(n0.x + NAME.w / 2, n0.y)]);
+    });
+    step(() => {
+      const d0 = at(DESC.x, DESC.y);
+      front.add(addText(this, t, 'body', a.text, col.textDim, { wrapWidth: DESC.w, align: 'center' }).setOrigin(0.5, 0).setPosition(d0.x + DESC.w / 2, d0.y));
+      front.add(this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(at(STATS.x, RULE_Y).x, at(0, RULE_Y).y, STATS.w, HAIRLINE));
+    });
     (Object.entries(a.mods) as [keyof StatBlock, number][]).forEach(([k, val], i) => {
       const p = at(STATS.x, STATS.y + i * STATS.pitch + STATS.pitch / 2);
-      rows.push(addText(this, t, 'body', STAT_NAMES[k], col.text).setOrigin(0, 0.5).setPosition(p.x, p.y));
-      rows.push(addText(this, t, 'numberStat', `${val >= 0 ? '+' : ''}${formatStat(k, val)}`, col.accent2).setOrigin(1, 0.5).setPosition(p.x + STATS.w, p.y));
+      step(() => front.add(addText(this, t, 'body', STAT_NAMES[k], col.text).setOrigin(0, 0.5).setPosition(p.x, p.y)));
+      step(() => front.add(addText(this, t, 'numberStat', `${val >= 0 ? '+' : ''}${formatStat(k, val)}`, col.accent2).setOrigin(1, 0.5).setPosition(p.x + STATS.w, p.y)));
     });
-    const hit = this.add.zone(0, 0, CARD.w, CARD.h).setInteractive({ useHandCursor: true });
-    hit.on('pointerup', () => this.tapCard(id));
-    const backing = this.add.graphics().fillStyle(hexToInt(col.bg)).fillPoints(vecs(outer), true);
-    const front = this.add.container(0, 0, [edge, face, rarity, ...chips, crest, name, desc, rule, ...rows]);
-    box.add([backing, front, hit]);
-    const view = { id, box, face: front, edge, rect };
-    this.paintEdge(view);
     return view;
   }
 
@@ -282,6 +371,7 @@ export class AugmentScene extends Phaser.Scene {
   // --- checks --------------------------------------------------------------------------------
 
   private publish(): void {
+    if (this.held) return; // not on screen yet: the battle is still the screen
     const rs = (getRun(this) ?? this.session).rs;
     const btn = (b: Button): { rect: Rect; enabled: boolean } => ({ rect: b.bounds(), enabled: !b.disabled });
     publishState(this, 'augment', {

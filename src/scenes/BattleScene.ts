@@ -32,8 +32,10 @@
 //   end       a won battle carries every member's hp (core hpAfterBattle — the fallen as 0) into
 //             onBattleEnd; the run goes on to the augment pick, the run hub (nothing left to
 //             offer) or the result after the last battle; a lost battle ends the run (result).
-//             The augment pick opens over this screen (§3.9): the battle stays drawn, paused,
-//             under the pick's scrim, and the pick stops it when it leaves.
+//             The augment pick opens over this screen (§3.9): it is launched as the 승리 band
+//             starts and built, hidden, while the band plays (battle feel findings P5), then opens
+//             when the band has passed; the battle stays drawn, paused, under the pick's scrim,
+//             and the pick stops it when it leaves.
 //   guard     a run whose party has nobody left standing never opens a battle (R31): it is
 //             settled as lost and the result opens (startBattle with no ally would throw). Last
 //             resort: if the battle rules throw anyway (startBattle, act/autoAct, an intent), the
@@ -58,6 +60,7 @@ import { addText, setTextColor } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { AllyCard, rarityColor } from './AllyCard';
+import type { AugmentScene } from './AugmentScene';
 import { HpMeter, type MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx } from './battleFx';
@@ -695,6 +698,8 @@ export class BattleScene extends Phaser.Scene {
     this.nextScene = rs.status === 'pick' ? 'Augment' : rs.status === 'battle' ? 'Run' : 'Result';
     this.refresh();
     this.publish();
+    // The augment pick is built while the band plays, a little each frame, hidden (P5).
+    if (this.nextScene === 'Augment') this.scene.launch('Augment', { over: this.scene.key });
     this.fx.banner(won ? '승리' : '패배', won ? t.colors.gold : t.colors.danger, () => {
       this.leaving = true;
       this.publish();
@@ -704,14 +709,15 @@ export class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * §3.9: the augment pick opens over this battle. The battle stays drawn under the pick's scrim,
-   * paused (no updates, no input); the pick stops it when it leaves (AugmentScene).
+   * §3.9: the augment pick opens over this battle. It was launched as the 승리 band started and
+   * built while the band played (finish()); now it shows. The battle stays drawn under the pick's
+   * scrim, paused (no updates, no input); the pick stops it when it leaves (AugmentScene).
    */
   private openAugment(): void {
     this.input.enabled = false;
     this.stepping = false;
     this.publish(); // the scene pauses next: no frame end will publish for it
-    this.scene.launch('Augment', { over: this.scene.key });
+    (this.scene.get('Augment') as AugmentScene).open();
     this.scene.bringToTop('Augment');
     this.scene.pause();
   }

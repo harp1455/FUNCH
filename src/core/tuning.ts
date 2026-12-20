@@ -103,6 +103,11 @@ export type BattleTuning = {
   /** An intent badge grows in from this scale (badgeIn); a changed number punches from numberPunchScale (numberPunch). */
   badgeInScale: number;
   numberPunchScale: number;
+  /**
+   * Building a screen over the battle (the augment pick, while the 승리 band plays): at most this
+   * long (ms, measured on the device) per frame, one step past it at most (battle feel findings P5).
+   */
+  buildBudgetMs: number;
 };
 
 type Entry = { value: number };
@@ -118,6 +123,7 @@ type ConfigLike = {
   fxLungePx?: Entry; fxChipLeadScale?: Entry; fxWindUpPx?: Entry; fxKnockbackPx?: Entry; fxKoSinkPx?: Entry;
   fxReadyScale?: Entry; fxPunchScale?: Entry; fxPunchCritScale?: Entry; fxTweenMaxLagMs?: Entry; fxHpGhostHoldMs?: Entry; fxHpCountSteps?: Entry; fxFlinchPx?: Entry; fxFlinchSwings?: Entry;
   fxBoardOutPx?: Entry; fxBoardInPx?: Entry; fxTurnPulseScale?: Entry; fxBadgeInScale?: Entry; fxNumberPunchScale?: Entry; fxTweenLagSkipMs?: Entry;
+  fxBuildBudgetMs?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -179,6 +185,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       turnPulseScale: (cfg.fxTurnPulseScale ?? config.fxTurnPulseScale).value,
       badgeInScale: (cfg.fxBadgeInScale ?? config.fxBadgeInScale).value,
       numberPunchScale: (cfg.fxNumberPunchScale ?? config.fxNumberPunchScale).value,
+      buildBudgetMs: (cfg.fxBuildBudgetMs ?? config.fxBuildBudgetMs).value,
     },
   };
 }

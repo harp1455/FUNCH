@@ -33,7 +33,8 @@ recording.
   (debug APK → `chrome://inspect`) before a battle to get the same counters there.
 - `battle-perf.cjs` drives the game: a save with five characters in the party, `?seed=1`,
   출격 → 출격 → 다음 전투, then in each battle three player turns (wait 600 ms, tap the first usable
-  skill, then the first living enemy) and AUTO at 1×, the first augment card between battles. The
+  skill, then the first living enemy) and AUTO at 1× (`--speed 2`: at 2×), the first augment card
+  between battles. The
   seed fixes every roll, so every build and throttle plays the same fight.
 - Defaults: phone viewport (CSS 923×415 at DPR 2.6 with touch, a 2400×1080 phone), CDP
   `Emulation.setCPUThrottlingRate` 1, 4 and 6 from the lobby on, and the GPU-light mode
@@ -51,6 +52,7 @@ recording.
 | … without driver-poll frames | the same, leaving out frames in which the driver read `window.game.state` (harness cost) |
 | impact frame | the frame that ran the first number popup of each hit (one per frame) |
 | augment-over-battle frame | the frame that ran `Augment.create`, with the won battle in view |
+| augment opening frames | every displayed frame from the 승리 band to the pick dealt and waiting (the driver's `-augment` phase, 500 ms after the pick is ready): the band, building the pick and its entrance; also without the driver's poll frames |
 | idle JS/step | Phaser's step time while the board waits for the player's tap (nothing animating) |
 | enemy turn | from 적의 차례 starting to the player being able to act again; per enemy hit = divided by the enemy actions in it |
 | AUTO ally action | from one ally action starting to the next when nothing else comes between |

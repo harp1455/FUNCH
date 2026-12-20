@@ -27,6 +27,7 @@ const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { base: Record<string, number>; skills: string[] }>;
 const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string }>;
 const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number }[];
+const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number> }>;
 const roster = Object.keys(characters);
 const MAX = config.partyMax.value;
 
@@ -497,6 +498,33 @@ test('@run the augment screen lays out as many cards as the run offers; the same
   s = await arrive(page, 'Run');
   expect(s.run).toMatchObject({ index: 1, augments: [a.candidates[1]], status: 'battle' });
   expect(s.battle).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test('@run the augment pick is built while the 승리 band plays and opens whole once it has passed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, seedSave({ party: [roster[0]] }));
+  const errors = await open(page, 'scene=Run&run=test_two&seed=1');
+  let s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  await arrive(page, 'Battle');
+  await autoFast(page);
+  // During the band the battle is still the screen: the pick is being built, hidden and unpublished.
+  await expect.poll(async () => (await battle(page)).band, { intervals: [30], timeout: 30_000 }).toBe('승리');
+  s = await state(page);
+  expect(s.scene).toBe('Battle');
+  expect(s.augment).toBeUndefined();
+  // Once it opens every card is whole: rarity word, tag chips, name, description, each stat row's name and value.
+  s = await arrive(page, 'Augment');
+  expectAugmentOverBattle(s);
+  const a = s.augment!;
+  a.candidates.forEach((id, i) => {
+    const def = augmentDefs[id], c = a.cards[i];
+    const inCard = s.bounds!.filter(b => b.name.startsWith('text:') && b.rect.x + b.rect.w / 2 > c.x && b.rect.x + b.rect.w / 2 < c.x + c.w);
+    expect(inCard.map(b => b.name), id).toContain(`text:${def.name.slice(0, 16)}`);
+    expect(inCard, id).toHaveLength(1 + def.tags.length + 2 + 2 * Object.keys(def.mods).length);
+  });
   expect(errors).toEqual([]);
 });
 
