@@ -1,4 +1,4 @@
-import type { Item, ScriptDoc } from './model';
+import type { Choice, Item, ScriptDoc } from './model';
 
 /** The editor row that wrote an md line: script index and item id (a choice owns its option, marker and join lines). */
 export type Owner = { scriptIdx: number; itemId: string };
@@ -15,6 +15,13 @@ function blanks(out: Sink, n: number): void {
   for (let i = 0; i < n; i++) put(out, '', null);
 }
 
+/** Indices of the options that have a branch, in the order they are written: `order` first (as read), then the rest. */
+function branchOrder(c: Choice): number[] {
+  const has = (k: number) => k >= 0 && k < c.options.length && c.options[k].branch !== null;
+  const first = (c.order ?? []).filter(has);
+  return [...first, ...c.options.map((_, k) => k).filter(k => has(k) && !first.includes(k))];
+}
+
 function emit(out: Sink, item: Item): void {
   blanks(out, item.gap);
   const own = (line: string) => put(out, line, item.id);
@@ -22,18 +29,18 @@ function emit(out: Sink, item: Item): void {
     case 'speech': own(`**${item.speaker}:** ${item.text}`); return;
     case 'player': own(`${item.open}${item.text}${item.close}`); return;
     case 'narration': own(item.text); return;
-    case 'direction': own(`[${item.tag}: ${item.text}]`); return;
+    case 'direction': own(`[${item.tag}${item.sep ?? ': '}${item.text}]`); return;
     case 'flow': own(`[${item.text}]`); return;
     case 'memo': own(item.raw); return;
     case 'choice': {
       own(`> **${item.title}**`);
-      item.options.forEach((o, i) => own(`> ${i + 1}. ${o.text}${o.effects !== null ? ` → ${o.effects}` : ''}`));
-      item.options.forEach((o, i) => {
-        if (o.branch === null) return;
+      item.options.forEach((o, i) => own(`> ${o.num ?? i + 1}. ${o.text}${o.effects !== null ? `${o.arrow ?? ' → '}${o.effects}` : ''}`));
+      for (const i of branchOrder(item)) {
+        const o = item.options[i];
         blanks(out, o.markerGap);
-        own(`**(${i + 1} 선택)**`);
-        for (const b of o.branch) emit(out, b);
-      });
+        own(`**(${o.num ?? i + 1} 선택)**`);
+        for (const b of o.branch!) emit(out, b);
+      }
       if (item.join) {
         blanks(out, item.joinGap);
         own('**(합류)**');

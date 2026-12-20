@@ -19,6 +19,11 @@ export interface Store {
   addVersion(v: Version): Promise<void>;
   settings(): Promise<Settings>;
   putSettings(s: Settings): Promise<void>;
+  /**
+   * Writes many docs and the settings in one transaction: all of it lands, or none of it does.
+   * A doc that replaces one with other text first keeps that text as a version.
+   */
+  restoreAll(docs: StoredDoc[], settings: Settings | null, now?: number): Promise<{ added: number; replaced: number }>;
 }
 
 export const KEEP_VERSIONS = 10;
@@ -100,6 +105,32 @@ export async function openStore(name = 'funch-script-editor'): Promise<Store> {
       const t = db.transaction('kv', 'readwrite');
       t.objectStore('kv').put(s, 'settings');
       await done(t);
+    },
+    async restoreAll(docs, settings, now = Date.now()) {
+      const t = db.transaction(['docs', 'versions', 'kv'], 'readwrite');
+      const finished = done(t);
+      let added = 0, replaced = 0;
+      try {
+        for (const d of docs) {
+          const old = (await req(t.objectStore('docs').get(d.id))) as StoredDoc | undefined;
+          if (old) {
+            replaced += 1;
+            if (old.md !== d.md) {
+              t.objectStore('versions').add({ docId: d.id, at: now, md: old.md } satisfies Version);
+              const all = await versionsWithKeys(t, d.id);
+              for (const { key } of all.slice(KEEP_VERSIONS)) t.objectStore('versions').delete(key);
+            }
+          } else added += 1;
+          await req(t.objectStore('docs').put(d));
+        }
+        if (settings) await req(t.objectStore('kv').put(settings, 'settings'));
+      } catch (e) {
+        try { t.abort(); } catch { /* already finished */ }
+        await finished.catch(() => {});
+        throw e;
+      }
+      await finished;
+      return { added, replaced };
     },
   };
 }

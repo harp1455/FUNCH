@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../../src/core/model';
 import { parse } from '../../src/core/parse';
-import { next, start, view, type Cursor } from '../../src/core/play';
+import { next, positionOf, start, view, type Cursor } from '../../src/core/play';
 
 const ch1 = () => parse(readFileSync(new URL('../fixtures/ch1-01.md', import.meta.url), 'utf8')).scripts[0];
 const text = (i: Item | null) => (i && 'text' in i ? i.text : i?.kind ?? null);
@@ -48,10 +48,46 @@ describe('preview cursor', () => {
     expect(c.note).toBeNull();
   });
 
-  it('starts from a chosen item', () => {
+  it('starts from a chosen line after the doc was saved and read again (review E-06)', () => {
+    const md = '- 스크립트 ID: `t`\n---\n하나\n둘\n셋\n';
+    const before = parse(md).scripts[0];
+    const pos = positionOf(before.items, before.items[2].id)!;
+    expect(text(view(start(parse(md).scripts[0], pos)))).toBe('셋');
+  });
+
+  it('starts from a line inside a branch', () => {
     const s = ch1();
-    const target = s.items[10];
-    expect(view(start(s, target.id))?.id).toBe(target.id);
+    const choice = s.items.find(i => i.kind === 'choice' && i.options[1].branch?.length)!;
+    if (choice.kind !== 'choice') throw new Error('no choice');
+    const inBranch = choice.options[1].branch![0];
+    const pos = positionOf(s.items, inBranch.id)!;
+    expect(pos.split('.')).toHaveLength(3);
+    const c = start(ch1(), pos);
+    expect(text(view(c))).toBe(text(inBranch));
+  });
+
+  it('a bad position starts at the top', () => {
+    expect(text(view(start(ch1(), '999')))).toBe(text(view(start(ch1()))));
+  });
+
+  it('reads the outer second branch after an inner choice that ended (review M-02)', () => {
+    const s = parse('- 스크립트 ID: `t`\n---\n밖\n> **선택지**\n> 1. 가\n> 2. 나\n**(1 선택)**\n안\n> **선택지**\n> 1. 다\n**(1 선택)**\n다 끝\n[장면 끝]\n**(2 선택)**\n나 끝\n[장면 끝]\n').scripts[0];
+    let c = next(start(s));
+    expect(view(c)?.kind).toBe('choice');
+    c = next(c, 1);
+    expect(text(view(c))).toBe('나 끝');
+  });
+
+  it('a system notice without a space is shown, and the scene goes on (review M-03)', () => {
+    const s = parse('- 스크립트 ID: `t`\n---\n앞\n[시스템:공지]\n뒤\n').scripts[0];
+    const read = readUntilChoice(start(s)).texts;
+    expect(read).toEqual(['앞', '공지', '뒤']);
+  });
+
+  it('counts affection written with a space after the sign (review M-04)', () => {
+    const s = parse('- 스크립트 ID: `t`\n---\n문\n> **선택지**\n> 1. 가 → 태호 호감도 + 1\n끝\n').scripts[0];
+    const c = next(next(start(s)), 0);
+    expect(c.affection).toEqual({ 태호: 1 });
   });
 
   it('ends at the scene-end flow line', () => {

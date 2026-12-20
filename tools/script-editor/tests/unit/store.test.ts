@@ -66,4 +66,36 @@ describe('backup', () => {
     const b = await fresh();
     expect(await restore(b, await makeBackup(a))).toEqual({ added: 1, replaced: 0 });
   });
+
+  it('keeps the replaced text as a version (review E-03)', async () => {
+    const b = await fresh();
+    await b.put(doc('x', 1, '새 A'));
+    await restore(b, { app: 'funch-script-editor', v: 1, at: 1, docs: [doc('x', 0, '옛 A')], settings: DEFAULT_SETTINGS });
+    expect((await b.get('x'))?.md).toBe('옛 A');
+    expect((await b.versions('x'))[0].md).toBe('새 A');
+  });
+
+  it('writes nothing when one doc in the restore fails (review E-03)', async () => {
+    const b = await fresh();
+    await b.put(doc('a', 1, '새 A'));
+    await b.put(doc('b', 1, '새 B'));
+    const broken = { ...doc('b', 0, '옛 B'), id: undefined } as unknown as StoredDoc; // no key: the put throws
+    await expect(b.restoreAll([doc('a', 0, '옛 A'), broken], { ...DEFAULT_SETTINGS, heroName: '바뀜' })).rejects.toBeTruthy();
+    expect((await b.get('a'))?.md).toBe('새 A');
+    expect((await b.get('b'))?.md).toBe('새 B');
+    expect(await b.versions('a')).toEqual([]);
+    expect((await b.settings()).heroName).toBe(DEFAULT_SETTINGS.heroName);
+  });
+
+  it('refuses another version, twice the same id, missing fields and bad settings before writing (review E-04)', () => {
+    const base = { app: 'funch-script-editor', v: 1, at: 1, settings: DEFAULT_SETTINGS };
+    const json = (x: object) => JSON.stringify({ ...base, ...x });
+    expect(() => readBackup(json({ v: 2, docs: [] }))).toThrow('읽지 못하는 백업 형식');
+    expect(() => readBackup('{"app":"funch-script-editor","v":2,"docs":[{"id":"a","md":""},{"id":"a","md":"last"}]}')).toThrow('읽지 못하는 백업 형식');
+    expect(() => readBackup(json({ docs: [doc('a', 1, '첫'), doc('a', 2, 'last')] }))).toThrow('같은 대본이 두 번');
+    expect(() => readBackup(json({ docs: [{ id: 'a', md: 'x' }] }))).toThrow('1번째 대본에 빠진 값');
+    expect(() => readBackup(json({ docs: [], settings: { cast: [{ names: '태호' }] } }))).toThrow('등장인물 표');
+    expect(() => readBackup(json({ docs: [], settings: { artKeys: { a: 1 } } }))).toThrow('그림 키 표');
+    expect(readBackup(json({ docs: [doc('a', 1)] })).docs).toHaveLength(1);
+  });
 });

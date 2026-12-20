@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Choice, Item, ScriptDoc } from '../../src/core/model';
-import { blank, duplicate, find, insertAfter, insertIntoBranch, move, remove, update } from '../../src/core/ops';
+import { addOption, blank, duplicate, find, insertAfter, insertIntoBranch, move, remove, removeOption, update } from '../../src/core/ops';
 import { parse } from '../../src/core/parse';
 import { serialize } from '../../src/core/serialize';
 
@@ -98,5 +98,24 @@ describe('replace and updateChoice', () => {
     expect(next.scripts[0].items[1]).toMatchObject({ id: old.id, gap: old.gap, kind: 'speech', speaker: '태호' });
     const c = choices(doc)[0];
     expect((updateChoice(doc, c.id, { join: false }).scripts[0].items.find(i => i.id === c.id) as Choice).join).toBe(false);
+  });
+});
+
+describe('option numbers and branch order (review M-01)', () => {
+  const md = '- 스크립트 ID: `t`\n---\n문\n> **선택지**\n> 2. 나\n> 1. 가\n> 3. 다\n**(3 선택)**\n다\n**(1 선택)**\n가\n**(합류)**\n끝\n';
+  const choiceOf = (d: ReturnType<typeof parse>) => d.scripts[0].items[1] as Choice;
+
+  it('adding an option numbers every option by position again', () => {
+    const d = parse(md);
+    const next = addOption(d, choiceOf(d).id);
+    expect(serialize(next)).toContain('> 1. 나\n> 2. 가\n> 3. 다\n> 4. ');
+  });
+
+  it('removing an option keeps each branch with its option and the written branch order', () => {
+    const d = parse(md);
+    const next = removeOption(d, choiceOf(d).options[0].id);
+    const out = serialize(next);
+    expect(out).toContain('> 1. 가\n> 2. 다\n');
+    expect(out).toContain('**(2 선택)**\n다\n**(1 선택)**\n가\n');
   });
 });

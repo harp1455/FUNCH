@@ -96,7 +96,8 @@ function editChoiceOf(doc: ScriptDoc, optionId: string, f: (c: Choice, o: number
 export function insertAfter(doc: ScriptDoc, scriptIdx: number, afterId: string | null, item: Item): ScriptDoc {
   if (afterId === null) {
     const scripts = doc.scripts.slice();
-    scripts[scriptIdx] = { ...scripts[scriptIdx], items: [...scripts[scriptIdx].items, item] };
+    const k = Math.max(0, Math.min(scriptIdx, scripts.length - 1)); // a tab index left over from a longer version
+    scripts[k] = { ...scripts[k], items: [...scripts[k].items, item] };
     return { ...doc, scripts };
   }
   return editDoc(doc, afterId, (list, i) => [...list.slice(0, i + 1), item, ...list.slice(i + 1)]);
@@ -180,14 +181,25 @@ export function addOption(doc: ScriptDoc, choiceId: string): ScriptDoc {
   return editDoc(doc, choiceId, (list, i) => {
     const c = list[i] as Choice;
     const copy = list.slice();
-    copy[i] = { ...c, options: [...c.options, blankOption()] };
+    copy[i] = { ...c, options: renumber([...c.options, blankOption()]) };
     return copy;
   });
 }
 
 /** Removes an option and its branch. A choice keeps at least one option. */
 export function removeOption(doc: ScriptDoc, optionId: string): ScriptDoc {
-  return editChoiceOf(doc, optionId, (c, o) => (c.options.length <= 1 ? c : { ...c, options: c.options.filter((_, k) => k !== o) }));
+  return editChoiceOf(doc, optionId, (c, o) => {
+    if (c.options.length <= 1) return c;
+    const { order, ...rest } = c;
+    const kept = order?.filter(k => k !== o).map(k => (k > o ? k - 1 : k));
+    const next: Choice = { ...rest, options: renumber(c.options.filter((_, k) => k !== o)) };
+    return kept && kept.some((k, j) => j > 0 && k < kept[j - 1]) ? { ...next, order: kept } : next;
+  });
+}
+
+/** Options numbered by position again (an edit to the list settles numbers written out of order). */
+function renumber(options: ChoiceOption[]): ChoiceOption[] {
+  return options.map(({ num: _num, ...o }) => o);
 }
 
 function blankOption(): ChoiceOption {

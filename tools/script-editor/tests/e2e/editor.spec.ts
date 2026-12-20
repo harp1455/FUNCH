@@ -137,13 +137,14 @@ test('two scripts in one file get tabs', async ({ page }) => {
 test('export sheet lists game warnings', async ({ page }) => {
   await openFixture(page, 'ch1-01');
   await page.getByRole('button', { name: '내보내기' }).click();
-  await expect(page.locator('.sheet')).toContainText('임시 배경 키');
+  await expect(page.locator('.sheet')).toContainText('그림 키 없는 배경');
   await expect(page.locator('[data-check=ok]')).toContainText('게임이 그대로 읽습니다. ch1_intro');
   await shot(page, 'export-sheet');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '내려받기' }).nth(1).click()]);
   const json = JSON.parse(readFileSync((await dl.path())!, 'utf8'));
   expect(Object.keys(json)).toEqual(['ch1_intro']);
   expect(json.ch1_intro.length).toBeGreaterThan(40);
+  expect(json.ch1_intro.some((l: { goto?: number }) => l.goto !== undefined)).toBe(true);
 });
 
 test('game check names the line the game stops on and jumps to it', async ({ page }) => {
@@ -161,4 +162,22 @@ test('game check names the line the game stops on and jumps to it', async ({ pag
   const row = page.locator('.row.sel');
   await expect(row).toContainText('메모: 여기 표정 바꾸기');
   await expect(row).toBeInViewport();
+});
+
+test('a paste that starts with a line break keeps every pasted line (review E-02)', async ({ page }) => {
+  await openFixture(page, 'ch1-01');
+  const id = await page.locator('.row[data-kind=narration]').first().getAttribute('data-id');
+  const row = page.locator(`.row[data-id="${id}"]`);
+  await row.locator('.text').click();
+  await row.locator('textarea').fill('\n둘\n셋');
+  await expect(page.locator('.row[data-kind=narration] .text').filter({ hasText: /^둘$/ })).toHaveCount(1);
+  await expect(page.locator('.row[data-kind=narration] .text').filter({ hasText: /^셋$/ })).toHaveCount(1);
+});
+
+test('preview from a selected line starts on that line (review E-06)', async ({ page }) => {
+  await openFixture(page, 'ch1-01');
+  const target = page.locator('.row[data-kind=speech]').filter({ hasText: '그러니까 짐은 천천히 풀어.' });
+  await longPress(page, target);
+  await page.getByRole('button', { name: '여기서 보기' }).click();
+  await expect(page.locator('.play .dlg .say')).toHaveText('그러니까 짐은 천천히 풀어.');
 });
