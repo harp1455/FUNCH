@@ -135,6 +135,8 @@ export class BattleScene extends Phaser.Scene {
   private ended = false;
   /** The battle rules threw: the run was settled as lost (fail()). */
   private broken = false;
+  /** The battle is opening (the wipe, then the 전투 개시 band): the fight starts once the band has gone. */
+  private opening = true;
   private nextScene: 'Augment' | 'Run' | 'Result' | null = null;
   private figures = new Map<string, UnitFigure>();
   private bars = new Map<string, EnemyBar>();
@@ -198,6 +200,7 @@ export class BattleScene extends Phaser.Scene {
     this.paused = false;
     this.ended = false;
     this.broken = false;
+    this.opening = true;
     this.nextScene = null;
     this.modal = null;
     this.gapTimer = null;
@@ -275,7 +278,11 @@ export class BattleScene extends Phaser.Scene {
     wipeIn(this, t, () => {
       this.ready = true;
       this.publish();
-      this.fx.banner('전투 개시', t.colors.accent, () => this.next());
+      // A tap meanwhile (AUTO, the pause, the augment list) is taken, but the first action waits for the band.
+      this.fx.banner('전투 개시', t.colors.accent, () => {
+        this.opening = false;
+        this.next();
+      });
     });
     this.publish();
   }
@@ -619,9 +626,9 @@ export class BattleScene extends Phaser.Scene {
 
   // --- the turn loop -------------------------------------------------------------------------
 
-  /** Moves the fight on: ends it, waits for the player, or plays the next automatic turn. */
+  /** Moves the fight on: ends it, waits for the player, or plays the next automatic turn (not while the battle opens). */
   private next(): void {
-    if (this.ended || this.leaving || this.busy || this.paused || this.modal || this.gapTimer) return;
+    if (this.opening || this.ended || this.leaving || this.busy || this.paused || this.modal || this.gapTimer) return;
     const ctx = getCtx(this), s = this.state;
     if (s.result !== 'ongoing') return this.finish();
     const actor = this.unit(s.turnQueue[0]);

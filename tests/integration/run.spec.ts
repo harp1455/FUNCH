@@ -18,6 +18,7 @@ import {
 } from './game';
 import { anyReady, autoFast, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
 import type { BattleView, Screen, Screens } from './screens';
+import type { Rect } from './game';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale', { value: number }>;
@@ -281,6 +282,28 @@ async function watchBattle(page: Page): Promise<void> {
 
 /** The battle summaries recorded since watchBattle(), in order. */
 const battleSeen = (page: Page): Promise<BattleView[]> => page.evaluate(() => (window as unknown as { battleSeen: BattleView[] }).battleSeen);
+
+/**
+ * Taps AUTO from inside the page the moment the battle opens (ready, its 전투 개시 band up):
+ * synthetic mouse events on the canvas, as tapsAtOnce sends them, so the tap waits on no round
+ * trip and lands while the band plays (a tap from the test itself can come after it has gone).
+ */
+async function tapAutoAsBattleOpens(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const timer = setInterval(() => {
+      const s = window.game?.state as { view: Rect; battle?: BattleView } | undefined;
+      const b = s?.battle;
+      if (!s || !b?.ready || b.band !== '전투 개시') return;
+      clearInterval(timer);
+      const canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect();
+      const k = box.width / s.view.w, r = b.targets.auto.rect;
+      const x = box.x + (r.x + r.w / 2 - s.view.x) * k, y = box.y + (r.y + r.h / 2 - s.view.y) * k;
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+      }
+    }, 5);
+  });
+}
 
 /**
  * Polls the battle every 16 ms until one published summary meets `pick`, and returns that one: the
@@ -599,6 +622,31 @@ test('@run the turn band shows when the turn passes to the enemies and back; the
   b = await battle(page);
   expect(b.fx.banners.slice(0, 3)).toEqual(['전투 개시', '적의 차례', '아군의 차례']);
   expect(b.order.ins).toBeGreaterThan(ins);
+  expect(errors).toEqual([]);
+});
+
+test('@run AUTO tapped while the 전투 개시 band plays is on at once, and the first action starts only once the band has gone', async ({ page }) => {
+  test.setTimeout(60_000);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [roster[0]] }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await watchBattle(page);
+  await tapAutoAsBattleOpens(page);
+  const shown = (x: BattleView): number => Object.values(x.fx.popups).reduce((n, k) => n + k, 0);
+  // The first hit lands (kai moves first at seed 1).
+  await arrive(page, 'Battle');
+  await expect.poll(async () => shown(await battle(page)), { timeout: 15_000 }).toBeGreaterThan(0);
+  const seen = await battleSeen(page);
+  const opening = seen.filter(x => x.ready && x.band === '전투 개시');
+  expect(opening.length).toBeGreaterThan(0);
+  expect(opening[0].fx.banners).toEqual(['전투 개시']);
+  // AUTO was on while the band still played...
+  expect(opening.some(x => x.auto)).toBe(true);
+  // ...and nothing of the first action landed under it: no number, nobody's hp changed.
+  const hp = opening[0].units.map(u => u.hp);
+  for (const x of opening) {
+    expect(shown(x)).toBe(0);
+    expect(x.units.map(u => u.hp)).toEqual(hp);
+  }
   expect(errors).toEqual([]);
 });
 
