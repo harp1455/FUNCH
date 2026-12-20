@@ -13,7 +13,12 @@ const at = (start: string) => intro.lines.findIndex((l) => l.text.startsWith(sta
 
 /** A minimal md script with `body` under the header. */
 const md = (body: string): string => `# 시험 「시험」 대본\n\n- 스크립트 ID(예정): \`x\`\n\n---\n\n${body}\n`;
-const parse = (body: string) => parseScriptMd(md(body), { file: 'x.md', cast: CAST });
+/** Every success goes through here: no option may ever come out unrouted (goto -1). */
+const routed = <T extends { lines: { choice?: { goto: number }[] }[] }>(p: T): T => {
+  for (const l of p.lines) for (const c of l.choice ?? []) expect(c.goto).toBeGreaterThanOrEqual(0);
+  return p;
+};
+const parse = (body: string) => routed(parseScriptMd(md(body), { file: 'x.md', cast: CAST }));
 const err = (body: string): string => {
   try { parse(body); } catch (e) { expect(e).toBeInstanceOf(ScriptMdError); return (e as Error).message; }
   throw new Error('did not throw');
@@ -172,6 +177,7 @@ describe('the script editor\'s format (Task 5)', () => {
   it('reads all four md drafts of the folder from disk', () => {
     for (const f of ['ch0-world-intro-draft.md', 'ch1-01-assignment-draft.md', 'ch1-02-first-dispatch-draft.md', 'ch1-04-first-overheat-draft.md']) {
       expect(() => parseScriptsMd(read(f), { file: f, cast: CAST }), f).not.toThrow();
+      for (const sc of parseScriptsMd(read(f), { file: f, cast: CAST })) routed(sc);
     }
     const f = 'ch1-02-first-dispatch-draft.md';
     expect(scriptIdsOf(read(f))).toEqual(['ch1_dispatch', 'ch1_dispatch_after']);
@@ -275,9 +281,58 @@ describe('the script editor\'s format (Task 5)', () => {
   });
 });
 
-describe('a system notice before the scene end', () => {
-  it('becomes the last line, carrying the end', () => {
+/** Rows given as one string, ` / ` between them. */
+const rows = (r: string): string => r.split(' / ').join('\n');
+const HEAD = 'q / > **선택지** / > 1. 가 / > 2. 나 / ';
+
+describe('review round 1: nothing loads silently wrong', () => {
+  it('I1/P1: an inner option with no branch and nowhere to go is an error', () => {
+    expect(err(rows(`${HEAD}**(1 선택)** / 일 / > **선택지** / > 1. a / > 2. b / **(1 선택)** / 일a / [장면 끝] / **(합류)** / **(2 선택)** / 이 / [장면 끝]`)))
+      .toMatch(/^x\.md:\d+: option 2 .*nowhere to go/);
+  });
+
+  it('I1/P2: the same one level deeper, closed by an outer (2 선택), is an error', () => {
+    expect(err(rows(`${HEAD}**(1 선택)** / o / > **선택지** / > 1. x / > 2. y / **(1 선택)** / ma / > **선택지** / > 1. a / > 2. b / **(1 선택)** / ia / [장면 끝] / **(합류)** / **(2 선택)** / yb / [장면 끝] / **(2 선택)** / 나2 / [장면 끝]`)))
+      .toMatch(/^x\.md:\d+:/);
+  });
+
+  it('I2/L1: a [시스템] is its own line on its path, never carried onto the next branch', () => {
+    const p = parse(rows(`${HEAD}**(1 선택)** / 일 / [시스템: 일 알림] / **(2 선택)** / 이 / **(합류)** / 끝`));
+    expect(p.lines.map((l) => l.text)).toEqual(['q', '일', '일 알림', '이', '끝']);
+    expect(p.lines.some((l) => l.direction)).toBe(false);
+    expect(p.lines[2].goto).toBe(4);
+    expect(p.lines[0].choice!.map((c) => c.goto)).toEqual([1, 3]);
+  });
+
+  it('I2/L2-L4: a bg or direction pending at a fork is an error on its own row', () => {
+    expect(err(rows(`${HEAD}**(1 선택)** / 일 / **(2 선택)** / 이 / [배경: 밤] / **(합류)** / 끝`))).toMatch(/^x\.md:15: /);
+    expect(err(rows('q / [연출: 번쩍] / > **선택지** / > 1. 가 / > 2. 나 / **(1 선택)** / 일 / **(2 선택)** / 이 / **(합류)** / 끝'))).toMatch(/^x\.md:8: /);
+    expect(err(rows('q / > **선택지** / > 1. 가 / > 2. 나 / [연출: 번쩍] / **(1 선택)** / 일 / **(2 선택)** / 이 / **(합류)** / 끝'))).toMatch(/^x\.md:11: /);
+    expect(err(rows(`${HEAD}**(1 선택)** / 일 / [연출: 번쩍] / **(2 선택)** / 이 / **(합류)** / 끝`))).toMatch(/^x\.md:\d+: /);
+  });
+
+  it('I3/R8: a (합류) right after a branch-less inner block closes the enclosing block; at top level it is an error', () => {
+    const p = parse(rows(`${HEAD}**(2 선택)** / 이 / **(1 선택)** / 일 / > **선택지** / > 1. 안 / > 2. 밖 / **(합류)** / 끝`));
+    const t = p.lines.map((l) => l.text);
+    expect(t).toEqual(['q', '이', '일', '끝']);
+    expect(p.lines[2].choice!.map((c) => c.goto)).toEqual([3, 3]);
+    expect(p.lines[1].goto).toBe(3);
+    expect(err('q / > **선택지** / > 1. 가 / **(합류)** / 끝'.split(' / ').join('\n'))).toMatch(/^x\.md:\d+: 갈래 없는 선택지 뒤/);
+  });
+
+  it('I4a/R9: a colon-less bracket is an end only as [장면 끝…] or [→ …]; any other is an error', () => {
+    expect(err(rows(`${HEAD}**(1 선택)** / 일 / [연출 번쩍] / **(2 선택)** / 이 / **(합류)** / 끝`))).toMatch(/^x\.md:\d+: .*\[연출 번쩍\]/);
+    expect(err('첫째.\n[그냥 메모]')).toMatch(/^x\.md:8: /);
+    expect(parse('첫째.\n[장면 끝 → 장면 2]').lines[0].end).toBe(true);
+    expect(parse('첫째.\n[→ 토벌 ① 「폭주 헬스장」]').lines[0].end).toBe(true);
+    expect(parse('첫째.\n[장면 끝 → `ch1_intro`]').lines[0].end).toBe(true);
+  });
+});
+
+describe('a system notice (R7)', () => {
+  it('is always a line of its own, also right before the scene end', () => {
     expect(parse('첫째.\n[시스템: 케어가 열렸습니다]\n[장면 끝]').lines).toEqual([{ text: '첫째.' }, { text: '케어가 열렸습니다', end: true }]);
+    expect(parse('첫째.\n[연출: 혼자]\n[시스템: 알림]\n둘째.').lines).toEqual([{ text: '첫째.' }, { text: '알림', direction: '혼자' }, { text: '둘째.' }]);
     expect(err('첫째.\n[연출: 혼자]\n[장면 끝]')).toMatch(/^x\.md:\d+:/);
   });
 });

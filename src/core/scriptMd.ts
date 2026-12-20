@@ -82,6 +82,9 @@ export function scriptIdsOf(md: string): string[] {
   return ids;
 }
 
+/** A path end waiting for the next line: that line's `goto`, or option `opt` of the choice on it. */
+type Pending = { at: number; opt?: number };
+
 /** A block of choices, from its options until it is settled. */
 type Frame = {
   /** Index of the line that carries the choices. */
@@ -93,10 +96,11 @@ type Frame = {
   seen: Set<number>;
   /** The branch being read (1-based option number), or 0 before the first. */
   cur: number;
-  /** Lines whose `goto` is the line where the paths rejoin. */
-  gotoLines: number[];
-  /** Options (line index, option index) that go to that same line. */
-  gotoOpts: [number, number][];
+  /**
+   * Everything waiting for the line where the paths rejoin: a line's `goto` (`at`), or one option of
+   * a choice (`at` + `opt`). One list, so "does any path continue" has one answer.
+   */
+  pending: Pending[];
   /** True once `**(합류)**` has come: the next line is where the paths rejoin. */
   joined: boolean;
   /** True when the current branch ends in a settled inner block, whose paths now belong to this one. */
@@ -136,6 +140,8 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   let directions: string[] = [];
   let pendingRow = 0;
   const stack: Frame[] = [];
+  /** File line of the `> **선택지**` header of each line that carries choices. */
+  const choiceRows = new Map<number, number>();
   /** The option whose branch starts at the next line. */
   let startOf: { frame: Frame; n: number } | null = null;
   /** True when the current path has ended (a scene end, or a join of paths that all ended). */
@@ -154,8 +160,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       lines[startOf.frame.at].choice![startOf.n - 1].goto = idx;
       startOf = null;
     } else if (top?.joined) {
-      for (const e of top.gotoLines) lines[e].goto = idx;
-      for (const [l, o] of top.gotoOpts) lines[l].choice![o].goto = idx;
+      for (const e of top.pending) route(e, idx);
       stack.pop();
     } else if (top && top.seen.size === 0) {
       // a block with no branches: every option goes on to this line (the editor's `settle`)
@@ -164,10 +169,15 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     }
   };
 
+  /** Points a waiting path end at line `idx`. */
+  const route = (e: Pending, idx: number): void => {
+    if (e.opt === undefined) lines[e.at].goto = idx;
+    else lines[e.at].choice![e.opt].goto = idx;
+  };
+
   /** Moves a joined (or branch-less) inner block's loose ends to its enclosing block. */
   const hoist = (inner: Frame, outer: Frame): void => {
-    outer.gotoLines.push(...inner.gotoLines);
-    outer.gotoOpts.push(...inner.gotoOpts);
+    outer.pending.push(...inner.pending);
     outer.hoisted = true;
     stack.pop();
   };
@@ -183,9 +193,9 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
         hoist(top, outer);
       } else if (top.seen.size === 0 && n === undefined && outer) {
         // (합류) after a branch-less inner block: its options go on to the line after the outer join
-        top.gotoOpts.push(...lines[top.at].choice!.map((_, i): [number, number] => [top.at, i]));
+        top.pending.push(...lines[top.at].choice!.map((_, i): Pending => ({ at: top.at, opt: i })));
         hoist(top, outer);
-      } else if (n !== undefined && outer && ended && top.seen.size === top.options && top.gotoLines.length === 0
+      } else if (n !== undefined && outer && ended && top.seen.size === top.options && top.pending.length === 0
         && (top.seen.has(n) || n > top.options)) {
         stack.pop(); // every path of the inner block ended: this marker is the outer block's
       } else {
@@ -198,8 +208,13 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   const closeBranch = (frame: Frame, row: number): void => {
     if (frame.cur === 0) return;
     if (startOf) fail(row, `branch (${frame.cur} 선택) has no line`);
-    if (!frame.hoisted && !ended) frame.gotoLines.push(lines.length - 1);
+    if (!frame.hoisted && !ended) frame.pending.push({ at: lines.length - 1 });
     frame.hoisted = false;
+  };
+
+  /** A caption directive must reach a line of its own path: it may not wait at a fork. */
+  const noPendingBefore = (what: string): void => {
+    if (bg !== undefined || directions.length > 0) fail(pendingRow, `지시문이 다음 줄 없이 ${what} 앞에 있음 (지시문은 같은 길의 줄 앞에 둔다)`);
   };
 
   for (let i = from; i < to; i++) {
@@ -211,6 +226,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     if (s.startsWith('>')) {
       if (!CHOICE_HEAD.test(s)) fail(row, `a ">" line outside a choice block: ${s}`);
       if (ended) fail(row, 'text after the scene end line');
+      noPendingBefore('선택지');
       if (startOf || stack[stack.length - 1]?.joined) fail(row, 'a choice block with no line before it in its branch');
       if (lines.length === 0) fail(row, 'a choice block with no line before it');
       if (lines[lines.length - 1].choice) fail(row, 'two choice blocks on one line');
@@ -238,9 +254,10 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       }
       if (options.length === 0) fail(row, 'a choice block with no options');
       lines[lines.length - 1].choice = options;
+      choiceRows.set(lines.length - 1, row);
       stack.push({
         at: lines.length - 1, row, options: options.length, seen: new Set(), cur: 0,
-        gotoLines: [], gotoOpts: [], joined: false, hoisted: false,
+        pending: [], joined: false, hoisted: false,
       });
       continue;
     }
@@ -248,6 +265,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     const b = BRANCH.exec(s);
     if (b) {
       const n = Number(b[1]);
+      noPendingBefore(`(${n} 선택)`);
       const f = target(row, n);
       if (n < 1 || n > f.options) fail(row, `(${n} 선택) but the choice has ${f.options} options`);
       if (f.seen.has(n)) fail(row, `(${n} 선택) twice`);
@@ -260,11 +278,12 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     }
 
     if (s === '**(합류)**') {
+      noPendingBefore('(합류)');
       const f = target(row);
       if (f.seen.size === 0) fail(row, '갈래 없는 선택지 뒤 (합류): a choice block with no (N 선택) branches needs no (합류)');
       closeBranch(f, row);
-      for (let n = 1; n <= f.options; n++) if (!f.seen.has(n)) f.gotoOpts.push([f.at, n - 1]); // no branch: goes to the join
-      if (f.gotoLines.length === 0 && f.gotoOpts.length === 0) { // every path ended: the script ends here
+      for (let n = 1; n <= f.options; n++) if (!f.seen.has(n)) f.pending.push({ at: f.at, opt: n - 1 }); // no branch: goes to the join
+      if (f.pending.length === 0) { // every path ended: the script ends here
         stack.pop();
         ended = true;
       } else {
@@ -274,23 +293,19 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       continue;
     }
 
-    if (ended && s !== '---') fail(row, 'text after the scene end line');
+    if (ended) fail(row, 'text after the scene end line');
 
     if (s.startsWith('[')) {
-      if (s.startsWith('[장면 끝') || (s.endsWith(']') && !DIRECTIVE.test(s)) || /^\[\s*→/.test(s)) {
+      // an end marker is "[장면 끝…]" or "[→ …]"; any other colon-less [..] is a typo
+      if (s.startsWith('[장면 끝') || /^\[\s*→/.test(s)) {
         if (!s.endsWith(']')) fail(row, `a directive must read [name: text]: ${s}`);
-        if (bg === undefined && directions.length > 0 && directions.every((d) => d.startsWith('시스템: '))) {
-          // a system notice just before the scene end is a line of its own (as the editor exports it)
-          const notes = directions.map((d) => d.slice('시스템: '.length));
-          directions = [];
-          for (const text of notes) push({ text });
-        }
         if (lines.length === 0 || directions.length > 0 || bg !== undefined) fail(row, 'the scene end with no line before it');
         if (startOf) fail(row, `branch (${startOf.n} 선택) has no line`);
         const top = stack[stack.length - 1];
         if (top?.joined) {
-          if (top.gotoOpts.length > 0) fail(row, `the scene ends where option ${top.gotoOpts[0][1] + 1} of the choice at line ${top.row} would rejoin`);
-          for (const e of top.gotoLines) lines[e].end = true;
+          const loose = top.pending.find((e) => e.opt !== undefined);
+          if (loose) fail(row, `the scene ends where option ${loose.opt! + 1} of the choice at line ${top.row} would rejoin`);
+          for (const e of top.pending) lines[e.at].end = true;
           stack.pop();
         } else if (top && top.seen.size === 0) {
           fail(row, `the scene ends right after the choice block of line ${top.row}, which has nothing after it`);
@@ -304,7 +319,8 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       if (!d) { fail(row, `a directive must read [name: text]: ${s}`); continue; }
       const [, name, value] = d;
       if (directions.length === 0 && bg === undefined) pendingRow = row;
-      if (name.trim() === '배경') bg = value.trim();
+      if (name.trim() === '시스템') push({ text: value.trim() }); // a system notice is always a line of its own
+      else if (name.trim() === '배경') bg = value.trim();
       else if (name.trim() === '연출') directions.push(value.trim());
       else directions.push(`${name.trim()}: ${value.trim()}`);
       continue;
@@ -329,10 +345,12 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   while (stack.length > 0) {
     const f = stack[stack.length - 1];
     if (f.joined) {
-      if (f.gotoLines.length > 0 || f.gotoOpts.length > 0) fail(lastRow, `the (합류) of the choice at line ${f.row} has no line after it`);
+      if (f.pending.length > 0) fail(lastRow, `the (합류) of the choice at line ${f.row} has no line after it`);
     } else if (f.seen.size === 0) {
       fail(lastRow, `the choice block of line ${f.row} has nothing after it`);
-    } else if (!ended || f.gotoLines.length > 0) {
+    } else if (!ended || f.pending.length > 0) {
+      const loose = f.pending.find((e) => e.opt !== undefined);
+      if (loose) fail(lastRow, `option ${loose.opt! + 1} of the choice at line ${f.row} has nowhere to go (no (${loose.opt! + 1} 선택) branch, and the (합류) of an inner block was passed on)`);
       fail(lastRow, `the choice block of line ${f.row} has no (합류)`);
     } else {
       for (let n = 1; n <= f.options; n++) if (!f.seen.has(n)) fail(lastRow, `option ${n} of the choice at line ${f.row} has no (${n} 선택) branch`);
@@ -340,6 +358,10 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     stack.pop();
   }
   if (bg !== undefined || directions.length > 0) fail(pendingRow, 'a directive with no line after it');
+  // safety net: no option may leave the parser unrouted
+  lines.forEach((l, k) => l.choice?.forEach((c, n) => {
+    if (c.goto < 0) fail(choiceRows.get(k) ?? lastRow, `option ${n + 1} of this choice has nowhere to go`);
+  }));
   return lines;
 }
 

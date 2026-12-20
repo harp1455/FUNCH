@@ -51,8 +51,8 @@ export function mdScripts(
 
 /**
  * Loads the repository's base content pack (`data/base`), as a fresh deep copy. A scene's script
- * is read from the md in design/narrative/scripts/ whose header id matches (the md wins over a
- * JSON script of the same id); md files no scene names are never parsed. Throws ScriptMdError on
+ * is read from the md in design/narrative/scripts/ that holds its id, in the header or in a
+ * further `## 제목 (`id`)` script of the file (the md wins over a JSON script of the same id); md files no scene names are never parsed. Throws ScriptMdError on
  * a typo in a used md.
  */
 export function loadBasePack(): ContentPack {
