@@ -69,7 +69,7 @@ export type BattleTuning = {
   shakePx: number;
   shakeCritPx: number;
   shakeSwings: number;
-  /** Number popups: how far (world px) a popup rises over motion damagePop, and its tilt in degrees. */
+  /** Number popups: how far (world px) a popup rises over motion popupRise, and its tilt in degrees. */
   popupRise: number;
   popupTiltDeg: number;
   /** Hit sparks: particles per hit, their lifespan in ms and launch speed in px/s. */

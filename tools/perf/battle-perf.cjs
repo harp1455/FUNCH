@@ -174,7 +174,9 @@ async function runAt(rate, exe) {
     s = await until(st => st.scene !== 'Battle' || (st.battle && (st.battle.awaiting || st.battle.result !== 'ongoing')), 120000, 'the next player turn');
     if (s.scene === 'Battle' && s.battle.result === 'ongoing') {
       await phase(`b${battleNo}-auto`);
-      // A tap while the battle opens (its 전투 개시 band) is not taken: tap again until AUTO is on.
+      // Tap until the published state shows AUTO on: a safety net for a tap the driver may miss.
+      // The game takes AUTO at any moment (during the 전투 개시 band too: AUTO is on at once and
+      // its first action waits for the band to pass), so one tap normally does it.
       for (let tries = 0; s.scene === 'Battle' && s.battle.result === 'ongoing' && !s.battle.auto && tries < 20; tries++) {
         await tap(s.battle.autoBtn);
         await sleep(250);

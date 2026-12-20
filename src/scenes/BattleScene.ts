@@ -14,16 +14,17 @@
 //             winds up (windUp, config fxWindUpPx back) and strikes (strike, fxLungePx toward the
 //             enemies). The hit lands: the number punches in, sparks fly, the target flashes white
 //             and the field shakes (the HUD stays still) while attacker, target and sparks hold
-//             still for hitStop — the true hit-stop; the HUD catches up on the next frame, inside
-//             the hold. Then the target is knocked back (knockback, recover; a fallen one sinks:
-//             koSink), the actor settles home (settle) and the next actor moves; the popups float
-//             on over it. When the turn passes to the other side the 12° 턴 전환 띠 crosses the
-//             field first — 적의 차례, or 아군의 차례 when it comes back (the fight opens on the
-//             player's side, so an enemy moving first gets 적의 차례 right after 전투 개시); the
-//             next actor moves as the band leaves. Between automatic actions there is a short gap
+//             still for hitStop — the true hit-stop; the HUD catches up on the scene clock's next
+//             frame, inside the hold. Then the target is knocked back (knockback, recover; a fallen
+//             one sinks: koSink), the actor settles home (settle) and the next actor moves; the
+//             popups float on over it. When the turn passes to the other side the 12° 턴 전환 띠
+//             crosses the field first — 적의 차례, or 아군의 차례 when it comes back (the fight opens
+//             on the player's side, so an enemy moving first gets 적의 차례 right after 전투 개시);
+//             the next actor moves as the band leaves. Between automatic actions there is a short gap
 //             (config battleTurnGapMs) in which the actor takes its ready pose. 2× divides every
 //             battle effect time by config battleFastScale; button presses keep their pace (§3.8).
-//             Every step runs on the scene's tween clock (battleFx wait()).
+//             Every wait runs on the scene's tween clock (battleFx wait()) but the hit beat's, which
+//             is one frame on the scene clock (time.delayedCall(0)).
 //   ultimate  (spec 2026-12-20-battle-ultimate §2) each ally card has the gauge under its hp bar
 //             (gold; full: the edge breathes gold and "필살" shows). While the shown ally's gauge is
 //             full the gold 필살기 button stands over the skill board (UltButton): a tap arms the
@@ -773,8 +774,8 @@ export class BattleScene extends Phaser.Scene {
     });
     if (popups.some(p => p.style !== 'heal')) this.fx.shake(ultimate ? 'ultimate' : popups.some(p => p.style === 'crit') ? 'crit' : 'hit');
     if (ultimate) this.ultHits += 1;
-    // The hit beat of the HUD comes on the next frame, inside the hold (P3: the hit's frame stays
-    // light): only the hp readouts move, and a struck ally's card flinches.
+    // The hit beat of the HUD comes on the scene clock's next frame, inside the hold (P3: the hit's
+    // frame stays light): only the hp readouts move, and a struck ally's card flinches.
     const hurt = new Set(popups.filter(p => p.style !== 'heal').map(p => this.unit(p.dst)).filter(u => u.side === 'ally').map(u => u.defId));
     this.time.delayedCall(0, () => {
       this.refreshHp();

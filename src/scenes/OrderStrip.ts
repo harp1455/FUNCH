@@ -169,7 +169,7 @@ export class OrderStrip {
     setTextColor(chip.label, now ? col.text : col.textDim);
   }
 
-  /** A free chip (one that shows nothing), else the one furthest along its way out. */
+  /** A free chip: one that shows nothing, else one still on its way out (the first in the pool; it is taken over mid-exit). */
   private take(): Chip {
     const free = this.pool.find(c => c.uid === null && !c.box.visible) ?? this.pool.find(c => c.uid === null);
     if (free) return free;

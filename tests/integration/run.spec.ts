@@ -682,10 +682,9 @@ test('@run a hit shows its number on the frame it lands and clears it after; an 
   const ally = b.units.find(u => u.side === 'ally')!;
   await tap(page, strike.rect);
   await tap(page, b.targets.enemies[foe.uid]);
-  // Mid-hit: the number is up in the same published frame as the foe's lower hp.
-  await expect.poll(async () => (await battle(page)).fx.live, { intervals: [16], timeout: 10_000 }).toBeGreaterThan(0);
+  // Mid-hit: the number is up in the same published frame as the foe's lower hp (one summary read for both).
+  b = await battleWhen(page, x => x.fx.live > 0);
   await page.screenshot({ path: `${EVIDENCE}/t16-feel-hit.png` });
-  b = await battle(page);
   expect(b.units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
   // The slime's turn: its hit lands on the only ally while its number is up.
   await expect.poll(async () => {
