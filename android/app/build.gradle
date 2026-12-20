@@ -22,7 +22,26 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // The FUNCH signing key (review A-02): the APK workflow rebuilds it from the FUNCH_SIGNING_KEY
+    // secret (android/signing/make-keystore.sh) and names it in FUNCH_KEYSTORE, so every build is
+    // signed the same way and a new APK installs over the last one, keeping its saves. Without it
+    // (a local build, or before the secret is set) the debug build keeps Android's debug key.
+    def funchKeystore = System.getenv('FUNCH_KEYSTORE')
+    signingConfigs {
+        if (funchKeystore) {
+            funch {
+                storeFile file(funchKeystore)
+                storeType 'pkcs12'
+                storePassword 'funch-ci'
+                keyAlias 'funch'
+                keyPassword 'funch-ci'
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (funchKeystore) signingConfig signingConfigs.funch
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
