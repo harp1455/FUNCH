@@ -15,6 +15,14 @@
     "kind": "guard",
     "cooldown": 3
   },
+  "kai_ult": {
+    "id": "kai_ult",
+    "name": "카이 필살기 (임시)",
+    "target": "enemy",
+    "power": 3,
+    "kind": "damage",
+    "cooldown": 0
+  },
   "ren_strike": {
     "id": "ren_strike",
     "name": "렌 일격",
@@ -30,6 +38,14 @@
     "power": 0.8,
     "kind": "heal",
     "cooldown": 3
+  },
+  "ren_ult": {
+    "id": "ren_ult",
+    "name": "렌 필살기 (임시)",
+    "target": "allEnemies",
+    "power": 1.8,
+    "kind": "damage",
+    "cooldown": 0
   },
   "doyun_strike": {
     "id": "doyun_strike",
@@ -47,6 +63,14 @@
     "kind": "guard",
     "cooldown": 3
   },
+  "doyun_ult": {
+    "id": "doyun_ult",
+    "name": "도윤 필살기 (임시)",
+    "target": "enemy",
+    "power": 2.8,
+    "kind": "damage",
+    "cooldown": 0
+  },
   "haru_strike": {
     "id": "haru_strike",
     "name": "하루 일격",
@@ -63,6 +87,14 @@
     "kind": "heal",
     "cooldown": 3
   },
+  "haru_ult": {
+    "id": "haru_ult",
+    "name": "하루 필살기 (임시)",
+    "target": "allEnemies",
+    "power": 1.6,
+    "kind": "damage",
+    "cooldown": 0
+  },
   "jin_strike": {
     "id": "jin_strike",
     "name": "진 일격",
@@ -78,6 +110,14 @@
     "power": 0.5,
     "kind": "guard",
     "cooldown": 3
+  },
+  "jin_ult": {
+    "id": "jin_ult",
+    "name": "진 필살기 (임시)",
+    "target": "enemy",
+    "power": 3.2,
+    "kind": "damage",
+    "cooldown": 0
   },
   "e_bite": {
     "id": "e_bite",

@@ -118,6 +118,15 @@ export type BattleTuning = {
    * long (ms, measured on the device) per frame, one step past it at most (battle feel findings P5).
    */
   buildBudgetMs: number;
+  /**
+   * The ultimate cut-in (spec 2026-12-20-battle-ultimate §2): the screen dims to `bg` at cutinDim
+   * alpha while the band plays; the ultimate's hit shakes the field cutinShakePx for cutinShakeMs
+   * and its numbers punch in from cutinPunchScale.
+   */
+  cutinShakeMs: number;
+  cutinShakePx: number;
+  cutinPunchScale: number;
+  cutinDim: number;
 };
 
 type Entry = { value: number };
@@ -134,7 +143,7 @@ type ConfigLike = {
   fxLungePx?: Entry; fxChipLeadScale?: Entry; fxWindUpPx?: Entry; fxKnockbackPx?: Entry; fxKoSinkPx?: Entry;
   fxReadyScale?: Entry; fxPunchScale?: Entry; fxPunchCritScale?: Entry; fxTweenMaxLagMs?: Entry; fxHpGhostHoldMs?: Entry; fxHpCountSteps?: Entry; fxFlinchPx?: Entry; fxFlinchSwings?: Entry;
   fxBoardOutPx?: Entry; fxBoardInPx?: Entry; fxTurnPulseScale?: Entry; fxBadgeInScale?: Entry; fxNumberPunchScale?: Entry; fxTweenLagSkipMs?: Entry;
-  fxBuildBudgetMs?: Entry;
+  fxBuildBudgetMs?: Entry; fxCutinShakeMs?: Entry; fxCutinShakePx?: Entry; fxCutinPunchScale?: Entry; fxCutinDim?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -201,6 +210,10 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       badgeInScale: (cfg.fxBadgeInScale ?? config.fxBadgeInScale).value,
       numberPunchScale: (cfg.fxNumberPunchScale ?? config.fxNumberPunchScale).value,
       buildBudgetMs: (cfg.fxBuildBudgetMs ?? config.fxBuildBudgetMs).value,
+      cutinShakeMs: (cfg.fxCutinShakeMs ?? config.fxCutinShakeMs).value,
+      cutinShakePx: (cfg.fxCutinShakePx ?? config.fxCutinShakePx).value,
+      cutinPunchScale: (cfg.fxCutinPunchScale ?? config.fxCutinPunchScale).value,
+      cutinDim: (cfg.fxCutinDim ?? config.fxCutinDim).value,
     },
   };
 }

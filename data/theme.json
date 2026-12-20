@@ -107,6 +107,7 @@
     "turnPulse": { "ms": 900, "ease": "Sine.easeInOut" },
     "badgeIn": { "ms": 200, "ease": "Back.easeOut" },
     "numberPunch": { "ms": 160, "ease": "Back.easeOut" },
-    "aimIn": { "ms": 200, "ease": "Cubic.easeOut" }
+    "aimIn": { "ms": 200, "ease": "Cubic.easeOut" },
+    "cutin": { "ms": 900, "ease": "Expo.easeOut" }
   }
 }

@@ -14,6 +14,7 @@
       "kai_strike",
       "kai_guard"
     ],
+    "ultimate": "kai_ult",
     "outfits": [
       {
         "id": "kai_default",
@@ -48,6 +49,7 @@
       "ren_strike",
       "ren_heal"
     ],
+    "ultimate": "ren_ult",
     "outfits": [
       {
         "id": "ren_default",
@@ -71,6 +73,7 @@
       "doyun_strike",
       "doyun_guard"
     ],
+    "ultimate": "doyun_ult",
     "outfits": [
       {
         "id": "doyun_default",
@@ -94,6 +97,7 @@
       "haru_strike",
       "haru_heal"
     ],
+    "ultimate": "haru_ult",
     "outfits": [
       {
         "id": "haru_default",
@@ -117,6 +121,7 @@
       "jin_strike",
       "jin_guard"
     ],
+    "ultimate": "jin_ult",
     "outfits": [
       {
         "id": "jin_default",

@@ -68,6 +68,10 @@ describe('tuning: battle pacing and hit effects', () => {
       badgeInScale: config.fxBadgeInScale.value,
       numberPunchScale: config.fxNumberPunchScale.value,
       buildBudgetMs: config.fxBuildBudgetMs.value,
+      cutinShakeMs: config.fxCutinShakeMs.value,
+      cutinShakePx: config.fxCutinShakePx.value,
+      cutinPunchScale: config.fxCutinPunchScale.value,
+      cutinDim: config.fxCutinDim.value,
     });
   });
 
@@ -80,7 +84,8 @@ describe('tuning: battle pacing and hit effects', () => {
       'fxShakeSwings', 'fxPopupRise', 'fxPopupTiltDeg', 'fxParticleCount', 'fxParticleLifeMs', 'fxParticleSpeed', 'fxLungePx',
       'fxChipLeadScale', 'fxWindUpPx', 'fxKnockbackPx', 'fxKoSinkPx', 'fxReadyScale', 'fxPunchScale', 'fxPunchCritScale',
       'fxTweenMaxLagMs', 'fxTweenLagSkipMs', 'fxHpGhostHoldMs', 'fxHpCountSteps', 'fxFlinchPx', 'fxFlinchSwings', 'fxBoardOutPx',
-      'fxBoardInPx', 'fxTurnPulseScale', 'fxBadgeInScale', 'fxNumberPunchScale', 'fxBuildBudgetMs'] as const) {
+      'fxBoardInPx', 'fxTurnPulseScale', 'fxBadgeInScale', 'fxNumberPunchScale', 'fxBuildBudgetMs',
+      'fxCutinShakeMs', 'fxCutinShakePx', 'fxCutinPunchScale', 'fxCutinDim'] as const) {
       const e = config[k];
       expect(e.value, k).toBeGreaterThanOrEqual(e.min);
       expect(e.value, k).toBeLessThanOrEqual(e.max);

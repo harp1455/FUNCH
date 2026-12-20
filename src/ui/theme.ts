@@ -33,6 +33,8 @@ export const MOTION_TOKENS = [
   'chipLead', 'staggerTight', 'windUp', 'strike', 'settle', 'knockback', 'recover', 'hitFlash', 'damagePunch',
   'popupRise', 'bandIn', 'bandHold', 'ready', 'koSink', 'hpDrain', 'hpCount', 'flinch', 'boardOut', 'dim', 'turnPulse',
   'badgeIn', 'numberPunch', 'aimIn',
+  // The ultimate cut-in (spec 2026-12-20-battle-ultimate §2).
+  'cutin',
 ] as const;
 /** One motion token name. */
 export type MotionToken = (typeof MOTION_TOKENS)[number];

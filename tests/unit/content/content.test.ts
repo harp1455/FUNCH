@@ -200,6 +200,17 @@ describe('base pack content', () => {
     expect(base.characters.kai.base.atk).toBeLessThan(25);
     expect(base.characters.kai.outfits[1].requires[0].kind).toBe('stat');
   });
+
+  it('gives every character a damage ultimate of its own with a placeholder name (spec battle-ultimate R5, R6)', () => {
+    for (const ch of Object.values(base.characters)) {
+      const ult = base.skills[ch.ultimate ?? ''];
+      expect(ult, ch.id).toBeDefined();
+      expect(ch.skills, ch.id).not.toContain(ch.ultimate);
+      expect(ult.kind, ch.id).toBe('damage');
+      expect(ult.name, ch.id).toBe(`${ch.name} 필살기 (임시)`);
+    }
+    expect(new Set(Object.values(base.characters).map((c) => c.ultimate)).size).toBe(Object.keys(base.characters).length);
+  });
 });
 
 describe('mergePacks', () => {
