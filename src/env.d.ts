@@ -4,6 +4,8 @@ import type * as Phaser from 'phaser';
 declare global {
   /** The commit this bundle was built from (7 characters), or 'local' outside git. */
   const __FUNCH_BUILD__: string;
+  /** The APK workflow's run number this bundle was built in (the APK's versionCode); 0 outside CI. */
+  const __FUNCH_BUILD_NUMBER__: number;
   interface Window {
     /**
      * The Phaser game, for the frame-time instrument (tools/perf/instrument.js) when it is pasted

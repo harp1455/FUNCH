@@ -5,11 +5,13 @@
 // the registry copy and saves — a failed save is logged once, shown by the save notice and
 // retried, and play goes on.
 import type * as Phaser from 'phaser';
+import type { UpdateOffer } from '../core/appUpdate';
 import { withJoined, type Progress } from '../core/progress';
 import type { KeyValueStore } from '../core/save';
 import { effectiveStats } from '../core/stats';
 import type { Tuning } from '../core/tuning';
 import type { ContentPack, StatBlock } from '../core/types';
+import type { Updater } from '../platform/appUpdate';
 import type { Theme } from '../ui/theme';
 
 /** The registry key of the GameCtx. */
@@ -51,6 +53,12 @@ export type GameCtx = {
    * starts, battles, augment offers. Never Math.random; the same seed and the same play repeat.
    */
   rng: () => number;
+  /**
+   * The app (APK) update (src/core/appUpdate.ts): the check BootScene started in the background,
+   * what drives the download and install, and latest.json's address (config meta.appUpdateUrl).
+   * Null on the web, where there is no updater, and when that address is ''.
+   */
+  appUpdate: { offer: Promise<UpdateOffer | null>; updater: Updater; url: string } | null;
 };
 
 /** A summary of progress for window.game.state (plain data, copied). */

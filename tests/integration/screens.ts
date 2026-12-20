@@ -1,12 +1,14 @@
 // What each screen publishes in window.game.state (the scenes' publish() in src/scenes/), as the
 // Playwright specs read it: one shape per screen, shared by every spec that visits that screen.
 // Only the fields the checks read are listed; a scene may publish more.
+import type { UpdateView } from '../../src/scenes/updatePopup';
 import type { BaseState, Btn, Rect } from './game';
 
 /** The title screen with the first-run name entry (Task 12). */
 export type TitleView = {
   ready: boolean;
-  modal: 'name' | null;
+  /** The popup open over the title: the first-run name entry or the app update offer. */
+  modal: 'name' | 'update' | null;
   /** start: the prompt; version: the VER label's zone (five taps open the diagnostics panel). */
   targets: { start: Rect; version: Rect };
   /** The diagnostics panel is open over the title. */
@@ -16,6 +18,10 @@ export type TitleView = {
   confirm: Btn | null;
   panel: Rect | null;
   nameLength: number;
+  /** The app update check: off on the web (no updater), checking, or done (offered or not). */
+  updateCheck: 'off' | 'checking' | 'done';
+  /** The update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
+  update: UpdateView | null;
 };
 
 /** One chapter node as the lobby lists it, with the conditions it still waits on. */
