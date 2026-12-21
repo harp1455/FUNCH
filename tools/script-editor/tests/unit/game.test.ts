@@ -48,6 +48,12 @@ describe('toGame (pack JSON = the game reader output)', () => {
     expect(two[1].portrait).toBeUndefined();
   });
 
+  it('puts characters on stage in the order [등장] names them, whoever speaks first (review M-11)', () => {
+    const order = (body: string) => toGame(md(body), settings()).scripts.t.find(l => l.speaker)?.portrait?.map(p => p.char);
+    expect(order('[등장: 태호, 이준]\n**태호:** 왔어.')).toEqual(['taeho', 'ijun']);
+    expect(order('[등장: 태호, 이준]\n**이준:** 왔어.')).toEqual(['taeho', 'ijun']);
+  });
+
   it('carries choice effects as affection', () => {
     const lines = toGame(fixture('ch1-01'), settings()).scripts.ch1_intro;
     const second = lines.filter(l => l.choice).find(l => l.choice!.some(c => c.affection));
