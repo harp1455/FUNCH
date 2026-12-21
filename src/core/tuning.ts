@@ -40,6 +40,11 @@ export type Tuning = {
   /** Boot: the longest wait in ms for the bundled fonts before drawing with the fallback stack. */
   fontLoadTimeoutMs: number;
   /**
+   * Boot: the longest wait in ms for the bundled character art before the first screen. A picture
+   * still loading then shows from the next screen it is drawn on; until then its placeholder shows.
+   */
+  artLoadTimeoutMs: number;
+  /**
    * Frame pacing (src/platform/framePace.ts): on a screen faster than about 1.6 times this many
    * frames a second (120 Hz and up for 60), the game steps on every other refresh; 0 steps on every refresh.
    */
@@ -148,7 +153,7 @@ type ConfigLike = {
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
-  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
+  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -179,6 +184,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     skipIntervalMs: (cfg.skipIntervalMs ?? config.skipIntervalMs).value,
     dangerHoldMs: (cfg.dangerHoldMs ?? config.dangerHoldMs).value,
     fontLoadTimeoutMs: (cfg.fontLoadTimeoutMs ?? config.fontLoadTimeoutMs).value,
+    artLoadTimeoutMs: (cfg.artLoadTimeoutMs ?? config.artLoadTimeoutMs).value,
     frameCap: (cfg.frameCap ?? config.frameCap).value,
     msaa: (cfg.msaa ?? config.msaa).value === 1,
     packLoadTimeoutMs: (cfg.packLoadTimeoutMs ?? config.packLoadTimeoutMs).value,

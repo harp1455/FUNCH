@@ -7,7 +7,9 @@
 //      background check for a newer APK (config meta.appUpdateUrl) that the title offers (ctx.appUpdate);
 //   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
 //      cannot be read at all, or not backed up, is never written over this launch (ctx.saveLocked);
-//   4. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
+//   4. the bundled character art (assets/characters/) as textures, waited on at most config
+//      artLoadTimeoutMs; a picture that fails or is late shows its placeholder (src/ui/artLoad.ts);
+//   5. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
 //      seed 0, as shipped) a fresh seed each launch (R30). The seed is kept in the ctx and shown in
 //      window.game.state.seed.
 // Nothing is drawn: the page is black until the first screen wipes in. If any of it throws, the
@@ -27,6 +29,8 @@ import { defaultFileStore } from '../platform/fileStore';
 import { defaultStore } from '../platform/storage';
 import { params } from '../hook';
 import { startSceneFromAddress } from '../startup';
+import { BASE_ART } from '../ui/artFiles';
+import { loadArt } from '../ui/artLoad';
 import { SAFE, centerCamera } from '../ui/layout';
 import { addText } from '../ui/text';
 import { loadTheme } from '../ui/theme';
@@ -114,6 +118,8 @@ export class BootScene extends Phaser.Scene {
       ? lockedSaver()
       : createSaver(store, (...args) => console.warn(...args), { onStatus: ok => setSaveNotice(ok ? null : 'failing', theme) });
     if (locked) setSaveNotice('locked', theme);
+    if (BASE_ART.skipped.length) console.warn(`art: left out, their names are not lower-case words joined by _: ${BASE_ART.skipped.join(', ')}`);
+    await loadArt(this.load, BASE_ART.files, tuning.artLoadTimeoutMs, (...args) => console.warn(...args));
     // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     const ctx: GameCtx = {

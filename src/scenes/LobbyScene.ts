@@ -1,5 +1,6 @@
 // Lobby (docs/ui/ui-direction.md §3.5) — the association dormitory, 협회 숙소. The featured
-// character (party[0]) stands large on the left (a labelled placeholder until the art arrives)
+// character (party[0]) stands large on the left (his reference standing when it is loaded, cut by
+// the screen's bottom edge; else a labelled placeholder)
 // with the name band and affection under him; the right column holds the chapter goal card, four
 // menu tiles (편성 / 회상 / 이야기 / 케어) and the fixed primary 출격; the top band holds the player
 // plate, the wallet and the menu plate (disabled: there is no menu to open yet). Eye path (Z):
@@ -14,6 +15,7 @@ import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/galler
 import { characterName, formatCondition, runSummary } from '../core/labels';
 import { addAffection } from '../core/progress';
 import { isImplemented } from '../startup';
+import { portraitKey, textureResolver } from '../ui/art';
 import { addBackdrop, drawBust } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -33,6 +35,8 @@ import { uiBounds } from './uiBounds';
 
 // §3.5 layout (world px).
 const STANDING = { x: 120, y: 40, w: 980, h: 1040 } as const;
+/** The standing picture's width on the lobby (world px): its head near the top of the slot, cut at the hips by the screen. */
+const STANDING_ART_W = 880;
 const PLAYER_PLATE = { x: 72, y: 16, w: 400, h: 64 } as const;
 const NAME_BAND = { y: 848, right: 760, h: 168 } as const;
 const EMBER_BAR = { x: 72, y: 848, w: 120, h: 6 } as const;
@@ -50,6 +54,8 @@ export class LobbyScene extends Phaser.Scene {
   private ready = false;
   private leaving = false;
   private featured = '';
+  /** The standing picture shown, or null for the placeholder. */
+  private featuredArt: string | null = null;
   private wallet!: ResourceBar;
   private tiles!: Record<TileKey, Button>;
   private sortie!: Button;
@@ -79,12 +85,18 @@ export class LobbyScene extends Phaser.Scene {
 
     // The featured character's standing art slot, breathing from its bottom centre.
     const standing = this.add.container(STANDING.x + STANDING.w / 2, STANDING.y + STANDING.h);
-    const art = this.add.graphics();
-    art.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(-STANDING.w / 2, -STANDING.h, STANDING.w, STANDING.h);
-    drawBust(art, { x: -STANDING.w / 2, y: -STANDING.h, w: STANDING.w, h: STANDING.h }, mix(col.bg, col.panelEdge, 0.3));
-    const artLabel = addText(this, t, 'caption', `${characterName(ctx.pack, this.featured)} · 스탠딩 일러스트 자리`, col.textDim)
-      .setOrigin(1, 1).setPosition(STANDING.w / 2 - sp[5], -sp[5]).setAlpha(0.6);
-    standing.add([art, artLabel]);
+    this.featuredArt = this.featured ? textureResolver(this.textures)(portraitKey(this.featured)) : null;
+    if (this.featuredArt) {
+      const img = this.add.image(0, -STANDING.h, this.featuredArt).setOrigin(0.5, 0);
+      standing.add(img.setScale(STANDING_ART_W / img.width));
+    } else {
+      const art = this.add.graphics();
+      art.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(-STANDING.w / 2, -STANDING.h, STANDING.w, STANDING.h);
+      drawBust(art, { x: -STANDING.w / 2, y: -STANDING.h, w: STANDING.w, h: STANDING.h }, mix(col.bg, col.panelEdge, 0.3));
+      const artLabel = addText(this, t, 'caption', `${characterName(ctx.pack, this.featured)} · 스탠딩 일러스트 자리`, col.textDim)
+        .setOrigin(1, 1).setPosition(STANDING.w / 2 - sp[5], -sp[5]).setAlpha(0.6);
+      standing.add([art, artLabel]);
+    }
 
     this.drawNameBand(ctx);
     this.drawTopBand(ctx);
@@ -339,7 +351,9 @@ export class LobbyScene extends Phaser.Scene {
     const btn = (b: Button): { rect: Rect; enabled: boolean } => ({ rect: b.bounds(), enabled: !b.disabled });
     publishState(this, 'lobby', {
       ready: this.ready && !this.leaving,
-      featured: { id: this.featured, name: characterName(ctx.pack, this.featured), affection: ctx.progress.affection[this.featured] ?? 0 },
+      featured: {
+        id: this.featured, name: characterName(ctx.pack, this.featured), affection: ctx.progress.affection[this.featured] ?? 0, art: this.featuredArt,
+      },
       nodes: this.nodes(ctx).map(n => ({
         id: n.id, type: n.type, ref: n.ref, kind: n.kind, title: n.title, state: n.state,
         missing: n.conditions.filter(c => !c.met).map(formatCondition),

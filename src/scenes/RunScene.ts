@@ -211,7 +211,7 @@ export class RunScene extends Phaser.Scene {
     for (let i = 0; i < max; i++) {
       const card = new AllyCard(this, t, PARTY_ROW.x + i * (w + gap), PARTY_ROW.y, w, PARTY_ROW.h, ctx.tuning.battle.lowHpRatio);
       const m = party[i];
-      card.show(m ? { name: characterName(ctx.pack, m.id), hp: m.hp, max: m.max } : null);
+      card.show(m ? { name: characterName(ctx.pack, m.id), char: m.id, hp: m.hp, max: m.max } : null);
       this.cards.push(card);
       box.add(card);
     }
@@ -270,6 +270,7 @@ export class RunScene extends Phaser.Scene {
       status: rs.status,
       augments: [...rs.augments],
       party: this.partyView(),
+      art: this.cards.map(c => c.portraitArt),
       cta: { ...btn(this.cta), label: '다음 전투' },
       abandon: btn(this.abandon),
       modal: this.modal ? 'augments' : null,

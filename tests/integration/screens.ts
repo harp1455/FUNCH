@@ -18,6 +18,8 @@ export type TitleView = {
   confirm: Btn | null;
   panel: Rect | null;
   nameLength: number;
+  /** The figure on the key art slab (title_key), or null for the placeholder silhouette. */
+  art: string | null;
   /** The app update check: off on the web (no updater), checking, or done (offered or not). */
   updateCheck: 'off' | 'checking' | 'done';
   /** The update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
@@ -30,7 +32,8 @@ export type NodeView = { id: string; type: string; ref: string; kind: string; ti
 /** The lobby (Task 12): featured character, chapter nodes, tiles, 출격 and the chapter list. */
 export type LobbyView = {
   ready: boolean;
-  featured: { id: string; name: string; affection: number };
+  /** `art`: the standing picture shown (null: the placeholder). */
+  featured: { id: string; name: string; affection: number; art: string | null };
   nodes: NodeView[];
   buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string }>;
   wallet: Rect;
@@ -105,6 +108,8 @@ export type PartyView = {
   modal: 'upgrade' | null;
   confirm: Btn | null;
   targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
+  /** The picture each slot and each owned chip shows (null: the placeholder). */
+  art: { slots: (string | null)[]; chips: Record<string, string | null> };
 };
 
 /** The run hub between battles (Task 14b). */
@@ -117,6 +122,8 @@ export type RunView = {
   status: 'battle' | 'pick' | 'won' | 'lost';
   augments: string[];
   party: { id: string; hp: number; max: number }[];
+  /** The picture in each party card's portrait well (null: the placeholder or an empty slot). */
+  art: (string | null)[];
   cta: Btn & { label: string };
   abandon: Btn;
   targets: { nodes: Rect[]; augments: Rect[] };
@@ -138,6 +145,8 @@ export type BattleView = {
   paused: boolean;
   /** Every unit; `ult` is an ally's ultimate gauge (0 for enemies). */
   units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean; ult: number }[];
+  /** The picture each unit's figure shows by uid, and each ally card's portrait (null: the placeholder). */
+  art: { figures: Record<string, string | null>; cards: (string | null)[] };
   /**
    * The ultimate (spec 2026-12-20-battle-ultimate): the full gauge (`max`), the gauges the battle
    * started with by character id (`carried`), the cut-in on screen now (its phase, and whether a
@@ -205,6 +214,8 @@ export type ResultView = {
   exp: Record<string, number>;
   currency: number;
   unlocked: string[];
+  /** Each member's picture in the party art (null: the placeholder bust). */
+  art: Record<string, string | null>;
   cta: Btn & { label: string };
   retry: Btn;
 };

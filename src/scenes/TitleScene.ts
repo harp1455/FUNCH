@@ -1,5 +1,5 @@
-// Title (docs/ui/ui-direction.md §3.4): full-bleed key art (a placeholder slab and silhouette
-// until the art arrives), the logo, a blinking "touch the screen" line, the adult notice and the
+// Title (docs/ui/ui-direction.md §3.4): the key art slab with the figure `title_key` standing on
+// it (guide 02 §4.8; a placeholder silhouette until that picture is loaded), the logo, a blinking "touch the screen" line, the adult notice and the
 // version. A tap anywhere starts: on a first run (no player name yet, R24) the name entry opens
 // — a real HTML input in an inset well, so Korean IME and phone keyboards work — and confirming
 // a valid name saves it and goes on to the Lobby. Rhythm: wipe in → logo panelIn → prompt blink;
@@ -13,6 +13,7 @@ import { openingDue } from '../core/story';
 import { meterOn, setMeter } from '../platform/frameMeter';
 import { DIAG_REGISTRY_KEY, readDiag, type DiagRun } from '../platform/diag';
 import { openDiagPanel } from '../platform/diagPanel';
+import { textureResolver } from '../ui/art';
 import { addBackdrop, drawBust } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -38,6 +39,8 @@ const ADULT_NOTICE_Y = 1000;
 const VERSION = { x: 72, y: 1016 } as const;
 /** The key-art slot: from here to the view's right edge, its left edge leaning 12°. */
 const KEY_ART_X = 900;
+/** The title figure's picture key, and where the middle of its bottom edge stands (world px). */
+const KEY_ART = { key: 'title_key', x: 1400, y: 1080 } as const;
 /**
  * The name entry popup: high on the screen with 결정 beside the input, so all of it stays in the
  * top 40 % of the view. A landscape phone keyboard covers the bottom 55-60 % and the page keeps its
@@ -56,6 +59,8 @@ let updateOffered = false;
 export class TitleScene extends Phaser.Scene {
   private theme!: Theme;
   private ready = false;
+  /** The title figure shown, or null for the placeholder silhouette. */
+  private keyArt: string | null = null;
   private leaving = false;
   /** The diagnostics panel is open (a tap then never starts the game). */
   private diagOpen = false;
@@ -92,15 +97,17 @@ export class TitleScene extends Phaser.Scene {
 
     // Key art: a slab from KEY_ART_X to beyond the view's right edge, a bust standing in it.
     const art = mix(col.bg, col.panelEdge, 0.16), figure = mix(col.bg, col.panelEdge, 0.3);
+    const keyArt = this.keyArt = textureResolver(this.textures)(KEY_ART.key);
     addBackdrop(this, t, (g, v) => {
       const lean = slantOffset(v.h, t.shape.slantDeg);
       g.fillStyle(hexToInt(art));
       g.fillPoints(vecs([
         { x: KEY_ART_X + lean, y: v.y }, { x: v.x + v.w, y: v.y }, { x: v.x + v.w, y: v.y + v.h }, { x: KEY_ART_X - lean, y: v.y + v.h },
       ]), true);
-      drawBust(g, { x: 1060, y: 60, w: 820, h: 1020 }, figure);
+      if (!keyArt) drawBust(g, { x: 1060, y: 60, w: 820, h: 1020 }, figure);
     });
-    addText(this, t, 'caption', '키 아트 자리 · 풀블리드', col.textDim).setOrigin(1, 1).setPosition(SAFE.w - sp[9], SAFE.h - sp[9]).setAlpha(0.6);
+    if (keyArt) this.add.image(KEY_ART.x, KEY_ART.y, keyArt).setOrigin(0.5, 1);
+    else addText(this, t, 'caption', '키 아트 자리 · 풀블리드', col.textDim).setOrigin(1, 1).setPosition(SAFE.w - sp[9], SAFE.h - sp[9]).setAlpha(0.6);
 
     // Logo block: the wordmark (placeholder until the logo art, §7) scaled into the logo slot,
     // the ember 12° bar under it, then the subtitle.
@@ -297,6 +304,7 @@ export class TitleScene extends Phaser.Scene {
       confirm: c ? { rect: c.bounds(), enabled: !c.disabled } : null,
       panel: this.modal ? this.modal.bounds() : null,
       nameLength: this.field?.value.length ?? 0,
+      art: this.keyArt,
       updateCheck: this.updateCheck,
       update: this.updatePopup?.view() ?? null,
     });
