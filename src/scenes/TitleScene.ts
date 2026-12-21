@@ -29,6 +29,7 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx } from './ctx';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
+import { applyContentWhenSafe } from './contentWatch';
 import { UpdatePopup } from './updatePopup';
 
 // §3.4 layout (world px).
@@ -94,6 +95,8 @@ export class TitleScene extends Phaser.Scene {
     this.updateCheck = ctx.appUpdate ? 'checking' : 'off';
     this.input.enabled = true;
     centerCamera(this);
+    // A content release installed meanwhile is shown here once nothing is open (ctx.content).
+    applyContentWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null && this.updatePopup === null);
 
     // Key art: a slab from KEY_ART_X to beyond the view's right edge, a bust standing in it.
     const art = mix(col.bg, col.panelEdge, 0.16), figure = mix(col.bg, col.panelEdge, 0.3);

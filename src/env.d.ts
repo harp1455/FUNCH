@@ -14,6 +14,11 @@ declare global {
      * into a device's console after the game has started (perf review F-02).
      */
     __phaserGame?: Phaser.Game;
+    /**
+     * Test seam (tests/integration/contentApply.spec.ts): a stand-in content server the boot update
+     * check uses instead of the build's, with its own fetch. Never set by the game.
+     */
+    __funchContent?: { baseUrl: string; fetchBytes?: (url: string) => Promise<Uint8Array> };
   }
 }
 
