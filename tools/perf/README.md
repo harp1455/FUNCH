@@ -78,7 +78,7 @@ how it felt. Do not mix calm stretches with hits, ultimates and the augment pick
 
 | row | meaning |
 |---|---|
-| fight steps per second, step gap p50 / p95 / p99 / max, gaps over 25 ms | the game's own pace between each 전투 개시 band and its 승리 band: the gaps between consecutive Phaser steps. A game stepping evenly on every other or every fourth callback shows here and not in the rAF rows |
+| fight steps per second, step gap p50 / p95 / p99 / max, gaps over 25 ms | the game's own pace between each 전투 개시 band and its 승리 band: the gaps between consecutive Phaser steps inside the same fight (the time between two fights is never a gap, review F-04); steps per second = the gaps over the time they cover. A game stepping evenly on every other or every fourth callback shows here and not in the rAF rows |
 | fight frames >33 / >50 | displayed frames longer than 33.4 / 50 ms between each 전투 개시 band and its 승리 band |
 | … without driver-poll frames | the same, leaving out frames in which the driver read `window.game.state` (harness cost) |
 | impact frame | the frame that ran the first number popup of each hit (one per frame) |

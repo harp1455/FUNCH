@@ -24,7 +24,7 @@ describe('stepPace (F-01)', () => {
   ])('tells %s apart, which the callback gaps and the JS time do not', (_, every, perSec, p95, slowPct) => {
     const d = recording(every);
     const pace = stepPace(d.steps);
-    expect(pace.perSec).toBe(perSec + 0.5); // n steps over the span of n - 1 gaps
+    expect(pace.perSec).toBe(perSec); // the gaps over the time they cover: both ends counted alike (F-04)
     expect(pace.p95).toBe(p95);
     expect(pace.p99).toBe(p95);
     expect(pace.slowPct).toBe(slowPct);
@@ -36,8 +36,15 @@ describe('stepPace (F-01)', () => {
   it('counts only the steps inside the windows', () => {
     const d = recording(2);
     const pace = stepPace(d.steps, [[0, 500]]);
-    expect(pace.perSec).toBe(62); // 31 steps in 500 ms
+    expect(pace.perSec).toBe(60); // 30 gaps in the 500 ms from the first step to the last
     expect(pace.max).toBe(16.7);
+  });
+
+  // Review F-04: with no step recorded between two fights, the time between them (499 ms) was
+  // counted as a gap inside a fight.
+  it('never counts the time between two windows as a gap', () => {
+    const pace = stepPace([[0], [16], [515], [531]], [[0, 16], [515, 531]]);
+    expect(pace).toMatchObject({ n: 2, max: 16, slowPct: 0, perSec: 62.5 });
   });
 });
 
