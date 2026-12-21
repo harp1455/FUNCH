@@ -8,11 +8,15 @@
 // scrolls (drag or wheel) when a pack has more rows than fit; the band under y 1040 shows the next
 // row is there. A card takes taps only where it shows (not under the header or the bottom band),
 // and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, the wallet and the menu plate
-// (disabled: no menu to open yet).
+// (GameMenu: settings and help). Only members who have joined (the roster) get a tab and cards, so
+// the gallery spoils no one before he arrives; an open card shows his bust where the scene's
+// thumbnail will go (spec 2026-12-21-lobby-care-overheat §3).
 import * as Phaser from 'phaser';
 import { galleryEntries, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
 import { isImplemented } from '../startup';
+import { faceArt, textureResolver } from '../ui/art';
+import { addCoverArt } from '../ui/artImage';
 import { addBackdrop } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -24,6 +28,7 @@ import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { getCtx, statsOf } from './ctx';
+import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
 
@@ -57,6 +62,7 @@ export class GalleryScene extends Phaser.Scene {
   private menu!: Button;
   private wallet!: ResourceBar;
   private modal: Modal | null = null;
+  private gameMenu: GameMenu | null = null;
   private scrollMax = 0;
 
   constructor() { super('Gallery'); }
@@ -67,11 +73,12 @@ export class GalleryScene extends Phaser.Scene {
     this.leaving = false;
     this.filter = 'all';
     this.modal = null;
+    this.gameMenu = null;
     this.cards = new Map();
     this.tabs = new Map();
     this.scrollMax = 0;
     this.input.enabled = true;
-    this.entries = galleryEntries(ctx.pack, ctx.progress, statsOf(ctx));
+    this.entries = galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)).filter(e => e.char === null || ctx.progress.roster.includes(e.char));
     centerCamera(this);
     addBackdrop(this, t);
 
@@ -93,11 +100,11 @@ export class GalleryScene extends Phaser.Scene {
     this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t }).setDepth(DEPTH.header);
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {
-      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, disabled: true, theme: t, onTap: () => {},
+      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),
     }).setName('menu').setDepth(DEPTH.header);
 
-    // Filter tabs: 전체 and every character, the selected one framed in gold.
-    const ids = ['all', ...Object.keys(ctx.pack.characters)];
+    // Filter tabs: 전체 and every member who has joined, the selected one framed in gold.
+    const ids = ['all', ...Object.keys(ctx.pack.characters).filter(id => ctx.progress.roster.includes(id))];
     ids.forEach((id, i) => {
       const b = new Button(this, TABS.x + i * TABS.pitch, TABS.y, {
         label: id === 'all' ? '전체' : characterName(ctx.pack, id), variant: 'secondary', width: TABS.w, height: TABS.h, theme: t,
@@ -161,9 +168,19 @@ export class GalleryScene extends Phaser.Scene {
     const playable = e.state !== 'locked';
     if (playable) {
       g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.3))).fillRect(0, 0, CARD.w, CARD.thumbH);
-      const label = addText(this, t, 'body', '장면 썸네일', col.textDim).setPosition(sp[5], CARD.thumbH - sp[5] - 2 * t.text.numberSmall.size).setAlpha(0.7);
-      const ratio = addText(this, t, 'numberSmall', '16:9', col.textDim).setPosition(sp[5], label.y + label.height).setAlpha(0.7);
-      card.add([label, ratio]);
+      // His bust stands in for the scene's thumbnail until scene art exists; the placeholder label without one.
+      const face = e.char ? faceArt(textureResolver(this.textures), e.char) : null;
+      if (face) {
+        card.add(addCoverArt(this, face, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }));
+        const fade = this.add.graphics();
+        fade.fillGradientStyle(hexToInt(col.bg), hexToInt(col.bg), hexToInt(col.bg), hexToInt(col.bg), 0, 0, 0.7, 0.7)
+          .fillRect(0, CARD.thumbH / 2, CARD.w, CARD.thumbH / 2);
+        card.add(fade);
+      } else {
+        const label = addText(this, t, 'body', '장면 썸네일', col.textDim).setPosition(sp[5], CARD.thumbH - sp[5] - 2 * t.text.numberSmall.size).setAlpha(0.7);
+        const ratio = addText(this, t, 'numberSmall', '16:9', col.textDim).setPosition(sp[5], label.y + label.height).setAlpha(0.7);
+        card.add([label, ratio]);
+      }
       if (!isImplemented('Story')) {
         card.add(addText(this, t, 'caption', '재생 준비 중', col.textDim).setOrigin(1, 0).setPosition(CARD.w - sp[5], sp[5]));
       }
@@ -239,16 +256,17 @@ export class GalleryScene extends Phaser.Scene {
       this.grid.y = to;
       this.publish();
     };
-    // Nothing scrolls under the condition popup.
+    // Nothing scrolls under the condition popup or the menu.
+    const open = (): boolean => this.modal !== null || this.gameMenu !== null;
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (!this.modal && p.worldY >= GRID.y && p.worldY < GRID.bottom) from = this.grid.y;
+      if (!open() && p.worldY >= GRID.y && p.worldY < GRID.bottom) from = this.grid.y;
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (from !== null && p.isDown && this.scrollMax > 0 && !this.modal) scrollTo(from + (p.y - p.downY));
+      if (from !== null && p.isDown && this.scrollMax > 0 && !open()) scrollTo(from + (p.y - p.downY));
     });
     this.input.on('pointerup', () => { from = null; });
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      if (!this.modal) scrollTo(this.grid.y - dy);
+      if (!open()) scrollTo(this.grid.y - dy);
     });
   }
 
@@ -256,7 +274,7 @@ export class GalleryScene extends Phaser.Scene {
 
   /** Plays a scene in Story, which comes back here when it ends. */
   private play(sceneId: string): void {
-    if (this.leaving || this.modal || !isImplemented('Story')) return;
+    if (this.leaving || this.modal || this.gameMenu || !isImplemented('Story')) return;
     this.leaving = true;
     this.publish();
     wipeTo(this, this.theme, 'Story', { sceneId, from: 'Gallery' });
@@ -264,7 +282,7 @@ export class GalleryScene extends Phaser.Scene {
 
   /** The full condition list of a locked scene. */
   private openConditions(e: GalleryEntry): void {
-    if (this.modal || this.leaving) return;
+    if (this.modal || this.gameMenu || this.leaving) return;
     const t = this.theme, col = t.colors, sp = t.space;
     const line = (k: 'numberSmall' | 'subheading' | 'body'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
     const rowH = line('body') + sp[5];
@@ -289,10 +307,18 @@ export class GalleryScene extends Phaser.Scene {
     this.publish();
   }
 
+  /** The menu popup (settings, help). */
+  private openMenu(): void {
+    if (this.modal || this.gameMenu || this.leaving) return;
+    this.gameMenu = new GameMenu(this, this.theme, { onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.publish(); } });
+    this.publish();
+  }
+
   private leave(): void {
     if (this.leaving) return;
     this.leaving = true;
     this.modal?.close();
+    this.gameMenu?.close();
     this.publish();
     wipeTo(this, this.theme, 'Lobby');
   }
@@ -319,7 +345,8 @@ export class GalleryScene extends Phaser.Scene {
       },
       scroll: this.grid.y === 0 ? 0 : -this.grid.y,
       scrollMax: this.scrollMax,
-      modal: this.modal ? 'conditions' : null,
+      modal: this.modal ? 'conditions' : this.gameMenu ? 'menu' : null,
+      gameMenu: this.gameMenu ? this.gameMenu.view() : null,
     });
     publishState(this, 'bounds', uiBounds(this));
   }

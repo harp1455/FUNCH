@@ -9,6 +9,7 @@ import type { ContentApply } from '../core/contentApply';
 import type { AppOffers } from '../core/updateWatch';
 import { withJoined, type Progress } from '../core/progress';
 import type { KeyValueStore } from '../core/save';
+import { SETTINGS_KEY, applySettings, type Settings } from '../core/settings';
 import { effectiveStats } from '../core/stats';
 import type { Tuning } from '../core/tuning';
 import type { ContentPack, StatBlock } from '../core/types';
@@ -32,7 +33,12 @@ export type GameCtx = {
    */
   save: (p: Progress) => Promise<boolean>;
   theme: Theme;
+  /** The tuning the game plays with: config's, with the player's settings applied (applySettings). */
   tuning: Tuning;
+  /** config's tuning before the settings. */
+  baseTuning: Tuning;
+  /** The player's settings (메뉴 › 설정), stored under SETTINGS_KEY in `store`. */
+  settings: Settings;
   /** The player's honorific, config meta.playerTitle (R24) — what a script's `{{title}}` becomes. */
   playerTitle: string;
   /** config meta.appVersion, shown on the title. */
@@ -78,6 +84,10 @@ export type ProgressSummary = {
   questsDone: string[];
   seenScenes: string[];
   flags: string[];
+  /** Who has joined, 피로도 by character and the care chances left. */
+  roster: string[];
+  fatigue: Record<string, number>;
+  careLeft: number;
   sceneBonuses: Progress['sceneBonuses'];
 };
 
@@ -95,7 +105,7 @@ export function getCtx(scene: Phaser.Scene): GameCtx {
 /**
  * Makes `next` the current progress and saves it. Returns the save's promise (false when the
  * write failed; the game keeps going either way, and the first failure is warned on the console).
- * @example void commitProgress(this, addAffection(ctx.progress, 'taeho', ctx.tuning.talkAffection));
+ * @example void commitProgress(this, calmOverheat(ctx.progress, 'taeho', ctx.tuning));
  */
 export function commitProgress(scene: Phaser.Scene, next: Progress): Promise<boolean> {
   const ctx = getCtx(scene);
@@ -103,6 +113,20 @@ export function commitProgress(scene: Phaser.Scene, next: Progress): Promise<boo
   const progress = withJoined(next, ctx.pack, stats);
   scene.registry.set(CTX_KEY, { ...ctx, progress });
   return ctx.save(progress);
+}
+
+/**
+ * Makes `next` the player's settings: the context's tuning follows at once (screens built after this
+ * read it; an open dialogue window takes it through DialogueBox.setTuning) and the settings are
+ * stored. A failed write is only warned: the settings still hold for this launch.
+ * @example commitSettings(this, { ...ctx.settings, textSpeed: 'fast' });
+ */
+export function commitSettings(scene: Phaser.Scene, next: Settings): Tuning {
+  const ctx = getCtx(scene);
+  const tuning = applySettings(ctx.baseTuning, next);
+  scene.registry.set(CTX_KEY, { ...ctx, settings: next, tuning });
+  void ctx.store.set(SETTINGS_KEY, JSON.stringify(next)).catch((e: unknown) => console.warn('settings: could not store them', e));
+  return tuning;
 }
 
 /**
@@ -131,5 +155,6 @@ export function progressSummary(registry: Phaser.Data.DataManager): ProgressSumm
     playerName: p.playerName, chapter: p.chapter, currency: p.currency, party: [...p.party],
     affection: { ...p.affection }, questsDone: [...p.questsDone], seenScenes: [...p.seenScenes],
     flags: [...p.flags], sceneBonuses: structuredClone(p.sceneBonuses),
+    roster: [...p.roster], fatigue: { ...p.fatigue }, careLeft: p.careLeft,
   };
 }

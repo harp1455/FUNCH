@@ -70,6 +70,37 @@
     "char": "taeho",
     "stage": 2
   },
+  "ch1_mujin": {
+    "id": "ch1_mujin",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_hunt1"
+      }
+    ],
+    "script": "ch1_mujin",
+    "next": { "run": "ch1_mujin" },
+    "onComplete": {},
+    "char": "mujin"
+  },
+  "ch1_mujin_join": {
+    "id": "ch1_mujin_join",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_mujin"
+      }
+    ],
+    "script": "ch1_mujin_join",
+    "onComplete": {
+      "setFlags": [
+        "join_mujin"
+      ]
+    },
+    "char": "mujin"
+  },
   "join_stub": {
     "id": "join_stub",
     "kind": "story",
@@ -78,7 +109,6 @@
     "onComplete": {
       "setFlags": [
         "join_doyun",
-        "join_mujin",
         "join_giseok"
       ]
     }

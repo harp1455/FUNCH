@@ -38,6 +38,7 @@ export type ProgressSummary = {
   playerName: string; chapter: string; currency: number; party: string[];
   affection: Record<string, number>; questsDone: string[]; seenScenes: string[];
   flags: string[]; sceneBonuses: Record<string, Record<string, number>>;
+  roster: string[]; fatigue: Record<string, number>; careLeft: number;
 };
 /** What every scene's window.game.state carries; each spec adds its scenes' summaries. */
 export type BaseState = {
@@ -48,11 +49,12 @@ export type BaseState = {
 };
 
 /** The save fields a test may override (progress as saved, not the summary). */
-export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBonuses'>> & {
-  /** The saved roster; absent: the characters a new game starts with. */
-  roster?: string[];
+export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBonuses' | 'fatigue' | 'careLeft'>> & {
   affection?: Record<string, number>;
   sceneBonuses?: Record<string, Record<string, number>>;
+  /** 피로도 by character and the care chances left (v4 fields; the 3→4 migration keeps them). */
+  fatigue?: Record<string, number>;
+  careLeft?: number;
 };
 
 /** A whole v3 save (PROGRESS_VERSION 3 is the format under test) for the base pack, with overrides. */

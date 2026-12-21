@@ -66,6 +66,11 @@ export type RunDef = {
   augmentChoices: number;
   rewards: { exp: number; currency: number };
   completesQuest?: string;
+  /**
+   * The story scene a won run goes on to, from the result screen, while that scene is unseen (e.g.
+   * the scene after beating 폭주한 무진, where he joins). Absent: the result screen goes back to the lobby.
+   */
+  next?: { scene: string };
 };
 
 /** A story or adult scene; `script` is a key of `ContentPack.scripts`. */

@@ -8,14 +8,17 @@ import {
   EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap,
   type Btn, type Rect,
 } from './game';
-import { mdScript } from './mdScripts';
-import { next, story } from './play';
+import { careAction, passGreeting, skipThroughChoices, skipToEnd } from './play';
 import type { Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as {
-  talkAffection: { value: number };
   playerNameMax: { value: number };
+  careMax: { value: number };
 };
+/** data/care_actions.json: what each care action gives. */
+const CARE = Object.fromEntries((JSON.parse(readFileSync(resolve('data/care_actions.json'), 'utf8')) as {
+  actions: { id: string; affection: number; fatigue: number }[];
+}).actions.map(a => [a.id, a]));
 const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { space: number[]; sizes: { touchMin: number } };
 /** docs/ui/ui-direction.md §3.1: the top band's menu plate. */
 const MENU = { x: 1784, y: 16, w: 64, h: 64 };
@@ -24,17 +27,17 @@ type State = Screens;
 
 const state = (page: Page): Promise<State> => stateOf<State>(page);
 /** Waits until `scene` is active and has finished its entrance. */
-const arrive = (page: Page, scene: 'Title' | 'Lobby' | 'Gallery' | 'Story' | 'Party'): Promise<State> => arriveAt<State>(page, scene);
+const arrive = (page: Page, scene: 'Title' | 'Lobby' | 'Gallery' | 'Story' | 'Party' | 'Care'): Promise<State> => arriveAt<State>(page, scene);
 
 /**
  * The menu plate sits in its §3.1 slot: a 64x64 face centred in an 88x88 touch target, its face
- * clear of the wallet to its left. There is no menu yet, so it is shown disabled.
+ * clear of the wallet to its left. It opens the menu popup (GameMenu), so it takes taps.
  */
 function expectMenuPlate(menu: Btn | undefined, wallet: Rect): void {
   expect(menu, 'menu plate').toBeDefined();
   const r = menu!.rect, touch = theme.sizes.touchMin;
   expect(r).toEqual({ x: MENU.x - (touch - MENU.w) / 2, y: MENU.y - (touch - MENU.h) / 2, w: touch, h: touch });
-  expect(menu!.enabled).toBe(false);
+  expect(menu!.enabled).toBe(true);
   expect(MENU.x).toBeGreaterThanOrEqual(wallet.x + wallet.w);
 }
 
@@ -134,7 +137,8 @@ test('@flow replaying 발령 from the chapter list returns where it came from an
   const errors = await open(page);
   let s = await arrive(page, 'Title');
   await tap(page, s.title!.targets.start);
-  s = await arrive(page, 'Lobby'); // the opening was seen: no story first
+  await passGreeting(page); // the opening was seen: no story first, the greeting
+  s = await arrive(page, 'Lobby');
   await tap(page, s.lobby!.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
   await page.waitForTimeout(400);
@@ -149,42 +153,21 @@ test('@flow replaying 발령 from the chapter list returns where it came from an
   expect(errors).toEqual([]);
 });
 
-/** Skips the story that is up to its last page (skip stops there), then taps past the end. */
-async function skipToEnd(page: Page, script: string): Promise<void> {
-  await tap(page, (await story(page)).targets.skip);
-  await expect.poll(async () => (await story(page)).line, { timeout: 30_000 }).toBe(mdScript(script).length - 1);
-  expect((await next(page)).done).toBe(true);
-}
-
-/** Like skipToEnd for a script with choices: skip stops at each choice, which takes its first option. */
-async function skipThroughChoices(page: Page, script: string): Promise<void> {
-  const last = mdScript(script).length - 1;
-  for (;;) {
-    await tap(page, (await story(page)).targets.skip);
-    await expect.poll(async () => {
-      const v = (await state(page)).story;
-      return v === undefined || v.waitingChoice || v.line === last;
-    }, { timeout: 30_000 }).toBe(true);
-    const v = (await state(page)).story!;
-    if (v.line === last && !v.waitingChoice) break;
-    const picked = v.line;
-    await expect.poll(async () => (await story(page)).choicesReady).toBe(true);
-    await tap(page, (await story(page)).choices![0].rect);
-    await expect.poll(async () => (await story(page)).line).not.toBe(picked);
-  }
-  expect((await next(page)).done).toBe(true);
-}
-
 test('@flow the lobby lists the chapter nodes and the party and gallery buttons', async ({ page }) => {
   await seed(page, seedSave({ seenScenes: ['prologue_world'] }));
   const errors = await open(page);
   let s = await arrive(page, 'Title');
   await tap(page, s.title!.targets.start);
+  const greeted = await passGreeting(page);
   s = await arrive(page, 'Lobby');
   const lobby = s.lobby!;
-  expect(lobby.featured).toMatchObject({ id: 'taeho', name: '강태호', affection: 0 });
+  // The one who greeted (a roster member drawn at random) stands in the lobby.
+  expect(['taeho', 'ijun']).toContain(greeted!.char);
+  expect(lobby.featured).toMatchObject({ id: greeted!.char, name: { taeho: '강태호', ijun: '백이준' }[greeted!.char], affection: 0 });
+  // 무진's story (n7), his rampage hunt (n8) and his join (n9) come after 태호 케어.
   expect(lobby.nodes.map(n => [n.id, n.type, n.state])).toEqual([
     ['n1', 'scene', 'open'], ['n2', 'run', 'locked'], ['n3', 'interact', 'locked'],
+    ['n7', 'scene', 'locked'], ['n8', 'run', 'locked'], ['n9', 'scene', 'locked'],
     ['n4', 'minigame', 'open'], ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'],
   ]);
   expect(lobby.nodes.find(n => n.id === 'n2')!.missing).toEqual(['이야기: 제1장 1화 열람']);
@@ -214,51 +197,75 @@ test('@flow the lobby keeps everything inside the safe area on a 20:9 screen', a
   expect(errors).toEqual([]);
 });
 
-test('@flow care follows the chapter care node: locked on a fresh save, the quest it waits on shown', async ({ page }) => {
-  // R25: ch1's interact node n3 (태호 케어) waits on 퀘스트: 머슬팩토리 토벌 완료, so the tile does too.
+test('@flow care follows the chapter care node: in the care room 태호\'s actions wait on the hunt, the quest shown', async ({ page }) => {
+  // R25: ch1's interact node n3 (태호 케어) waits on 퀘스트: 머슬팩토리 토벌 완료, so his care actions do too.
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Lobby');
-  const s = await arrive(page, 'Lobby');
+  let s = await arrive(page, 'Lobby');
   expect(s.lobby!.nodes.find(n => n.id === 'n3')).toMatchObject({ type: 'interact', ref: 'taeho', state: 'locked' });
   const care = s.lobby!.buttons.care;
-  expect(care.enabled).toBe(false);
-  expect(care.caption).toBe('퀘스트: 머슬팩토리 토벌 완료');
+  expect(care.enabled).toBe(true);
+  expect(care.caption).toBe(`케어 기회 ${config.careMax.value} / ${config.careMax.value}`);
   await tap(page, care.rect);
+  s = await arrive(page, 'Care');
+  expect(s.care!.selected).toBe('taeho');
+  for (const id of Object.keys(CARE)) {
+    expect(s.care!.actions[id], id).toMatchObject({ enabled: false, visible: true, caption: '퀘스트: 머슬팩토리 토벌 완료' });
+  }
+  await tap(page, s.care!.actions.talk.rect);
   await page.waitForTimeout(300);
-  expect((await state(page)).lobby!.featured.affection).toBe(0);
-  expect((await state(page)).progress?.affection.taeho).toBe(0);
+  s = await state(page);
+  expect(s.care!.answer).toBeNull();
+  expect(s.progress?.affection.taeho).toBe(0);
+  expect(s.progress?.careLeft).toBe(config.careMax.value);
   expect(errors).toEqual([]);
 });
 
-test('@flow care is always there for a featured character the chapter has no care node for', async ({ page }) => {
+test('@flow care is always there for a member the chapter has no care node for', async ({ page }) => {
   await seed(page, seedSave({ party: ['ijun'] }));
   const errors = await open(page, 'scene=Lobby');
-  const s = await arrive(page, 'Lobby');
+  let s = await arrive(page, 'Lobby');
   expect(s.lobby!.featured.id).toBe('ijun');
-  expect(s.lobby!.buttons.care.enabled).toBe(true);
   await tap(page, s.lobby!.buttons.care.rect);
-  await expect.poll(async () => (await state(page)).progress?.affection.ijun).toBe(config.talkAffection.value);
+  s = await arrive(page, 'Care');
+  expect(s.care!.selected).toBe('ijun');
+  expect(s.care!.actions.talk.enabled).toBe(true);
+  s = await careAction(page, 'talk');
+  expect(s.progress?.affection.ijun).toBe(CARE.talk.affection);
+  expect(s.progress?.careLeft).toBe(config.careMax.value - 1);
   expect(errors).toEqual([]);
 });
 
-test('@flow once the hunt is done care raises the featured affection by talkAffection and it persists after a reload', async ({ page }) => {
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'] }));
+test('@flow once the hunt is done each care action spends a chance, moves affection and fatigue, and it persists after a reload', async ({ page }) => {
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], fatigue: { taeho: 40 } }));
   const errors = await open(page, 'scene=Lobby');
-  const s = await arrive(page, 'Lobby');
+  let s = await arrive(page, 'Lobby');
   expect(s.lobby!.nodes.find(n => n.id === 'n3')!.state).toBe('open');
-  expect(s.lobby!.buttons.care.enabled).toBe(true);
-  const before = s.lobby!.featured.affection;
+  expect(s.lobby!.fatigue).toBe(40);
   await tap(page, s.lobby!.buttons.care.rect);
-  const after = before + config.talkAffection.value;
-  await expect.poll(async () => (await state(page)).lobby?.featured.affection).toBe(after);
-  expect((await state(page)).progress?.affection.taeho).toBe(after);
+  s = await arrive(page, 'Care');
+  const before = s.care!.members.find(m => m.id === 'taeho')!;
+  expect(before).toMatchObject({ fatigue: 40, overheated: false, affection: 0 });
+  s = await careAction(page, 'talk');
+  s = await careAction(page, 'meal');
+  s = await careAction(page, 'rest');
+  const affection = CARE.talk.affection + CARE.meal.affection + CARE.rest.affection;
+  const fatigue = Math.max(0, 40 + CARE.talk.fatigue + CARE.meal.fatigue + CARE.rest.fatigue);
+  expect(s.care!.members.find(m => m.id === 'taeho')).toMatchObject({ affection, fatigue });
+  expect(s.care!.careLeft).toBe(0);
+  expect(s.care!.note).toContain('케어 기회를 다 썼습니다');
+  for (const id of Object.keys(CARE)) expect(s.care!.actions[id].enabled, id).toBe(false);
+  await page.screenshot({ path: `${EVIDENCE}/care-room.png` });
 
   // Reload until the new page shows it: a reload in the very next moment can still read the old
   // save (the game writes nothing at boot, so a stale load does no harm and a later one is fresh).
   await expect.poll(async () => {
     await page.reload();
-    return (await arrive(page, 'Lobby')).lobby!.featured.affection;
-  }, { timeout: 20_000 }).toBe(after);
+    return (await arrive(page, 'Lobby')).progress!.affection.taeho;
+  }, { timeout: 20_000 }).toBe(affection);
+  s = await state(page);
+  expect(s.progress).toMatchObject({ careLeft: 0, fatigue: { taeho: fatigue } });
+  expect(s.lobby!.buttons.care.caption).toBe(`케어 기회 0 / ${config.careMax.value}`);
   expect(errors).toEqual([]);
 });
 

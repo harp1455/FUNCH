@@ -1,4 +1,5 @@
 import { scriptSources } from './baseScripts';
+import { poolIds } from './lines';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
 import { STAT_KEYS } from './stats';
 import type { Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
@@ -53,7 +54,8 @@ export function mdScripts(
 /**
  * Loads the repository's base content pack (`data/base`), as a fresh deep copy. A scene's script
  * is read from the md in design/narrative/scripts/ that holds its id, in the header or in a
- * further `## 제목 (`id`)` script of the file (the md wins over a JSON script of the same id); md files no scene names are never parsed. Throws ScriptMdError on
+ * further `## 제목 (`id`)` script of the file (the md wins over a JSON script of the same id), and so
+ * is every character's line pool (lines.ts poolIds); md files holding none of those ids are never parsed. Throws ScriptMdError on
  * a typo in a used md.
  */
 export function loadBasePack(): ContentPack {
@@ -63,7 +65,8 @@ export function loadBasePack(): ContentPack {
     characters, skills, enemies, augments, runs, scenes, chapters, upgrades, scripts,
   }) as ContentPack;
   const cast = castOf(pack);
-  const wanted = new Set(Object.values(pack.scenes).map((scene) => scene.script));
+  // The scenes' scripts, and the line pools (lines.ts) of every character, which no scene names.
+  const wanted = new Set([...Object.values(pack.scenes).map((scene) => scene.script), ...poolIds(Object.keys(pack.characters))]);
   Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast));
   return pack;
 }
@@ -236,6 +239,7 @@ export function validatePack(p: ContentPack): string[] {
     for (const k of ['exp', 'currency'] as const) {
       if (!isCount((r.rewards as Partial<typeof r.rewards> | undefined)?.[k])) errs.push(`runs.${r.id}.rewards.${k}: not a number 0 or more`);
     }
+    if (r.next) need(`runs.${r.id}.next`, 'scene', r.next.scene, p.scenes);
   }
   // Review I-1: every number below is added into the save; a "2" there makes the next launch
   // unable to read the save (G-04), so the player would start over.

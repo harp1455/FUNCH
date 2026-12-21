@@ -8,7 +8,7 @@
 //   care_<action>_<char>  reaction to a care action (data/care_actions.json ids)
 //   calm_<char>           과열 진정 with no new scene to play (the scene is passed)
 // Pure: no Phaser.
-import { isOverheated } from './care';
+import { CARE_ACTIONS, isOverheated } from './care';
 import type { Progress } from './progress';
 import type { Tuning } from './tuning';
 import type { ContentPack, ScriptLine } from './types';
@@ -20,6 +20,17 @@ export const poolId = {
   care: (action: string, char: string): string => `care_${action}_${char}`,
   calm: (char: string): string => `calm_${char}`,
 };
+
+/**
+ * Every pool id the game may look up for these characters: greet, heat and calm, and one care pool
+ * per care action. The pack loader reads md scripts with these ids even though no scene names them.
+ * @example poolIds(['taeho']) // ['greet_taeho', 'heat_taeho', 'calm_taeho', 'care_talk_taeho', …]
+ */
+export function poolIds(chars: Iterable<string>): string[] {
+  const out: string[] = [];
+  for (const c of chars) out.push(poolId.greet(c), poolId.heat(c), poolId.calm(c), ...CARE_ACTIONS.map((a) => poolId.care(a.id, c)));
+  return out;
+}
 
 /** The usable lines of pool `id`: those with text and no choices (none when the pack lacks it). */
 export function linePool(pack: ContentPack, id: string): ScriptLine[] {

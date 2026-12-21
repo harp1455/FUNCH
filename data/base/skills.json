@@ -142,5 +142,29 @@
     "power": 0.5,
     "kind": "guard",
     "cooldown": 3
+  },
+  "e_claw": {
+    "id": "e_claw",
+    "name": "할퀴기",
+    "target": "enemy",
+    "power": 1.2,
+    "kind": "damage",
+    "cooldown": 0
+  },
+  "e_howl": {
+    "id": "e_howl",
+    "name": "포효",
+    "target": "self",
+    "power": 0.6,
+    "kind": "guard",
+    "cooldown": 3
+  },
+  "e_rend": {
+    "id": "e_rend",
+    "name": "짓찢기",
+    "target": "allEnemies",
+    "power": 0.9,
+    "kind": "damage",
+    "cooldown": 3
   }
 }

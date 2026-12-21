@@ -32,6 +32,7 @@ import { revealText } from '../core/obscure';
 import { makeRng } from '../core/rng';
 import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave, lockedSaver } from '../core/save';
+import { SETTINGS_KEY, applySettings, parseSettings } from '../core/settings';
 import { defaultTuning } from '../core/tuning';
 import { loadInstalledPack, readLocalManifest, updateContent, type FileStore } from '../core/update';
 import { createAppOffers, releaseTries, repeatTask, type Repeater } from '../core/updateWatch';
@@ -200,8 +201,10 @@ export class BootScene extends Phaser.Scene {
     await this.loadArt(files, contentPackId, tuning.artLoadTimeoutMs);
     // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
+    // The player's settings (메뉴 › 설정) live beside the save; unreadable ones are the defaults.
+    const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
     const ctx: GameCtx = {
-      pack, progress, store, save, theme, tuning,
+      pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
       playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content,
     };
     this.registry.set(CTX_KEY, ctx);

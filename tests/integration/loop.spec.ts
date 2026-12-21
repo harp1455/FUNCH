@@ -1,6 +1,6 @@
 // Playwright @loop (Task 15): one turn of the core loop, from a fresh save, through the screens
 // alone — the title's first-run name entry (R24), the chapter's opening story ch1_intro, the hunt
-// ch1_hunt1 won with the party the save starts with, 케어 in the lobby until taeho's affection meets
+// ch1_hunt1 won with the party the save starts with, 상담 in the care room until taeho's affection meets
 // taeho_adult_1's condition (R25: 케어 waits on the hunt), the gallery showing taeho_adult_1 unlocked,
 // the scene played (dummy text only), and taeho's stat raised by its bonus on the party screen.
 // Then a reload: everything the loop earned is still there. ?seed=1 makes the run the same every
@@ -10,12 +10,14 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, state as stateOf, tap } from './game';
-import { advanceTo, complete, next, playToResult, settle, story, type HuntDef } from './play';
+import { advanceTo, careAction, complete, next, passGreeting, playToResult, settle, story, type HuntDef } from './play';
 import { mdScript } from './mdScripts';
 import type { Screen, Screens, Stat } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
-const config = read<{ talkAffection: { value: number } }>('data/config.json');
+const config = read<{ careMax: { value: number } }>('data/config.json');
+/** 상담 (data/care_actions.json): the care action the loop uses. */
+const TALK = read<{ actions: { id: string; affection: number }[] }>('data/care_actions.json').actions.find(a => a.id === 'talk')!;
 const characters = read<Record<string, { name: string; base: Record<Stat, number> }>>('data/base/characters.json');
 const runs = read<Record<string, HuntDef & { rewards: { exp: number; currency: number }; completesQuest: string }>>('data/base/runs.json');
 type Requirement = { kind: string; id?: string; char?: string; gte?: number };
@@ -138,21 +140,26 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   expect(s.lobby!.nodes.find(n => n.ref === INTRO)!.state).toBe('done');
   expect(s.lobby!.buttons.gallery.isNew).toBe(false);
 
-  // 4. 케어 is open now (R25): each tap adds talkAffection, until taeho_adult_1's affection is met.
-  expect(s.lobby!.buttons.care).toMatchObject({ enabled: true, caption: `${characters[TAEHO].name} 호감도 +${config.talkAffection.value}` });
+  // 4. 케어 is open now (R25): in the care room each 상담 adds its affection and spends a care
+  //    chance (the hunt refilled them), until taeho_adult_1's affection is met.
+  expect(s.lobby!.buttons.care).toMatchObject({ enabled: true, caption: `케어 기회 ${config.careMax.value} / ${config.careMax.value}` });
   const before = await shownKaiStat(page);
   expect(before).toEqual({ value: BASE_STAT, text: String(BASE_STAT) });
   s = await arrive(page, 'Lobby');
-  let affection = s.lobby!.featured.affection;
+  await tap(page, s.lobby!.buttons.care.rect);
+  s = await arrive(page, 'Care');
+  expect(s.care!.selected).toBe(TAEHO);
+  let affection = s.care!.members.find(m => m.id === TAEHO)!.affection;
   while (affection < AFFECTION_NEEDED) {
-    await tap(page, s.lobby!.buttons.care.rect);
-    affection += config.talkAffection.value;
-    await expect.poll(async () => (await state(page)).lobby?.featured.affection).toBe(affection);
+    s = await careAction(page, 'talk');
+    affection += TALK.affection;
+    expect(s.care!.members.find(m => m.id === TAEHO)!.affection).toBe(affection);
   }
-  s = await state(page);
   expect(s.progress!.affection[TAEHO]).toBe(affection);
-  expect(s.lobby!.buttons.gallery.isNew).toBe(true);
   await shot(page, '4-care');
+  await tap(page, s.care!.back.rect);
+  s = await arrive(page, 'Lobby');
+  expect(s.lobby!.buttons.gallery.isNew).toBe(true);
 
   // 5. 회상: taeho_adult_1 is NEW with nothing missing; played, it is seen and its bonus is applied.
   await tap(page, s.lobby!.buttons.gallery.rect);
@@ -196,8 +203,9 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   s = await state(page);
   expect(s.title!.modal).toBeNull();
   await tap(page, s.title!.targets.start);
+  await passGreeting(page); // the opening was seen: a roster member's greeting, then the lobby
   s = await arrive(page, 'Lobby');
-  expect(s.lobby!.featured.affection).toBe(affection);
+  expect(s.progress!.affection[TAEHO]).toBe(affection);
   expect(s.lobby!.buttons.care.enabled).toBe(true);
   expect(await shownKaiStat(page)).toEqual({ value: raised, text: String(raised) });
   s = await arrive(page, 'Lobby');

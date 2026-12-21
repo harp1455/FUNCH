@@ -9,6 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { EVIDENCE, arrive as arriveAt, open, seed, seedSave, state as stateOf, tap } from './game';
 import type { Screens } from './screens';
+import { passGreeting } from './play';
 
 type State = Screens;
 const state = (page: Page): Promise<State> => stateOf<State>(page);
@@ -95,6 +96,7 @@ test('@flow a save whose chapter the pack does not have opens the lobby on the f
   const errors = await open(page);
   let s = await arrive(page, 'Title');
   await tap(page, s.title!.targets.start);
+  await passGreeting(page);
   s = await arrive(page, 'Lobby');
   expect(s.progress?.chapter).toBe('ch9'); // the save keeps its own chapter
   expect(s.lobby!.nodes.map(n => n.ref)).toContain('ch1_intro');

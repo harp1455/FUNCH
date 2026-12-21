@@ -12,6 +12,8 @@
 | `ch1-01-assignment-draft.md` | `ch1_intro` | 초안, 게임 반영 요청됨 |
 | `ch1-02-first-dispatch-draft.md` | `ch1_dispatch` | 보류 |
 | `ch1-04-first-overheat-draft.md` | `ch1_overheat` | 보류 |
+| `ch1-03-mujin-draft.md` | `ch1_mujin`, `ch1_mujin_join` | 뼈대 초안 (무진 폭주 → 토벌 → 합류), 게임에 들어감 |
+| `lines-taeho.md` 외 `lines-ijun/mujin/doyun/giseok.md` | `greet_<id>`, `heat_<id>`, `care_<케어>_<id>`, `calm_<id>` | 대사 풀 초안 (접속 인사 20줄, 과열, 케어 반응, 과열 진정) |
 
 ## 게임이 이 폴더를 읽는 방식
 

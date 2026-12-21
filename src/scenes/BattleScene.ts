@@ -55,7 +55,8 @@ import * as Phaser from 'phaser';
 import { act, autoAct, canUltimate, startBattle, type BattleState, type Unit } from '../core/battle';
 import { damageBySource, intentView, popupsOf, type IntentView } from '../core/battleView';
 import { characterName } from '../core/labels';
-import { alliesFor, hpAfterBattle, onBattleEnd, ultAfterBattle } from '../core/run';
+import { battleFatigue } from '../core/care';
+import { addRunFatigue, alliesFor, hpAfterBattle, onBattleEnd, ultAfterBattle } from '../core/run';
 import type { SkillDef } from '../core/types';
 import { battleArt, textureResolver } from '../ui/art';
 import { addBackdrop } from '../ui/backdrop';
@@ -809,7 +810,9 @@ export class BattleScene extends Phaser.Scene {
     const allies = s.units.filter(u => u.side === 'ally');
     const dealt = { ...this.session.dealt };
     for (const [id, n] of Object.entries(damageBySource(s.log, s.units))) dealt[id] = (dealt[id] ?? 0) + n;
-    const rs = onBattleEnd(this.session.rs, won ? 'win' : 'lose', hpAfterBattle(this.session.rs, allies), ctx.pack, ctx.rng, ultAfterBattle(this.session.rs, allies));
+    // 피로도 (spec 2026-12-21-lobby-care-overheat §2): every ally who fought, won or lost.
+    const tired = addRunFatigue(this.session.rs, battleFatigue(s, ctx.tuning));
+    const rs = onBattleEnd(tired, won ? 'win' : 'lose', hpAfterBattle(tired, allies), ctx.pack, ctx.rng, ultAfterBattle(tired, allies));
     this.session = { ...this.session, rs, dealt };
     setRun(this, this.session);
     this.nextScene = rs.status === 'pick' ? 'Augment' : rs.status === 'battle' ? 'Run' : 'Result';
@@ -942,7 +945,8 @@ export class BattleScene extends Phaser.Scene {
     this.gapTimer?.remove();
     this.gapTimer = null;
     const rs = this.session.rs;
-    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(rs, 'lose', {}, ctx.pack, ctx.rng) });
+    // A battle given up still tires those who fought it.
+    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(addRunFatigue(rs, battleFatigue(this.state, ctx.tuning)), 'lose', {}, ctx.pack, ctx.rng) });
     wipeTo(this, this.theme, 'Result');
   }
 

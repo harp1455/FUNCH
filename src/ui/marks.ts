@@ -27,6 +27,21 @@ export function addNewTag(scene: Phaser.Scene, theme: Theme, r: Rect): Phaser.Ga
 }
 
 /**
+ * A state tag in the NEW tag's shape with a Korean word (e.g. "과열" in `danger`), the word in
+ * `labelSmall` in `bg`. Returned as a container at (x, y), its top-left.
+ * @example addStateTag(this, theme, { x: 1700, y: 380, w: 88, h: 34 }, '과열', theme.colors.danger)
+ */
+export function addStateTag(scene: Phaser.Scene, theme: Theme, r: Rect, text: string, color: string): Phaser.GameObjects.Container {
+  const g = scene.add.graphics();
+  const lean = slantOffset(r.h, theme.shape.slantDeg);
+  g.fillStyle(hexToInt(color));
+  g.fillPoints(vecs([{ x: 0, y: 0 }, { x: r.w, y: 0 }, { x: r.w - lean, y: r.h }, { x: 0, y: r.h }]), true);
+  // A short tag (a chip's strip) takes the caption size, so the word fits its height.
+  const label = addText(scene, theme, r.h < 36 ? 'caption' : 'labelSmall', text, theme.colors.bg).setOrigin(0.5).setPosition((r.w - lean) / 2, r.h / 2);
+  return scene.add.container(r.x, r.y, [g, label]);
+}
+
+/**
  * A padlock `size` wide with its top-left at (x, y): a body and a shackle above it.
  * The whole mark is `size` x `size` tall.
  * @example drawLock(g, theme, 1800, 258, 40, theme.colors.textDim)
