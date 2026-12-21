@@ -3,6 +3,8 @@
 // one could not be tapped, and Enter in an option did not go on to the next one.
 import { expect, test, type Page } from '@playwright/test';
 
+const EVIDENCE = new URL('../../../../production/qa/evidence/script-editor/', import.meta.url).pathname;
+
 /** The text of every doc in IndexedDB, read straight from the page. */
 const storedMd = (page: Page) => page.evaluate(() => new Promise<string>((ok, fail) => {
   const r = indexedDB.open('funch-script-editor');
@@ -44,6 +46,7 @@ test('an empty option can be tapped and written', async ({ page }) => {
   await expect(page.locator('.choice textarea')).toHaveCount(0);
   const second = page.locator('.choice .opt').nth(1).locator('.text');
   expect((await second.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
+  await page.screenshot({ path: `${EVIDENCE}2026-12-21-choice-empty-options.jpg`, type: 'jpeg', quality: 80 });
   await second.tap();
   await expect(page.getByRole('textbox', { name: '선택지 2 고치기' })).toBeFocused();
   await page.keyboard.type('둘째');

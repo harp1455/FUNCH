@@ -4,6 +4,7 @@ import { parse } from '../core/parse';
 import type { CastEntry, Settings } from '../core/settings';
 import type { ServerConn } from '../server/client';
 import type { Store } from '../store/store';
+import { AppVersion } from './AppUpdate';
 import { Icon } from './icons';
 import { ServerSettings } from './ServerSettings';
 import { toast } from './Sheet';
@@ -85,6 +86,7 @@ export function SettingsPage({ store, settings, onSave, conn, onConn }: {
         <h2>미리보기</h2>
         <p class="help">미리보기에서 🅄 자리에 보일 이름입니다.</p>
         <input aria-label="주인공 이름" value={hero} onInput={e => setHero(e.currentTarget.value)} maxLength={8} />
+        <AppVersion />
       </div>
     </div>
   );

@@ -35,7 +35,14 @@ npm run test:e2e  # 빌드 + Playwright(390×844): 화면 시험, 스크린샷�
 | `src/ui/` | Preact 화면 |
 | `src/vendor/game/` | 게임의 md 해석기 사본 ("게임 검사"와 꾸러미 JSON이 씀, 게임 쪽이 바뀌면 다시 복사) |
 
-APK는 CI(`.github/workflows/script-editor.yml`)가 `npx cap add android`로 안드로이드 프로젝트를 만들어 빌드한다. `android/` 폴더는 커밋하지 않는다.
+APK는 CI(`.github/workflows/script-editor.yml`)가 `npx cap sync android`로 웹 빌드를 `android/`에 넣고 빌드한다. `android/` 폴더는 커밋한다(앱 업데이트 플러그인 `AppUpdatePlugin.java`가 들어 있다). Capacitor를 올리면 `npx cap add android`로 새로 만든 뒤 플러그인, `MainActivity`의 등록 줄, 매니페스트의 `REQUEST_INSTALL_PACKAGES`, `app/build.gradle`의 빌드 번호 줄을 다시 옮긴다. 로컬의 Capacitor CLI는 Node 24 이상이 필요하다.
+
+## 앱 업데이트
+
+- APK의 versionCode는 워크플로 실행 번호(`SCRIPT_EDITOR_BUILD_NUMBER`)다. 손으로 실행한 빌드는 릴리스 `script-editor-latest`에 `funch-script-editor-<빌드>.apk`, 고정 링크 `funch-script-editor.apk`, `latest.json`(빌드, 버전, 커밋, APK 이름, SHA-256, 크기)을 올리고 옛 번호 APK를 지운다.
+- 앱은 켜질 때(그리고 30분 넘게 다른 앱에 있다 돌아올 때) `latest.json`을 읽어 더 새 빌드면 "새 버전이 있습니다" 창을 띄운다. 업데이트 → 받기(SHA-256 확인) → 안드로이드 설치 화면. 처음 한 번은 "출처를 알 수 없는 앱 설치"를 허용해야 한다. 설정의 "앱"에서 지금 빌드와 "업데이트 확인"을 볼 수 있다. 웹에서는 아무것도 하지 않는다.
+- 이 기능이 없는 옛 APK(빌드 번호 1)에서는 새 APK를 한 번 손으로 덮어 설치해야 한다. 그다음부터 앱이 알아서 권한다.
+- 코드: `src/update/latest.ts`(latest.json 읽기, 게임과 같은 규칙), `src/update/updater.ts`(안드로이드 플러그인 연결, 시험용 `window.__editorUpdater`), `src/ui/AppUpdate.tsx`(창과 설정 칸).
 
 ## APK 서명
 

@@ -1,6 +1,9 @@
 # FUNCH 대본 편집 앱 (tools/script-editor): tests, then the web build to GitHub Pages and a
 # signed release APK, published to the "script-editor-latest" release (a direct download link for
 # the phone) only when the workflow is run by hand on main.
+# App update: every APK's versionCode is this workflow's run number (SCRIPT_EDITOR_BUILD_NUMBER).
+# A run by hand also puts latest.json in the release; the app reads it at launch
+# (src/update/latest.ts) and offers the newer APK, which installs over itself and keeps the scripts.
 # The app holds no scripts: they live on each device and, once the user connects it in the settings,
 # on the script server (tools/script-server), whose editor key the user types in; no build carries a
 # key. The only secrets here are the APK signing key
@@ -79,10 +82,12 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm run build
-      - run: npx cap add android
+      # android/ is committed (it holds the update plugin); sync copies the web build into it.
       - run: npx cap sync android
       - name: Assemble release APK (unsigned)
         working-directory: tools/script-editor/android
+        env:
+          SCRIPT_EDITOR_BUILD_NUMBER: ${{ github.run_number }}
         run: ./gradlew assembleRelease --no-daemon
       # A run by hand signs with the private key kept in the repository's secrets, so every
       # published APK has the same signature and installs over the last one, keeping the scripts.
@@ -123,19 +128,36 @@ jobs:
           fi
       # The release is updated only on request (the user's rule): run this workflow by hand on
       # main (Actions > script-editor > Run workflow). A push only checks that the APK builds.
+      # The numbered APK goes up first, then latest.json naming it, then older numbered APKs are
+      # removed: an app reading the old latest.json meanwhile still finds the APK it names.
+      # funch-script-editor.apk stays as the fixed link for installing by hand.
       - name: Publish to the script-editor-latest release
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
         run: |
-          NOTES="FUNCH 대본편집 앱 최신 APK. 빌드: ${GITHUB_SHA::7}, $(date -u +%Y-%m-%dT%H:%MZ). 덮어 설치하면 대본이 그대로 남습니다. 옛 'FUNCH 대본' 앱을 쓰셨다면 옛 앱에서 전체 백업을 받고, 이 앱에서 백업 되살리기를 하세요."
+          f="funch-script-editor-$BUILD.apk"
+          cp funch-script-editor.apk "$f"
+          jq -n --argjson build "$BUILD" --arg version "0.1.$BUILD" \
+            --arg commit "${GITHUB_SHA::7}" --arg apk "$f" \
+            --arg sha256 "$(sha256sum "$f" | cut -d' ' -f1)" --argjson size "$(stat -c %s "$f")" \
+            '{build: $build, version: $version, commit: $commit, apk: $apk, sha256: $sha256, size: $size}' > latest.json
+          cat latest.json
+          TITLE="FUNCH 대본편집 앱 (빌드 $BUILD)"
+          NOTES="FUNCH 대본편집 앱 최신 APK. 빌드 $BUILD, 커밋 ${GITHUB_SHA::7}, $(date -u +%Y-%m-%dT%H:%MZ). 앱이 켜질 때 새 빌드를 확인해 업데이트를 권합니다. 덮어 설치하면 대본이 그대로 남습니다."
           if gh release view script-editor-latest >/dev/null 2>&1; then
+            gh release upload script-editor-latest "$f" --clobber
             gh release upload script-editor-latest funch-script-editor.apk --clobber
-            gh release edit script-editor-latest --notes "$NOTES" --title "FUNCH 대본편집 앱 (최신)"
+            gh release upload script-editor-latest latest.json --clobber
+            gh release edit script-editor-latest --notes "$NOTES" --title "$TITLE"
           else
-            gh release create script-editor-latest funch-script-editor.apk --prerelease \
-              --title "FUNCH 대본편집 앱 (최신)" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create script-editor-latest "$f" funch-script-editor.apk latest.json --prerelease \
+              --title "$TITLE" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
+          for old in $(gh release view script-editor-latest --json assets --jq '.assets[].name' | grep -E '^funch-script-editor-[0-9]+\.apk$' | grep -vx "$f"); do
+            gh release delete-asset script-editor-latest "$old" -y
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: funch-script-editor-apk

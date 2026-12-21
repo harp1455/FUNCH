@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FUNCH 대본편집</string>
+    <string name="title_activity_main">FUNCH 대본편집</string>
+    <string name="package_name">com.funch.scripts</string>
+    <string name="custom_url_scheme">com.funch.scripts</string>
+</resources>
