@@ -4,11 +4,12 @@
 //      (a bad or slow pack boots with the base pack and a console warning);
 //   2. a background update check when there is a content server (the build's server root and
 //      config meta.contentPath, or config meta.contentBaseUrl; src/core/distribution.ts) — never
-//      awaited, never fatal, its result logged; a release it installs is shown in this launch as
+//      awaited, never fatal, its result logged, and repeated every few minutes and on coming back
+//      to the game (src/core/updateWatch.ts); a release it installs is shown in this launch as
 //      soon as the title or the lobby is up with nothing open (ctx.content: save, then one page
 //      reload; a note says so after it). The Android app fetches through its plugin (no CORS).
-//      In the Android app, also a background check for a newer APK (config meta.appUpdateUrl)
-//      that the title offers (ctx.appUpdate);
+//      In the Android app, also a background check for a newer APK (config meta.appUpdateUrl),
+//      repeated the same way, that the title or the lobby offers once per build (ctx.appUpdate);
 //   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
 //      cannot be read at all, or not backed up, is never written over this launch (ctx.saveLocked);
 //   4. the character art as textures: the bundled pictures (assets/characters/) and the installed
@@ -33,6 +34,7 @@ import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { defaultTuning } from '../core/tuning';
 import { loadInstalledPack, readLocalManifest, updateContent, type FileStore } from '../core/update';
+import { createAppOffers, releaseTries, repeatTask, type Repeater } from '../core/updateWatch';
 import { appUpdater, nativeFetchBytes } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
 import { defaultStore } from '../platform/storage';
@@ -56,6 +58,15 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return new Uint8Array(await res.arrayBuffer());
+}
+
+/** How many times one content release may fail to download in a launch before it waits for the next. */
+const RELEASE_TRIES = 3;
+
+/** Calls `fn` every `ms` until the returned function is called. */
+function every(fn: () => void, ms: number): () => void {
+  const id = window.setInterval(fn, ms);
+  return () => window.clearInterval(id);
 }
 
 /** The page's sessionStorage, or null where it cannot be used. */
@@ -122,29 +133,51 @@ export class BootScene extends Phaser.Scene {
       timeoutMs: tuning.packLoadTimeoutMs,
       warn: (...args) => console.warn(...args),
     });
+    // Checked at launch, then every few minutes and on coming back to the game (src/core/updateWatch.ts).
+    // ?updateEvery=<ms> and ?updateGap=<ms> (checks and development only) replace the intervals.
+    const updateEvery = Number(params.get('updateEvery')) || 0, updateGap = Number(params.get('updateGap')) || 0;
+    const repeat = (task: () => Promise<void>, everyMs: number): Repeater => repeatTask({
+      task, everyMs: updateEvery || everyMs, gapMs: updateGap || updateEvery || tuning.resumeCheckGapMs, now: () => Date.now(), every,
+    });
+    const repeats: Repeater[] = [];
     if (server !== '') {
-      // P-02: a new version replaces the installed one only if the game could boot with it.
-      void updateContent({
-        baseUrl: server, appVersion, fetchBytes: seam?.fetchBytes ?? nativeFetchBytes() ?? fetchBytes, store: files, localPackId: contentPackId,
-        check: installed => packProblems(base, installed),
-      })
-        .then(async result => {
-          console.info(`content update: ${result}${result === 'updated' ? ' (shown on the title or the lobby)' : ''}`);
-          if (result !== 'updated') return;
-          const installed = await readLocalManifest(files, contentPackId).catch(() => null);
-          if (installed) content.installed(installed.version);
+      const tries = releaseTries(RELEASE_TRIES);
+      const checkContent = async (): Promise<void> => {
+        let offered = '';
+        // P-02: a new version replaces the installed one only if the game could boot with it.
+        const result = await updateContent({
+          baseUrl: server, appVersion, fetchBytes: seam?.fetchBytes ?? nativeFetchBytes() ?? fetchBytes, store: files, localPackId: contentPackId,
+          check: installed => packProblems(base, installed),
+          skip: version => {
+            offered = version;
+            return !tries.allowed(version);
+          },
         });
+        console.info(`content update: ${result}${result === 'updated' ? ' (shown on the title or the lobby)' : ''}`);
+        if ((result === 'failed' || result === 'invalid') && offered !== '') tries.failed(offered, result);
+        if (result !== 'updated') return;
+        const installed = await readLocalManifest(files, contentPackId).catch(() => null);
+        if (installed) content.installed(installed.version);
+      };
+      repeats.push(repeat(checkContent, tuning.contentCheckMs));
     }
     const updater = appUpdater();
-    const appUpdate = updater && appUpdateUrl !== ''
-      ? {
-        updater, url: appUpdateUrl,
-        offer: checkForUpdate({
-          url: appUpdateUrl, installedBuild: () => updater.installedBuild(), fetchText: u => updater.fetchText(u),
-          warn: (...args) => console.warn(...args),
-        }),
-      }
-      : null;
+    let appUpdate: GameCtx['appUpdate'] = null;
+    if (updater && appUpdateUrl !== '') {
+      const offers = createAppOffers(sessionStore());
+      const checkApp = async (): Promise<void> => offers.set(await checkForUpdate({
+        url: appUpdateUrl, installedBuild: () => updater.installedBuild(), fetchText: u => updater.fetchText(u),
+        warn: (...args) => console.warn(...args),
+      }));
+      repeats.push(repeat(checkApp, tuning.appCheckMs));
+      appUpdate = { updater, url: appUpdateUrl, offers };
+    }
+    // Coming back to the game (the Android app resumes, the browser tab shows again) checks at once.
+    const back = (): void => {
+      if (document.visibilityState !== 'hidden') for (const r of repeats) r.poke();
+    };
+    document.addEventListener('visibilitychange', back);
+    document.addEventListener('resume', back);
     const store = defaultStore();
     const { progress, recovered, locked } = await loadSave(store, pack);
     if (locked) console.warn('save: the save could not be read or backed up; this launch starts a new game and never writes over it');

@@ -5,8 +5,8 @@
 // the registry copy and saves — a failed save is logged once, shown by the save notice and
 // retried, and play goes on.
 import type * as Phaser from 'phaser';
-import type { UpdateOffer } from '../core/appUpdate';
 import type { ContentApply } from '../core/contentApply';
+import type { AppOffers } from '../core/updateWatch';
 import { withJoined, type Progress } from '../core/progress';
 import type { KeyValueStore } from '../core/save';
 import { effectiveStats } from '../core/stats';
@@ -55,11 +55,11 @@ export type GameCtx = {
    */
   rng: () => number;
   /**
-   * The app (APK) update (src/core/appUpdate.ts): the check BootScene started in the background,
-   * what drives the download and install, and latest.json's address (config meta.appUpdateUrl).
-   * Null on the web, where there is no updater, and when that address is ''.
+   * The app (APK) update (src/core/appUpdate.ts): what BootScene's repeated checks found
+   * (src/core/updateWatch.ts), what drives the download and install, and latest.json's address
+   * (config meta.appUpdateUrl). Null on the web, where there is no updater, and when that address is ''.
    */
-  appUpdate: { offer: Promise<UpdateOffer | null>; updater: Updater; url: string } | null;
+  appUpdate: { offers: AppOffers; updater: Updater; url: string } | null;
   /**
    * A content release the background update installed this launch, waiting for a safe screen
    * (title, lobby) to show it: saves, then reloads the page once (src/core/contentApply.ts,

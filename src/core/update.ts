@@ -30,9 +30,10 @@ export interface FileStore {
  * Outcome of {@link updateContent}. 'wrongPack': the server's manifest names another pack than the
  * one the game loads (`localPackId`), so nothing was installed. 'invalid': the new version's files
  * downloaded and verified, but its `pack.json` failed the content check (P-02), so the installed
- * version was kept.
+ * version was kept. 'skipped': the caller's `skip` turned the server's new version down (one that
+ * already failed this launch), so nothing was downloaded.
  */
-export type UpdateResult = 'disabled' | 'none' | 'updated' | 'needAppUpdate' | 'failed' | 'offline' | 'wrongPack' | 'invalid';
+export type UpdateResult = 'disabled' | 'none' | 'updated' | 'needAppUpdate' | 'failed' | 'offline' | 'wrongPack' | 'invalid' | 'skipped';
 
 /**
  * Checks a downloaded `pack.json` (parsed, any shape) before it replaces the installed version:
@@ -249,6 +250,8 @@ export async function loadInstalledPack(store: FileStore, packId: string): Promi
  * another packId is refused as 'wrongPack' before anything is fetched or written: installed under
  * the other id it would never be loaded. With `check` (the game passes boot.ts packProblems), a new
  * version whose pack.json fails it is not installed: 'invalid', the installed version stays (P-02).
+ * With `skip`, a version that would be downloaded is first passed to it, and true leaves it alone:
+ * 'skipped' (the game skips a release that already failed during this launch, src/core/updateWatch.ts).
  * Never throws.
  */
 export async function updateContent(opts: {
@@ -258,6 +261,7 @@ export async function updateContent(opts: {
   store: FileStore;
   localPackId?: string;
   check?: PackCheck;
+  skip?: (version: string) => boolean;
 }): Promise<UpdateResult> {
   if (opts.baseUrl === '') return 'disabled';
   const root = opts.baseUrl.replace(/\/+$/, '');
@@ -275,6 +279,7 @@ export async function updateContent(opts: {
     const plan = planUpdate(local, remote, opts.appVersion);
     if (plan.action === 'needAppUpdate') return 'needAppUpdate';
     if (plan.action === 'none') return 'none';
+    if (opts.skip?.(remote.version)) return 'skipped';
     const res = await applyUpdate(plan, remote, (p) => opts.fetchBytes(`${root}/${p}`), opts.store, opts.check);
     return res === 'ok' ? 'updated' : res;
   } catch {

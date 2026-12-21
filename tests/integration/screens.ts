@@ -37,7 +37,9 @@ export type LobbyView = {
   nodes: NodeView[];
   buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string }>;
   wallet: Rect;
-  modal: 'chapter' | null;
+  modal: 'chapter' | 'update' | null;
+  /** The app update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
+  update: UpdateView | null;
   /** Each node row's button while the chapter list is open (an empty object when it is closed). */
   nodeActions: Record<string, Btn>;
 };
