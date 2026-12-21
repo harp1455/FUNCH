@@ -1,6 +1,6 @@
 // "Game check": reads the document with the game's own md parser (src/vendor/game, copied from the
 // game) and, when the game would stop on a line, says which row and why, in Korean.
-import type { Choice, Item, ScriptDoc } from './model';
+import type { ScriptDoc } from './model';
 import { serializeMapped, type Owner } from './serialize';
 import type { Settings } from './settings';
 import { parseScriptsMd, ScriptMdError } from '../vendor/game/scriptMd';
@@ -13,25 +13,8 @@ export type GameCheck =
 /** The game's PACK_LIMITS.choices (src/core/content.ts). */
 export const MAX_CHOICES = 3;
 
-/** The first choice (in md order, branches included) that `pred` holds for. */
-function findChoice(doc: ScriptDoc, pred: (c: Choice) => boolean): { scriptIdx: number; choice: Choice } | null {
-  const walk = (items: Item[]): Choice | null => {
-    for (const it of items) {
-      if (it.kind !== 'choice') continue;
-      if (pred(it)) return it;
-      for (const o of it.options) {
-        const r = o.branch && walk(o.branch);
-        if (r) return r;
-      }
-    }
-    return null;
-  };
-  for (let k = 0; k < doc.scripts.length; k++) {
-    const c = walk(doc.scripts[k].items);
-    if (c) return { scriptIdx: k, choice: c };
-  }
-  return null;
-}
+/** The game's choice head line (src/vendor/game/scriptMd.ts CHOICE_HEAD), tested on the trimmed line. */
+const CHOICE_HEAD = /^>\s*\*\*선택지[^*]*\*\*$/;
 
 /** Speaker label (every name of a cast entry) to character id, as the game parser wants it. */
 export function castMap(settings: Settings): Record<string, string> {
@@ -102,14 +85,19 @@ export function checkForGame(doc: ScriptDoc, settings: Settings): GameCheck {
   const { md, owners } = serializeMapped(doc);
   try {
     const scripts = parseScriptsMd(md, { file: 'md', cast: castMap(settings) });
-    // the game's pack check (validatePack, PACK_LIMITS.choices): the story screen shows at most 3 choices
-    const wide = findChoice(doc, c => c.options.length > MAX_CHOICES);
-    if (wide) {
-      const line = owners.findIndex(o => o?.itemId === wide.choice.id) + 1;
+    // the game's pack check (validatePack, PACK_LIMITS.choices): the story screen shows at most 3 choices.
+    // Counted on what the game read, not on the editor's rows, so no spelling slips past (review M-09).
+    const counts = scripts.flatMap(s => s.lines.flatMap(l => (l.choice ? [l.choice.length] : [])));
+    const k = counts.findIndex(n => n > MAX_CHOICES);
+    if (k >= 0) {
+      // the game reads choices in md order, so its k-th choice is the k-th choice head line of the body
+      const rows = md.split('\n');
+      let seen = -1, line = 0;
+      for (let j = doc.header.length; j < rows.length && !line; j++) if (CHOICE_HEAD.test(rows[j].trim()) && ++seen === k) line = j + 1;
       return {
-        ok: false, line, text: md.split('\n')[line - 1] ?? '', at: { scriptIdx: wide.scriptIdx, itemId: wide.choice.id },
-        message: `선택지는 ${MAX_CHOICES}개까지입니다 (게임 화면 제한). 이 선택지는 ${wide.choice.options.length}개입니다.`,
-        detail: `${wide.choice.options.length} choices, at most ${MAX_CHOICES} (validatePack)`,
+        ok: false, line, text: rows[line - 1] ?? '', at: owners[line - 1] ?? null,
+        message: `선택지는 ${MAX_CHOICES}개까지입니다 (게임 화면 제한). 이 선택지는 ${counts[k]}개입니다.`,
+        detail: `${counts[k]} choices, at most ${MAX_CHOICES} (validatePack)`,
       };
     }
     return { ok: true, scripts: scripts.map((s) => ({ id: s.id, lines: s.lines.length })) };

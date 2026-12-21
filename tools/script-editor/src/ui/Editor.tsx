@@ -8,7 +8,7 @@ import { parse } from '../core/parse';
 import { positionOf } from '../core/play';
 import { serialize, type Owner } from '../core/serialize';
 import type { Settings } from '../core/settings';
-import { makeSaver, type Saver } from '../store/saver';
+import { dropSaver, makeSaver, saverFor, type Saver, type SaveState } from '../store/saver';
 import type { Store, StoredDoc, Version } from '../store/store';
 import { go } from './App';
 import { ExportSheet } from './ExportSheet';
@@ -45,6 +45,8 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
   const editingRef = useRef<string | null>(null);
   const anchor = useRef<string | null>(null);
   const live = useRef('');
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const alive = useRef(true);
   const undo = useRef<ScriptDoc[]>([]);
   const redo = useRef<ScriptDoc[]>([]);
 
@@ -55,13 +57,21 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
     void (async () => {
       const d = await store.get(id);
       if (!d) { go('#/'); return; }
-      storedRef.current = d;
-      setStored(d);
-      saver.current = makeSaver(x => store.put(x), d, st => {
+      // a write of this doc still waiting from an editor that closed: take it over (review E-07)
+      const sv = saverFor(d, first => makeSaver((x, base) => store.putIf(x, base), first, () => {}));
+      sv.onState = (st: SaveState) => {
         if (st === 'failed') toast('저장하지 못했습니다. 잠시 뒤 다시 저장합니다');
-        storedRef.current = saver.current!.written;
-      });
-      const p = parse(d.md);
+        if (st === 'conflict') {
+          toast('다른 곳에서 바뀐 대본입니다. 저장 못 한 글은 판으로 남겼습니다');
+          if (alive.current) go('#/');
+        }
+        storedRef.current = sv.written;
+      };
+      saver.current = sv;
+      const shown = sv.pending ?? d;
+      storedRef.current = sv.written;
+      setStored(shown);
+      const p = parse(shown.md);
       docRef.current = p;
       setDocState(p);
       const [last] = await store.versions(id);
@@ -69,11 +79,30 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
     })();
   }, [id]);
 
-  /** Writes the doc now. A failed write is kept and retried by the saver (review E-01). */
+  /** The doc with what is typed in the open edit box, as committing it would make it (review E-08). */
+  const withTyped = (d: ScriptDoc): ScriptDoc => {
+    const e = editingRef.current;
+    if (!e) return d;
+    if (e.startsWith('o:')) {
+      const o = ops.choiceOf(d, e.slice(2))?.options.find(x => x.id === e.slice(2));
+      const text = clean(live.current);
+      return o && text !== o.text ? ops.updateOption(d, o.id, { text }) : d;
+    }
+    const loc = ops.find(d, e);
+    if (!loc) return d;
+    const it = loc.list[loc.index];
+    const text = it.kind === 'memo' ? fromChip(live.current) : clean(live.current);
+    if (!text || text === textOf(it)) return d;
+    return ops.update(d, e, (it.kind === 'memo' ? { raw: text } : { text }) as Partial<Item>);
+  };
+
+  /** Writes the doc now, with the line being typed. A failed write is kept and retried by the saver (review E-01). */
   const saveNow = async () => {
     const d = docRef.current, sv = saver.current;
     if (!d || !sv) return;
-    await sv.save(serialize(d), d.title || sv.written.name);
+    clearTimeout(draftTimer.current);
+    const out = withTyped(d);
+    await sv.save(serialize(out), out.title || sv.written.name);
     storedRef.current = sv.written;
   };
 
@@ -95,7 +124,11 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
     return () => {
       document.removeEventListener('visibilitychange', hide);
       removeEventListener('pagehide', hide);
+      alive.current = false;
       void saveNow();
+      // a write still failing goes on in the background; only say what became of it
+      const sv = saver.current;
+      if (sv) sv.onState = st => { if (st === 'conflict') toast('다른 곳에서 바뀐 대본이라, 저장 못 한 글은 판으로 남겼습니다'); };
     };
   }, []);
 
@@ -189,6 +222,8 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
 
   const ctx: RowCtx = {
     editing, selected, settings, live,
+    // the line being typed is saved too, shortly after each keystroke (review E-08)
+    typed: () => { clearTimeout(draftTimer.current); draftTimer.current = setTimeout(() => void saveNow(), SAVE_MS); },
     tap: it => { if (selected) { setSelected(selected === it.id ? null : it.id); return; } flushEdit(); setEdit(it.id); },
     hold: it => { flushEdit(); setEdit(null); setSelected(it.id); anchor.current = it.id; },
     tagTap: it => { flushEdit(); setSheet(it.kind === 'direction' ? { t: 'tag', itemId: it.id } : { t: 'speaker', itemId: it.id }); },
@@ -323,7 +358,7 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
         <InfoSheet doc={doc} si={si} store={store} id={id} onClose={() => setSheet(null)}
           onHeader={text => apply(si === 0 ? setHeader(doc, text) : setHeading(doc, si, text))}
           onRestore={(v: Version) => { setSheet(null); apply(parse(v.md)); toast('그 판으로 되돌렸습니다'); }}
-          onDelete={async () => { saver.current?.stop(); await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
+          onDelete={async () => { dropSaver(id); await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
       )}
       {sheet?.t === 'export' && <ExportSheet doc={doc} name={stored.name} settings={settings} onClose={() => setSheet(null)} onJump={jump} />}
     </div>

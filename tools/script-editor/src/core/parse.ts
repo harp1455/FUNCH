@@ -1,26 +1,26 @@
 import { isEndMarker, newId, type Choice, type Item, type Script, type ScriptDoc } from './model';
+import { ARROW, headLine, isJoin, markerLine, optionLine, readHead, readMarker, readOption } from './tokens';
 
-// Line patterns, tried in this order (spec §3, tools/script-editor/FORMAT.md).
+// Line patterns, tried in this order (spec §3, tools/script-editor/FORMAT.md). Like the game, a line
+// is read with the spaces around it trimmed; the spaces are kept on the item to write it back.
 const RE_HEADING = /^## /;
-const RE_CHOICE = /^> \*\*(선택지.*)\*\*$/;
-const RE_OPTION = /^> (\d+)\. (.*)$/;
-const RE_MARKER = /^\*\*\((\d+) 선택\)\*\*$/;
-const RE_JOIN = /^\*\*\(합류\)\*\*$/;
-const RE_SPEECH = /^\*\*([^*]+?):\*\* (.*)$/;
+// as the game reads them (src/vendor/game/scriptMd.ts SPEAKER, DIRECTIVE): any spaces after `:**`;
+// any tag, `:` or `：`, any spaces
+const RE_SPEECH = /^\*\*([^*]+?):\*\*(\s*)(.*)$/;
 const RE_PLAYER = /^(["“])(.*)(["”])$/;
-// as the game reads them (src/vendor/game/scriptMd.ts DIRECTIVE): any tag, `:` or `：`, any spaces
 const RE_DIRECTION = /^\[([^:：\]]+)([:：]\s*)(.*)\]$/;
 const RE_FLOW = /^\[(.*)\]$/;
 const RE_MEMO = /^(#|>|-|\||`{3}|\*\*|<)/;
 const RE_ID = /`([A-Za-z0-9_]+)`/;
-const ARROW = ' → ';
-/** The arrow before an option's effects with the spaces around it, as the game finds it (the first →). */
-const RE_ARROW = /\s*→\s*/;
 
 /** A line that can only be script content, never part of a file header. */
 function isContent(line: string): boolean {
-  return [RE_CHOICE, RE_MARKER, RE_JOIN, RE_SPEECH, RE_PLAYER, RE_FLOW].some(re => re.test(line));
+  const t = line.trim();
+  return readHead(t) !== null || readMarker(t) !== null || isJoin(t) || [RE_SPEECH, RE_PLAYER, RE_FLOW].some(re => re.test(t));
 }
+
+/** A line of only spaces: blank to the game, kept as a memo so its spaces come back. */
+const isBlankMemo = (it: Item) => it.kind === 'memo' && it.raw.trim() === '';
 
 /** Splits the leading header off: up to and including the first `---` when no script line comes
  * before it, else the leading run of `#` / `- ` lines (trailing blanks stay with the first item). */
@@ -76,7 +76,7 @@ export function parse(text: string): ScriptDoc {
   const add = (item: Item) => {
     current().push(item);
     const f = top();
-    if (f && f.active === null) f.after += 1;
+    if (f && f.active === null && !isBlankMemo(item)) f.after += 1;
   };
 
   for (let i = headerEnd; i < lines.length; i++) {
@@ -88,20 +88,15 @@ export function parse(text: string): ScriptDoc {
     }
     const g = gap;
     gap = 0;
-    let m: RegExpExecArray | null;
 
-    if (options && (m = RE_OPTION.exec(line))) {
-      const body = m[2];
-      const a = RE_ARROW.exec(body);
-      const num = Number(m[1]);
+    const o = options && readOption(line);
+    if (options && o) {
+      const pos = options.options.length + 1;
       options.options.push({
-        id: newId(),
-        text: a ? body.slice(0, a.index) : body,
-        effects: a ? body.slice(a.index + a[0].length) : null,
-        markerGap: 0,
-        branch: null,
-        ...(num !== options.options.length + 1 ? { num } : {}),
-        ...(a && a[0] !== ARROW ? { arrow: a[0] } : {}),
+        id: newId(), text: o.text, effects: o.effects, markerGap: 0, branch: null,
+        ...(o.num !== pos ? { num: o.num } : {}),
+        ...(o.effects !== null && o.arrow !== ARROW ? { arrow: o.arrow } : {}),
+        ...(optionLine(o.num, o.text, o.effects, o.arrow) !== line ? { raw: line } : {}),
       });
       continue;
     }
@@ -113,9 +108,13 @@ export function parse(text: string): ScriptDoc {
       stack = [];
       continue;
     }
-    if ((m = RE_CHOICE.exec(line))) {
+    const title = readHead(line);
+    if (title !== null) {
       settle(true);
-      const choice: Choice = { id: newId(), gap: g, kind: 'choice', title: m[1], options: [], join: false, joinGap: 0 };
+      const choice: Choice = {
+        id: newId(), gap: g, kind: 'choice', title, options: [], join: false, joinGap: 0,
+        ...(headLine(title) !== line ? { headRaw: line } : {}),
+      };
       const home = current();
       home.push(choice);
       const f = top();
@@ -124,8 +123,8 @@ export function parse(text: string): ScriptDoc {
       options = choice;
       continue;
     }
-    if ((m = RE_MARKER.exec(line))) {
-      const num = Number(m[1]);
+    const num = readMarker(line);
+    if (num !== null) {
       // an inner choice whose every path has ended hands the marker to the choice around it (as the game does)
       for (;;) {
         settle(false);
@@ -138,6 +137,7 @@ export function parse(text: string): ScriptDoc {
       if (f && opt) {
         opt.branch = [];
         opt.markerGap = g;
+        if (markerLine(num) !== line) opt.markerRaw = line;
         f.active = n;
         // the order the branches are written in: kept only when it is not ascending
         const before = f.choice.order ?? f.choice.options.map((_, k) => k).filter(k => k !== n && f.choice.options[k].branch !== null);
@@ -146,12 +146,13 @@ export function parse(text: string): ScriptDoc {
         else delete f.choice.order;
         continue;
       }
-    } else if (RE_JOIN.test(line)) {
+    } else if (isJoin(line)) {
       settle(true);
       const f = stack.pop();
       if (f) {
         f.choice.join = true;
         f.choice.joinGap = g;
+        if (line !== '**(합류)**') f.choice.joinRaw = line;
         continue;
       }
     }
@@ -165,7 +166,9 @@ export function parse(text: string): ScriptDoc {
 /** True when every path through `items` has ended: it ends in an end marker, or in a choice without a
  * join whose options all have branches that end. */
 function endsAll(items: Item[]): boolean {
-  const last = items[items.length - 1];
+  let k = items.length - 1;
+  while (k >= 0 && isBlankMemo(items[k])) k--;
+  const last = items[k];
   if (!last) return false;
   if (last.kind === 'flow') return isEndMarker(last.text);
   if (last.kind === 'choice') return !last.join && last.options.every(o => o.branch !== null && endsAll(o.branch));
@@ -180,13 +183,16 @@ function innerDone(c: Choice, num: number): boolean {
 }
 
 function lineItem(line: string, gap: number): Item {
-  const id = newId();
+  const t = line.trim();
+  if (t === '' || RE_MEMO.test(t) && !RE_SPEECH.test(t)) return { id: newId(), gap, kind: 'memo', raw: line };
+  const lead = line.slice(0, line.length - line.trimStart().length);
+  const trail = line.slice(line.trimEnd().length);
+  const b = { id: newId(), gap, ...(lead || trail ? { pad: [lead, trail] as [string, string] } : {}) };
   let m: RegExpExecArray | null;
-  if ((m = RE_SPEECH.exec(line))) return { id, gap, kind: 'speech', speaker: m[1], text: m[2] };
-  if ((m = RE_PLAYER.exec(line)) && m[2].length > 0) return { id, gap, kind: 'player', open: m[1], text: m[2], close: m[3] };
-  if ((m = RE_FLOW.exec(line)) && isEndMarker(m[1])) return { id, gap, kind: 'flow', text: m[1] };
-  if ((m = RE_DIRECTION.exec(line))) return { id, gap, kind: 'direction', tag: m[1], text: m[3], ...(m[2] !== ': ' ? { sep: m[2] } : {}) };
-  if ((m = RE_FLOW.exec(line))) return { id, gap, kind: 'flow', text: m[1] };
-  if (RE_MEMO.test(line)) return { id, gap, kind: 'memo', raw: line };
-  return { id, gap, kind: 'narration', text: line };
+  if ((m = RE_SPEECH.exec(t))) return { ...b, kind: 'speech', speaker: m[1], text: m[3], ...(m[2] !== ' ' ? { sep: m[2] } : {}) };
+  if ((m = RE_PLAYER.exec(t)) && m[2].length > 0) return { ...b, kind: 'player', open: m[1], text: m[2], close: m[3] };
+  if ((m = RE_FLOW.exec(t)) && isEndMarker(m[1])) return { ...b, kind: 'flow', text: m[1] };
+  if ((m = RE_DIRECTION.exec(t))) return { ...b, kind: 'direction', tag: m[1], text: m[3], ...(m[2] !== ': ' ? { sep: m[2] } : {}) };
+  if ((m = RE_FLOW.exec(t))) return { ...b, kind: 'flow', text: m[1] };
+  return { ...b, kind: 'narration', text: t };
 }

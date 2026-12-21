@@ -13,6 +13,8 @@ export type RowCtx = {
   settings: Settings;
   /** Holds the text of the open edit box as it is typed (read when the editor must save it first). */
   live: { current: string };
+  /** Called after each change to the open edit box, so the line being typed is saved too. */
+  typed: () => void;
   tap: (it: Item) => void;
   hold: (it: Item) => void;
   tagTap: (it: Item) => void;
@@ -58,7 +60,7 @@ function autosize(el: HTMLTextAreaElement) {
 }
 
 /** The in-place edit box. Uncontrolled (Korean IME composes undisturbed); Enter or a typed/pasted newline ends it. */
-export function EditBox({ initial, label, live, onDone }: { initial: string; label: string; live: { current: string }; onDone: (text: string, how: 'enter' | 'blur', rest?: string[]) => void }) {
+export function EditBox({ initial, label, live, onTyped, onDone }: { initial: string; label: string; live: { current: string }; onTyped: () => void; onDone: (text: string, how: 'enter' | 'blur', rest?: string[]) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   // layout effect: the value and focus are in place before anything can type into the box
@@ -91,6 +93,7 @@ export function EditBox({ initial, label, live, onDone }: { initial: string; lab
         }
         live.current = el.value;
         autosize(el);
+        onTyped();
       }}
       onKeyDown={e => {
         if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.shiftKey) {
@@ -137,7 +140,7 @@ export function Row({ it, ctx }: { it: Exclude<Item, Choice>; ctx: RowCtx }) {
     <div class={cls} data-id={it.id} data-kind={it.kind} {...press}>
       <Tag it={it} ctx={ctx} />
       {editing
-        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} />
+        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} />
         : <div class={`text${it.kind === 'narration' ? '' : ''}${text ? '' : ' blank'}`}>{toChip(text)}</div>}
       {counted ? <Count n={u16(text)} lim={LIMITS.text} /> : <span />}
       {counted && particleAfterUser(text) && <span class="dot" title="🅄 바로 뒤 조사는 이름에 따라 바뀝니다" />}
@@ -158,7 +161,7 @@ export function ChoiceView({ c, ctx }: { c: Choice; ctx: RowCtx }) {
           <div class="opt" key={o.id} data-option={o.id}>
             <span class="opt-n">{k + 1}</span>
             {editing
-              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onDone={(t, _how, rest) => ctx.commitOption(o.id, t, rest)} />
+              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, _how, rest) => ctx.commitOption(o.id, t, rest)} />
               : <div class={`text${o.text ? '' : ' blank'}`} role="button" tabIndex={0} onClick={() => ctx.editOption(o.id)}>{toChip(o.text)}</div>}
             <div class="fx">
               <Count n={n} lim={LIMITS.choice} />
