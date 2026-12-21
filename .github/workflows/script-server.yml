@@ -1,0 +1,224 @@
+# FUNCH script server (tools/script-server): a Cloudflare Worker that lets the script editor read
+# and write the script md files in R2 (funch/upload/scripts/) and start the content workflow.
+# Spec: docs/superpowers/specs/2026-12-21-script-server-design.md §8
+#
+# Every push runs the tests. On main (a push that changes the server, or a run by hand) it deploys
+# the Worker and sets its two secrets, then checks that it refuses a request without the editor
+# key and answers one with it. Run by hand with `seed` on to copy the repository's scripts into
+# R2 (only names not there yet) and publish:
+#   gh api -X POST repos/harp1455/FUNCH/actions/workflows/script-server.yml/dispatches -f ref=main -f 'inputs[seed]=true'
+#
+# This log is public: it prints counts and HTTP codes, never the Worker's address, file names from
+# the bucket or script text. Secrets (set by the user): CLOUDFLARE_API_TOKEN (template "Edit
+# Cloudflare Workers"), SCRIPT_SERVER_TOKEN (the editor key, also typed into the app's settings),
+# SCRIPT_SERVER_GH_TOKEN (fine-grained, this repository, Actions read and write), and the R2_*
+# secrets of the content workflow.
+name: script-server
+
+on:
+  push:
+    branches: [main, claude/project-thread-44ywed]
+    paths:
+      - 'tools/script-server/**'
+      - '.github/workflows/script-server.yml'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Copy the repository's scripts into R2 (names not there yet) and publish
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: script-server-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: tools/script-server
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/script-server/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      EDITOR_KEY: ${{ secrets.SCRIPT_SERVER_TOKEN }}
+      WORKER_GH_TOKEN: ${{ secrets.SCRIPT_SERVER_GH_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+    outputs:
+      ready: ${{ steps.secrets.outputs.ready }}
+    steps:
+      # Before the user has set the secrets a push only tests: no failure, a note in the summary.
+      - name: Check the secrets are set
+        id: secrets
+        working-directory: .
+        run: |
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN:CLOUDFLARE_API_TOKEN R2_ACCOUNT_ID:R2_ACCOUNT_ID R2_BUCKET:R2_BUCKET \
+                      SCRIPT_SERVER_TOKEN:EDITOR_KEY SCRIPT_SERVER_GH_TOKEN:WORKER_GH_TOKEN; do
+            secret="${name%%:*}"; var="${name##*:}"
+            if [ -z "$(printf '%s' "${!var}" | tr -d '[:space:]')" ]; then missing="$missing $secret"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::The script server was not deployed: secrets not set:$missing"
+            echo "Not deployed: secrets not set:$missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ "$(printf '%s' "$EDITOR_KEY" | tr -d '[:space:]' | wc -c)" -lt 20 ]; then
+            echo "::error::SCRIPT_SERVER_TOKEN is shorter than 20 characters"; exit 1
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v7
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/script-server/package-lock.json
+      - if: steps.secrets.outputs.ready == 'true'
+        run: npm ci
+
+      # The account id (or the id inside a whole endpoint address pasted in its place) and the
+      # bucket name without spaces or slashes, as the content workflow reads them.
+      - name: Fill in the account and the bucket
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          account="$(printf '%s' "$R2_ACCOUNT_ID" | tr -d '[:space:]')"
+          case "$account" in *://*) account="$(printf '%s' "$account" | sed -E 's#^https?://([^./]+).*#\1#')" ;; esac
+          bucket="$(printf '%s' "$R2_BUCKET" | tr -d '[:space:]' | sed -E 's#^/+|/+$##g')"
+          echo "::add-mask::$account"
+          echo "::add-mask::$bucket"
+          echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
+          BUCKET="$bucket" node -e '
+            const fs = require("fs");
+            const text = fs.readFileSync("wrangler.jsonc", "utf8");
+            if (!text.includes("r2-bucket-from-secret")) process.exit(1);
+            fs.writeFileSync("wrangler.jsonc", text.split("r2-bucket-from-secret").join(process.env.BUCKET));'
+
+      # wrangler prints the Worker's address: it is kept for the check below and hidden here.
+      - name: Deploy the Worker
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          set +e
+          npx wrangler deploy > "$RUNNER_TEMP/deploy.log" 2>&1
+          code=$?
+          set -e
+          url="$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -n1 || true)"
+          if [ -n "$url" ]; then echo "::add-mask::$url"; fi
+          sed -E 's#https?://[^ )]+#(address hidden)#g' "$RUNNER_TEMP/deploy.log"
+          if [ "$code" != 0 ]; then
+            if grep -qi 'workers.dev subdomain' "$RUNNER_TEMP/deploy.log"; then
+              echo "::error::Open Workers & Pages in the Cloudflare dashboard once to choose a workers.dev subdomain, then run this again."
+            fi
+            exit "$code"
+          fi
+          if [ -z "$url" ]; then echo "::error::wrangler did not print a workers.dev address"; exit 1; fi
+          printf '%s' "$url" > "$RUNNER_TEMP/url"
+
+      - name: Set the Worker's secrets
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          umask 077
+          node -e '
+            const fs = require("fs");
+            const trim = (s) => (s ?? "").trim();
+            fs.writeFileSync(process.argv[1], JSON.stringify({ EDITOR_TOKEN: trim(process.env.EDITOR_KEY), GH_TOKEN: trim(process.env.WORKER_GH_TOKEN) }));' \
+            "$RUNNER_TEMP/secrets.json"
+          npx wrangler secret bulk "$RUNNER_TEMP/secrets.json" 2>&1 | sed -E 's#https?://[^ )]+#(address hidden)#g'
+          rm -f "$RUNNER_TEMP/secrets.json"
+
+      # A new workers.dev address can take a few seconds to answer.
+      - name: Check the server
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          url="$(cat "$RUNNER_TEMP/url")"
+          key="$(printf '%s' "$EDITOR_KEY" | tr -d '[:space:]')"
+          for try in 1 2 3 4 5 6 7 8 9 10; do
+            without="$(curl -s -o /dev/null -w '%{http_code}' "$url/scripts" || true)"
+            with="$(curl -s -o "$RUNNER_TEMP/list.json" -w '%{http_code}' -H "Authorization: Bearer $key" "$url/scripts" || true)"
+            if [ "$without" = 401 ] && [ "$with" = 200 ]; then break; fi
+            sleep 6
+          done
+          count="$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).scripts.length)}catch{console.log("?")}' "$RUNNER_TEMP/list.json")"
+          echo "without the key: HTTP $without, with it: HTTP $with, scripts on the server: $count"
+          {
+            echo "### Script server"
+            echo "- without the key: HTTP $without"
+            echo "- with the key: HTTP $with, $count scripts"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$without" != 401 ] || [ "$with" != 200 ]; then
+            echo "::error::The server did not answer as expected"; exit 1
+          fi
+
+  seed:
+    needs: deploy
+    if: github.ref == 'refs/heads/main' && inputs.seed && needs.deploy.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # to start the content workflow
+    defaults:
+      run:
+        working-directory: .
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Seed the scripts
+        run: |
+          account="$(printf '%s' "$R2_ACCOUNT_ID" | tr -d '[:space:]')"
+          case "$account" in
+            *://*) endpoint="$(printf '%s' "$account" | sed -E 's#^(https?://[^/]+).*#\1#')" ;;
+            *) endpoint="https://$account.r2.cloudflarestorage.com" ;;
+          esac
+          bucket="$(printf '%s' "$R2_BUCKET" | tr -d '[:space:]' | sed -E 's#^/+|/+$##g')"
+          node tools/content/seed-scripts.mjs "$RUNNER_TEMP/seed"
+          added=0; kept=0
+          for f in "$RUNNER_TEMP"/seed/*.md; do
+            key="funch/upload/scripts/$(basename "$f")"
+            if aws s3api head-object --bucket "$bucket" --key "$key" --endpoint-url "$endpoint" > /dev/null 2>&1; then
+              kept=$((kept + 1))
+            else
+              aws s3 cp "$f" "s3://$bucket/$key" --endpoint-url "$endpoint" --only-show-errors \
+                --content-type 'text/markdown; charset=utf-8' --cache-control no-store
+              added=$((added + 1))
+            fi
+          done
+          echo "scripts added: $added, already there: $kept"
+          echo "### Seed: $added scripts added, $kept already there" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/content.yml/dispatches" -f ref=main

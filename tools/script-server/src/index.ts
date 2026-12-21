@@ -1,0 +1,162 @@
+// FUNCH script server: a Cloudflare Worker between the script editor and the R2 bucket.
+// The editor sends its editor key; this Worker alone holds the bucket (through its R2 binding) and
+// the GitHub token that starts the content workflow, so neither key is ever in the app.
+// Spec: docs/superpowers/specs/2026-12-21-script-server-design.md §4
+
+/** The R2 object fields this Worker reads. */
+export type BucketObject = { key: string; etag: string; size: number; uploaded: Date };
+
+/** The part of an R2 bucket binding this Worker uses (R2Bucket in @cloudflare/workers-types). */
+export interface Bucket {
+  get(key: string): Promise<(BucketObject & { text(): Promise<string> }) | null>;
+  put(key: string, value: string, opts?: { onlyIf?: { etagMatches?: string } | Headers; httpMetadata?: { contentType?: string } }): Promise<BucketObject | null>;
+  list(opts: { prefix: string; cursor?: string }): Promise<{ objects: BucketObject[]; truncated: boolean; cursor?: string }>;
+}
+
+export type Env = {
+  BUCKET: Bucket;
+  /** The editor key (GitHub secret SCRIPT_SERVER_TOKEN). */
+  EDITOR_TOKEN: string;
+  /** A fine-grained GitHub token with Actions read and write on the repository (SCRIPT_SERVER_GH_TOKEN). */
+  GH_TOKEN: string;
+  /** owner/name of the repository whose content workflow publishes the pack. */
+  REPO: string;
+  /** The content workflow's file name. */
+  WORKFLOW: string;
+  /** Where scripts live in the bucket, ending in `/`. */
+  PREFIX: string;
+};
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Pages allowed to call this server from a browser: the web editor, the APK's WebView, local dev. */
+const ORIGINS = new Set(['https://harp1455.github.io', 'https://localhost', 'capacitor://localhost', 'http://localhost:4317', 'http://localhost:5173']);
+/** A script's file name in the bucket folder. */
+export const NAME = /^[a-z0-9][a-z0-9_-]{0,63}\.md$/;
+/** Largest script text, in UTF-8 bytes. */
+export const MAX_BYTES = 1_000_000;
+const MIN_KEY = 20;
+
+function cors(origin: string | null): Record<string, string> {
+  return origin && ORIGINS.has(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : { Vary: 'Origin' };
+}
+
+function json(status: number, body: unknown, origin: string | null): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(origin) },
+  });
+}
+
+async function digest(s: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+}
+
+/** Compares the sent key with the server's in time that does not depend on where they differ. */
+async function keyMatches(sent: string, want: string): Promise<boolean> {
+  const [a, b] = await Promise.all([digest(sent), digest(want)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function github(env: Env, path: string): string {
+  return `https://api.github.com/repos/${env.REPO}/actions/workflows/${env.WORKFLOW}${path}`;
+}
+
+function ghHeaders(env: Env): Record<string, string> {
+  return {
+    Authorization: `Bearer ${env.GH_TOKEN}`,
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'funch-script-server',
+  };
+}
+
+/**
+ * Builds the request handler. `gh` is how it calls the GitHub API (the global fetch in the Worker).
+ * @example export default { fetch: makeHandler(fetch) }
+ */
+export function makeHandler(gh: Fetch) {
+  return async function handle(req: Request, env: Env): Promise<Response> {
+    const origin = req.headers.get('Origin');
+    if (req.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...cors(origin),
+          ...(origin && ORIGINS.has(origin) ? {
+            'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+            'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+            'Access-Control-Max-Age': '86400',
+          } : {}),
+        },
+      });
+    }
+    if (!env.EDITOR_TOKEN || env.EDITOR_TOKEN.length < MIN_KEY) return json(503, { error: 'not-set-up' }, origin);
+    const auth = req.headers.get('Authorization') ?? '';
+    if (!auth.startsWith('Bearer ') || !(await keyMatches(auth.slice(7), env.EDITOR_TOKEN))) return json(401, { error: 'key' }, origin);
+
+    const path = new URL(req.url).pathname;
+    if (path === '/scripts') {
+      if (req.method !== 'GET') return json(405, { error: 'method' }, origin);
+      const scripts: { name: string; etag: string; size: number; uploaded: number }[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await env.BUCKET.list({ prefix: env.PREFIX, cursor });
+        for (const o of page.objects) {
+          const name = o.key.slice(env.PREFIX.length);
+          if (NAME.test(name)) scripts.push({ name, etag: o.etag, size: o.size, uploaded: o.uploaded.getTime() });
+        }
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+      return json(200, { scripts }, origin);
+    }
+
+    if (path.startsWith('/scripts/')) {
+      const name = path.slice('/scripts/'.length);
+      if (!NAME.test(name)) return json(400, { error: 'name' }, origin);
+      const key = env.PREFIX + name;
+      if (req.method === 'GET') {
+        const o = await env.BUCKET.get(key);
+        return o ? json(200, { name, etag: o.etag, md: await o.text() }, origin) : json(404, { error: 'missing' }, origin);
+      }
+      if (req.method !== 'PUT') return json(405, { error: 'method' }, origin);
+      let body: unknown;
+      try {
+        body = await req.json();
+      } catch {
+        return json(400, { error: 'body' }, origin);
+      }
+      const { md, base } = (body ?? {}) as { md?: unknown; base?: unknown };
+      if (typeof md !== 'string' || !(base === null || typeof base === 'string')) return json(400, { error: 'body' }, origin);
+      if (new TextEncoder().encode(md).length > MAX_BYTES) return json(413, { error: 'too-big' }, origin);
+      const onlyIf = base === null ? new Headers({ 'If-None-Match': '*' }) : { etagMatches: base };
+      const put = await env.BUCKET.put(key, md, { onlyIf, httpMetadata: { contentType: 'text/markdown; charset=utf-8' } });
+      if (put) return json(200, { name, etag: put.etag }, origin);
+      const cur = await env.BUCKET.get(key);
+      return json(409, { error: 'conflict', current: cur ? { etag: cur.etag, md: await cur.text() } : null }, origin);
+    }
+
+    if (path === '/publish') {
+      if (req.method === 'POST') {
+        const r = await gh(github(env, '/dispatches'), {
+          method: 'POST',
+          headers: { ...ghHeaders(env), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ref: 'main' }),
+        });
+        return r.ok ? json(202, { ok: true }, origin) : json(502, { error: 'publish', status: r.status }, origin);
+      }
+      if (req.method === 'GET') {
+        const r = await gh(github(env, '/runs?branch=main&per_page=1'), { headers: ghHeaders(env) });
+        if (!r.ok) return json(502, { error: 'status', status: r.status }, origin);
+        const run = ((await r.json()) as { workflow_runs?: { status: string; conclusion: string | null; run_number: number; created_at: string }[] }).workflow_runs?.[0];
+        return json(200, { run: run ? { status: run.status, conclusion: run.conclusion, number: run.run_number, created: run.created_at } : null }, origin);
+      }
+      return json(405, { error: 'method' }, origin);
+    }
+    return json(404, { error: 'path' }, origin);
+  };
+}
+
+export default { fetch: makeHandler((url, init) => fetch(url, init)) };
