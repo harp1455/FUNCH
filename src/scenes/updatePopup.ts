@@ -43,8 +43,14 @@ export class UpdatePopup {
   /** The install setting is off: the action opens it (then becomes 설치). */
   private needsSetting = false;
   private closed = false;
-  /** What the action button says now. */
+  /**
+   * An install request is in flight (Android is asked whether FUNCH may install, or the installer
+   * is opening): the action waits, so one tap never opens the installer twice (review A-03).
+   */
+  private busy = false;
+  /** What the action button says now, and whether its phase lets it be pressed. */
   private actionLabel = '받는 중';
+  private actionOn = false;
   private readonly status: Phaser.GameObjects.Text;
   private readonly bar: Phaser.GameObjects.Graphics;
   private readonly action: Button;
@@ -111,25 +117,42 @@ export class UpdatePopup {
     await this.install();
   }
 
-  /** Opens the installer, or explains the install setting when Android does not allow it yet. */
+  /**
+   * Opens the installer, or explains the install setting when Android does not allow it yet. Each
+   * answer is awaited, so the popup may have closed meanwhile (나중에): then nothing more is done
+   * and no installer opens (review A-03).
+   */
   private async install(): Promise<void> {
-    if (!(await this.updater.canInstall())) {
-      this.needsSetting = true;
-      this.set('ready', 100);
-      return;
-    }
-    this.needsSetting = false;
+    if (this.busy || this.closed) return;
+    this.setBusy(true);
     try {
+      const allowed = await this.updater.canInstall();
+      if (this.closed) return;
+      if (!allowed) {
+        this.needsSetting = true;
+        this.set('ready', 100);
+        return;
+      }
+      this.needsSetting = false;
       await this.updater.install();
       this.set('installing', 100);
     } catch (e) {
       console.warn('app update: the installer did not open', e);
       this.set('failed', 100);
+    } finally {
+      this.setBusy(false);
     }
   }
 
-  private act(): void {
+  private setBusy(busy: boolean): void {
+    this.busy = busy;
     if (this.closed) return;
+    this.action.setDisabled(busy || !this.actionOn);
+    this.onChange();
+  }
+
+  private act(): void {
+    if (this.closed || this.busy) return;
     if (this.phase === 'failed') void this.download();
     else if (this.phase === 'ready' && this.needsSetting && this.actionLabel === '설정 열기') {
       void this.updater.openInstallSettings().then(() => this.set('ready', 100, '설치'));
@@ -158,7 +181,8 @@ export class UpdatePopup {
     })();
     this.status.setText(text);
     this.actionLabel = act;
-    this.action.setLabel(act).setDisabled(!on);
+    this.actionOn = on;
+    this.action.setLabel(act).setDisabled(!on || this.busy);
     const r = this.barRect;
     this.bar.clear().fillStyle(hexToInt(c.panelEdge)).fillRect(r.x, r.y, r.w, r.h)
       .fillStyle(hexToInt(this.phase === 'failed' ? c.danger : c.gold)).fillRect(r.x, r.y, Math.round((r.w * this.pct) / 100), r.h);

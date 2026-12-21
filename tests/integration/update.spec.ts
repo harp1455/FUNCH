@@ -16,7 +16,7 @@ const arrive = (page: Page): Promise<State> => arriveAt<State>(page, 'Title');
 const update = async (page: Page) => (await state(page)).title?.update ?? null;
 
 /** What the stand-in was asked to do. */
-type Log = { fetched: string[]; downloads: { url: string; sha256: string }[]; installs: number; settings: number };
+type Log = { fetched: string[]; downloads: { url: string; sha256: string }[]; installs: number; settings: number; asked: number };
 
 const SHA = 'ab'.repeat(32);
 /** latest.json as the release workflow writes it, for build 99. */
@@ -31,19 +31,26 @@ type Stub = {
   canInstall: boolean;
   /** How many downloads fail before one works. */
   failDownloads?: number;
+  /** canInstall() answers only when the test says so (window.__upd.answer()). */
+  holdCanInstall?: boolean;
 };
 
 /** Puts the stand-in updater in the page before the game loads. */
 async function stubUpdater(page: Page, o: Stub): Promise<void> {
   await page.addInitScript((o: Stub) => {
-    const log = { fetched: [] as string[], downloads: [] as { url: string; sha256: string }[], installs: 0, settings: 0 };
+    const log = { fetched: [] as string[], downloads: [] as { url: string; sha256: string }[], installs: 0, settings: 0, asked: 0 };
     let release = (): void => {};
     let canInstall = o.canInstall, fails = o.failDownloads ?? 0;
+    const waiting: (() => void)[] = [];
     const w = window as unknown as Record<string, unknown>;
-    w.__upd = { log, release: () => release() };
+    w.__upd = { log, release: () => release(), answer: () => waiting.splice(0).forEach(r => r()) };
     w.__funchUpdater = {
       installedBuild: async () => o.installed,
-      canInstall: async () => canInstall,
+      canInstall: async () => {
+        log.asked++;
+        if (o.holdCanInstall) await new Promise<void>(r => { waiting.push(r); });
+        return canInstall;
+      },
       fetchText: async (url: string) => {
         log.fetched.push(url);
         return typeof o.latest === 'string' ? o.latest : JSON.stringify(o.latest);
@@ -67,6 +74,8 @@ async function stubUpdater(page: Page, o: Stub): Promise<void> {
 
 const log = (page: Page): Promise<Log> => page.evaluate(() => (window as unknown as { __upd: { log: Log } }).__upd.log);
 const release = (page: Page): Promise<void> => page.evaluate(() => (window as unknown as { __upd: { release(): void } }).__upd.release());
+/** Lets every pending canInstall() answer. */
+const answer = (page: Page): Promise<void> => page.evaluate(() => (window as unknown as { __upd: { answer(): void } }).__upd.answer());
 
 /** Waits for the popup to reach `phase`, then returns what it shows. */
 async function phase(page: Page, p: string) {
@@ -164,6 +173,42 @@ test('@flow 나중에 during the download closes the offer for this launch', asy
   expect((await log(page)).installs).toBe(0);
   await tap(page, (await state(page)).title!.targets.start);
   await expect.poll(async () => (await state(page)).title?.modal).toBe('name');
+  expect(errors).toEqual([]);
+});
+
+// Review A-03: 나중에 while Android was being asked whether FUNCH may install still opened the
+// installer once the answer came, and a second tap in that moment opened it twice.
+test('@flow 나중에 while Android is asked whether FUNCH may install opens no installer (A-03)', async ({ page }) => {
+  await stubUpdater(page, { installed: 5, latest: LATEST, canInstall: true, holdCanInstall: true });
+  const errors = await open(page);
+  await arrive(page);
+  await phase(page, 'downloading');
+  await release(page);
+  await expect.poll(async () => (await log(page)).asked).toBe(1);
+  await tap(page, (await update(page))!.later);
+  await expect.poll(async () => (await state(page)).title?.modal ?? null).toBeNull();
+  await answer(page);
+  await page.waitForTimeout(300);
+  expect((await log(page)).installs).toBe(0);
+  await tap(page, (await state(page)).title!.targets.start);
+  await expect.poll(async () => (await state(page)).title?.modal).toBe('name');
+  expect(errors).toEqual([]);
+});
+
+test('@flow while Android is asked, the action waits, so the installer opens once (A-03)', async ({ page }) => {
+  await stubUpdater(page, { installed: 5, latest: LATEST, canInstall: true, holdCanInstall: true });
+  const errors = await open(page);
+  await arrive(page);
+  await phase(page, 'downloading');
+  await release(page);
+  await expect.poll(async () => (await log(page)).asked).toBe(1);
+  const asking = (await update(page))!;
+  expect(asking.action.enabled).toBe(false);
+  await tap(page, asking.action.rect);
+  await answer(page);
+  await phase(page, 'installing');
+  await page.waitForTimeout(300);
+  expect(await log(page)).toMatchObject({ asked: 1, installs: 1 });
   expect(errors).toEqual([]);
 });
 
