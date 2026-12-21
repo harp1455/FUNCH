@@ -74,7 +74,7 @@ export function coverCrop(w: number, h: number, box: { w: number; h: number }, f
   return { scale, x: (w - cw) / 2, y: (h - ch) * f, w: cw, h: ch };
 }
 
-/** The battle figure's key (guide 02 §4.3): `<char>_battle_neutral`. */
+/** The battle picture's key (guide 02 §4.3, an ally's card on the field): `<char>_battle_neutral`. */
 export function battleKey(char: string): string {
   return `${char}_battle_neutral`;
 }
@@ -103,7 +103,7 @@ export function faceArt(art: ArtResolver, char: string): ArtPick | null {
 }
 
 /**
- * A character's figure on the battle field: the battle picture, else the reference standing,
+ * The picture in a character's card on the battle field: the battle picture, else the reference standing,
  * else null for the placeholder.
  */
 export function battleArt(art: ArtResolver, char: string): string | null {
