@@ -1,0 +1,156 @@
+# Publishes game content from the distribution server (Cloudflare R2) to the game
+# (docs/handoff/06-distribution.md). Run by hand on main:
+#   gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f ref=main
+#   (add -f 'inputs[check]=true' to only check the connection)
+# It copies the bucket's upload folder (funch/upload/: art/<key>.webp|png, pack.json), builds a
+# release with tools/content/publish.mjs, and uploads it to funch/live/: the pictures under
+# art/<sha>/ first, then pack.json, then manifest.json last, so a game never reads a manifest whose
+# files are not there yet. Installed games download it at their next launch and use it at the one
+# after.
+# Nothing of the content passes through the repository, and this log is public: steps print
+# counts and HTTP codes, never file contents, file names from the bucket or the server's address.
+# Secrets (set by the user): R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (an R2 API token with object
+# read and write), R2_ACCOUNT_ID, R2_BUCKET, R2_PUBLIC_URL (the bucket's public address, which the
+# APK build also uses).
+name: content
+
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Only check the connection (write, public read, delete one test file); publish nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One publish at a time: two runs must not interleave their manifest uploads.
+concurrency:
+  group: content
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      # R2 does not take the checksum headers AWS CLI 2.23+ sends by default.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+    steps:
+      - name: Check the secrets are set
+        run: |
+          missing=0
+          for pair in R2_ACCESS_KEY_ID:AWS_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY:AWS_SECRET_ACCESS_KEY \
+                      R2_ACCOUNT_ID:R2_ACCOUNT_ID R2_BUCKET:R2_BUCKET R2_PUBLIC_URL:R2_PUBLIC_URL; do
+            secret="${pair%%:*}"; var="${pair##*:}"
+            if [ -z "$(printf '%s' "${!var}" | tr -d '[:space:]')" ]; then
+              echo "::error::The $secret secret is not set"; missing=1
+            fi
+          done
+          exit "$missing"
+
+      # The S3 endpoint from the account id (or from a whole endpoint address pasted in its place),
+      # the bucket name without spaces or slashes, and the public address with https:// and no
+      # trailing slash (the game reads it the same way: src/core/distribution.ts contentBaseUrl).
+      - name: Read the server settings
+        run: |
+          account="$(printf '%s' "$R2_ACCOUNT_ID" | tr -d '[:space:]')"
+          case "$account" in
+            *://*) endpoint="$(printf '%s' "$account" | sed -E 's#^(https?://[^/]+).*#\1#')" ;;
+            *) endpoint="https://$account.r2.cloudflarestorage.com" ;;
+          esac
+          bucket="$(printf '%s' "$R2_BUCKET" | tr -d '[:space:]' | sed -E 's#^/+|/+$##g')"
+          public="$(printf '%s' "$R2_PUBLIC_URL" | tr -d '[:space:]' | sed -E 's#/+$##')"
+          case "$public" in *://*) ;; *) public="https://$public" ;; esac
+          {
+            echo "R2_ENDPOINT=$endpoint"
+            echo "R2_DEST=s3://$bucket"
+            echo "R2_PUBLIC=$public"
+          } >> "$GITHUB_ENV"
+
+      - name: Check the connection
+        run: |
+          key="funch/live/.check-${GITHUB_RUN_ID}.txt"
+          printf 'funch check %s\n' "$GITHUB_RUN_ID" > "$RUNNER_TEMP/check.txt"
+          aws s3 cp "$RUNNER_TEMP/check.txt" "$R2_DEST/$key" --endpoint-url "$R2_ENDPOINT" \
+            --only-show-errors --cache-control no-store
+          echo "write: ok"
+          code="$(curl -s -o "$RUNNER_TEMP/check-back.txt" -w '%{http_code}' "$R2_PUBLIC/$key" || true)"
+          aws s3 rm "$R2_DEST/$key" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          echo "delete: ok"
+          if [ "$code" = 200 ] && cmp -s "$RUNNER_TEMP/check.txt" "$RUNNER_TEMP/check-back.txt"; then
+            echo "public read: ok"
+          else
+            echo "::error::The public address did not serve the test file (HTTP $code). Check R2_PUBLIC_URL and that the bucket's public access is on."
+            exit 1
+          fi
+          for prefix in funch/upload/ funch/upload/art/ funch/live/; do
+            # `aws s3 ls` exits 1 when nothing is there, which is a count of 0 here.
+            n="$( (aws s3 ls "$R2_DEST/$prefix" --recursive --endpoint-url "$R2_ENDPOINT" || true) | wc -l)"
+            echo "files in $prefix: $n"
+          done
+          {
+            echo "### Connection"
+            echo "write, public read and delete: ok"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - if: ${{ !inputs.check }}
+        uses: actions/checkout@v7
+
+      - if: ${{ !inputs.check }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Copy the upload folder
+        if: ${{ !inputs.check }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/upload"
+          aws s3 sync "$R2_DEST/funch/upload/" "$RUNNER_TEMP/upload/" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          echo "files copied: $(find "$RUNNER_TEMP/upload" -type f | wc -l)"
+
+      - name: Build the release
+        if: ${{ !inputs.check }}
+        run: node tools/content/publish.mjs "$RUNNER_TEMP/upload" "$RUNNER_TEMP/release" "1.0.${{ github.run_number }}"
+
+      # Pictures sit under a path named by their content, so they never change and are cached for
+      # a year; pack.json and manifest.json are never cached, and the manifest goes last.
+      - name: Upload the release
+        if: ${{ !inputs.check }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          if [ -d art ]; then
+            aws s3 cp art "$R2_DEST/funch/live/art" --recursive --endpoint-url "$R2_ENDPOINT" \
+              --only-show-errors --cache-control 'public, max-age=31536000, immutable'
+          fi
+          aws s3 cp pack.json "$R2_DEST/funch/live/pack.json" --endpoint-url "$R2_ENDPOINT" \
+            --only-show-errors --cache-control no-cache --content-type application/json
+          aws s3 cp manifest.json "$R2_DEST/funch/live/manifest.json" --endpoint-url "$R2_ENDPOINT" \
+            --only-show-errors --cache-control no-cache --content-type application/json
+          echo "uploaded: $(find . -type f | wc -l) files"
+
+      - name: Check what the game will read
+        if: ${{ !inputs.check }}
+        run: |
+          want="$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version)" "$RUNNER_TEMP/release/manifest.json")"
+          code="$(curl -s -o "$RUNNER_TEMP/served.json" -w '%{http_code}' -H 'Cache-Control: no-cache' "$R2_PUBLIC/funch/live/manifest.json" || true)"
+          got="$(node -e "try{console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version)}catch{console.log('unreadable')}" "$RUNNER_TEMP/served.json")"
+          pictures="$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).files.filter(f=>f.path.startsWith('art/')).length)" "$RUNNER_TEMP/release/manifest.json")"
+          echo "public manifest: HTTP $code, version $got (published $want), $pictures pictures"
+          {
+            echo "### Release $want"
+            echo "- pictures: $pictures"
+            echo "- public manifest: HTTP $code, version $got"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != 200 ] || [ "$got" != "$want" ]; then
+            echo "::error::The public address does not serve the new manifest yet (HTTP $code, version $got)"
+            exit 1
+          fi

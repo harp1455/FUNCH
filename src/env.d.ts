@@ -6,6 +6,8 @@ declare global {
   const __FUNCH_BUILD__: string;
   /** The APK workflow's run number this bundle was built in (the APK's versionCode); 0 outside CI. */
   const __FUNCH_BUILD_NUMBER__: number;
+  /** The distribution server's root the APK was built with (secret R2_PUBLIC_URL), scrambled (src/core/obscure.ts revealText); '' outside that build. */
+  const __FUNCH_CONTENT_ROOT__: string;
   interface Window {
     /**
      * The Phaser game, for the frame-time instrument (tools/perf/instrument.js) when it is pasted

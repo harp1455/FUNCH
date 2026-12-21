@@ -1,6 +1,7 @@
 # Builds a debug APK on every push and uploads it as the `funch-debug-apk` artifact.
 # The repository holds only the base content pack (no adult content), so this APK has none either;
-# the adult pack is fetched later by the in-app updater from the distribution server.
+# the adult pack and the character pictures are fetched later by the in-app updater from the
+# distribution server (R2, secret R2_PUBLIC_URL; .github/workflows/content.yml publishes there).
 # Signing (review A-02): with the FUNCH_SIGNING_KEY secret set, every build is signed with the same
 # FUNCH key (certificate android/signing/funch-cert.crt), so a new APK installs over the last one
 # and keeps its saves. Without the secret (forks, or before it is set) the build is signed with a
@@ -36,7 +37,12 @@ jobs:
 
       - run: npm ci
       - run: npm run test:unit
+      # The distribution server's public address (secret, set by the user): the game fetches content
+      # from it (docs/handoff/06-distribution.md). The build scrambles it into the bundle; without
+      # the secret (forks) the APK has no server and skips content updates.
       - run: npm run build
+        env:
+          FUNCH_CONTENT_ROOT: ${{ secrets.R2_PUBLIC_URL }}
 
       # Capacitor 9's Android template compiles with Java 21 (android/app/capacitor.build.gradle).
       - uses: actions/setup-java@v6

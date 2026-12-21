@@ -1,0 +1,87 @@
+# 06 배포 서버 (Cloudflare R2)
+
+게임 그림과 성인 팩은 GitHub에 올리지 않고 Cloudflare R2 버킷에서 플레이어에게 간다.
+이 문서는 버킷에 무엇을 어디에 올리는지, 배포가 어떻게 이루어지는지, 게임이 언제 새 콘텐츠를 쓰는지 적는다.
+
+## 1. 한눈에
+
+1. **사용자**가 버킷의 `funch/upload/` 폴더에 그림(과 나중에 `pack.json`)을 올린다. Cloudflare 대시보드에서 직접 올린다.
+2. **Claude**가 GitHub의 배포 작업(`.github/workflows/content.yml`)을 main에서 실행한다.
+   - 작업은 `funch/upload/`을 복사해 배포본을 만들고 `funch/live/`에 올린다.
+   - 사용자가 "배포해 줘"라고 하거나, 올렸다고 알리면 실행한다.
+3. **게임 앱**은 켜질 때 `funch/live/manifest.json`을 확인한다. 새 배포본이면 받아 두고, **그다음 실행부터** 쓴다.
+
+## 2. 버킷 구조
+
+```text
+<버킷>/
+  funch/
+    upload/                  ← 사용자가 올리는 곳 (원본)
+      art/<그림 키>.webp       예: art/ijun_default_neutral.webp
+      pack.json              성인 팩 (있을 때만, 03 지침서 6절)
+    live/                    ← 배포 작업이 만드는 곳 (손대지 않는다)
+      manifest.json          파일 목록과 sha256. 마지막에 올라간다
+      pack.json              upload의 pack.json, 없으면 빈 팩
+      art/<sha 12자리>/<그림 키>.webp
+```
+
+- `funch/live/`는 배포 작업만 쓴다. 손으로 고치거나 지우면 게임이 받은 파일을 검사하다 새 배포본을 버린다.
+- 그림은 내용이 바뀔 때만 바뀌는 경로(`art/<sha>/`)에 올라가서, 예전 그림이 캐시에서 잘못 나오는 일이 없다.
+- 버킷의 다른 폴더(캐릭터 채팅용 에셋 등)는 배포 작업이 읽지도 고치지도 않는다.
+
+## 3. 올리는 법 (사용자)
+
+1. Cloudflare 대시보드 → **R2** → 버킷 → `funch` → `upload` → `art` 폴더로 들어간다. 없으면 만든다.
+2. 그림 파일을 올린다. **파일 이름이 그림 키**다. 이름을 바꾸지 않는다.
+   - 영문 소문자, 숫자, `_`만 쓴다. 확장자는 `.webp` 또는 `.png`(소문자).
+   - 그림 키와 크기 규칙은 02 지침서와 `tools/art/characters.json`에 있다. Claude가 맞춰 만든 파일(프로젝트 파일 `art/fitted/`)을 그대로 올리면 된다.
+3. 같은 이름으로 다시 올리면 그 그림이 바뀐다. 지우면 다음 배포본에서 빠진다.
+4. 성인 팩은 `funch/upload/pack.json`에 올린다. 형식과 검사는 03 지침서 6–7절. `id`는 `"adult"`로 둔다.
+5. 다 올렸으면 Claude에게 "올렸어요"라고 알린다.
+
+이름 규칙에 맞지 않는 파일은 배포본에서 빠지고, 작업 기록에 "빠진 파일 N개"로만 나온다.
+
+## 4. 배포 작업 (Claude)
+
+```sh
+# 배포
+gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f ref=main
+# 연결만 확인 (아무것도 배포하지 않음)
+gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f ref=main -f 'inputs[check]=true'
+```
+
+작업 순서:
+
+1. GitHub 비밀값 5개(`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_PUBLIC_URL`)가 있는지 본다.
+2. **연결 확인:** `funch/live/`에 시험 파일을 올리고, 공개 주소로 읽어 보고, 지운다. `funch/upload/`, `funch/upload/art/`, `funch/live/`의 파일 수를 적는다.
+3. `funch/upload/`을 복사해 `tools/content/publish.mjs`로 배포본을 만든다.
+   - 버전은 `1.0.<작업 실행 번호>`. 실행할 때마다 커진다.
+   - `pack.json`은 게임이 실제로 켜질 때와 같은 검사(기본 팩과 합친 `validatePack`)를 통과해야 한다. 통과하지 못하면 아무것도 올리지 않고 멈춘다.
+4. 그림 → `pack.json` → `manifest.json` 순서로 올린다. 그림은 1년 캐시, 나머지 둘은 캐시하지 않는다.
+5. 공개 주소에서 `manifest.json`을 다시 읽어 새 버전인지 확인한다. 요약에 그림 수와 버전을 적는다.
+
+**작업 기록은 공개다.** 그래서 파일 수, HTTP 코드, 버전만 적는다. 파일 내용, 버킷의 파일 이름, 서버 주소는 적지 않는다.
+
+## 5. 게임이 받는 법
+
+- 서버 주소는 저장소에 없다. APK를 만들 때 `R2_PUBLIC_URL` 비밀값을 받아 `funch/live`를 붙인다(`data/config.json`의 `meta.contentPath`).
+  - 주소는 빌드 파일 안에 뒤섞인 글자로 들어간다(`src/core/obscure.ts`). APK를 열어 "http"로 찾아도 나오지 않는다. 다만 열쇠도 앱 안에 있으니 **암호화는 아니다.** 작정하고 뜯으면 찾을 수 있다.
+  - `meta.contentBaseUrl`을 채우면 그 주소가 먼저다. 시험 서버용이고, 평소에는 비워 둔다.
+- 안드로이드 앱은 앱 안의 통신 기능(`AppUpdatePlugin.fetchBytes`)으로 받는다. 웹 브라우저의 다른 출처 제한(CORS)을 받지 않는다.
+- 받은 파일은 크기와 sha256을 모두 확인한 뒤 설치하고, 목록(`manifest.json`)은 맨 마지막에 바꾼다. 하나라도 틀리면 새 배포본을 버리고 쓰던 것을 그대로 쓴다.
+- **새 콘텐츠는 받은 다음 실행부터 보인다.** 받는 일은 게임 시작을 막지 않고 뒤에서 일어나기 때문이다.
+- 그림 키가 앱에 든 그림과 같으면 받은 그림이 이긴다. 받은 그림 중 검사에 실패한 것은 빠지고 경고만 남는다.
+- **이 기능이 든 APK가 폰에 있어야 한다.** `R2_PUBLIC_URL` 없이 만든 APK(예전 빌드, 포크)는 서버가 없어서 받지 않는다. 새 APK를 폰에 올리는 일은 05 문서(요청할 때만 최신판 올리기)를 따른다.
+- 웹판은 지금 서버에서 받지 않는다(주소가 빌드에 없음). 웹에서 받으려면 버킷에 CORS 설정이 필요하다.
+
+## 6. 지키는 것
+
+- 수위 있는 글과 그림은 GitHub에 절대 올리지 않는다. 비공개 저장소도 안 된다. R2에만 둔다(README 공통 규칙 1).
+- 앱에 버킷 열쇠(R2 API 토큰)를 넣지 않는다. 앱은 공개 주소에서 읽기만 한다.
+- R2 열쇠는 GitHub 비밀값에만 있다. Claude는 그 값을 읽을 수 없고, 저장소나 메모에 적지 않는다.
+
+## 7. 아직 하지 않은 것
+
+- **배포 목록 서명 (검수 P-03).** 지금은 HTTPS와 파일별 sha256만 믿는다. 버킷 열쇠가 새면 남이 배포본을 바꿀 수 있다. 서명 키 관리와 함께 정한다.
+- **예전 그림 정리.** `funch/live/art/`에 예전 배포본의 그림이 남는다. 받는 중인 폰이 있을 수 있어 바로 지우지 않는다. 쌓이면 오래된 것을 지우는 단계를 더한다.
+- **Claude가 직접 올리기.** 지금 작업 환경은 R2에 닿지 않는다. R2 주소만 열린 새 작업 환경과 Claude 전용 R2 열쇠가 있으면, 새 대화에서 Claude가 `funch/upload/`에 바로 올릴 수 있다.

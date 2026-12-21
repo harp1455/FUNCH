@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.provider.Settings;
+import android.util.Base64;
 import androidx.core.content.FileProvider;
 import androidx.core.content.pm.PackageInfoCompat;
 import com.getcapacitor.JSObject;
@@ -23,9 +24,10 @@ import java.security.MessageDigest;
 
 /**
  * The app update (src/platform/appUpdate.ts): reads the installed versionCode, fetches
- * latest.json, downloads the APK into the cache checking its SHA-256, and opens Android's
- * installer on it. Android asks the player to confirm every install; nothing installs silently.
- * Only https addresses are fetched. Downloads run on their own thread, never the UI thread.
+ * latest.json (and content-server files, fetchBytes), downloads the APK into the cache checking
+ * its SHA-256, and opens Android's installer on it. Android asks the player to confirm every
+ * install; nothing installs silently. Only https addresses are fetched. Downloads run on their
+ * own thread, never the UI thread.
  */
 @CapacitorPlugin(name = "AppUpdate")
 public class AppUpdatePlugin extends Plugin {
@@ -34,6 +36,8 @@ public class AppUpdatePlugin extends Plugin {
     private static final int READ_MS = 30000;
     /** latest.json is a few hundred bytes; anything far larger is not it. */
     private static final int MAX_TEXT_BYTES = 64 * 1024;
+    /** The largest content-server file fetchBytes hands over (a picture is a few hundred KB). */
+    private static final int MAX_FILE_BYTES = 32 * 1024 * 1024;
 
     private File apkFile() {
         File dir = new File(getContext().getCacheDir(), "updates");
@@ -79,6 +83,41 @@ public class AppUpdatePlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("value", canInstallNow());
         call.resolve(r);
+    }
+
+    /**
+     * Fetches a content-server file (src/core/update.ts checks it against the manifest) and hands
+     * it over as base64, outside the WebView so the server needs no CORS rules.
+     */
+    @PluginMethod
+    public void fetchBytes(PluginCall call) {
+        String address = call.getString("url");
+        if (address == null) {
+            call.reject("no url");
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = open(address);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                        if (out.size() > MAX_FILE_BYTES) throw new IllegalStateException("too large");
+                    }
+                }
+                JSObject r = new JSObject();
+                r.put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("could not fetch " + address + ": " + e.getMessage(), e);
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
     }
 
     @PluginMethod

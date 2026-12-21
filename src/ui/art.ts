@@ -4,6 +4,7 @@
 // its extension. Whatever loads the pictures (the base assets, or an installed pack's files)
 // adds each as a Phaser texture under that key; until then nothing resolves and the story
 // screen draws placeholders. Only `import type` from Phaser: unit-tested in Node.
+import { ART_NAME } from '../core/distribution';
 import type { Rect } from './layout';
 
 /** The pose and expression a portrait entry without `pose` shows: the approved reference standing (guide 02 §4.1). */
@@ -39,9 +40,6 @@ export function coverScale(w: number, h: number, view: Rect): number {
   if (w <= 0 || h <= 0) return 1;
   return Math.max(1, view.w / w, view.h / h);
 }
-
-/** A file name a script can name: lower-case words joined by `_` (guide 02 §4). */
-const ART_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
 /**
  * Picture files (path to URL, as `import.meta.glob` gives them) to texture keys: each file's name
