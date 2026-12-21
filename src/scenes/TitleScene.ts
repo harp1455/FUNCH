@@ -4,10 +4,12 @@
 // — a real HTML input in an inset well, so Korean IME and phone keyboards work — and confirming
 // a valid name saves it and goes on to the Lobby. Rhythm: wipe in → logo panelIn → prompt blink;
 // a tap reacts at once (tapDown) and wipes to the Lobby.
-// In the Android app, when the launch's update check (ctx.appUpdate) finds a newer APK, the update
-// popup (src/scenes/updatePopup.ts) opens once the title is ready, once per launch; a tap then
-// never starts the game until it is closed with 나중에.
+// In the Android app, when the update checks (ctx.appUpdate: at launch, every few minutes and on
+// coming back to the game) find a newer APK, the update popup (src/scenes/updatePopup.ts) opens
+// once the title is ready with nothing open, once per build (the lobby offers it the same way);
+// a tap then never starts the game until it is closed with 나중에.
 import * as Phaser from 'phaser';
+import type { UpdateOffer } from '../core/appUpdate';
 import { normalizePlayerName } from '../core/progress';
 import { openingDue } from '../core/story';
 import { meterOn, setMeter } from '../platform/frameMeter';
@@ -26,10 +28,10 @@ import { addText } from '../ui/text';
 import { TextField } from '../ui/TextField';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
-import { commitProgress, getCtx } from './ctx';
+import { commitProgress, getCtx, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
-import { applyContentWhenSafe } from './contentWatch';
+import { applyContentWhenSafe, offerAppUpdateWhenSafe } from './contentWatch';
 import { UpdatePopup } from './updatePopup';
 
 // §3.4 layout (world px).
@@ -52,9 +54,6 @@ const NAME_MODAL = { x: 480, y: 112, w: 960 } as const;
 const METER_TAPS = { count: 5, ms: 2000 } as const;
 /** The popup's primary button (§3.2: 360x104 in popups). */
 const POPUP_PRIMARY_W = 360;
-
-/** The app update has been offered this launch (it is never offered twice in one launch). */
-let updateOffered = false;
 
 /** The title screen, with the first-run name entry. */
 export class TitleScene extends Phaser.Scene {
@@ -97,6 +96,19 @@ export class TitleScene extends Phaser.Scene {
     centerCamera(this);
     // A content release installed meanwhile is shown here once nothing is open (ctx.content).
     applyContentWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null && this.updatePopup === null);
+    // A newer APK build is offered here (or in the lobby) once nothing is open (ctx.appUpdate).
+    offerAppUpdateWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null, (offer, up) => this.openUpdate(offer, up));
+    const up = ctx.appUpdate;
+    if (up) {
+      const checked = (): void => {
+        if (!up.offers.checked || this.updateCheck === 'done') return;
+        this.updateCheck = 'done';
+        this.publish();
+      };
+      const off = up.offers.onChange(checked);
+      this.events.once('shutdown', off);
+      checked();
+    }
 
     // Key art: a slab from KEY_ART_X to beyond the view's right edge, a bust standing in it.
     const art = mix(col.bg, col.panelEdge, 0.16), figure = mix(col.bg, col.panelEdge, 0.3);
@@ -155,7 +167,6 @@ export class TitleScene extends Phaser.Scene {
           this.tweens.add({ targets: this.prompt, alpha: { from: 1, to: 0.25 }, duration: m.blink.ms / 2, ease: m.blink.ease, yoyo: true, repeat: -1 });
           this.ready = true;
           this.publish();
-          this.offerUpdate();
         },
       });
     });
@@ -189,27 +200,15 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * Once the title is ready: when the launch's update check finds a newer APK, the update popup
-   * opens (once per launch). Not when the player has already started, or another popup or the
-   * diagnostics panel is open: then the next launch offers it.
-   */
-  private offerUpdate(): void {
-    const up = getCtx(this).appUpdate;
-    if (!up) return;
-    void up.offer.then(offer => {
-      this.updateCheck = 'done';
-      if (offer && !updateOffered && !this.leaving && !this.modal && !this.diagOpen) {
-        updateOffered = true;
-        const popup = this.updatePopup = new UpdatePopup(this, this.theme, offer, up.updater, up.url, () => this.publish(), () => {
-          if (this.updatePopup === popup) this.updatePopup = null;
-          if (this.modal === popup.modal) this.modal = null;
-          this.publish();
-        });
-        this.modal = popup.modal;
-      }
+  /** Opens the update popup for `offer` (offerAppUpdateWhenSafe: the title is up with nothing open). */
+  private openUpdate(offer: UpdateOffer, up: NonNullable<GameCtx['appUpdate']>): void {
+    const popup = this.updatePopup = new UpdatePopup(this, this.theme, offer, up.updater, up.url, () => this.publish(), () => {
+      if (this.updatePopup === popup) this.updatePopup = null;
+      if (this.modal === popup.modal) this.modal = null;
       this.publish();
     });
+    this.modal = popup.modal;
+    this.publish();
   }
 
   /** A tap on the screen: open the name entry on a first run, else go to the Lobby. */

@@ -371,6 +371,32 @@ describe('updateContent', () => {
     expect(await loadInstalledPack(store, 'other')).toBeNull();
   });
 
+  it('skip sees the server release first; a skipped release -> skipped, nothing but the manifest fetched', async () => {
+    const store = memStore();
+    const r = await build('1.0.4', { 'pack.json': '{}', 'a.bin': 'A' });
+    const fetched: string[] = [];
+    const fetchBytes = async (url: string) => {
+      fetched.push(url);
+      return server(r)(url);
+    };
+    const asked: string[] = [];
+    const res = await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes, skip: v => { asked.push(v); return true; } });
+    expect(res).toBe('skipped');
+    expect(asked).toEqual(['1.0.4']);
+    expect(fetched).toEqual(['https://cdn.example/funch/manifest.json']);
+    expect(store.files.size).toBe(0);
+    expect(await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes: server(r), skip: () => false })).toBe('updated');
+  });
+
+  it('skip is not asked about a release that is already installed', async () => {
+    const store = memStore();
+    const r = await build('1.0.4', { 'pack.json': '{}' });
+    expect(await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes: server(r) })).toBe('updated');
+    const asked: string[] = [];
+    expect(await updateContent({ baseUrl, appVersion: '0.1.0', store, fetchBytes: server(r), skip: v => { asked.push(v); return true; } })).toBe('none');
+    expect(asked).toEqual([]);
+  });
+
   it('failed download -> failed', async () => {
     const r = await build('1.0.0', { 'pack.json': '{}', 'a.bin': 'A' });
     delete r.bytes['a.bin'];

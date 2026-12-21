@@ -4,6 +4,8 @@
 // lobby with nothing open, saves, reloads the page once and comes back to the same screen with the
 // note "새 콘텐츠를 적용했어요". A release that fails its checks changes nothing and never reloads;
 // a battle or a run is never interrupted: the release waits until the player is back in the lobby.
+// The checks repeat while the game runs (src/core/updateWatch.ts; ?updateEvery and ?updateGap
+// shorten them here), so a release published while the game is open shows the same way.
 // The server is the test seam window.__funchContent (src/env.d.ts): an in-page map of the release's
 // files, set again on every load of the page. The release is a dummy: an empty pack and a 4×6 PNG.
 import { expect, test, type Page } from '@playwright/test';
@@ -54,19 +56,25 @@ function release(version: string, art: Record<string, { data: Buffer; listed?: B
   ]);
 }
 
-/** Serves `files` to the game on this and every later load of the page. */
+/** Serves `files` to the game on this and every later load of the page (publish() swaps them until the next load). */
 async function serve(page: Page, files: Record<string, string>): Promise<void> {
   await page.addInitScript((f: Record<string, string>) => {
+    const w = window as unknown as { __srv: Record<string, string> };
+    w.__srv = f;
     window.__funchContent = {
       baseUrl: 'https://content.test/live',
       fetchBytes: async (url: string) => {
-        const b64 = f[url];
+        const b64 = w.__srv[url];
         if (b64 === undefined) throw new Error(`not on the stand-in server: ${url}`);
         return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
       },
     };
   }, files);
 }
+
+/** Puts a new release on the stand-in server while the game runs (as the publish workflow would). */
+const publish = (page: Page, files: Record<string, string>): Promise<void> =>
+  page.evaluate(f => { (window as unknown as { __srv: Record<string, string> }).__srv = f; }, files);
 
 /** Counts the loads of the game page (the first one and every reload). */
 function loads(page: Page): { n: number } {
@@ -165,5 +173,56 @@ test('@dist a release installed during a run waits for the lobby, then reloads o
   await expect.poll(() => results, { timeout: 10_000 }).toEqual(['updated', 'none']);
   await page.waitForTimeout(1500);
   expect(loaded.n).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('@dist a release published while the game is open is found by a later check and shown on the title', async ({ page }) => {
+  await seed(page, seedSave());
+  await serve(page, {}); // nothing published yet
+  const loaded = loads(page), results = updates(page);
+  const errors = await open(page, 'seed=1&updateEvery=700');
+  await arrive<View>(page, 'Title');
+  await expect.poll(() => results.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  expect(new Set(results)).toEqual(new Set(['offline']));
+  expect(loaded.n).toBe(1);
+  await publish(page, release('1.0.3', { 'title_key.png': { data: TINY } }));
+  await expect.poll(() => loaded.n, { timeout: 10_000 }).toBe(2);
+  await expect(page.locator('#content-note')).toHaveText(NOTE);
+  await expect.poll(async () => (await stateNow(page))?.title?.ready ?? false, { timeout: 10_000 }).toBe(true);
+  const s = await state<View>(page);
+  expect(s.contentNote).toBe('1.0.3');
+  expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
+  expect(results).toContain('updated');
+  await page.waitForTimeout(2000); // the checks go on (the page's server is empty again): no second reload
+  expect(loaded.n).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('@dist coming back to the game checks at once; a release that fails is not downloaded again and again', async ({ page }) => {
+  await seed(page, seedSave());
+  await serve(page, {});
+  const loaded = loads(page), results = updates(page);
+  // Checks only at launch and on coming back (the interval is longer than the test).
+  const errors = await open(page, 'seed=1&updateEvery=600000&updateGap=300');
+  await arrive<View>(page, 'Title');
+  await expect.poll(() => results, { timeout: 10_000 }).toEqual(['offline']);
+  const back = (): Promise<void> => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  // A broken release: its picture does not match the manifest.
+  await publish(page, release('1.0.4', { 'title_key.png': { data: Buffer.from('not the picture'), listed: TINY } }));
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(400);
+    await back();
+    await expect.poll(() => results.length, { timeout: 5_000 }).toBe(i + 2);
+  }
+  expect(results).toEqual(['offline', 'failed', 'failed', 'failed', 'skipped']);
+  expect(loaded.n).toBe(1);
+  // A good release next: found on the next return, shown once.
+  await publish(page, release('1.0.5', { 'title_key.png': { data: TINY } }));
+  await page.waitForTimeout(400);
+  await back();
+  await expect.poll(() => loaded.n, { timeout: 10_000 }).toBe(2);
+  await expect(page.locator('#content-note')).toHaveText(NOTE);
+  await expect.poll(async () => (await stateNow(page))?.title?.ready ?? false, { timeout: 10_000 }).toBe(true);
+  expect((await state<View>(page)).contentNote).toBe('1.0.5');
   expect(errors).toEqual([]);
 });

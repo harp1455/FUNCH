@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EVIDENCE, arrive as arriveAt, open, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, open, seed, seedSave, state as stateOf, tap } from './game';
 import type { Screens } from './screens';
 
 type State = Screens;
@@ -40,10 +40,13 @@ async function stubUpdater(page: Page, o: Stub): Promise<void> {
   await page.addInitScript((o: Stub) => {
     const log = { fetched: [] as string[], downloads: [] as { url: string; sha256: string }[], installs: 0, settings: 0, asked: 0 };
     let release = (): void => {};
-    let canInstall = o.canInstall, fails = o.failDownloads ?? 0;
+    let canInstall = o.canInstall, fails = o.failDownloads ?? 0, latest = o.latest;
     const waiting: (() => void)[] = [];
     const w = window as unknown as Record<string, unknown>;
-    w.__upd = { log, release: () => release(), answer: () => waiting.splice(0).forEach(r => r()) };
+    w.__upd = {
+      log, release: () => release(), answer: () => waiting.splice(0).forEach(r => r()),
+      setLatest: (v: object | string) => { latest = v; },
+    };
     w.__funchUpdater = {
       installedBuild: async () => o.installed,
       canInstall: async () => {
@@ -53,7 +56,7 @@ async function stubUpdater(page: Page, o: Stub): Promise<void> {
       },
       fetchText: async (url: string) => {
         log.fetched.push(url);
-        return typeof o.latest === 'string' ? o.latest : JSON.stringify(o.latest);
+        return typeof latest === 'string' ? latest : JSON.stringify(latest);
       },
       download: async (url: string, sha256: string, onProgress: (done: number, total: number) => void) => {
         log.downloads.push({ url, sha256 });
@@ -74,6 +77,9 @@ async function stubUpdater(page: Page, o: Stub): Promise<void> {
 
 const log = (page: Page): Promise<Log> => page.evaluate(() => (window as unknown as { __upd: { log: Log } }).__upd.log);
 const release = (page: Page): Promise<void> => page.evaluate(() => (window as unknown as { __upd: { release(): void } }).__upd.release());
+/** Publishes a new latest.json on the stand-in release while the game runs. */
+const setLatest = (page: Page, v: object): Promise<void> =>
+  page.evaluate(x => (window as unknown as { __upd: { setLatest(v: object): void } }).__upd.setLatest(x), v);
 /** Lets every pending canInstall() answer. */
 const answer = (page: Page): Promise<void> => page.evaluate(() => (window as unknown as { __upd: { answer(): void } }).__upd.answer());
 
@@ -232,5 +238,29 @@ test('@flow on the web there is no updater, so nothing is checked', async ({ pag
   const s = await arrive(page);
   expect(s.title?.updateCheck).toBe('off');
   expect(s.title?.modal ?? null).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@flow a newer build published while the game is open is offered in the lobby, once per build', async ({ page }) => {
+  await seed(page, seedSave());
+  await stubUpdater(page, { installed: 5, latest: { ...LATEST, build: 5, apk: 'funch-5.apk' }, canInstall: true });
+  const errors = await open(page, 'scene=Lobby&updateEvery=600');
+  let s = await arriveAt<State>(page, 'Lobby');
+  await expect.poll(async () => (await log(page)).fetched.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+  expect((await state(page)).lobby?.modal ?? null).toBeNull();
+
+  await setLatest(page, LATEST);
+  await expect.poll(async () => (await state(page)).lobby?.modal ?? null, { timeout: 5_000 }).toBe('update');
+  s = await state(page);
+  expect(s.lobby!.update).toMatchObject({ installed: 5, build: 99, phase: 'downloading' });
+  await page.screenshot({ path: `${EVIDENCE}/update-lobby.png` });
+  await tap(page, s.lobby!.update!.later);
+  await expect.poll(async () => (await state(page)).lobby?.modal ?? null).toBeNull();
+  const checks = (await log(page)).fetched.length;
+  await expect.poll(async () => (await log(page)).fetched.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(checks + 2);
+  expect((await state(page)).lobby?.modal ?? null).toBeNull(); // build 99 is not offered again
+
+  await setLatest(page, { ...LATEST, build: 100, apk: 'funch-100.apk' });
+  await expect.poll(async () => (await state(page)).lobby?.update?.build ?? null, { timeout: 5_000 }).toBe(100);
   expect(errors).toEqual([]);
 });

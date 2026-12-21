@@ -1,7 +1,8 @@
-// The title's app update popup: a newer APK is in the game-latest release (src/core/appUpdate.ts),
-// so it is downloaded at once and Android's installer opens when it is in. Android asks the player
-// to confirm the install, and the first time to allow FUNCH as an install source, so the popup
-// says what to press. 나중에 closes it and the game goes on; the next launch offers it again.
+// The app update popup of the title and the lobby: a newer APK is in the game-latest release
+// (src/core/appUpdate.ts), so it is downloaded at once and Android's installer opens when it is
+// in. Android asks the player to confirm the install, and the first time to allow FUNCH as an
+// install source, so the popup says what to press. 나중에 closes it and the game goes on; that build is offered again at the
+// next launch, and a newer build as soon as a check finds it (src/core/updateWatch.ts).
 import type * as Phaser from 'phaser';
 import { apkUrl, type UpdateOffer } from '../core/appUpdate';
 import type { Updater } from '../platform/appUpdate';
@@ -15,7 +16,7 @@ import type { Theme } from '../ui/theme';
 /** Where the update stands: downloading, downloaded and waiting on the player, installer open, failed. */
 export type UpdatePhase = 'downloading' | 'ready' | 'installing' | 'failed';
 
-/** What the title publishes about the popup (window.game.state.title.update). */
+/** What the title or the lobby publishes about the popup (window.game.state.title.update, .lobby.update). */
 export type UpdateView = {
   phase: UpdatePhase;
   installed: number;
@@ -57,7 +58,7 @@ export class UpdatePopup {
   private readonly barRect: Rect;
 
   /**
-   * @param onChange called whenever what the popup shows changes (the title republishes)
+   * @param onChange called whenever what the popup shows changes (the screen republishes)
    * @param onClose called once the popup has closed
    */
   constructor(
@@ -88,7 +89,7 @@ export class UpdatePopup {
     void this.download();
   }
 
-  /** What the title publishes. */
+  /** What the title or the lobby publishes. */
   view(): UpdateView {
     // Button.bounds() is already in world coordinates.
     return {

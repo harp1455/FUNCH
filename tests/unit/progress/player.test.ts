@@ -61,6 +61,16 @@ describe('tuning: lobby and name knobs', () => {
     }
   });
 
+  it('reads the update check intervals from the shipped config, within their ranges', () => {
+    expect(defaultTuning.contentCheckMs).toBe(config.contentCheckMs.value);
+    expect(defaultTuning.appCheckMs).toBe(config.appCheckMs.value);
+    expect(defaultTuning.resumeCheckGapMs).toBe(config.resumeCheckGapMs.value);
+    for (const k of ['contentCheckMs', 'appCheckMs', 'resumeCheckGapMs'] as const) {
+      expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
+      expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
+    }
+  });
+
   it('keeps the honorific and the installed pack id as config meta text', () => {
     expect(config.meta.playerTitle).toBe('담당관');
     expect(config.meta.contentPackId).toMatch(/^[A-Za-z0-9_-]+$/);
