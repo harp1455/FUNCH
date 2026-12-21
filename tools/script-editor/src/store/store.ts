@@ -9,6 +9,12 @@ export type DocMeta = Omit<StoredDoc, 'md'>;
 export type Version = { docId: string; at: number; md: string };
 /** ok = written; conflict = the store held something else, `d` was kept as a version; gone = no such doc. */
 export type PutResult = 'ok' | 'conflict' | 'gone';
+/**
+ * A doc's tie to a file on a script server (docs/superpowers/specs/2026-12-21-script-server-design.md §7):
+ * which server (its address), the file name, the server version the doc came from (etag) and the
+ * text it had then (base). Links made before servers were told apart have no `server` (review E-11).
+ */
+export type Link = { server?: string; name: string; etag: string; base: string };
 
 export interface Store {
   /** Every doc without its text, newest change first. */
@@ -21,6 +27,13 @@ export interface Store {
    * conflict `d.md` is kept as a version of the doc instead; a deleted doc is left deleted.
    */
   putIf(d: StoredDoc, base: StoredDoc, now?: number): Promise<PutResult>;
+  /**
+   * Writes doc `d` and its server link in one transaction, only while the store still holds what
+   * the caller read before asking the server (review E-09): the doc as `base` (undefined: no such
+   * doc) and its link as `baseLink` (undefined: none). A new doc is refused while another doc is
+   * tied to the same file of the same server. On 'conflict' or 'gone' nothing is written.
+   */
+  putLinked(d: StoredDoc, link: Link, base: StoredDoc | undefined, baseLink: Link | undefined): Promise<PutResult>;
   /** Removes the doc, its versions and its server link. */
   remove(id: string): Promise<void>;
   /** Saved versions of a doc, newest first. */
@@ -46,6 +59,11 @@ export interface Store {
 export const linkKey = (docId: string) => `link:${docId}`;
 
 export const KEEP_VERSIONS = 10;
+
+const sameDoc = (a: StoredDoc | undefined, b: StoredDoc | undefined) =>
+  a === b || (!!a && !!b && a.md === b.md && a.name === b.name && a.updatedAt === b.updatedAt);
+const sameLink = (a: Link | undefined, b: Link | undefined) =>
+  a === b || (!!a && !!b && a.server === b.server && a.name === b.name && a.etag === b.etag && a.base === b.base);
 const DB_VERSION = 1;
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
@@ -116,6 +134,26 @@ export async function openStore(name = 'funch-script-editor'): Promise<Store> {
       } else {
         t.objectStore('docs').put(d);
         r = 'ok';
+      }
+      await finished;
+      return r;
+    },
+    async putLinked(d, link, base, baseLink) {
+      const t = db.transaction(['docs', 'kv'], 'readwrite');
+      const finished = done(t);
+      const docs = t.objectStore('docs'), kv = t.objectStore('kv');
+      const cur = (await req(docs.get(d.id))) as StoredDoc | undefined;
+      const curLink = (await req(kv.get(linkKey(d.id)))) as Link | undefined;
+      let r: PutResult = 'ok';
+      if (base && !cur) r = 'gone';
+      else if (!sameDoc(cur, base) || !sameLink(curLink, baseLink)) r = 'conflict';
+      else if (!base) {
+        const links = (await req(kv.getAll(IDBKeyRange.bound('link:', 'link:\uffff')))) as Link[];
+        if (links.some(l => l.server === link.server && l.name === link.name)) r = 'conflict';
+      }
+      if (r === 'ok') {
+        docs.put(d);
+        kv.put(link, linkKey(d.id));
       }
       await finished;
       return r;

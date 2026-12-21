@@ -55,7 +55,7 @@ export function Library({ store, conn, settings, onRestored }: { store: Store; c
       return { ...m, lines: lineCount(p), scriptId: p.scripts[0]?.scriptId ?? null };
     }));
     setFull(stored);
-    setLinks(await allLinks(store));
+    setLinks(await allLinks(store, conn?.url));
   };
   useEffect(() => { void load(); }, []);
 

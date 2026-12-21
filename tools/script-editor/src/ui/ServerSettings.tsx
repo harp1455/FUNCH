@@ -26,7 +26,9 @@ export function ServerSettings({ store, conn, onConn }: { store: Store; conn: Se
       await saveConn(store, c);
       onConn(c);
       setUrl(u);
-      setNote(`연결했습니다. 서버 대본 ${list.length}편.`);
+      // links are kept per server (review E-11): scripts from the other server stay on this device
+      const moved = conn && conn.url !== u;
+      setNote(`연결했습니다. 서버 대본 ${list.length}편.${moved ? ' 전에 쓰던 서버에서 받은 대본은 "이 기기에만 있는 대본"으로 남습니다.' : ''}`);
       toast('대본 서버에 연결했습니다');
     } catch (e) {
       setNote((e as Error).message);

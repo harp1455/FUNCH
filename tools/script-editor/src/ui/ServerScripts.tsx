@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Settings } from '../core/settings';
 import { serverApi, type PublishRun, type RemoteScript, type ServerConn } from '../server/client';
-import { openRemote, syncRows, uploadAll, type BatchResult, type Link, type SyncState } from '../server/sync';
+import { adoptLinks, openRemote, syncRows, uploadAll, type BatchResult, type Link, type SyncState } from '../server/sync';
 import type { Store, StoredDoc } from '../store/store';
 import { go } from './App';
 import { Icon } from './icons';
@@ -20,6 +20,7 @@ const WHY: Record<BatchResult['blocked'][number]['why'], string> = {
   check: '게임 검사에서 막힘',
   noName: '대본 ID가 없음',
   conflict: '서버에서 먼저 바뀜',
+  changed: '그 사이 이 기기에서 바뀜',
   error: '서버에 닿지 못함',
 };
 
@@ -57,7 +58,10 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
   };
   const refresh = async () => {
     try {
-      setRemote(await api.list());
+      const list = await api.list();
+      // links made before servers were told apart: tie those this server really holds (review E-11)
+      if (await adoptLinks(store, api.server, list)) await onChanged();
+      setRemote(list);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
