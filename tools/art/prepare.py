@@ -3,13 +3,21 @@
 
 Two steps, so a person can check the cut-outs before anything is fitted:
 
-  python3 tools/art/prepare.py cut <in_dir> <out_dir>
-      Cuts the background out of every PNG in <in_dir> (rembg, model isnet-anime: made for anime
-      art) and writes transparent PNGs of the same names to <out_dir>. Needs `pip install rembg
-      onnxruntime` (SciPy comes with it); the model downloads once (about 170 MB).
+  python3 tools/art/prepare.py cut [--model <name>] <in_dir> <out_dir>
+      Cuts the background out of every PNG in <in_dir> (rembg) and writes transparent PNGs of the
+      same names to <out_dir>. The model is birefnet-general unless --model names another rembg
+      model (isnet-anime, birefnet-portrait, ...). Needs `pip install "rembg[cpu]"` (SciPy comes
+      with it); a model downloads once (birefnet-general about 930 MB, isnet-anime about 170 MB).
+      On a CPU birefnet-general takes about 20 s a picture and up to 8 GB of memory.
       A picture on a white background is then cleaned against that white (clean_white): white
       left over at the figure's edge goes, white parts of the figure that the model took for
       background (a bandage, a highlight) come back, and the edge loses its white fringe.
+
+  python3 tools/art/prepare.py compare <in_dir> <out_dir> [<model> ...]
+      Cuts every PNG in <in_dir> with each model (default: COMPARE_MODELS), writes
+      `<stem>.<model>.png`, and `<stem>.compare.jpg`: one column per model, the cut-out over a
+      checkerboard on top and over a dark background below, for a person to pick from.
+      Cut-outs already in <out_dir> are reused, so an interrupted run picks up where it stopped.
 
   python3 tools/art/prepare.py fit <cut_dir> <spec.json> <out_dir>
       Places each cut-out on its canvas as tools/art/characters.json says (scale, then where its
@@ -18,7 +26,7 @@ Two steps, so a person can check the cut-outs before anything is fitted:
       out over a short band, so a cut never shows as a hard line. No metadata is written: NAI's
       prompt chunks never reach the repository.
 
-Pillow and NumPy apart from `cut`. Observations only: it does not judge the art.
+Pillow and NumPy apart from `cut` and `compare`. Observations only: it does not judge the art.
 """
 import json
 import sys
@@ -200,27 +208,100 @@ def clean_white(rgb: np.ndarray, alpha: np.ndarray) -> tuple:
     return out.round().astype(np.uint8), a.round().astype(np.uint8)
 
 
-def cut(in_dir: Path, out_dir: Path) -> None:
-    from rembg import new_session, remove  # optional dependency, only for this step
-    session = new_session('isnet-anime')
+# birefnet-general won the 2026-12-21 comparison on the user's nine pictures: isnet-anime kept
+# white between an arm and the body, left white flecks on loose hair and turned reflective tape
+# see-through; birefnet-portrait cut a jacket's dark lining out whole.
+MODEL = 'birefnet-general'
+COMPARE_MODELS = ['isnet-anime', 'birefnet-general', 'birefnet-portrait']
+SHEET_H = 900  # each panel's height in a compare sheet
+
+
+def session_for(model: str):
+    """A rembg session that frees its memory between pictures.
+
+    onnxruntime's memory arena keeps growing from picture to picture with BiRefNet until an 8 GB
+    box runs out, so it is turned off.
+    """
+    import onnxruntime as ort
+    from rembg import new_session  # optional dependency, only for cut and compare
+    opts = ort.SessionOptions()
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
+    return new_session(model, sess_opts=opts)
+
+
+def cut_one(src: Image.Image, session) -> tuple:
+    """Cut one picture; returns (RGBA array, whether it was cleaned against white)."""
+    from rembg import remove
+    model = np.array(remove(src, session=session), dtype=np.uint8)
+    rgb = np.array(src, dtype=np.uint8)[..., :3]
+    if on_white(rgb, model[..., 3]):
+        rgb, a = clean_white(rgb, model[..., 3])
+        return np.dstack([rgb, a]), True
+    return model, False
+
+
+def cut(in_dir: Path, out_dir: Path, model: str = MODEL) -> None:
+    session = session_for(model)
     out_dir.mkdir(parents=True, exist_ok=True)
     for f in sorted(in_dir.glob('*.png')):
-        src = Image.open(f).convert('RGBA')
-        model = np.array(remove(src, session=session), dtype=np.uint8)
-        rgb = np.array(src, dtype=np.uint8)[..., :3]
-        note = ''
-        if on_white(rgb, model[..., 3]):
-            rgb, a = clean_white(rgb, model[..., 3])
-            model = np.dstack([rgb, a])
-            note = '  (cleaned against white)'
-        Image.fromarray(model, 'RGBA').save(out_dir / f.name)
-        print(f'{out_dir / f.name}{note}')
+        arr, cleaned = cut_one(Image.open(f).convert('RGBA'), session)
+        Image.fromarray(arr, 'RGBA').save(out_dir / f.name)
+        print(f'{out_dir / f.name}  {model}{"  (cleaned against white)" if cleaned else ""}')
+
+
+def compare(in_dir: Path, out_dir: Path, models: list) -> None:
+    import gc
+    from PIL import ImageDraw
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files = sorted(in_dir.glob('*.png'))
+    for m in models:  # one model in memory at a time
+        session = None
+        for f in files:
+            dest = out_dir / f'{f.stem}.{m}.png'
+            if dest.exists():
+                continue
+            session = session or session_for(m)
+            arr, _ = cut_one(Image.open(f).convert('RGBA'), session)
+            Image.fromarray(arr, 'RGBA').save(dest)
+            print(dest, flush=True)
+        del session
+        gc.collect()
+    for f in files:
+        cols = []
+        for m in models:
+            im = Image.open(out_dir / f'{f.stem}.{m}.png')
+            small = im.resize((round(im.width * SHEET_H / im.height), SHEET_H), Image.LANCZOS)
+            w = small.width
+            y, x = np.mgrid[0:SHEET_H, 0:w]
+            c = ((((x // 24) + (y // 24)) % 2) * 40 + 190).astype(np.uint8)
+            top = Image.fromarray(np.dstack([c, c, c]), 'RGB')
+            bot = Image.new('RGB', (w, SHEET_H), (36, 30, 52))
+            top.paste(small, (0, 0), small)
+            bot.paste(small, (0, 0), small)
+            col = Image.new('RGB', (w, SHEET_H * 2 + 40), 'white')
+            col.paste(top, (0, 40))
+            col.paste(bot, (0, 40 + SHEET_H))
+            ImageDraw.Draw(col).text((8, 12), m, fill='black')
+            cols.append(col)
+        sheet = Image.new('RGB', (sum(c.width for c in cols) + 12 * (len(cols) - 1), cols[0].height), 'white')
+        x = 0
+        for c in cols:
+            sheet.paste(c, (x, 0))
+            x += c.width + 12
+        sheet.save(out_dir / f'{f.stem}.compare.jpg', quality=88)
+        print(out_dir / f'{f.stem}.compare.jpg')
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 4 and sys.argv[1] == 'cut':
-        cut(Path(sys.argv[2]), Path(sys.argv[3]))
-    elif len(sys.argv) == 5 and sys.argv[1] == 'fit':
-        fit(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
+    args = sys.argv[1:]
+    if len(args) == 5 and args[:2] == ['cut', '--model']:
+        cut(Path(args[3]), Path(args[4]), args[2])
+    elif len(args) == 3 and args[0] == 'cut':
+        cut(Path(args[1]), Path(args[2]))
+    elif len(args) >= 3 and args[0] == 'compare':
+        compare(Path(args[1]), Path(args[2]), args[3:] or COMPARE_MODELS)
+    elif len(args) == 4 and args[0] == 'fit':
+        fit(Path(args[1]), Path(args[2]), Path(args[3]))
     else:
         sys.exit(__doc__)
