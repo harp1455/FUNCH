@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { DEFAULT_SETTINGS, type Settings } from '../core/settings';
+import { loadConn, type ServerConn } from '../server/client';
 import { openStore, type Store } from '../store/store';
 import { Editor } from './Editor';
 import { Library } from './Library';
@@ -28,6 +29,7 @@ export function go(hash: string): void {
 export function App() {
   const [store, setStore] = useState<Store | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [conn, setConn] = useState<ServerConn | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState<Route>(() => readRoute(location.hash));
 
@@ -39,7 +41,7 @@ export function App() {
 
   useEffect(() => {
     openStore()
-      .then(async s => { setSettings(await s.settings()); setStore(s); })
+      .then(async s => { setSettings(await s.settings()); setConn(await loadConn(s)); setStore(s); })
       .catch(e => setError(`기기 저장소를 열 수 없습니다 (${String(e?.message ?? e)}). 시크릿 모드라면 일반 창에서 여세요.`));
   }, []);
 
@@ -52,10 +54,10 @@ export function App() {
   if (!store) return <div class="page" />;
   return (
     <>
-      {route.name === 'library' && <Library store={store} onRestored={async () => setSettings(await store.settings())} />}
-      {route.name === 'doc' && <Editor key={route.id} store={store} id={route.id} settings={settings} />}
+      {route.name === 'library' && <Library store={store} conn={conn} settings={settings} onRestored={async () => setSettings(await store.settings())} />}
+      {route.name === 'doc' && <Editor key={route.id} store={store} id={route.id} settings={settings} conn={conn} />}
       {route.name === 'play' && <Preview store={store} id={route.id} script={route.script} from={route.from} settings={settings} />}
-      {route.name === 'settings' && <SettingsPage store={store} settings={settings} onSave={saveSettings} />}
+      {route.name === 'settings' && <SettingsPage store={store} settings={settings} onSave={saveSettings} conn={conn} onConn={setConn} />}
       <ToastHost />
     </>
   );

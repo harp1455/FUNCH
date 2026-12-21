@@ -1,0 +1,160 @@
+// The script server (spec 2026-12-21-script-server-design §6): a stand-in server answers the app's
+// requests with the Worker's rules, so these runs never leave the machine.
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+const FIX = new URL('../fixtures/', import.meta.url).pathname;
+const URL_ = 'https://scripts.test';
+const KEY = 'k'.repeat(40);
+
+type File = { etag: string; md: string };
+
+/** The Worker's routes over an in-memory folder, with every PUT and publish counted. */
+class FakeServer {
+  files = new Map<string, File>();
+  puts: { name: string; base: string | null; ok: boolean }[] = [];
+  publishes = 0;
+  private n = 0;
+  seed(name: string, md: string): File { const f = { etag: `e${++this.n}`, md }; this.files.set(name, f); return f; }
+  async attach(page: Page) {
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS' };
+    await page.route(`${URL_}/**`, async route => {
+      const req = route.request();
+      const json = (status: number, body: unknown) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (req.headers().authorization !== `Bearer ${KEY}`) return json(401, { error: 'key' });
+      const path = new URL(req.url()).pathname;
+      if (path === '/scripts') return json(200, { scripts: [...this.files].map(([name, f]) => ({ name, etag: f.etag, size: f.md.length, uploaded: 1 })) });
+      if (path === '/publish') {
+        if (req.method() === 'POST') { this.publishes++; return json(202, { ok: true }); }
+        return json(200, { run: this.publishes ? { status: 'in_progress', conclusion: null, number: 7, created: new Date().toISOString() } : null });
+      }
+      const name = decodeURIComponent(path.slice('/scripts/'.length));
+      const cur = this.files.get(name);
+      if (req.method() === 'GET') return cur ? json(200, { name, ...cur }) : json(404, { error: 'missing' });
+      const { md, base } = req.postDataJSON() as { md: string; base: string | null };
+      const ok = base === null ? !cur : !!cur && cur.etag === base;
+      this.puts.push({ name, base, ok });
+      return ok ? json(200, { name, etag: this.seed(name, md).etag }) : json(409, { error: 'conflict', current: cur ?? null });
+    });
+  }
+}
+
+const fixture = (name: string) => readFileSync(`${FIX}${name}.md`, 'utf8');
+
+async function connect(page: Page) {
+  await page.goto('./#/settings');
+  await page.getByLabel('서버 주소').fill('scripts.test');
+  await page.getByLabel('편집 열쇠').fill(KEY);
+  await page.getByRole('button', { name: '연결하기' }).click();
+  await expect(page.locator('.srv-set [role=status]')).toContainText('연결했습니다');
+  await page.goto('./');
+}
+
+const row = (page: Page, name: string) => page.locator(`.doc-row[data-name="${name}"]`);
+
+/** Taps the row holding `from`, replaces its text, and leaves the box. */
+async function editRow(page: Page, from: string, to: string) {
+  const id = await page.locator('.row[data-kind=speech]').filter({ hasText: from }).getAttribute('data-id');
+  const r = page.locator(`.row[data-id="${id}"]`);
+  await r.locator('.text').click();
+  await r.locator('textarea').fill(to);
+  await r.locator('textarea').evaluate(e => (e as HTMLTextAreaElement).blur());
+  await expect(r.locator('textarea')).toHaveCount(0);
+}
+
+test('opens a server script, keeps an edit as a temporary save, and uploads it with 수정 완료', async ({ page }) => {
+  const server = new FakeServer();
+  const first = server.seed('ch1_intro.md', fixture('ch1-01'));
+  await server.attach(page);
+  await connect(page);
+
+  await expect(row(page, 'ch1_intro.md')).toHaveAttribute('data-state', 'new');
+  await row(page, 'ch1_intro.md').click();
+  await expect(page.locator('.rows .row').first()).toBeVisible();
+  await editRow(page, '앉을 데는 없으니까 서서 들어.', '서버로 갈 고침.');
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: '내 대본으로' }).click();
+
+  // the edit stays on the device until it is uploaded
+  await expect(row(page, 'ch1_intro.md')).toHaveAttribute('data-state', 'edited');
+  await expect(page.getByRole('button', { name: '모두 올리기 (1)' })).toBeVisible();
+  expect(server.puts).toEqual([]);
+
+  await row(page, 'ch1_intro.md').click();
+  await page.getByRole('button', { name: /^수정 완료/ }).click();
+  await expect(page.locator('.toast').filter({ hasText: '서버에 올리고 게임 반영을 시작했습니다' })).toBeVisible();
+  expect(server.puts).toEqual([{ name: 'ch1_intro.md', base: first.etag, ok: true }]);
+  expect(server.files.get('ch1_intro.md')!.md).toContain('**오 지부장:** 서버로 갈 고침.');
+  expect(server.publishes).toBe(1);
+
+  await page.getByRole('button', { name: '내 대본으로' }).click();
+  await expect(row(page, 'ch1_intro.md')).toHaveAttribute('data-state', 'synced');
+  await expect(page.locator('.pub')).toHaveText('게임에 반영하는 중…');
+});
+
+test('does not write over a version uploaded from another device; 서버 것 받기 keeps the device text as a version', async ({ page }) => {
+  const server = new FakeServer();
+  const first = server.seed('ch1_intro.md', fixture('ch1-01'));
+  await server.attach(page);
+  await connect(page);
+  await row(page, 'ch1_intro.md').click();
+  await editRow(page, '앉을 데는 없으니까 서서 들어.', '이 기기의 고침.');
+  await page.waitForTimeout(800);
+
+  const theirs = server.seed('ch1_intro.md', fixture('ch1-01').replace('앉을 데는 없으니까 서서 들어.', '다른 기기의 고침.'));
+  await page.getByRole('button', { name: /^수정 완료/ }).click();
+  const sheet = page.getByRole('dialog', { name: '서버 대본이 먼저 바뀌었습니다' });
+  await expect(sheet).toBeVisible();
+  expect(server.puts).toEqual([{ name: 'ch1_intro.md', base: first.etag, ok: false }]);
+  expect(server.files.get('ch1_intro.md')).toEqual(theirs);
+
+  await sheet.getByRole('button', { name: '서버 것 받기' }).click();
+  await expect(page.locator('.rows')).toContainText('다른 기기의 고침.');
+  await expect(page.locator('.rows')).not.toContainText('이 기기의 고침.');
+  expect(server.publishes).toBe(0);
+  // the device text is kept in the doc's versions
+  const versions = await page.evaluate(() => new Promise<string>((ok, fail) => {
+    const r = indexedDB.open('funch-script-editor');
+    r.onerror = () => fail(r.error);
+    r.onsuccess = () => {
+      const g = r.result.transaction('versions').objectStore('versions').getAll();
+      g.onsuccess = () => { ok((g.result as { md: string }[]).map(v => v.md).join('\n')); r.result.close(); };
+    };
+  }));
+  expect(versions).toContain('이 기기의 고침.');
+});
+
+test('모두 올리기 uploads every temporary save and publishes once', async ({ page }) => {
+  const server = new FakeServer();
+  server.seed('ch1_intro.md', fixture('ch1-01'));
+  server.seed('ch1_overheat.md', fixture('ch1-04'));
+  await server.attach(page);
+  await connect(page);
+
+  for (const [name, from, to] of [['ch1_intro.md', '앉을 데는 없으니까 서서 들어.', '하나 고침.'], ['ch1_overheat.md', '과열이야.', '둘 고침.']]) {
+    await row(page, name).click();
+    await editRow(page, from, to);
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: '내 대본으로' }).click();
+  }
+  await page.getByRole('button', { name: '모두 올리기 (2)' }).click();
+  await expect(page.locator('.toast').filter({ hasText: '2편을 올리고 게임 반영을 시작했습니다' })).toBeVisible();
+  expect(server.puts.map(p => [p.name, p.ok])).toEqual([['ch1_intro.md', true], ['ch1_overheat.md', true]]);
+  expect(server.publishes).toBe(1);
+  await expect(row(page, 'ch1_intro.md')).toHaveAttribute('data-state', 'synced');
+  await expect(row(page, 'ch1_overheat.md')).toHaveAttribute('data-state', 'synced');
+});
+
+test('a wrong editor key is refused in the settings and nothing is saved', async ({ page }) => {
+  const server = new FakeServer();
+  await server.attach(page);
+  await page.goto('./#/settings');
+  await page.getByLabel('서버 주소').fill('https://scripts.test');
+  await page.getByLabel('편집 열쇠').fill('x'.repeat(40));
+  await page.getByRole('button', { name: '연결하기' }).click();
+  await expect(page.locator('.srv-set [role=status]')).toContainText('편집 열쇠가 맞지 않습니다');
+  await page.goto('./');
+  await expect(page.locator('.srv')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '대본 서버 연결' })).toBeVisible();
+});

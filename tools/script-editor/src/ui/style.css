@@ -51,13 +51,28 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .lib-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px 18px; }
 .doc-list { list-style: none; margin: 0; padding: 0 0 24px; border-top: 1px solid var(--edge); }
 .doc-list li { border-bottom: 1px solid var(--edge); }
-.doc-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 18px; color: inherit; text-decoration: none; }
-.doc-list a:active { background: var(--sunk); }
+.doc-list a, .doc-list .doc-row { display: grid; width: 100%; text-align: left; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 18px; color: inherit; text-decoration: none; }
+.doc-list a:active, .doc-list .doc-row:active { background: var(--sunk); }
 .doc-name { font: 700 17px/1.35 var(--script); }
 .doc-meta { grid-column: 1; color: var(--dim); font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; }
 .doc-meta code { font-family: var(--ui); color: var(--verd); font-weight: 700; }
 .doc-when { grid-row: 1; grid-column: 2; color: var(--dim); font-size: 13px; align-self: center; }
 .empty { padding: 36px 18px; color: var(--dim); font: 16px/1.7 var(--script); }
+/* the script server part of the library (spec 2026-12-21-script-server-design §6) */
+.srv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 4px 18px; }
+.srv-head h2, .lib-sub { margin: 0; font: 800 20px/1.3 var(--script); }
+.lib-sub { padding: 18px 18px 8px; }
+.srv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 18px 12px; }
+.pub { margin: 0; color: var(--dim); font-size: 14px; flex: 1 1 200px; }
+.pub.bad, .srv-err { color: var(--danger); }
+.srv-err, .srv-note { margin: 0; padding: 4px 18px 14px; font-size: 14px; }
+.srv-note { color: var(--dim); }
+.sync { grid-row: 1; grid-column: 2; align-self: center; font: 700 13px/1.2 var(--ui); color: var(--dim); white-space: nowrap; }
+.sync.s-edited { color: var(--gold); }
+.sync.s-behind { color: var(--verd); }
+.sync.s-both, .sync.s-gone { color: var(--danger); }
+.srv-set label { display: block; font-size: 13px; font-weight: 700; color: var(--dim); margin: 10px 0 4px; }
+.srv-set-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
 .lib-foot { margin-top: auto; padding: 16px 18px 28px; display: flex; flex-wrap: wrap; gap: 4px 8px; border-top: 1px solid var(--edge); }
 
 /* script tabs */
@@ -114,6 +129,9 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .tool:active { background: var(--sunk); }
 .tool svg.i { width: 20px; height: 20px; }
 .tool.danger { color: var(--danger); }
+.tool.done { position: relative; color: var(--ember); border-left: 1px solid var(--edge); border-radius: 0; }
+.tool.done:disabled { opacity: .55; }
+.tool.done .dot { top: 8px; right: 10px; bottom: auto; }
 
 /* sheets and dialogs */
 .scrim { position: fixed; inset: 0; z-index: 20; background: #0f0d0bb8; display: flex; align-items: flex-end; justify-content: center; }

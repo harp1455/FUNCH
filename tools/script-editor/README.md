@@ -6,7 +6,16 @@
 - APK: 저장소 Releases의 `script-editor-latest` → `funch-script-editor.apk`, 앱 이름 "FUNCH 대본편집" (요청할 때만 갱신: Actions에서 script-editor 워크플로를 main으로 손으로 실행)
 - 표기: [FORMAT.md](FORMAT.md) · 설계: `docs/superpowers/specs/2026-12-20-script-editor-design.md` · 계획: `docs/superpowers/plans/2026-12-20-script-editor.md`
 
-대본은 기기 안(IndexedDB)에만 저장된다. 서버로 보내지 않는다. 브라우저 기록을 지우거나 앱을 지우면 사라지니 "전체 백업"을 가끔 받아 둔다.
+대본은 기기 안(IndexedDB)에 저장된다. 설정에서 **대본 서버**에 연결하면 R2의 대본(`funch/upload/scripts/*.md`)을 바로 열고, 고친 글은 기기에 임시 저장했다가 **수정 완료**(이 대본)나 **모두 올리기**(임시 저장된 대본 전부)로 서버에 올리고 게임 팩 배포를 시작한다. 연결하지 않으면 아무것도 서버로 보내지 않는다. 브라우저 기록을 지우거나 앱을 지우면 기기 안 글은 사라지니 "전체 백업"을 가끔 받아 둔다.
+
+## 대본 서버 (R2)
+
+- 서버: `tools/script-server` (Cloudflare Worker `funch-scripts`). 버킷 열쇠와 GitHub 토큰은 서버에만 있고, 앱에는 사용자가 설정에 넣은 **서버 주소와 편집 열쇠**만 있다. 둘 다 기기 안 `kv`에만 두고 백업 파일에 넣지 않는다.
+- 주소: Cloudflare 대시보드 → Workers & Pages → funch-scripts. 편집 열쇠: GitHub 비밀값 `SCRIPT_SERVER_TOKEN`과 같은 값.
+- 서버 대본마다 "연결 기록"(`kv['link:<문서 id>']`: 파일 이름, 받은 판 etag, 그때 글)을 둔다. 글이 기록과 다르면 **임시 저장**, 서버 etag가 다르면 **서버 바뀜**.
+- 올릴 때는 받은 판 위에만 쓴다. 다른 기기가 먼저 올렸으면 "서버 것 받기"(내 글은 판 기록에 남김) / "내 것으로 덮어쓰기"를 고른다. 게임 검사에서 막히는 대본은 올리지 않는다.
+- 이 기기에서 만든 대본은 처음 올릴 때 첫 스크립트 ID로 이름이 정해진다(`ch2_intro.md`).
+- 설계: `docs/superpowers/specs/2026-12-21-script-server-design.md`.
 
 ## 개발
 
@@ -22,6 +31,7 @@ npm run test:e2e  # 빌드 + Playwright(390×844): 화면 시험, 스크린샷�
 | `src/core/` | md 파싱·쓰기(`parse`, `serialize`), 글자 수, 편집 연산, 게임 내보내기, 미리보기 커서 |
 | `src/store/` | IndexedDB 저장, 판, 백업 (복원은 한 번에 다 되거나 하나도 안 됨), 실패한 저장 다시 시도 |
 | `src/io/` | 파일 열기·내려받기·공유·복사 (웹 / Capacitor) |
+| `src/server/` | 대본 서버 요청(`client`), 기기 글과 서버 판 맞추기(`sync`) |
 | `src/ui/` | Preact 화면 |
 | `src/vendor/game/` | 게임의 md 해석기 사본 ("게임 검사"와 꾸러미 JSON이 씀, 게임 쪽이 바뀌면 다시 복사) |
 

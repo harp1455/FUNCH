@@ -1,5 +1,7 @@
 // On-device storage (spec §6): IndexedDB in the browser and in the app's WebView. Scripts are
-// kept as their md text, the single source of truth. Nothing here talks to a network.
+// kept as their md text, the single source of truth. Nothing here talks to a network. The `kv`
+// store also holds the script server's address and key and each doc's server link
+// (docs/superpowers/specs/2026-12-21-script-server-design.md §7), which backups leave out.
 import { DEFAULT_SETTINGS, type Settings } from '../core/settings';
 
 export type StoredDoc = { id: string; name: string; md: string; createdAt: number; updatedAt: number };
@@ -19,7 +21,7 @@ export interface Store {
    * conflict `d.md` is kept as a version of the doc instead; a deleted doc is left deleted.
    */
   putIf(d: StoredDoc, base: StoredDoc, now?: number): Promise<PutResult>;
-  /** Removes the doc and its versions. */
+  /** Removes the doc, its versions and its server link. */
   remove(id: string): Promise<void>;
   /** Saved versions of a doc, newest first. */
   versions(id: string): Promise<Version[]>;
@@ -32,7 +34,16 @@ export interface Store {
    * A doc that replaces one with other text first keeps that text as a version.
    */
   restoreAll(docs: StoredDoc[], settings: Settings | null, now?: number): Promise<{ added: number; replaced: number }>;
+  /** A value of the `kv` store other than the settings, or undefined. */
+  kvGet<T>(key: string): Promise<T | undefined>;
+  /** Writes a `kv` value; undefined deletes it. */
+  kvPut(key: string, value: unknown): Promise<void>;
+  /** Every `kv` entry whose key starts with `prefix`, by key. */
+  kvEntries<T>(prefix: string): Promise<[string, T][]>;
 }
+
+/** The kv key of a doc's server link. */
+export const linkKey = (docId: string) => `link:${docId}`;
 
 export const KEEP_VERSIONS = 10;
 const DB_VERSION = 1;
@@ -110,8 +121,9 @@ export async function openStore(name = 'funch-script-editor'): Promise<Store> {
       return r;
     },
     async remove(id) {
-      const t = db.transaction(['docs', 'versions'], 'readwrite');
+      const t = db.transaction(['docs', 'versions', 'kv'], 'readwrite');
       t.objectStore('docs').delete(id);
+      t.objectStore('kv').delete(linkKey(id));
       for (const { key } of await versionsWithKeys(t, id)) t.objectStore('versions').delete(key);
       await done(t);
     },
@@ -159,6 +171,21 @@ export async function openStore(name = 'funch-script-editor'): Promise<Store> {
       }
       await finished;
       return { added, replaced };
+    },
+    async kvGet<T>(key: string) {
+      return (await req(db.transaction('kv').objectStore('kv').get(key))) as T | undefined;
+    },
+    async kvPut(key, value) {
+      const t = db.transaction('kv', 'readwrite');
+      if (value === undefined) t.objectStore('kv').delete(key);
+      else t.objectStore('kv').put(value, key);
+      await done(t);
+    },
+    async kvEntries<T>(prefix: string) {
+      const st = db.transaction('kv').objectStore('kv');
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      const [keys, vals] = await Promise.all([req(st.getAllKeys(range)), req(st.getAll(range))]);
+      return keys.map((k, i) => [String(k), vals[i] as T] as [string, T]);
     },
   };
 }

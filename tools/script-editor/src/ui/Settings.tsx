@@ -2,14 +2,18 @@ import { useEffect, useState } from 'preact/hooks';
 import { descriptionsIn } from '../core/docs';
 import { parse } from '../core/parse';
 import type { CastEntry, Settings } from '../core/settings';
+import type { ServerConn } from '../server/client';
 import type { Store } from '../store/store';
 import { Icon } from './icons';
+import { ServerSettings } from './ServerSettings';
 import { toast } from './Sheet';
 
 const KEY = /^[a-z0-9_]*$/;
 
-/** Cast table, picture-key table and the preview name. Saved on the device with the scripts. */
-export function SettingsPage({ store, settings, onSave }: { store: Store; settings: Settings; onSave: (s: Settings) => Promise<void> }) {
+/** The script server, the cast table, the picture-key table and the preview name. Saved on the device with the scripts (the server's key apart from the rest). */
+export function SettingsPage({ store, settings, onSave, conn, onConn }: {
+  store: Store; settings: Settings; onSave: (s: Settings) => Promise<void>; conn: ServerConn | null; onConn: (c: ServerConn | null) => void;
+}) {
   const [cast, setCast] = useState<CastEntry[]>(settings.cast);
   const [keys, setKeys] = useState<[string, string][]>(Object.entries(settings.artKeys));
   const [hero, setHero] = useState(settings.heroName);
@@ -48,6 +52,7 @@ export function SettingsPage({ store, settings, onSave }: { store: Store; settin
         <button class="btn primary" disabled={badKey || badId} onClick={save}>저장</button>
       </div>
       <div class="set">
+        <ServerSettings store={store} conn={conn} onConn={onConn} />
         <h2>등장인물</h2>
         <p class="help">대사의 화자 이름을 게임 캐릭터 id로 바꾸고, 이름표 색을 정합니다. 이름이 여럿이면 쉼표로 나눕니다.</p>
         {cast.map((c, k) => (
