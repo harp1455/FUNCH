@@ -4,12 +4,14 @@
 //   background, CG  fill the whole view (they bleed past SAFE, §6 rule 2) and repaint on resize.
 //                   A CG covers the standings: a CG scene is the whole picture, no standing shows.
 //   standings       slots at centre x 520 / 960 / 1400, top y 80, 720 x 1000, the bottom running
-//                   off the screen; each breathes (idleBreath) from its feet. When the speaker
-//                   stands on stage, everyone else is covered with `bg` at shape.standingDim and
-//                   the speaker is drawn on top; narration and off-stage voices dim nobody.
+//                   off the screen; each breathes (idleBreath) from its feet. Two on stage stand
+//                   left and right, three across (core stageAt). When the speaker stands on
+//                   stage, everyone else darkens toward `bg` by shape.standingDim and the speaker
+//                   is drawn on top; narration and off-stage voices dim nobody.
 // Changes come only at a page turn [§2, 16]: a new background or CG fades in over the old one, a
-// standing that enters fades in, one that leaves fades out — at once while skipping (animate off);
-// a new pose or expression swaps in place at once (the art's variants differ only in the face).
+// standing that enters fades in, one that leaves fades out, one whose slot changed (someone came
+// or went) slides over, and the dimming eases — all at once while skipping (animate off); a new
+// pose or expression swaps in place at once (the art's variants differ only in the face).
 // Pictures come through an ArtResolver (src/ui/art.ts). Until the art arrives each one is a
 // placeholder in theme colours that names what goes there: the background key at the top left,
 // the CG as its 2560x1440 canvas with the 1920x1080 safe centre marked at the corners and its
@@ -67,8 +69,12 @@ const BODY_TONE = 0.5;
 /** A full-view picture (background or CG): its root and how to repaint it for the current view. */
 type Piece = { root: Phaser.GameObjects.Container; paint: () => void };
 
-/** A standing on stage. */
-type Standing = { view: StandingView; root: Phaser.GameObjects.Container; paint: (lit: boolean) => void };
+/** A standing on stage; `dim` is how far it is darkened now (0 lit .. 1 fully standingDim). */
+type Standing = {
+  view: StandingView; root: Phaser.GameObjects.Container; paint: (dim: number) => void; dim: { v: number };
+  /** The slide to a new slot while it plays. */
+  slide: Phaser.Tweens.Tween | null;
+};
 
 /**
  * The stage. Make one per story screen, below the dialogue window; call set() at every page.
@@ -84,7 +90,8 @@ export class StoryStage extends Phaser.GameObjects.Container {
   private readonly standLayer: Phaser.GameObjects.Container;
   private readonly cgLayer: Phaser.GameObjects.Container;
   private readonly pieces = new Set<Piece>();
-  private readonly standings = new Map<StandingPos, Standing>();
+  /** The standings on stage, by character id. */
+  private readonly standings = new Map<string, Standing>();
   private bg: Piece | null = null;
   private cg: Piece | null = null;
   private current: StageView | null = null;
@@ -109,7 +116,7 @@ export class StoryStage extends Phaser.GameObjects.Container {
     scene.scale.on('resize', this.repaint, this);
     this.once('destroy', () => {
       scene.scale.off('resize', this.repaint, this);
-      for (const s of this.standings.values()) scene.tweens.killTweensOf(s.root);
+      for (const s of this.standings.values()) { scene.tweens.killTweensOf(s.root); scene.tweens.killTweensOf(s.dim); }
       for (const p of this.pieces) scene.tweens.killTweensOf(p.root);
     });
   }
@@ -136,32 +143,46 @@ export class StoryStage extends Phaser.GameObjects.Container {
     if (!was || view.bg !== was.bg) this.bg = this.putPiece(this.bgLayer, this.bg, view.bg === null ? null : this.picture('bg', view.bg), animate);
     if (!was || view.cg !== was.cg) this.cg = this.putPiece(this.cgLayer, this.cg, view.cg === null ? null : this.picture('cg', view.cg), animate);
 
-    const m = this.theme.motion;
-    const next = new Map(view.portraits.map(p => [p.pos, p] as const));
-    for (const [pos, s] of this.standings) {
-      const v = next.get(pos);
-      if (v && v.char === s.view.char) continue;
-      this.standings.delete(pos);
-      this.scene.tweens.killTweensOf(s.root);
-      if (animate) this.scene.tweens.add({ targets: s.root, alpha: 0, duration: m.panelOut.ms, ease: m.panelOut.ease, onComplete: () => s.root.destroy() });
+    const m = this.theme.motion, tw = this.scene.tweens;
+    const next = new Map(view.portraits.map(p => [p.char, p] as const));
+    for (const [char, s] of this.standings) {
+      if (next.has(char)) continue;
+      this.standings.delete(char);
+      tw.killTweensOf(s.root);
+      tw.killTweensOf(s.dim);
+      if (animate) tw.add({ targets: s.root, alpha: 0, duration: m.panelOut.ms, ease: m.panelOut.ease, onComplete: () => s.root.destroy() });
       else s.root.destroy();
     }
     for (const v of view.portraits) {
-      let s = this.standings.get(v.pos);
+      let s = this.standings.get(v.char);
+      const x = SLOT.cx[v.pos];
+      const dim = v.lit ? 0 : 1;
       if (!s) {
         s = this.standing(v);
-        this.standings.set(v.pos, s);
+        this.standings.set(v.char, s);
+        s.dim.v = dim;
         if (animate) {
           s.root.setAlpha(0);
-          this.scene.tweens.add({ targets: s.root, alpha: 1, duration: m.panelIn.ms, ease: m.panelIn.ease });
+          tw.add({ targets: s.root, alpha: 1, duration: m.panelIn.ms, ease: m.panelIn.ease });
         }
+      } else if (s.view.pos !== v.pos) {
+        // someone came or went: slide to the new slot (breathing keeps going: it tweens scale)
+        s.slide?.remove();
+        s.slide = null;
+        if (animate) s.slide = tw.add({ targets: s.root, x, duration: m.panelIn.ms, ease: m.panelIn.ease });
+        else s.root.setX(x);
       }
       if (v.pose !== s.view.pose) s.paint = this.dress(s.root, v); // a new pose or face: swapped at once
       s.view = v;
-      s.paint(v.lit);
+      const st = s;
+      tw.killTweensOf(st.dim);
+      if (animate && st.dim.v !== dim) {
+        tw.add({ targets: st.dim, v: dim, duration: m.panelOut.ms, ease: m.panelOut.ease, onUpdate: () => st.paint(st.dim.v) });
+      } else st.dim.v = dim;
+      st.paint(st.dim.v);
     }
     // The speaker in front: lit standings are brought up after the dimmed ones.
-    for (const v of view.portraits) if (v.lit) this.standLayer.bringToTop(this.standings.get(v.pos)!.root);
+    for (const v of view.portraits) if (v.lit) this.standLayer.bringToTop(this.standings.get(v.char)!.root);
     this.standLayer.setVisible(view.cg === null);
     this.caption.setText(view.direction ?? '');
     this.current = { bg: view.bg, cg: view.cg, direction: view.direction ?? null, portraits: view.portraits.map(p => ({ ...p })) };
@@ -267,14 +288,14 @@ export class StoryStage extends Phaser.GameObjects.Container {
     this.standLayer.add(root);
     const m = this.theme.motion.idleBreath;
     this.scene.tweens.add({ targets: root, scale: IDLE_BREATH_SCALE, duration: m.ms / 2, ease: m.ease, yoyo: true, repeat: -1 });
-    return { view: v, root, paint: this.dress(root, v) };
+    return { view: v, root, paint: this.dress(root, v), dim: { v: 0 }, slide: null };
   }
 
   /**
    * Fills a standing's root with its picture for `v` — the art when loaded, else a labelled bust —
-   * replacing what it held. Returns how to draw it lit or dimmed.
+   * replacing what it held. Returns how to draw it darkened by `dim` (0 lit .. 1 standingDim).
    */
-  private dress(root: Phaser.GameObjects.Container, v: StandingView): (lit: boolean) => void {
+  private dress(root: Phaser.GameObjects.Container, v: StandingView): (dim: number) => void {
     const scene = this.scene, t = this.theme, col = t.colors, sh = t.shape;
     root.removeAll(true);
     const tex = this.art(portraitKey(v.char, v.pose ?? undefined));
@@ -284,7 +305,7 @@ export class StoryStage extends Phaser.GameObjects.Container {
       root.add(img);
       // Covered with bg at standingDim: a multiply tint from white (Phaser's "no tint", not a
       // palette colour) toward bg.
-      return lit => { img.setTint(hexToInt(mix('#FFFFFF', col.bg, lit ? 0 : sh.standingDim))); };
+      return dim => { img.setTint(hexToInt(mix('#FFFFFF', col.bg, dim * sh.standingDim))); };
     }
     const g = scene.add.graphics();
     const body = mix(col.bg, col.panelEdge, BODY_TONE);
@@ -293,8 +314,8 @@ export class StoryStage extends Phaser.GameObjects.Container {
     const name = addText(scene, t, 'labelSmall', v.name, col.text).setOrigin(0.5, 1).setPosition(0, cy);
     const pose = addText(scene, t, 'caption', v.pose ?? '', col.textDim).setOrigin(0.5, 0).setPosition(0, cy + t.space[1]);
     root.add([g, name, pose]);
-    return lit => {
-      const k = lit ? 0 : sh.standingDim;
+    return dim => {
+      const k = dim * sh.standingDim;
       g.clear();
       // A bg-coloured halo keeps two overlapping silhouettes apart, as the art's edges will.
       drawBust(g, { x: -SLOT.w / 2 - halo, y: -SLOT.h - halo, w: SLOT.w + 2 * halo, h: SLOT.h + halo }, col.bg);

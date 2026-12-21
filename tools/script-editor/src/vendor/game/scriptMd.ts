@@ -138,7 +138,12 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   const lines: ScriptLine[] = [];
   let bg: string | undefined;
   let directions: string[] = [];
+  /** Characters a `[등장: …]` brings on, and a `[퇴장: …]` takes off, at the next line. */
+  let entering: string[] = [];
+  let exiting: string[] = [];
   let pendingRow = 0;
+  /** True while a directive waits for the line it belongs to. */
+  const waiting = (): boolean => bg !== undefined || directions.length > 0 || entering.length > 0 || exiting.length > 0;
   const stack: Frame[] = [];
   /** File line of the `> **선택지**` header of each line that carries choices. */
   const choiceRows = new Map<number, number>();
@@ -151,8 +156,15 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   const push = (line: ScriptLine): void => {
     if (bg !== undefined) line.bg = bg;
     if (directions.length > 0) line.direction = directions.join(' / ');
+    if (exiting.length > 0) line.exit = exiting;
+    if (entering.length > 0) {
+      const speaking = line.portrait ?? [];
+      line.portrait = [...entering.filter((c) => !speaking.some((p) => p.char === c)).map((char) => ({ char, pos: 'center' as const })), ...speaking];
+    }
     bg = undefined;
     directions = [];
+    entering = [];
+    exiting = [];
     const idx = lines.length;
     lines.push(line);
     const top = stack[stack.length - 1];
@@ -222,7 +234,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
 
   /** A caption directive must reach a line of its own path: it may not wait at a fork. */
   const noPendingBefore = (what: string): void => {
-    if (bg !== undefined || directions.length > 0) fail(pendingRow, `지시문이 다음 줄 없이 ${what} 앞에 있음 (지시문은 같은 길의 줄 앞에 둔다)`);
+    if (waiting()) fail(pendingRow, `지시문이 다음 줄 없이 ${what} 앞에 있음 (지시문은 같은 길의 줄 앞에 둔다)`);
   };
 
   for (let i = from; i < to; i++) {
@@ -312,7 +324,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       // an end marker is "[장면 끝…]" or "[→ …]"; any other colon-less [..] is a typo
       if (s.startsWith('[장면 끝') || /^\[\s*→/.test(s)) {
         if (!s.endsWith(']')) fail(row, `a directive must read [name: text]: ${s}`);
-        if (lines.length === 0 || directions.length > 0 || bg !== undefined) fail(row, 'the scene end with no line before it');
+        if (lines.length === 0 || waiting()) fail(row, 'the scene end with no line before it');
         if (startOf) fail(row, `branch (${startOf.n} 선택) has no line`);
         const top = stack[stack.length - 1];
         if (top?.joined) {
@@ -331,10 +343,20 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       const d = DIRECTIVE.exec(s);
       if (!d) { fail(row, `a directive must read [name: text]: ${s}`); continue; }
       const [, name, value] = d;
-      if (directions.length === 0 && bg === undefined) pendingRow = row;
+      if (!waiting()) pendingRow = row;
       if (value.trim() === '') fail(row, `a directive with no text: ${s}`);
       if (name.trim() === '시스템') push({ text: value.trim() }); // a system notice is always a line of its own
       else if (name.trim() === '배경') bg = value.trim();
+      else if (name.trim() === '등장' || name.trim() === '퇴장') {
+        // stage cast: names (or 모두 for 퇴장) split by commas; each a cast name or alias
+        const names = value.split(/[,，·]/).map((n) => n.trim()).filter((n) => n !== '');
+        for (const n of names) {
+          if (name.trim() === '퇴장' && (n === '모두' || n === '전원')) { exiting.push('*'); continue; }
+          const char = cast[n];
+          if (!char) fail(row, `unknown name '${n}' in [${name.trim()}: …] (a cast name or alias)`);
+          (name.trim() === '등장' ? entering : exiting).push(char);
+        }
+      }
       else if (name.trim() === '연출') directions.push(value.trim());
       else directions.push(`${name.trim()}: ${value.trim()}`);
       continue;
@@ -376,7 +398,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     }
     stack.pop();
   }
-  if (bg !== undefined || directions.length > 0) fail(pendingRow, 'a directive with no line after it');
+  if (waiting()) fail(pendingRow, 'a directive with no line after it');
   // safety net: no option may leave the parser unrouted
   lines.forEach((l, k) => l.choice?.forEach((c, n) => {
     if (c.goto < 0) fail(choiceRows.get(k) ?? lastRow, `option ${n + 1} of this choice has nowhere to go`);

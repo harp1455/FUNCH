@@ -6,8 +6,9 @@ import { defaultTuning, type Tuning } from './tuning';
  * Schema version of `Progress`; the save layer aliases this as its save version.
  * v2 added `playerName` (R24: the protagonist is a blank character the player names).
  * v3 migrates old saves off characters whose `joins` were never met (the story cast joins).
+ * v4 added `fatigue` and `careLeft` (spec 2026-12-21-lobby-care-overheat: 피로도, 과열, 케어).
  */
-export const PROGRESS_VERSION = 3;
+export const PROGRESS_VERSION = 4;
 
 /** All persistent player progress. Plain JSON-serialisable data. */
 export type Progress = {
@@ -26,6 +27,13 @@ export type Progress = {
   currency: number;
   /** The name the player gave the protagonist; '' until the title's name entry is confirmed. */
   playerName: string;
+  /**
+   * 피로도 by character, 0..tuning.overheatAt; a missing entry is 0. Battles add to it (core/care.ts
+   * battleFatigue), care takes it down; at overheatAt the character is 과열 (overheated).
+   */
+  fatigue: Record<string, number>;
+  /** 케어 기회: care actions left until the next finished run refills them to tuning.careMax. */
+  careLeft: number;
 };
 
 /** A character's base stats: the stats a join condition is judged on when the caller gives none. */
@@ -85,6 +93,8 @@ export function newProgress(pack: ContentPack, tuning: Tuning = defaultTuning): 
     exp: {},
     currency: 0,
     playerName: '',
+    fatigue: {},
+    careLeft: tuning.careMax,
   };
   const roster = joinedIds(pack, p);
   p.roster = roster;
@@ -121,7 +131,7 @@ export function completeScene(p: Progress, scene: SceneDef): Progress {
 
 /**
  * Adds `delta` affection to one character without mutating `p` (a missing entry counts as 0).
- * The lobby's 케어 (care) uses it with `tuning.talkAffection`.
+ * Care (core/care.ts) uses it.
  */
 export function addAffection(p: Progress, char: string, delta: number): Progress {
   return { ...p, affection: { ...p.affection, [char]: (p.affection[char] ?? 0) + delta } };

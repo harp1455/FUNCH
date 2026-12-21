@@ -2,6 +2,7 @@ import type { ContentPack, StatBlock } from './types';
 import type { Progress } from './progress';
 import { defaultTuning, type Tuning } from './tuning';
 import { effectiveStats } from './stats';
+import { addFatigue } from './care';
 
 /** State of one hunt run in progress. Plain JSON-serialisable data; not part of `Progress`. */
 export type RunState = {
@@ -21,6 +22,11 @@ export type RunState = {
    * gauges go on into the run's next battle; a missing key means an empty gauge (0).
    */
   partyUlt: Record<string, number>;
+  /**
+   * 피로도 the run's battles have left so far, by character id (core/care.ts battleFatigue, added by
+   * addRunFatigue); finishRun puts it into progress. A missing key (or field) means none.
+   */
+  fatigue?: Record<string, number>;
   status: 'battle' | 'pick' | 'won' | 'lost';
 };
 
@@ -36,7 +42,17 @@ export function startRun(
     throw new Error(`party must be 1-${tuning.partyMax}, got ${party.length}`);
   }
   for (const c of party) if (!pack.characters[c]) throw new Error(`unknown character: ${c}`);
-  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, partyUlt: {}, status: 'battle' };
+  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, partyUlt: {}, fatigue: {}, status: 'battle' };
+}
+
+/**
+ * The run with one battle's 피로도 added (input untouched).
+ * @example addRunFatigue(rs, battleFatigue(state, tuning))
+ */
+export function addRunFatigue(rs: RunState, gains: Record<string, number>): RunState {
+  const fatigue = { ...(rs.fatigue ?? {}) };
+  for (const [c, g] of Object.entries(gains)) fatigue[c] = (fatigue[c] ?? 0) + g;
+  return { ...rs, fatigue };
 }
 
 /**
@@ -95,7 +111,9 @@ export function onBattleEnd(
 /**
  * Settles a finished run into a new Progress (inputs untouched; augments are
  * dropped). Won: currency, exp per party member, quest recorded once. Lost:
- * each member gets floor(exp x `tuning.loseExpRatio`) only.
+ * each member gets floor(exp x `tuning.loseExpRatio`) only. Either way the run's
+ * 피로도 goes on each member (capped at tuning.overheatAt) and the 케어 기회 refill
+ * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2).
  * @throws Error unless status is 'won' or 'lost'.
  */
 export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: Tuning = defaultTuning): Progress {
@@ -109,7 +127,7 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
     out.currency += rewards.currency;
     if (completesQuest && !out.questsDone.includes(completesQuest)) out.questsDone.push(completesQuest);
   }
-  return out;
+  return { ...addFatigue(out, rs.fatigue ?? {}, tuning), careLeft: tuning.careMax };
 }
 
 /**

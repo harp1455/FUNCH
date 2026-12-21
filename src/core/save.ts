@@ -33,6 +33,9 @@ const migrations: Record<number, (raw: Raw, pack: ContentPack) => Raw> = {
     const keep = (id: string): boolean => !(id in pack.characters) || joined.has(id);
     return { ...out, roster: raw.roster.filter(keep), party: raw.party.filter(keep) };
   },
+  // v3 -> v4: 피로도 and 케어 기회 (spec 2026-12-21-lobby-care-overheat). Nobody is tired yet and every
+  // care chance is there.
+  3: (raw) => ({ ...raw, fatigue: isObj(raw.fatigue) ? raw.fatigue : {}, careLeft: isNum(raw.careLeft) ? raw.careLeft : defaultTuning.careMax, version: 4 }),
 };
 
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
@@ -61,7 +64,9 @@ function isProgress(v: Raw): v is Progress {
     isStrArr(v.roster) &&
     isRecordOf(v.exp, isNum) &&
     isNum(v.currency) &&
-    typeof v.playerName === 'string'
+    typeof v.playerName === 'string' &&
+    isRecordOf(v.fatigue, isNum) &&
+    isNum(v.careLeft)
   );
 }
 
