@@ -47,5 +47,38 @@
       "e_smash",
       "e_brace"
     ]
+  },
+  "heat_lump": {
+    "id": "heat_lump",
+    "name": "염 덩어리",
+    "base": {
+      "hp": 34,
+      "atk": 8,
+      "def": 1,
+      "spd": 9,
+      "crit": 0,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_bite"
+    ]
+  },
+  "mujin_rampage": {
+    "id": "mujin_rampage",
+    "name": "폭주한 무진",
+    "base": {
+      "hp": 240,
+      "atk": 16,
+      "def": 5,
+      "spd": 11,
+      "crit": 0.08,
+      "reflect": 0.1
+    },
+    "pattern": [
+      "e_claw",
+      "e_bite",
+      "e_howl",
+      "e_rend"
+    ]
   }
 }

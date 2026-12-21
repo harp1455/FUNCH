@@ -75,7 +75,7 @@ test('@party the screen shows partyMax slots with the saved party and the first 
   expect(p.count).toBe(`1 / ${MAX}`);
   expect(p.currency).toBe(1200);
   expect(p.cta).toMatchObject({ label: '편성 완료', enabled: true });
-  expect(p.targets.menu.enabled).toBe(false);
+  expect(p.targets.menu.enabled).toBe(true); // the menu popup (settings, help)
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/t14-party.png` });
   expect(errors).toEqual([]);

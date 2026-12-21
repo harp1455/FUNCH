@@ -227,7 +227,7 @@ export class TitleScene extends Phaser.Scene {
     // The opening story plays until it has been seen (also after quitting in the middle of it);
     // it opens from the lobby's side, so a chain that stops early returns there.
     if (openingDue(ctx.progress, opening) && opening in ctx.pack.scenes) wipeTo(this, this.theme, 'Story', { sceneId: opening, from: 'Lobby' });
-    else wipeTo(this, this.theme, 'Lobby');
+    else wipeTo(this, this.theme, 'Greet');
   }
 
   /** The first-run name entry (R24): title, a hint, the input well with a counter, and 결정. */

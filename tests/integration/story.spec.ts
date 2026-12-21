@@ -94,7 +94,7 @@ test('@story the 발령 script shows the player name, takes the second choice, s
   let s = (await arrive(page, 'Story')).story!;
   expect(s).toMatchObject({ sceneId: 'ch1_intro', kind: 'story', from: 'Lobby', replay: false, line: 0, speaker: null, choices: null, done: false });
   expect(s.stage).toMatchObject({ bg: fill(INTRO[0].bg!), cg: null, direction: INTRO[0].direction === undefined ? null : fill(INTRO[0].direction), portraits: [] });
-  expect(s.targets.menu.enabled).toBe(false);
+  expect(s.targets.menu.enabled).toBe(true); // the menu popup (settings, help, 이야기 나가기)
 
   // A line with a direction: the caption shows it, and it goes with the page.
   s = await advanceTo(page, DIRECTION_LINE);

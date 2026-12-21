@@ -9,6 +9,8 @@ import { BattleScene } from './scenes/BattleScene';
 import { BootScene } from './scenes/BootScene';
 import { GalleryScene } from './scenes/GalleryScene';
 import { LobbyScene } from './scenes/LobbyScene';
+import { GreetScene } from './scenes/GreetScene';
+import { CareScene } from './scenes/CareScene';
 import { PartyScene } from './scenes/PartyScene';
 import { ResultScene } from './scenes/ResultScene';
 import { RunScene } from './scenes/RunScene';
@@ -64,7 +66,7 @@ function start(): void {
     banner: false,
     // Keep in step with IMPLEMENTED_SCENES (src/startup.ts).
     scene: [
-      BootScene, TitleScene, LobbyScene, StoryScene, PartyScene, RunScene, BattleScene, AugmentScene, ResultScene, GalleryScene, UiKitScene,
+      BootScene, TitleScene, GreetScene, LobbyScene, CareScene, StoryScene, PartyScene, RunScene, BattleScene, AugmentScene, ResultScene, GalleryScene, UiKitScene,
     ],
   });
 

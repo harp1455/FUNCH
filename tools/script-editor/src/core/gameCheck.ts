@@ -35,6 +35,7 @@ const KO: [RegExp, string][] = [
   [/^not a choice option/, '선택지 머리 아래에는 "> 1. 문장" 줄만 올 수 있습니다.'],
   [/^option \d+ out of order/, '선택지 번호가 1, 2, 3 순서가 아닙니다.'],
   [/^unknown name '(.+)' in a choice effect/, '등장인물 표에 없는 이름입니다: $1. 설정에서 이름을 더하거나 효과를 고치세요.'],
+  [/^unknown name '(.+)' in \[(등장|퇴장): …\]/, '[$2] 줄에 등장인물 표에 없는 이름이 있습니다: $1. 등장인물 이름이나 별칭을 쉼표로 나눠 씁니다(퇴장은 "모두"도 됨).'],
   [/^a second 호감도 part/, '선택지 하나에 호감도는 하나만 둘 수 있습니다.'],
   [/^a choice effect part after → must read/, '효과는 "이름 호감도 +1"이나 "플래그 이름" 모양으로 씁니다.'],
   [/^a choice option with no text/, '글자 없는 선택지가 있습니다.'],

@@ -65,8 +65,19 @@ export type Tuning = {
   contentCheckMs: number;
   appCheckMs: number;
   resumeCheckGapMs: number;
-  /** Lobby: affection one tap of 케어 (care) adds to the featured character; no daily limit. */
-  talkAffection: number;
+  /**
+   * 피로도 and 과열 (spec 2026-12-21-lobby-care-overheat §2): a character is overheated at
+   * `overheatAt` 피로도 (also its cap). Each battle adds `fatigueBattle` to every ally who fought,
+   * `fatigueUlt` per ultimate it used and `fatigueKo` when it fell.
+   */
+  overheatAt: number;
+  fatigueBattle: number;
+  fatigueUlt: number;
+  fatigueKo: number;
+  /** 케어 기회: care actions a finished run refills to (a new game starts with them). */
+  careMax: number;
+  /** Affection calming an overheated character (과열 진정) adds, with or without a scene. */
+  overheatAffection: number;
   /** Name entry: the longest player name, in UTF-16 code units (`string.length`). */
   playerNameMax: number;
   /**
@@ -161,7 +172,8 @@ type ConfigLike = {
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
-  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
+  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
+  overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; careMax?: Entry; overheatAffection?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -199,7 +211,12 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     contentCheckMs: (cfg.contentCheckMs ?? config.contentCheckMs).value,
     appCheckMs: (cfg.appCheckMs ?? config.appCheckMs).value,
     resumeCheckGapMs: (cfg.resumeCheckGapMs ?? config.resumeCheckGapMs).value,
-    talkAffection: (cfg.talkAffection ?? config.talkAffection).value,
+    overheatAt: (cfg.overheatAt ?? config.overheatAt).value,
+    fatigueBattle: (cfg.fatigueBattle ?? config.fatigueBattle).value,
+    fatigueUlt: (cfg.fatigueUlt ?? config.fatigueUlt).value,
+    fatigueKo: (cfg.fatigueKo ?? config.fatigueKo).value,
+    careMax: (cfg.careMax ?? config.careMax).value,
+    overheatAffection: (cfg.overheatAffection ?? config.overheatAffection).value,
     playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,
     powerWeights: {
       hp: (cfg.powerHp ?? config.powerHp).value,

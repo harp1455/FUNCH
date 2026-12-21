@@ -107,14 +107,21 @@ export function applyStory(p: Progress, cur: StoryCursor): Progress {
   return { ...p, flags, affection };
 }
 
-/** What the stage shows at a cursor: the background and CG in effect, and the line's cast. */
+/** What the stage shows at a cursor: the background and CG in effect, and who stands on stage. */
 export type Stage = {
   /** The background key in effect, or null for none. */
   bg: string | null;
   /** The CG key in effect, or null when no CG is up. */
   cg: string | null;
-  /** The current line's standing portraits, left to right as listed; empty when it lists none. */
+  /** The characters on stage, left to right, each in its slot (see stageAt). */
   portraits: NonNullable<ScriptLine['portrait']>;
+};
+
+/** The most characters on stage at once (the three standing slots). */
+export const STAGE_MAX = 3;
+/** Slots by how many stand: one in the centre, two left and right, three across. */
+const STAGE_SLOTS: Record<number, ('left' | 'center' | 'right')[]> = {
+  1: ['center'], 2: ['left', 'right'], 3: ['left', 'center', 'right'],
 };
 
 /**
@@ -122,23 +129,48 @@ export type Stage = {
  * over from the lines read so far — the cursor's history, so a branch not taken never counts —
  * until a later line changes them: `"cg": ""` closes the CG, and a line with a `bg` closes it
  * too (a change of place) unless that line brings its own `cg`; `"bg": ""` clears the
- * background. `portrait` does not carry over: each line lists its whole cast.
+ * background. The cast carries over the same way (spec 2026-12-21-lobby-care-overheat §6): a
+ * line's `portrait` characters come on stage (a speaker, or md `[등장: …]`) and stay until a
+ * change of place (`bg`) or an `exit` (`*` clears the stage); a fourth one pushes out the one who
+ * was last mentioned longest ago. They stand in order of coming on: one in the centre, two left
+ * and right, three left / centre / right. A character's pose is the one his latest line gave.
  * @example const { bg, cg, portraits } = stageAt(cur, pack);
  */
 export function stageAt(cur: StoryCursor, pack: ContentPack): Stage {
   const all = lines(cur, pack);
   let bg: string | null = null;
   let cg: string | null = null;
-  for (const idx of [...cur.history, cur.i]) {
+  let cast: { char: string; pose?: string; seen: number }[] = [];
+  const path = [...cur.history, cur.i];
+  path.forEach((idx, step) => {
     const line = all[idx];
-    if (!line) continue;
+    if (!line) return;
     if (line.bg !== undefined) {
       bg = line.bg === '' ? null : line.bg;
       cg = null;
+      cast = [];
     }
     if (line.cg !== undefined) cg = line.cg === '' ? null : line.cg;
-  }
-  return { bg, cg, portraits: [...(current(cur, pack).portrait ?? [])] };
+    for (const x of line.exit ?? []) cast = x === '*' ? [] : cast.filter((c) => c.char !== x);
+    for (const p of line.portrait ?? []) {
+      const on = cast.find((c) => c.char === p.char);
+      if (on) {
+        on.pose = p.pose;
+        on.seen = step;
+        continue;
+      }
+      if (cast.length >= STAGE_MAX) {
+        const oldest = cast.reduce((a, b) => (b.seen < a.seen ? b : a));
+        cast = cast.filter((c) => c !== oldest);
+      }
+      cast.push({ char: p.char, pose: p.pose, seen: step });
+    }
+  });
+  const slots = STAGE_SLOTS[cast.length] ?? [];
+  return {
+    bg, cg,
+    portraits: cast.map((c, i) => ({ char: c.char, ...(c.pose !== undefined ? { pose: c.pose } : {}), pos: slots[i] })),
+  };
 }
 
 /**

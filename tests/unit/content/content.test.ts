@@ -357,7 +357,7 @@ describe('base pack content', () => {
 
   it('has the required shape', () => {
     expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
-    expect(Object.keys(base.enemies)).toEqual(['dumbbell', 'treadmill', 'smith']);
+    expect(Object.keys(base.enemies)).toEqual(['dumbbell', 'treadmill', 'smith', 'heat_lump', 'mujin_rampage']);
     expect(Object.keys(base.augments)).toHaveLength(12);
     expect(base.upgrades).toHaveLength(4);
     expect(base.runs.ch1_hunt1.battles).toHaveLength(3);
@@ -410,8 +410,38 @@ describe('base pack content', () => {
     expect(base.runs.ch1_hunt1.battles).toEqual([['dumbbell'], ['dumbbell', 'treadmill'], ['smith']]);
     expect(base.runs.ch1_hunt1.name).toBe('머슬팩토리');
     expect(runTitle(base, 'ch1_hunt1')).toBe('머슬팩토리 토벌');
-    expect(Object.values(base.enemies).map((e) => e.name)).toEqual(['폭주 덤벨', '폭주 러닝머신', '스미스 머신']);
+    expect(['dumbbell', 'treadmill', 'smith'].map((e) => base.enemies[e].name)).toEqual(['폭주 덤벨', '폭주 러닝머신', '스미스 머신']);
     expect(['e_bite', 'e_smash', 'e_brace'].map((s) => base.skills[s].name)).toEqual(['들이받기', '내려찍기', '버티기']);
+  });
+
+  it("has 무진's rampage: his story, the hunt that ends with him, and the scene after it where he joins", () => {
+    expect(base.scenes.ch1_mujin).toMatchObject({ kind: 'story', char: 'mujin', next: { run: 'ch1_mujin' }, requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }] });
+    expect(base.runs.ch1_mujin).toMatchObject({
+      name: '재개발 구역', completesQuest: 'q_ch1_mujin', next: { scene: 'ch1_mujin_join' },
+      battles: [['heat_lump', 'heat_lump'], ['heat_lump', 'heat_lump', 'heat_lump'], ['mujin_rampage']],
+    });
+    expect(['heat_lump', 'mujin_rampage'].map((e) => base.enemies[e].name)).toEqual(['염 덩어리', '폭주한 무진']);
+    expect(base.scenes.ch1_mujin_join).toMatchObject({ kind: 'story', char: 'mujin', onComplete: { setFlags: ['join_mujin'] } });
+    // 무진 is the third to join (user, 2026-12-21): the placeholder scene no longer sets his flag.
+    expect(base.scenes.join_stub.onComplete.setFlags).toEqual(['join_doyun', 'join_giseok']);
+    expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual(['n1', 'n2', 'n3', 'n7', 'n8', 'n9', 'n4', 'n5', 'n6']);
+    for (const id of ['ch1_mujin', 'ch1_mujin_join']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
+  });
+
+  it('reads every character\'s line pools from lines-<char>.md: twenty greetings, and heat, care and calm lines', () => {
+    for (const c of Object.keys(base.characters)) {
+      expect(base.scripts[`greet_${c}`], c).toHaveLength(20);
+      for (const k of ['heat', 'calm', 'care_talk', 'care_meal', 'care_rest', 'care_train']) {
+        expect(base.scripts[`${k}_${c}`]?.length ?? 0, `${k}_${c}`).toBeGreaterThan(0);
+      }
+      expect(base.scripts[`greet_${c}`].every((l) => l.speaker !== undefined && !l.choice), c).toBe(true);
+    }
+  });
+
+  it('validatePack flags a run whose next scene is unknown', () => {
+    const p = loadBasePack();
+    p.runs.ch1_mujin.next = { scene: 'ghost' };
+    expect(validatePack(p)).toContain("runs.ch1_mujin.next: unknown scene 'ghost'");
   });
 
   it('reads the story scripts from the md files: prologue and 발령, no held script, valid', () => {
@@ -423,7 +453,8 @@ describe('base pack content', () => {
     }
     expect(base.scripts.ch1_dispatch).toBeUndefined();
     expect(base.scripts.ch1_overheat).toBeUndefined();
-    expect(Object.keys(base.scripts)).toEqual(['taeho_adult_1', 'taeho_adult_2', 'prologue_world', 'ch1_intro']);
+    const pools = /^(greet|heat|calm|care_[a-z]+)_[a-z]+$/;
+    expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual(['taeho_adult_1', 'taeho_adult_2', 'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join']);
     expect(validatePack(base)).toEqual([]);
     expect(sceneTitle(base, 'prologue_world')).toBe('프롤로그');
   });
@@ -441,8 +472,8 @@ describe('base pack content', () => {
   });
 
   it('renames the adult scenes to taeho and keeps their placeholder text', () => {
-    // join_stub only sets the three join flags until the join scenes are written; it is in no chapter.
-    expect(Object.keys(base.scenes)).toEqual(['prologue_world', 'ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'join_stub']);
+    // join_stub only sets the join flags of 도윤 and 기석 until their join scenes are written; it is in no chapter.
+    expect(Object.keys(base.scenes)).toEqual(['prologue_world', 'ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'ch1_mujin', 'ch1_mujin_join', 'join_stub']);
     expect(base.scenes.ch1_intro.char).toBe('taeho');
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');
     for (const id of ['taeho_adult_1', 'taeho_adult_2']) {

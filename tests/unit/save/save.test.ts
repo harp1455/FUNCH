@@ -117,6 +117,19 @@ describe('save', () => {
     expect(r.progress.roster).toEqual(['taeho', 'ijun', 'doyun']);
   });
 
+  it('migrates version 3 to 4: nobody tired, every care chance (spec 2026-12-21-lobby-care-overheat)', async () => {
+    const { fatigue: _f, careLeft: _c, ...v3 } = { ...newProgress(pack), version: 3 };
+    const r = await loadSave(memoryStore({ [SAVE_KEY]: JSON.stringify(v3) }), pack);
+    expect(r.recovered).toBe(false);
+    expect(r.progress.fatigue).toEqual({});
+    expect(r.progress.careLeft).toBe(defaultTuning.careMax);
+  });
+
+  it('treats a fatigue that is not numbers as unreadable', async () => {
+    const r = await loadSave(memoryStore({ [SAVE_KEY]: JSON.stringify({ ...newProgress(pack), fatigue: { kai: '9' } }) }), pack);
+    expect(r.recovered).toBe(true);
+  });
+
   it('treats a non-string playerName as unreadable', async () => {
     const raw = JSON.stringify({ ...newProgress(pack), playerName: 7 });
     const r = await loadSave(memoryStore({ [SAVE_KEY]: raw }), pack);

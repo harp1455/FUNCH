@@ -39,14 +39,18 @@ import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx } from './ctx';
+import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
 
 /** The screens a story returns to. */
-export type StoryFrom = 'Lobby' | 'Gallery';
+export type StoryFrom = 'Lobby' | 'Gallery' | 'Care';
 
-/** What starts a story: the SceneDef to play and where to go after it (the lobby by default). */
-export type StoryData = { sceneId?: string; from?: StoryFrom };
+/**
+ * What starts a story: the SceneDef to play and where to go after it (the lobby by default); from
+ * the care room, the member to select there again (a 과열 진정 scene).
+ */
+export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string };
 
 /** §3.11 choices: left edge, first row, row pitch, size. */
 const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
@@ -59,6 +63,8 @@ export class StoryScene extends Phaser.Scene {
   private def!: SceneDef;
   private cur!: StoryCursor;
   private from: StoryFrom = 'Lobby';
+  /** The care room's member to come back to (from 'Care'). */
+  private char: string | undefined;
   private names: PlayerNames = { name: '', title: '' };
   private replay = false;
   private ready = false;
@@ -71,6 +77,8 @@ export class StoryScene extends Phaser.Scene {
   private choiceLayer!: Phaser.GameObjects.Container;
   private choiceDim!: Phaser.GameObjects.Graphics;
   private choiceButtons: Button[] = [];
+  /** The menu popup, while it is open (the window is paused under it). */
+  private gameMenu: GameMenu | null = null;
   private choicesReady = false;
   private picking = false;
   private guard: Phaser.Time.TimerEvent | null = null;
@@ -96,6 +104,7 @@ export class StoryScene extends Phaser.Scene {
     this.shown = null;
     this.sig = -1;
     this.stageSig = -1;
+    this.gameMenu = null;
     this.input.enabled = true;
     centerCamera(this);
 
@@ -114,7 +123,8 @@ export class StoryScene extends Phaser.Scene {
     }
     this.def = def;
     this.cur = cur;
-    this.from = data?.from === 'Gallery' ? 'Gallery' : 'Lobby';
+    this.from = data?.from === 'Gallery' || data?.from === 'Care' ? data.from : 'Lobby';
+    this.char = data?.char;
     this.replay = ctx.progress.seenScenes.includes(def.id);
     this.names = { name: ctx.progress.playerName, title: ctx.playerTitle };
 
@@ -136,7 +146,7 @@ export class StoryScene extends Phaser.Scene {
     }).setDepth(DEPTH.box);
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {
-      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, disabled: true, theme: t, onTap: () => {},
+      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),
     }).setName('menu').setDepth(DEPTH.box);
     this.choiceLayer = this.add.container(0, 0).setDepth(DEPTH.choices);
     // The stage dims under the choices; the window (above it) keeps the question lit.
@@ -265,6 +275,33 @@ export class StoryScene extends Phaser.Scene {
     this.picking = false;
   }
 
+  // --- menu ----------------------------------------------------------------------------------
+
+  /**
+   * The menu: settings (the window takes a new text speed at once), help, and 이야기 나가기 — back to
+   * where the story came from with nothing recorded (a first play is not seen, and its `next` is not
+   * followed). The window is paused while it is open.
+   */
+  private openMenu(): void {
+    if (this.gameMenu || this.finished || !this.ready) return;
+    this.box.setPaused(true).setAuto(false).setSkip(false);
+    this.gameMenu = new GameMenu(this, this.theme, {
+      action: { label: '이야기 나가기', run: () => this.quit() },
+      onSettings: () => this.box.setTuning(getCtx(this).tuning),
+      onChange: () => this.publish(),
+      onClose: () => { this.gameMenu = null; if (!this.finished) this.box.setPaused(false); this.publish(); },
+    });
+    this.publish();
+  }
+
+  /** 이야기 나가기: leaves without recording anything. */
+  private quit(): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.publish();
+    wipeTo(this, this.theme, this.from, this.from === 'Care' ? { char: this.char } : undefined);
+  }
+
   // --- backlog and end -----------------------------------------------------------------------
 
   /** Opens the backlog with every line read so far, the window paused until it closes. */
@@ -286,8 +323,8 @@ export class StoryScene extends Phaser.Scene {
     if (next !== ctx.progress) void commitProgress(this, next);
     this.publish();
     const chain = afterScene(this.def, this.replay);
-    if (!chain) wipeTo(this, this.theme, this.from);
-    else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from });
+    if (!chain) wipeTo(this, this.theme, this.from, this.from === 'Care' ? { char: this.char } : undefined);
+    else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char });
     else wipeTo(this, this.theme, 'Party', { runId: chain.run });
   }
 
@@ -342,6 +379,7 @@ export class StoryScene extends Phaser.Scene {
         log: b.controlBounds('log'), auto: b.controlBounds('auto'), skip: b.controlBounds('skip'), hide: b.controlBounds('hide'),
         menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
       },
+      gameMenu: this.gameMenu ? this.gameMenu.view() : null,
       done: this.finished,
     });
     publishState(this, 'bounds', uiBounds(this));

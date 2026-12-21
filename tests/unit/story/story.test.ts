@@ -151,10 +151,13 @@ describe('stageAt', () => {
     expect(stageAt(startStory('t', pack), pack)).toEqual({ bg: 'bg_a', cg: null, portraits: [] });
   });
 
-  it('keeps the background until a line changes it, and lists only the current line\'s portraits', () => {
+  it('keeps the background until a line changes it, and keeps the cast on stage until the place changes', () => {
     const at1 = walk(pack, 't', [null]);
-    expect(stageAt(at1, pack)).toEqual({ bg: 'bg_a', cg: null, portraits: STAGED[1].portrait });
-    expect(stageAt(walk(pack, 't', [null, null]), pack)).toEqual({ bg: 'bg_a', cg: 'cg_x', portraits: [] });
+    expect(stageAt(at1, pack)).toEqual({
+      bg: 'bg_a', cg: null, portraits: [{ char: 'kai', pose: 'default_smile', pos: 'left' }, { char: 'ren', pos: 'right' }],
+    });
+    expect(stageAt(walk(pack, 't', [null, null]), pack)).toMatchObject({ bg: 'bg_a', cg: 'cg_x', portraits: [{ char: 'kai' }, { char: 'ren' }] });
+    expect(stageAt(walk(pack, 't', [null, null, null, null, null]), pack).portraits).toEqual([]); // bg_b: a new place, an empty stage
   });
 
   it('keeps a CG up until "cg": "" closes it', () => {
@@ -176,6 +179,45 @@ describe('stageAt', () => {
   it('"bg": "" clears the background', () => {
     const p = packWithScript([{ text: 'a', bg: 'bg_a' }, { text: 'b', bg: '' }]);
     expect(stageAt(walk(p, 't', [null]), p).bg).toBeNull();
+  });
+});
+
+describe('stageAt: the cast (spec 2026-12-21-lobby-care-overheat §6)', () => {
+  const said = (char: string, text: string, extra: Partial<ScriptLine> = {}): ScriptLine => ({ speaker: char, text, portrait: [{ char, pos: 'center' }], ...extra });
+  const cast = (p: ContentPack, picks: number): { char: string; pos: string }[] =>
+    stageAt(walk(p, 't', Array(picks).fill(null)), p).portraits.map(({ char, pos }) => ({ char, pos }));
+
+  it('one speaker stands in the centre; a second makes them left and right in order of coming on', () => {
+    const p = packWithScript([said('kai', 'a'), { text: 'narration' }, said('ren', 'b'), said('kai', 'c')]);
+    expect(cast(p, 0)).toEqual([{ char: 'kai', pos: 'center' }]);
+    expect(cast(p, 1)).toEqual([{ char: 'kai', pos: 'center' }]); // narration keeps the stage
+    expect(cast(p, 2)).toEqual([{ char: 'kai', pos: 'left' }, { char: 'ren', pos: 'right' }]);
+    expect(cast(p, 3)).toEqual([{ char: 'kai', pos: 'left' }, { char: 'ren', pos: 'right' }]); // speaking again moves nobody
+  });
+
+  it('three stand across; a fourth pushes out the one mentioned longest ago', () => {
+    const p = packWithScript([said('a', '1'), said('b', '2'), said('c', '3'), said('a', '4'), said('d', '5')]);
+    expect(cast(p, 2)).toEqual([{ char: 'a', pos: 'left' }, { char: 'b', pos: 'center' }, { char: 'c', pos: 'right' }]);
+    expect(cast(p, 4)).toEqual([{ char: 'a', pos: 'left' }, { char: 'c', pos: 'center' }, { char: 'd', pos: 'right' }]);
+  });
+
+  it('exit takes one off (the rest close up) and "*" clears the stage', () => {
+    const p = packWithScript([said('a', '1'), said('b', '2'), { text: '3', exit: ['a'] }, said('a', '4'), { text: '5', exit: ['*'] }]);
+    expect(cast(p, 2)).toEqual([{ char: 'b', pos: 'center' }]);
+    expect(cast(p, 3)).toEqual([{ char: 'b', pos: 'left' }, { char: 'a', pos: 'right' }]);
+    expect(cast(p, 4)).toEqual([]);
+  });
+
+  it('follows the path read: a branch\'s speaker is on stage only on that branch', () => {
+    const p = packWithScript([
+      said('a', 'q', { choice: [{ text: 'x', goto: 1 }, { text: 'y', goto: 2 }] }),
+      said('b', 'x', { goto: 3 }),
+      { text: 'y' },
+      { text: 'join', end: true },
+    ]);
+    expect(cast(p, 0).length).toBe(1);
+    expect(stageAt(walk(p, 't', [0, null]), p).portraits.map(c => c.char)).toEqual(['a', 'b']);
+    expect(stageAt(walk(p, 't', [1, null]), p).portraits.map(c => c.char)).toEqual(['a']);
   });
 });
 

@@ -24,6 +24,7 @@
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
 //             here are already saved.
 import * as Phaser from 'phaser';
+import { isOverheated } from '../core/care';
 import { characterName, formatStat, runTitle } from '../core/labels';
 import { isPartyValid, partyPower, combatPower, statRows, toggleMember } from '../core/party';
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
@@ -40,10 +41,12 @@ import type { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { HAIRLINE, framePoints, insetPolygon, tagPoints } from '../ui/shapes';
+import { addStateTag } from '../ui/marks';
 import { addText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
+import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { PartyDetail, openUpgrade } from './PartyDetail';
 import { uiBounds } from './uiBounds';
@@ -95,6 +98,7 @@ export class PartyScene extends Phaser.Scene {
   private menu!: Button;
   private wallet!: ResourceBar;
   private modal: Modal | null = null;
+  private gameMenu: GameMenu | null = null;
   private confirm: Button | null = null;
 
   constructor() { super('Party'); }
@@ -104,6 +108,7 @@ export class PartyScene extends Phaser.Scene {
     this.ready = false;
     this.leaving = false;
     this.modal = null;
+    this.gameMenu = null;
     this.confirm = null;
     this.slotViews = [];
     this.chips = new Map();
@@ -112,13 +117,15 @@ export class PartyScene extends Phaser.Scene {
     this.runId = data?.runId && ctx.pack.runs[data.runId] ? data.runId : null;
     if (data?.runId && !this.runId) console.warn(`party: unknown run '${data.runId}'; editing the party only`);
     const roster = this.roster(ctx);
-    this.draft = ctx.progress.party.filter(id => roster.includes(id)).slice(0, this.max);
+    // 과열 (spec 2026-12-21-lobby-care-overheat §2): an overheated member cannot sortie, so a draft for a
+    // run leaves him out; editing the party only keeps him where he is.
+    this.draft = ctx.progress.party.filter(id => roster.includes(id) && (this.runId === null || !this.hot(id, ctx))).slice(0, this.max);
     this.selected = this.draft[0] ?? roster[0] ?? '';
     this.note = '';
     centerCamera(this);
     addBackdrop(this, t);
 
-    // Top band (§3.1): back plate, title, wallet, menu plate (disabled: no menu yet).
+    // Top band (§3.1): back plate, title, wallet, menu plate (GameMenu: settings and help).
     this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.go('Lobby') }).setName('back');
     const title = addText(this, t, 'subheading', '편성', col.text).setOrigin(0, 0.5).setPosition(TITLE.x, TITLE.cy);
     if (this.runId) {
@@ -128,7 +135,7 @@ export class PartyScene extends Phaser.Scene {
     this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t });
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {
-      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, disabled: true, theme: t, onTap: () => {},
+      label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),
     }).setName('menu');
 
     const entering: Phaser.GameObjects.Container[] = [];
@@ -202,7 +209,8 @@ export class PartyScene extends Phaser.Scene {
       const tagText = addText(this, t, 'caption', '편성', col.bg).setOrigin(0.5).setPosition(CHIP.tagW / 2, CHIP.tagH / 2);
       const tag = this.add.container(CHIP.w / 2 - CHIP.tagW, top, [tagFace, tagText]);
       const hit = this.add.zone(0, 0, CHIP.w, CHIP.h).setInteractive({ useHandCursor: true });
-      body.add([face, art, ...(picture ? [picture] : []), name, tag, hit]);
+      const heat = this.hot(id, ctx) ? [addStateTag(this, t, { x: left, y: top + CHIP.portraitH - 30, w: 72, h: 30 }, '과열', col.danger)] : [];
+      body.add([face, art, ...(picture ? [picture] : []), name, tag, ...heat, hit]);
       this.row.add(body);
       this.chips.set(id, { body, face, tag, rect: { x, y, w: CHIP.w, h: CHIP.h }, art: pick?.key ?? null });
       // Press: tapDown / tapUp from the chip's centre; a tap (not a drag) toggles membership.
@@ -301,6 +309,11 @@ export class PartyScene extends Phaser.Scene {
     this.wallet.setCurrency(ctx.progress.currency);
   }
 
+  /** True when `id` is overheated (he cannot be put in the party). */
+  private hot(id: string, ctx: GameCtx = getCtx(this)): boolean {
+    return isOverheated(ctx.progress, id, ctx.tuning);
+  }
+
   /** Draws one slot: a member's art slot, number, name and power, or the empty engraving. */
   private paintSlot(v: SlotView, id: string | null, ctx: GameCtx): void {
     const t = this.theme, col = t.colors, sp = t.space, e = t.shape.edge;
@@ -355,7 +368,14 @@ export class PartyScene extends Phaser.Scene {
 
   /** A chip tap: in or out of the party (first empty slot); the detail panel shows that character. */
   private tapChip(id: string): void {
-    if (this.leaving || this.modal) return;
+    if (this.leaving || this.modal || this.gameMenu) return;
+    if (!this.draft.includes(id) && this.hot(id)) {
+      this.selected = id;
+      this.note = `${characterName(getCtx(this).pack, id)}은(는) 과열 상태입니다 · 케어에서 진정시키세요`;
+      this.refresh();
+      this.publish();
+      return;
+    }
     const r = toggleMember(this.draft, id, this.max);
     this.draft = r.party;
     this.selected = id;
@@ -367,7 +387,7 @@ export class PartyScene extends Phaser.Scene {
   /** A slot tap: the detail panel shows that member (an empty slot does nothing). */
   private tapSlot(i: number): void {
     const id = this.draft[i];
-    if (this.leaving || this.modal || !id) return;
+    if (this.leaving || this.modal || this.gameMenu || !id) return;
     this.selected = id;
     this.note = '';
     this.refresh();
@@ -376,7 +396,7 @@ export class PartyScene extends Phaser.Scene {
 
   /** 강화 on a cell: the confirm popup for the selected character's next level of `stat`. */
   private openUpgrade(stat: keyof StatBlock): void {
-    if (this.leaving || this.modal) return;
+    if (this.leaving || this.modal || this.gameMenu) return;
     const ctx = getCtx(this);
     const row = statRows(this.selected, ctx.progress, ctx.pack).find(r => r.stat === stat);
     if (!row || !row.affordable) return;
@@ -412,7 +432,7 @@ export class PartyScene extends Phaser.Scene {
 
   /** The primary: saves the draft as progress.party, then 출격 (Run) or back to the lobby. */
   private complete(): void {
-    if (this.leaving || this.modal || !isPartyValid(this.draft, this.max)) return;
+    if (this.leaving || this.modal || this.gameMenu || !isPartyValid(this.draft, this.max)) return;
     const ctx = getCtx(this);
     void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
     if (this.runId !== null && isImplemented('Run')) this.go('Run', { runId: this.runId });
@@ -420,10 +440,18 @@ export class PartyScene extends Phaser.Scene {
   }
 
   /** Wipes to `key`; the draft is dropped unless complete() saved it first. */
+  /** The menu popup (settings, help). */
+  private openMenu(): void {
+    if (this.leaving || this.modal || this.gameMenu) return;
+    this.gameMenu = new GameMenu(this, this.theme, { onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.publish(); } });
+    this.publish();
+  }
+
   private go(key: 'Lobby' | 'Run', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.modal?.close();
+    this.gameMenu?.close();
     this.publish();
     wipeTo(this, this.theme, key, data);
   }
@@ -455,7 +483,8 @@ export class PartyScene extends Phaser.Scene {
       count: this.summary.count.text,
       note: this.summary.note.text,
       cta: { ...btn(this.cta), label: this.ctaLabel, sub: this.ctaSub },
-      modal: this.modal ? 'upgrade' : null,
+      modal: this.modal ? 'upgrade' : this.gameMenu ? 'menu' : null,
+      gameMenu: this.gameMenu ? this.gameMenu.view() : null,
       confirm: this.confirm ? btn(this.confirm) : null,
       targets: {
         back: this.back.bounds(),

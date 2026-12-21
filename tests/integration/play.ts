@@ -6,6 +6,7 @@ import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, state as stateOf, tap } from './game';
+import { mdScript } from './mdScripts';
 import type { BattleView, Screen, Screens, StoryView } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { battleFastScale: { value: number } };
@@ -172,4 +173,63 @@ export async function playToResult(page: Page, hunt: HuntDef, shots?: string): P
     }
   }
   throw new Error(`the run did not reach the result: ${seen.join(' > ')}`);
+}
+
+/**
+ * From the title's tap to the lobby: the greeting (spec 2026-12-21-lobby-care-overheat §1) shows one
+ * roster member's line; a tap finishes it, the next tap goes on to the lobby. Returns the greeting
+ * as it showed (null when the title went straight to the lobby: nobody with a greeting pool).
+ */
+export async function passGreeting(page: Page): Promise<Screens['greet'] | null> {
+  let shown: Screens['greet'] | null = null;
+  await expect.poll(async () => {
+    const s = await state(page);
+    if (s.scene === 'Lobby' && s.lobby?.ready) return true;
+    if (s.scene === 'Greet' && s.greet?.ready) {
+      shown ??= s.greet;
+      await tap(page, s.greet.dialogue ?? { x: 0, y: 0, w: 1920, h: 1080 });
+    }
+    return false;
+  }, { timeout: 20_000, intervals: [300] }).toBe(true);
+  return shown;
+}
+
+/** On the care room: taps action `id` for the selected member and reads his reaction away (two taps at most). */
+export async function careAction(page: Page, id: string): Promise<Screens> {
+  const before = (await state(page)).care!;
+  await tap(page, before.actions[id].rect);
+  await expect.poll(async () => (await state(page)).care?.answer).not.toBeNull();
+  await expect.poll(async () => {
+    const c = (await state(page)).care!;
+    if (c.answer === null) return true;
+    await tap(page, c.answer.dialogue);
+    return false;
+  }, { timeout: 10_000, intervals: [300] }).toBe(true);
+  return state(page);
+}
+
+/** Skips the story that is up to its last page (skip stops there), then taps past the end. */
+export async function skipToEnd(page: Page, script: string): Promise<void> {
+  await tap(page, (await story(page)).targets.skip);
+  await expect.poll(async () => (await story(page)).line, { timeout: 30_000 }).toBe(mdScript(script).length - 1);
+  expect((await next(page)).done).toBe(true);
+}
+
+/** Like skipToEnd for a script with choices: skip stops at each choice, which takes its first option. */
+export async function skipThroughChoices(page: Page, script: string): Promise<void> {
+  const last = mdScript(script).length - 1;
+  for (;;) {
+    await tap(page, (await story(page)).targets.skip);
+    await expect.poll(async () => {
+      const v = (await state(page)).story;
+      return v === undefined || v.waitingChoice || v.line === last;
+    }, { timeout: 30_000 }).toBe(true);
+    const v = (await state(page)).story!;
+    if (v.line === last && !v.waitingChoice) break;
+    const picked = v.line;
+    await expect.poll(async () => (await story(page)).choicesReady).toBe(true);
+    await tap(page, (await story(page)).choices![0].rect);
+    await expect.poll(async () => (await story(page)).line).not.toBe(picked);
+  }
+  expect((await next(page)).done).toBe(true);
 }

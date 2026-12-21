@@ -66,6 +66,11 @@ export type RunDef = {
   augmentChoices: number;
   rewards: { exp: number; currency: number };
   completesQuest?: string;
+  /**
+   * The story scene a won run goes on to, from the result screen, while that scene is unseen (e.g.
+   * the scene after beating 폭주한 무진, where he joins). Absent: the result screen goes back to the lobby.
+   */
+  next?: { scene: string };
 };
 
 /** A story or adult scene; `script` is a key of `ContentPack.scripts`. */
@@ -104,7 +109,15 @@ export type ScriptLine = {
   text: string;
   bg?: string;
   cg?: string;
+  /**
+   * Characters who are on stage at this line (the speaker, or `[등장: …]` in an md). They stay on
+   * stage from line to line until a change of place (`bg`), an `exit`, or a fourth character
+   * pushes out the one who spoke longest ago; stageAt() lays them out by entry order (one in the
+   * centre, two left and right, three left / centre / right), so `pos` is a hint it does not need.
+   */
   portrait?: { char: string; pose?: string; pos: 'left' | 'center' | 'right' }[];
+  /** Characters who leave the stage before this line (md `[퇴장: …]`); `*` clears the stage. */
+  exit?: string[];
   choice?: { text: string; goto: number; set?: string[]; affection?: { char: string; delta: number } }[];
   end?: boolean;
   /** Index of the line that follows this one instead of the next in order (a branch rejoining). */

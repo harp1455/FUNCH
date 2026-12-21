@@ -51,11 +51,15 @@ describe('addAffection', () => {
 });
 
 describe('tuning: lobby and name knobs', () => {
-  it('reads talkAffection, playerNameMax and packLoadTimeoutMs from the shipped config', () => {
-    expect(defaultTuning.talkAffection).toBe(config.talkAffection.value);
+  it('reads the care, fatigue, playerNameMax and packLoadTimeoutMs knobs from the shipped config', () => {
     expect(defaultTuning.playerNameMax).toBe(config.playerNameMax.value);
     expect(defaultTuning.packLoadTimeoutMs).toBe(config.packLoadTimeoutMs.value);
-    for (const k of ['talkAffection', 'playerNameMax', 'packLoadTimeoutMs'] as const) {
+    expect(defaultTuning.overheatAt).toBe(config.overheatAt.value);
+    expect(defaultTuning.careMax).toBe(config.careMax.value);
+    expect(defaultTuning.overheatAffection).toBe(config.overheatAffection.value);
+    expect([defaultTuning.fatigueBattle, defaultTuning.fatigueUlt, defaultTuning.fatigueKo])
+      .toEqual([config.fatigueBattle.value, config.fatigueUlt.value, config.fatigueKo.value]);
+    for (const k of ['playerNameMax', 'packLoadTimeoutMs', 'overheatAt', 'fatigueBattle', 'fatigueUlt', 'fatigueKo', 'careMax', 'overheatAffection'] as const) {
       expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
       expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
     }

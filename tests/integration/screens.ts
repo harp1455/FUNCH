@@ -26,6 +26,42 @@ export type TitleView = {
   update: UpdateView | null;
 };
 
+/**
+ * The menu popup (src/scenes/GameMenu.ts view): speed steps `textSpeed-<id>`/`autoSpeed-<id>`, help,
+ * the screen's action, close, and `helpClose` while the help popup is up (then `helpOpen` is true).
+ */
+export type GameMenuView = Record<string, Btn & { selected: boolean }>;
+/** Whether the help popup is up over the menu. */
+export const helpOpen = (m: GameMenuView): boolean => (m as unknown as { helpOpen: boolean }).helpOpen;
+
+/** The greeting when the game opens (spec 2026-12-21-lobby-care-overheat §1): one roster member's line. */
+export type GreetView = {
+  ready: boolean;
+  char: string;
+  speaker: string | null;
+  text: string;
+  complete: boolean;
+  dialogue: Rect | null;
+};
+
+/** The care room (spec 2026-12-21-lobby-care-overheat §3). */
+export type CareView = {
+  ready: boolean;
+  selected: string;
+  art: string | null;
+  careLeft: number;
+  members: { id: string; rect: Rect; fatigue: number; overheated: boolean; affection: number }[];
+  /** care-<id> buttons by action id; `caption` is its text and gains, or the condition it waits on. */
+  actions: Record<string, Btn & { visible: boolean; caption: string }>;
+  calm: Btn & { visible: boolean };
+  note: string;
+  /** The reaction window after an action, or null. */
+  answer: { speaker: string | null; text: string; complete: boolean; dialogue: Rect } | null;
+  back: Btn;
+  menu: Btn;
+  gameMenu: GameMenuView | null;
+};
+
 /** One chapter node as the lobby lists it, with the conditions it still waits on. */
 export type NodeView = { id: string; type: string; ref: string; kind: string; title: string; state: string; missing: string[] };
 
@@ -35,9 +71,19 @@ export type LobbyView = {
   /** `art`: the standing picture shown (null: the placeholder). */
   featured: { id: string; name: string; affection: number; art: string | null };
   nodes: NodeView[];
-  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string }>;
+  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string }>;
   wallet: Rect;
-  modal: 'chapter' | 'update' | null;
+  modal: 'chapter' | 'update' | 'menu' | null;
+  /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
+  fatigue: number;
+  overheated: boolean;
+  careLeft: number;
+  team: { id: string; rect: Rect; fatigue: number; overheated: boolean }[];
+  /** The featured member's word while his speech bubble is up, and where a tap on him lands. */
+  talk: string | null;
+  talkTarget: Rect;
+  /** The menu popup while it is open. */
+  gameMenu: GameMenuView | null;
   /** The app update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
   update: UpdateView | null;
   /** Each node row's button while the chapter list is open (an empty object when it is closed). */
@@ -55,8 +101,9 @@ export type GalleryView = {
   /** How far the grid is scrolled down, and how far it can be. */
   scroll: number;
   scrollMax: number;
-  /** The locked scene's condition popup, or null. */
-  modal: 'conditions' | null;
+  /** The locked scene's condition popup or the menu, or null. */
+  modal: 'conditions' | 'menu' | null;
+  gameMenu: GameMenuView | null;
 };
 
 /** A standing portrait on the story stage. */
@@ -220,12 +267,18 @@ export type ResultView = {
   art: Record<string, string | null>;
   cta: Btn & { label: string };
   retry: Btn;
+  /** 피로도 the run added per member, where it stands, and whether he overheated. */
+  fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
+  /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */
+  story: string | null;
 };
 
 /** window.game.state with every screen's summary (each present while its scene is up). */
 export type Screens = BaseState & {
   title?: TitleView;
+  greet?: GreetView;
   lobby?: LobbyView;
+  care?: CareView;
   gallery?: GalleryView;
   story?: StoryView;
   party?: PartyView;
@@ -236,4 +289,4 @@ export type Screens = BaseState & {
 };
 
 /** A screen's scene key. */
-export type Screen = 'Title' | 'Lobby' | 'Gallery' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result';
+export type Screen = 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Gallery' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result';

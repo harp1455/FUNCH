@@ -9,13 +9,16 @@
 //   party     the members side by side, the one who dealt the most damage in the run in the
 //             middle and larger: each one's standing (head to knees) when it is loaded, the others
 //             a shade darker than the MVP; else placeholder busts.
-//   board     ① exp per member ("+60 EXP"), ② currency, ③ the unlock card when the rewards just
+//   board     ① exp per member ("+60 EXP") with the 피로도 the run left on him ("피로 +36 · 64",
+//             blood "과열" once it reached overheatAt; spec 2026-12-21-lobby-care-overheat §2),
+//             ② currency, ③ the unlock card when the rewards just
 //             unlocked a scene (NEW + "새 장면 해금 — 카이 · 1단계"); no unlock step for a lost run.
 //   buttons   다시 토벌 (Secondary: the same run again with the saved party) and 로비로 (Primary).
 //   rhythm    bannerSlash → exp rows (stagger + countUp) → currency countUp → unlock card
 //             rewardReveal → the buttons wake. A tap after skipGuard jumps to the end state.
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
+import { fatigueOf, isOverheated } from '../core/care';
 import { galleryEntries, newlyUnlocked } from '../core/gallery';
 import { characterName } from '../core/labels';
 import type { Progress } from '../core/progress';
@@ -54,7 +57,13 @@ const UNLOCK = { x: 1152, y: 700, w: 672, h: 120 } as const;
 const NEW_TAG = { w: 88, h: 34 } as const;
 
 /** What the run paid, read off the progress before and after. */
-type Rewards = { won: boolean; runId: string; exp: Record<string, number>; currency: number; unlocked: { id: string; title: string }[]; party: string[]; mvp: string };
+type Rewards = {
+  won: boolean; runId: string; exp: Record<string, number>; currency: number; unlocked: { id: string; title: string }[]; party: string[]; mvp: string;
+  /** Per member: the 피로도 the run added, where it stands now, and whether he is overheated. */
+  fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
+  /** The run's `next` story scene when the run was won and that scene is unseen: the CTA plays it. */
+  story: string | null;
+};
 
 /** The result screen. */
 export class ResultScene extends Phaser.Scene {
@@ -113,7 +122,10 @@ export class ResultScene extends Phaser.Scene {
       const name = addText(this, t, 'labelSmall', characterName(ctx.pack, id), col.text).setOrigin(0, 0.5).setPosition(c.x, y);
       const num = addText(this, t, 'numberStat', '+0 EXP', col.accent2).setOrigin(1, 0.5).setPosition(c.x + c.w, y);
       const rule = this.add.graphics().fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha * 2).fillRect(c.x, y + EXP_ROWS.h / 2, c.w, HAIRLINE);
-      row.add([name, num, rule]);
+      const f = rewards.fatigue[id];
+      const tired = addText(this, t, 'caption', f ? (f.hot ? `과열 · 피로 +${f.gain}` : `피로 +${f.gain} · ${f.now}`) : '', f?.hot ? col.danger : col.textDim)
+        .setOrigin(0, 0.5).setPosition(c.x + 200, y);
+      row.add([name, tired, num, rule]);
       board.add(row);
       return { row, num, value: rewards.exp[id] ?? 0 };
     });
@@ -143,7 +155,12 @@ export class ResultScene extends Phaser.Scene {
 
     const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
     this.retry = new Button(this, sec.x, sec.y, { label: '다시 토벌', variant: 'secondary', disabled: true, theme: t, onTap: () => this.again() }).setName('retry');
-    this.cta = new Button(this, ctaR.x, ctaR.y, { label: '로비로', variant: 'primary', disabled: true, theme: t, onTap: () => this.go('Lobby') }).setName('cta');
+    // A won run with a `next` scene goes on to that story (e.g. 무진's join after his rampage); else the lobby.
+    const story = rewards.story;
+    this.cta = new Button(this, ctaR.x, ctaR.y, {
+      label: this.ctaLabel(), variant: 'primary', disabled: true, theme: t,
+      onTap: () => (story ? this.go('Story', { sceneId: story, from: 'Lobby' }) : this.go('Lobby')),
+    }).setName('cta');
 
     this.reveal({ banner, slash, board, expRows, coinRow, coinNum, unlock });
     this.startedAt = this.time.now;
@@ -170,9 +187,14 @@ export class ResultScene extends Phaser.Scene {
     const exp = Object.fromEntries(rs.party.map(id => [id, (after.exp[id] ?? 0) - (before.exp[id] ?? 0)]));
     const dealt = session.dealt;
     const mvp = rs.party.reduce((best, id) => ((dealt[id] ?? 0) > (dealt[best] ?? 0) ? id : best), rs.party[0]);
+    const fatigue = Object.fromEntries(rs.party.map(id => [id, {
+      gain: fatigueOf(after, id) - fatigueOf(before, id), now: fatigueOf(after, id), hot: isOverheated(after, id, ctx.tuning),
+    }]));
+    const next = ctx.pack.runs[rs.runId]?.next?.scene;
+    const story = rs.status === 'won' && next && ctx.pack.scenes[next] && !after.seenScenes.includes(next) ? next : null;
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
-      unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp,
+      unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story,
     };
   }
 
@@ -280,7 +302,11 @@ export class ResultScene extends Phaser.Scene {
     this.go('Run', { runId: this.rewards.runId });
   }
 
-  private go(key: 'Lobby' | 'Run', data?: object): void {
+  private ctaLabel(): string {
+    return this.rewards.story ? '이야기 계속' : '로비로';
+  }
+
+  private go(key: 'Lobby' | 'Run' | 'Story', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.publish();
@@ -300,9 +326,11 @@ export class ResultScene extends Phaser.Scene {
       exp: { ...r.exp },
       currency: r.currency,
       unlocked: r.unlocked.map(u => u.id),
+      fatigue: structuredClone(r.fatigue),
       mvp: r.mvp,
       art: { ...this.partyArt },
-      cta: { ...btn(this.cta), label: '로비로' },
+      cta: { ...btn(this.cta), label: this.ctaLabel() },
+      story: this.rewards.story,
       retry: btn(this.retry),
     });
     publishState(this, 'bounds', uiBounds(this));

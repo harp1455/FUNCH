@@ -45,6 +45,8 @@ export type DialogueBoxOptions = {
   controlsAt?: Point;
   /** Text speed, auto and skip timing. Defaults to data/config.json. */
   tuning?: Tuning;
+  /** False: no 로그 / 오토 / 스킵 / 숨김 row (a single line, e.g. the greeting or a care reaction). Default true. */
+  controls?: boolean;
 };
 
 /** The next mark's dimmest point in its blink (motion `blink` is the round trip). */
@@ -82,7 +84,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   onChoices?: (choices: readonly Choice[], line: ScriptLine) => void;
 
   private readonly theme: Theme;
-  private readonly tuning: Tuning;
+  private tuning: Tuning;
   private readonly slot: Slots;
   private readonly titleOf?: (speaker: string) => string | undefined;
   private readonly frame: Phaser.GameObjects.Graphics;
@@ -167,10 +169,17 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     this.restore.input!.enabled = false;
     this.restore.on('pointerdown', () => this.setHidden(false));
 
+    if (opts.controls === false) for (const b of Object.values(this.controls)) b.setVisible(false).setDisabled(true);
     this.add([this.tapZone, this.frame, this.plate, this.lineText, this.mark, ...Object.values(this.controls), this.restore]);
     scene.add.existing(this);
     scene.events.on('update', this.tick, this);
     this.once('destroy', () => scene.events.off('update', this.tick, this));
+  }
+
+  /** Swaps the text speed and auto timing (a change in 메뉴 › 설정 while the window is open). */
+  setTuning(tuning: Tuning): this {
+    this.tuning = tuning;
+    return this;
   }
 
   /** The line on screen, or null before the first show(). */

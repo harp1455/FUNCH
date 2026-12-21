@@ -185,6 +185,19 @@ export class Button extends Phaser.GameObjects.Container {
     return this;
   }
 
+  /** Primary only: changes the note after the label (does nothing on a button made without one). */
+  setSub(text: string): this {
+    if (!this.sub) return this;
+    this.sub.setText(text);
+    this.placeLabel();
+    return this;
+  }
+
+  /** The note after the label, or null when the button has none. */
+  get subText(): string | null {
+    return this.sub?.text ?? null;
+  }
+
   /** Changes the label. */
   setLabel(text: string): this {
     this.label.setText(text);

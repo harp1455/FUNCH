@@ -382,3 +382,21 @@ describe('final review: the editor\'s default shapes and unreadable lines', () =
     expect(err('질문?\n> **선택지**\n> 1. "" → 이준 호감도 +1\n\n끝')).toMatch(/^x\.md:9: .*no text/);
   });
 });
+
+describe('stage directives [등장] / [퇴장] (spec 2026-12-21-lobby-care-overheat §6)', () => {
+  it('[등장: …] puts the named characters on the next line, before its speaker', () => {
+    const p = parse('[등장: 태호, 이준]\n\n**태호:** 왔어.');
+    expect(p.lines[0].portrait).toEqual([{ char: 'ijun', pos: 'center' }, { char: 'taeho', pos: 'center' }]);
+  });
+
+  it('[퇴장: …] marks the next line\'s exit; 모두 clears the stage; neither is a caption', () => {
+    const p = parse('**태호:** 간다.\n\n[퇴장: 태호]\n\n조용해졌다.\n\n[퇴장: 모두]\n\n끝.');
+    expect(p.lines[1]).toEqual({ text: '조용해졌다.', exit: ['taeho'] });
+    expect(p.lines[2]).toEqual({ text: '끝.', exit: ['*'] });
+  });
+
+  it('an unknown name, or a stage directive with no line after it, is an error', () => {
+    expect(err('[등장: 태후]\n\n지문.')).toMatch(/unknown name '태후' in \[등장: …\]/);
+    expect(err('지문.\n\n[퇴장: 태호]')).toMatch(/a directive with no line after it/);
+  });
+});

@@ -1,0 +1,8 @@
+{
+  "actions": [
+    { "id": "talk", "label": "상담", "text": "고민을 들어 준다", "affection": 4, "fatigue": -5 },
+    { "id": "meal", "label": "식사 챙기기", "text": "끼니와 식단을 챙긴다", "affection": 2, "fatigue": -15 },
+    { "id": "rest", "label": "휴식 지시", "text": "일정을 비우고 재운다", "affection": 1, "fatigue": -30 },
+    { "id": "train", "label": "함께 훈련", "text": "훈련을 같이 뛴다 · 피로가 쌓인다", "affection": 3, "fatigue": 10 }
+  ]
+}

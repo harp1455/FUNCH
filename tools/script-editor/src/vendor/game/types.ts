@@ -1,11 +1,20 @@
 // Copied from the game: src/core/types.ts (ScriptLine only). See README.md in this folder.
+
 /** One line of a scene script (dialogue, background, portraits, choices). */
 export type ScriptLine = {
   speaker?: string;
   text: string;
   bg?: string;
   cg?: string;
+  /**
+   * Characters who are on stage at this line (the speaker, or `[등장: …]` in an md). They stay on
+   * stage from line to line until a change of place (`bg`), an `exit`, or a fourth character
+   * pushes out the one who spoke longest ago; stageAt() lays them out by entry order (one in the
+   * centre, two left and right, three left / centre / right), so `pos` is a hint it does not need.
+   */
   portrait?: { char: string; pose?: string; pos: 'left' | 'center' | 'right' }[];
+  /** Characters who leave the stage before this line (md `[퇴장: …]`); `*` clears the stage. */
+  exit?: string[];
   choice?: { text: string; goto: number; set?: string[]; affection?: { char: string; delta: number } }[];
   end?: boolean;
   /** Index of the line that follows this one instead of the next in order (a branch rejoining). */

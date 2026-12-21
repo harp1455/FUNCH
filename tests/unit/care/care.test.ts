@@ -1,0 +1,176 @@
+// 케어, 피로도, 과열 and the line pools (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §1-§4).
+import { describe, expect, it } from 'vitest';
+import actions from '../../../data/care_actions.json';
+import {
+  CARE_ACTIONS, addFatigue, applyCare, battleFatigue, bondScene, calmOverheat, careLock, isOverheated, newlyOverheated, overheatedIds, sortieParty,
+} from '../../../src/core/care';
+import { linePool, pickGreeter, pickLine, poolId, wordOf } from '../../../src/core/lines';
+import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
+import { addRunFatigue, finishRun, startRun } from '../../../src/core/run';
+import { applySettings, parseSettings } from '../../../src/core/settings';
+import { effectiveStats } from '../../../src/core/stats';
+import { defaultTuning, type Tuning } from '../../../src/core/tuning';
+import type { BattleState } from '../../../src/core/battle';
+import type { ContentPack, ScriptLine } from '../../../src/core/types';
+import { loadTestPack } from '../fixtures/pack';
+
+const T: Tuning = { ...defaultTuning, overheatAt: 100, fatigueBattle: 12, fatigueUlt: 6, fatigueKo: 10, careMax: 3, overheatAffection: 6, partyMax: 5 };
+const pack = loadTestPack();
+const fresh = (): Progress => newProgress(pack, T);
+const stats = (p: Progress) => (c: string) => effectiveStats(c, p, pack);
+const unit = (uid: string, defId: string, side: 'ally' | 'enemy', hp: number) => ({
+  uid, defId, side, hp, stats: { hp: 100, atk: 1, def: 1, spd: 1, crit: 0, reflect: 0 }, cooldowns: {}, guard: false, patternStep: 0, ult: 0,
+});
+/** A fixed counter for pickLine / pickGreeter: returns the values in turn. */
+const seq = (...v: number[]): (() => number) => { let i = 0; return () => v[i++ % v.length]; };
+
+describe('care data', () => {
+  it('lists the care actions of data/care_actions.json in order, each with a label', () => {
+    expect(CARE_ACTIONS.map(a => a.id)).toEqual(actions.actions.map(a => a.id));
+    for (const a of CARE_ACTIONS) expect(a.label.length).toBeGreaterThan(0);
+  });
+});
+
+describe('fatigue', () => {
+  it('a new game starts with nobody tired and every care chance', () => {
+    const p = fresh();
+    expect(p.fatigue).toEqual({});
+    expect(p.careLeft).toBe(T.careMax);
+  });
+
+  it('a battle tires each ally who fought: base, per ultimate, more when he fell; enemies none', () => {
+    const s: Pick<BattleState, 'units' | 'log'> = {
+      units: [unit('a0', 'kai', 'ally', 50), unit('a1', 'ren', 'ally', 0), unit('e0', 'slime', 'enemy', 0)],
+      log: [{ t: 'ultimate', src: 'a0' }, { t: 'damage', src: 'a0', dst: 'e0', amount: 5 }, { t: 'ultimate', src: 'a0' }],
+    };
+    expect(battleFatigue(s, T)).toEqual({ kai: 12 + 2 * 6, ren: 12 + 10 });
+  });
+
+  it('adds up over a run and goes into progress when it settles, capped at overheatAt; care chances refill', () => {
+    let rs = startRun('ch1_hunt1', ['kai', 'ren'], pack, () => 0, T);
+    rs = addRunFatigue(addRunFatigue(rs, { kai: 30 }), { kai: 30, ren: 12 });
+    expect(rs.fatigue).toEqual({ kai: 60, ren: 12 });
+    const before = { ...fresh(), fatigue: { kai: 50 }, careLeft: 0 };
+    const after = finishRun({ ...rs, status: 'won' }, before, pack, T);
+    expect(after.fatigue).toEqual({ kai: 100, ren: 12 });
+    expect(after.careLeft).toBe(T.careMax);
+    expect(newlyOverheated(before, after, T)).toEqual(['kai']);
+    const lost = finishRun({ ...rs, status: 'lost' }, before, pack, T);
+    expect(lost.fatigue.kai).toBe(100);
+  });
+
+  it('overheated means 피로도 at overheatAt; the overheated cannot sortie', () => {
+    const p = { ...fresh(), party: ['kai', 'ren'], fatigue: { kai: 100, ren: 99 } };
+    expect(isOverheated(p, 'kai', T)).toBe(true);
+    expect(isOverheated(p, 'ren', T)).toBe(false);
+    expect(overheatedIds(p, pack, T)).toEqual(['kai']);
+    expect(sortieParty(p, pack, T)).toEqual(['ren']);
+    expect(addFatigue(p, { ren: -500 }, T).fatigue.ren).toBe(0);
+  });
+});
+
+describe('care actions', () => {
+  it('spend a chance, add affection and move 피로도 within 0..overheatAt', () => {
+    const p = { ...fresh(), fatigue: { kai: 10 } };
+    const rest = CARE_ACTIONS.find(a => a.fatigue < 0)!;
+    const r = applyCare(p, 'kai', rest.id, T);
+    if (!('progress' in r)) throw new Error('refused');
+    expect(r.progress.careLeft).toBe(T.careMax - 1);
+    expect(r.progress.affection.kai).toBe(rest.affection);
+    expect(r.progress.fatigue.kai).toBe(Math.max(0, 10 + rest.fatigue));
+    expect(p.careLeft).toBe(T.careMax); // input untouched
+  });
+
+  it('a tiring action can bring on 과열', () => {
+    const train = CARE_ACTIONS.find(a => a.fatigue > 0)!;
+    const r = applyCare({ ...fresh(), fatigue: { kai: 100 - train.fatigue } }, 'kai', train.id, T);
+    expect('progress' in r && isOverheated(r.progress, 'kai', T)).toBe(true);
+  });
+
+  it('are refused with no chance left, for an overheated character, or an unknown action', () => {
+    expect(applyCare({ ...fresh(), careLeft: 0 }, 'kai', 'talk', T)).toEqual({ error: 'noChance' });
+    expect(applyCare({ ...fresh(), fatigue: { kai: 100 } }, 'kai', 'talk', T)).toEqual({ error: 'overheated' });
+    expect(applyCare(fresh(), 'kai', 'nope', T)).toEqual({ error: 'unknown' });
+  });
+
+  it('are closed while the chapter\'s care node for him is locked, with what it waits on', () => {
+    const p = fresh();
+    expect(careLock(pack, p, stats(p), 'kai')?.met).toBe(false);
+    const done = { ...p, questsDone: ['q_ch1_hunt1'] };
+    expect(careLock(pack, done, stats(done), 'kai')).toBeNull();
+    expect(careLock(pack, p, stats(p), 'ren')).toBeNull(); // no care node: always open
+  });
+});
+
+describe('과열 진정', () => {
+  it('cools to 0 and adds overheatAffection, spending no chance', () => {
+    const p = { ...fresh(), fatigue: { kai: 100 }, careLeft: 0 };
+    const q = calmOverheat(p, 'kai', T);
+    expect(q.fatigue.kai).toBe(0);
+    expect(q.affection.kai).toBe((p.affection.kai ?? 0) + T.overheatAffection);
+    expect(q.careLeft).toBe(0);
+  });
+
+  it('plays his first unlocked adult scene not yet seen; once seen (or none unlocked) the scene is passed', () => {
+    const locked = fresh();
+    expect(bondScene(pack, locked, stats(locked), 'kai')).toBeNull();
+    const open = { ...fresh(), questsDone: ['q_ch1_hunt1'], affection: { ...fresh().affection, kai: 10 } };
+    expect(bondScene(pack, open, stats(open), 'kai')?.id).toBe('kai_adult_1');
+    const seen = completeScene(open, pack.scenes.kai_adult_1);
+    expect(bondScene(pack, seen, stats(seen), 'kai')).toBeNull(); // stage 2 asks atk 25: passed
+  });
+});
+
+describe('line pools', () => {
+  const line = (text: string): ScriptLine => ({ speaker: '카이', text, portrait: [{ char: 'kai', pos: 'center' }] });
+  const withPools = (scripts: Record<string, ScriptLine[]>): ContentPack => ({ ...loadTestPack(), scripts: { ...pack.scripts, ...scripts } });
+  const p = withPools({
+    greet_kai: [line('안녕'), line('왔어?')],
+    heat_kai: [line('…덥네')],
+    greet_ren: [line('어서 와')],
+    care_talk_kai: [{ text: '', choice: [{ text: 'x', goto: 0 }] }, line('고마워')],
+  });
+
+  it('a pool is its lines with text and no choices; a missing pool is empty', () => {
+    expect(linePool(p, 'care_talk_kai').map(l => l.text)).toEqual(['고마워']);
+    expect(linePool(p, 'nope')).toEqual([]);
+    expect(pickLine(p, 'nope', () => 0)).toBeNull();
+  });
+
+  it('picks one line with the rng', () => {
+    expect(pickLine(p, poolId.greet('kai'), seq(0.99))?.text).toBe('왔어?');
+    expect(pickLine(p, poolId.greet('kai'), seq(0))?.text).toBe('안녕');
+  });
+
+  it('the greeter is a roster character with a greeting pool', () => {
+    const prog = { ...fresh(), roster: ['kai', 'ren', 'doyun'] };
+    expect(pickGreeter(p, prog, seq(0))).toBe('kai');
+    expect(pickGreeter(p, prog, seq(0.99))).toBe('ren'); // doyun has no pool
+    expect(pickGreeter(p, { ...prog, roster: ['doyun'] }, seq(0))).toBeNull();
+  });
+
+  it('an overheated character speaks from his heat pool', () => {
+    expect(wordOf(p, { ...fresh(), fatigue: { kai: 100 } }, 'kai', T, seq(0))?.text).toBe('…덥네');
+    expect(wordOf(p, fresh(), 'kai', T, seq(0))?.text).toBe('안녕');
+    expect(wordOf(p, { ...fresh(), fatigue: { ren: 100 } }, 'ren', T, seq(0))?.text).toBe('어서 와'); // no heat pool: greeting
+  });
+});
+
+describe('settings', () => {
+  it('reads stored settings, filling anything missing or broken from the defaults', () => {
+    expect(parseSettings(null)).toEqual({ textSpeed: 'normal', autoSpeed: 'normal' });
+    expect(parseSettings('{"textSpeed":"fast"}')).toEqual({ textSpeed: 'fast', autoSpeed: 'normal' });
+    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow"}')).toEqual({ textSpeed: 'normal', autoSpeed: 'slow' });
+    expect(parseSettings('not json')).toEqual({ textSpeed: 'normal', autoSpeed: 'normal' });
+  });
+
+  it('scales text speed and the auto waits; normal changes nothing', () => {
+    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal' })).toEqual(T);
+    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast' });
+    expect(fast.textSpeed).toBeGreaterThan(T.textSpeed);
+    expect(fast.autoWaitBaseMs).toBeLessThan(T.autoWaitBaseMs);
+    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow' });
+    expect(slow.textSpeed).toBeLessThan(T.textSpeed);
+    expect(slow.autoWaitPerCharMs).toBeGreaterThan(T.autoWaitPerCharMs);
+  });
+});

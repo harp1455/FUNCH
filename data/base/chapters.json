@@ -32,6 +32,39 @@
         ]
       },
       {
+        "id": "n7",
+        "type": "scene",
+        "ref": "ch1_mujin",
+        "requires": [
+          {
+            "kind": "quest",
+            "id": "q_ch1_hunt1"
+          }
+        ]
+      },
+      {
+        "id": "n8",
+        "type": "run",
+        "ref": "ch1_mujin",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_mujin"
+          }
+        ]
+      },
+      {
+        "id": "n9",
+        "type": "scene",
+        "ref": "ch1_mujin_join",
+        "requires": [
+          {
+            "kind": "quest",
+            "id": "q_ch1_mujin"
+          }
+        ]
+      },
+      {
         "id": "n4",
         "type": "minigame",
         "ref": "ch1_minigame",
