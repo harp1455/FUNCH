@@ -1,6 +1,6 @@
 // Vitest: colour math for the pressed (+12% brightness) and disabled (saturation 0) button states, doc §3.2.
 import { describe, expect, it } from 'vitest';
-import { brighten, desaturate, hexToInt, mix } from '../../../src/ui/color';
+import { brighten, desaturate, hexToInt, mix, rgba } from '../../../src/ui/color';
 
 describe('hexToInt', () => {
   it('turns #RRGGBB into the number Phaser draws with', () => {
@@ -36,5 +36,12 @@ describe('mix', () => {
     expect(mix('#000000', '#FFFFFF', 0)).toBe('#000000');
     expect(mix('#000000', '#FFFFFF', 1)).toBe('#FFFFFF');
     expect(mix('#000000', '#C8C8C8', 0.5)).toBe('#646464');
+  });
+});
+
+describe('rgba', () => {
+  it('writes #RRGGBB with an alpha as a CSS colour for a 2D canvas', () => {
+    expect(rgba('#0F0D0B', 0.82)).toBe('rgba(15,13,11,0.82)');
+    expect(rgba('#FFFFFF', 0)).toBe('rgba(255,255,255,0)');
   });
 });

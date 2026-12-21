@@ -83,18 +83,10 @@ import { getRun, sessionFor, setRun, type RunSession } from './runSession';
 import { SkillBoard } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
+import { ALLY_CARDS, AUG_ROW, ENEMY_SLOTS, GROUND } from './battleLayout';
 import { UnitFigure } from './UnitFigure';
 
-// §3.8 layout (world px).
-/** A1..A5: front row A1-A3 (A1 nearest the enemies), back row A4-A5 at 0.85×. */
-const ALLY_SLOTS: readonly Rect[] = [
-  { x: 600, y: 380, w: 220, h: 420 }, { x: 360, y: 340, w: 220, h: 420 }, { x: 120, y: 400, w: 220, h: 400 },
-  { x: 480, y: 180, w: 187, h: 357 }, { x: 240, y: 160, w: 187, h: 357 },
-];
-/** E1..E3: E2 is the boss slot (taller, higher). */
-const ENEMY_SLOTS: readonly Rect[] = [
-  { x: 1064, y: 300, w: 224, h: 420 }, { x: 1316, y: 260, w: 224, h: 460 }, { x: 1568, y: 300, w: 224, h: 420 },
-];
+// §3.8 layout (world px); the field's slots are in battleLayout.ts.
 /** Which E slots n enemies stand in: one in the boss slot, two either side of it. */
 const ENEMY_ORDER: Record<number, readonly number[]> = { 1: [1], 2: [0, 2], 3: [0, 1, 2] };
 /** Intent badge: 152×56, 36 right of the slot's left edge, 76 above its top. */
@@ -106,7 +98,6 @@ const ROUND = { x: 880, y: 12 } as const;
 const SPEED = { x: 1400, y: 16, w: 200, h: 64 } as const;
 const AUTO = { x: 1616, y: 16, w: 152, h: 64 } as const;
 const PAUSE = { x: 1784, y: 16, w: 64, h: 64 } as const;
-const AUG_ROW = { x: 72, y: 112, icon: 48 } as const;
 const ALLY_ROW = { x: 72, y: 872, w: 1000, h: 168, gap: 15 } as const;
 const SKILLS = { x: 1104, y: 872, w: 744, h: 168, cells: 3 } as const;
 /** The ultimate button: the skill board's width, 56 tall, space[3] (12) over it. */
@@ -249,7 +240,7 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
     this.carried = Object.fromEntries(allies.map(a => [a.defId, a.ult]));
-    if (allies.length > ALLY_SLOTS.length) console.warn(`battle: ${allies.length} allies, the field has ${ALLY_SLOTS.length} slots`);
+    if (allies.length > ALLY_CARDS.length) console.warn(`battle: ${allies.length} allies, the field has ${ALLY_CARDS.length} slots`);
 
     // Publishing for the checks: calls made inside a frame wait for its end (one publish a frame);
     // calls from outside a frame (a tap) publish at once. The scene keeps its event emitter across
@@ -301,9 +292,8 @@ export class BattleScene extends Phaser.Scene {
   private paintField(): void {
     const t = this.theme, col = t.colors;
     addBackdrop(this, t, (g, v) => {
-      const ground = ALLY_SLOTS[0].y + ALLY_SLOTS[0].h;
-      g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.08))).fillRect(v.x, ground, v.w, v.y + v.h - ground);
-      g.fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha).fillRect(v.x, ground, v.w, t.shape.edge);
+      g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.08))).fillRect(v.x, GROUND, v.w, v.y + v.h - GROUND);
+      g.fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha).fillRect(v.x, GROUND, v.w, t.shape.edge);
     });
   }
 
@@ -317,7 +307,7 @@ export class BattleScene extends Phaser.Scene {
     const drawOrder = [...allies].reverse();
     for (const u of [...drawOrder, ...enemies]) {
       const i = u.side === 'ally' ? allies.indexOf(u) : enemies.indexOf(u);
-      const slot = u.side === 'ally' ? ALLY_SLOTS[i % ALLY_SLOTS.length] : ENEMY_SLOTS[order[i]];
+      const slot = u.side === 'ally' ? ALLY_CARDS[i % ALLY_CARDS.length] : ENEMY_SLOTS[order[i]];
       const name = u.side === 'ally' ? characterName(ctx.pack, u.defId) : ctx.pack.enemies[u.defId].name;
       const art = u.side === 'ally' ? battleArt(textureResolver(this.textures), u.defId) : null;
       const fig = new UnitFigure(this, t, u.uid, u.side, slot, name, this.fx.field, () => this.tapUnit(u.uid), art);
@@ -547,7 +537,7 @@ export class BattleScene extends Phaser.Scene {
     this.fadeIn(this.aim, moving, m.aimIn);
     for (const { from, to } of lines) {
       const f = this.figures.get(to)!;
-      // The sight sits on the slot's top edge, over the head and under the name label.
+      // The sight sits on the top edge of the ally's card, over the head.
       const head = { x: f.slot.x + f.slot.w / 2, y: f.slot.y + AIM.sight };
       drawDashed(this.aim, { x: from.x + from.w / 2, y: from.y + from.h }, head, AIM.width, AIM.dash, AIM.gap, col.danger);
       drawDiamond(this.aim, t, head.x, head.y, AIM.sight, col.danger, false);

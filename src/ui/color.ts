@@ -50,3 +50,12 @@ export function mix(a: string, b: string, t: number): string {
   const [br, bg, bb] = channels(b);
   return toHex(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t);
 }
+
+/**
+ * `hex` with alpha `a` as a CSS colour, for drawing on a 2D canvas.
+ * @example ctx.fillStyle = rgba(theme.colors.bg, theme.shape.scrimAlpha);
+ */
+export function rgba(hex: string, a: number): string {
+  const [r, g, b] = channels(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}

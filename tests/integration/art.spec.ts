@@ -1,7 +1,7 @@
 // Playwright: the bundled character art (assets/characters/, loaded at boot by src/ui/artLoad.ts)
 // shows where each picture belongs (guide 02 §4) — the title's figure, the lobby's featured standing, the party
 // screen's chip faces and slot standings, the run hub's and the battle's card portraits, the
-// battle figures and the result's standings — and a character with no picture keeps its
+// battle cards on the field and the result's standings — and a character with no picture keeps its
 // placeholder. What each screen should show is read off the folder (game.ts shippedArt), so the
 // checks hold with or without the pictures in the build. The cut-in's picture is checked in
 // run.spec.ts, the story's standing is shot in story.spec.ts. A test-only pack (seedPack) gives a
@@ -80,6 +80,8 @@ test('@art the run hub and the battle show the members\' portraits and battle fi
   const b = s.battle!;
   expect(b.art.figures).toEqual(Object.fromEntries(b.units.map(u => [u.uid, u.side === 'ally' ? figure(u.defId) : null])));
   expect(b.art.cards).toEqual(perSlot(face));
+  // Each ally stands on the field as a 2:3 card (the picture inside a frame).
+  for (const r of Object.values(b.targets.allies)) expect(r.h * 2).toBe(r.w * 3);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/art-battle.png` });
 
