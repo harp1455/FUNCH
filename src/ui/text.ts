@@ -98,3 +98,50 @@ export function formatNumber(n: number): string {
 export function setTextColor(text: Phaser.GameObjects.Text, color: string): void {
   if (text.style.color !== color) text.setColor(color);
 }
+
+/**
+ * `full` broken onto two lines at the space that leaves the lines most even, or null when it has
+ * no space (a name is never broken inside a word, §4.4).
+ * @example splitTwoLines('폭주 러닝머신') // '폭주\n러닝머신'
+ */
+export function splitTwoLines(full: string): string | null {
+  const chars = [...full];
+  let best: number | null = null;
+  chars.forEach((c, i) => {
+    if (c !== ' ' || i === 0 || i === chars.length - 1) return;
+    const diff = Math.abs(i - (chars.length - 1 - i));
+    if (best === null || diff < Math.abs(best - (chars.length - 1 - best))) best = i;
+  });
+  return best === null ? null : `${chars.slice(0, best).join('')}\n${chars.slice(best + 1).join('')}`;
+}
+
+/**
+ * Fits a one-line name into `room` (world px) by, in turn: full size; shrunk to the room, down to
+ * `minScale`; two lines at a space (shrunk to fit, down to `minScale`); cut with "…" at
+ * `minScale`. Starts from `full` every time, so a larger room shows more of it.
+ * @example fitText(chip.label, '폭주 러닝머신', { w: 88, h: 50 }) // two lines, about 0.8 scale
+ */
+export function fitText(text: Phaser.GameObjects.Text, full: string, room: { w: number; h: number }, minScale = 0.75): void {
+  const scaleFor = (): number => Math.min(1, room.w / text.width, room.h / text.height);
+  text.setText(full);
+  let s = scaleFor();
+  if (s >= minScale) {
+    text.setScale(s);
+    return;
+  }
+  const two = splitTwoLines(full);
+  if (two !== null) {
+    text.setText(two);
+    s = scaleFor();
+    if (s >= minScale) {
+      text.setScale(s);
+      return;
+    }
+  }
+  const chars = [...full];
+  text.setScale(minScale);
+  for (let n = chars.length - 1; n >= 1; n--) {
+    text.setText(`${chars.slice(0, n).join('').trimEnd()}…`);
+    if (text.width * minScale <= room.w) return;
+  }
+}

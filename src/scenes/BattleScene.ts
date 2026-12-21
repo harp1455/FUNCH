@@ -83,7 +83,7 @@ import { getRun, sessionFor, setRun, type RunSession } from './runSession';
 import { SkillBoard } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
-import { ALLY_CARDS, AUG_ROW, ENEMY_SLOTS, GROUND } from './battleLayout';
+import { ALLY_CARDS, AUG_ROW, ENEMY_SLOTS, GROUND, allyCards } from './battleLayout';
 import { UnitFigure } from './UnitFigure';
 
 // §3.8 layout (world px); the field's slots are in battleLayout.ts.
@@ -92,7 +92,7 @@ const ENEMY_ORDER: Record<number, readonly number[]> = { 1: [1], 2: [0, 2], 3: [
 /** Intent badge: 152×56, 36 right of the slot's left edge, 76 above its top. */
 const BADGE = { dx: 36, dy: -76, w: 152, h: 56 } as const;
 const ENEMY_HP = { y: 736, h: 16 } as const;
-const ORDER = { x: 72, y: 16, w: 840, h: 80, chipW: 72, chipH: 64, nowW: 88, nowH: 80, band: 6 } as const;
+const ORDER = { x: 72, y: 16, w: 840, h: 80, chipW: 104, chipH: 64, nowW: 120, nowH: 80, band: 6 } as const;
 const ROUND = { x: 880, y: 12 } as const;
 /** The speed toggle: two plate halves (1× and 2×) side by side, space[2] apart. */
 const SPEED = { x: 1400, y: 16, w: 200, h: 64 } as const;
@@ -304,10 +304,12 @@ export class BattleScene extends Phaser.Scene {
     const order = ENEMY_ORDER[enemies.length] ?? enemies.map((_, i) => i % ENEMY_SLOTS.length);
     // Back row first, so the front row is drawn over it.
     const allies = this.state.units.filter(u => u.side === 'ally');
+    // Up to three allies stand in one row of larger cards; four or five in two rows (battleLayout).
+    const cards = allyCards(Math.min(allies.length, ALLY_CARDS.length));
     const drawOrder = [...allies].reverse();
     for (const u of [...drawOrder, ...enemies]) {
       const i = u.side === 'ally' ? allies.indexOf(u) : enemies.indexOf(u);
-      const slot = u.side === 'ally' ? ALLY_CARDS[i % ALLY_CARDS.length] : ENEMY_SLOTS[order[i]];
+      const slot = u.side === 'ally' ? cards[i % cards.length] : ENEMY_SLOTS[order[i]];
       const name = u.side === 'ally' ? characterName(ctx.pack, u.defId) : ctx.pack.enemies[u.defId].name;
       const art = u.side === 'ally' ? battleArt(textureResolver(this.textures), u.defId) : null;
       const fig = new UnitFigure(this, t, u.uid, u.side, slot, name, this.fx.field, () => this.tapUnit(u.uid), art);
@@ -986,7 +988,7 @@ export class BattleScene extends Phaser.Scene {
       result: s.result,
       next: this.nextScene,
       band: this.fx ? this.fx.band : null,
-      order: { head: this.strip.head, ins: this.strip.ins },
+      order: { head: this.strip.head, ins: this.strip.ins, overflow: this.strip.overflow },
       aim: { drawn: this.linesDrawn, alpha: this.aim.alpha, sights: [...this.sighted] },
       fx: this.fx ? structuredClone(this.fx.counts) : null,
       // Listeners on this scene's frame events: each battle takes its own away when it ends.

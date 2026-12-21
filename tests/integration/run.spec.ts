@@ -627,6 +627,40 @@ test('@run a battle takes its frame listeners away when it ends: the second batt
   expect(errors).toEqual([]);
 });
 
+test('@run a party of two stands in one row of large cards, and every name in the turn order fits its chip', async ({ page }) => {
+  const everyone = Object.keys(characters);
+  const two = everyone.slice(0, 2);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: two, roster: everyone }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  const b = (await arrive(page, 'Battle')).battle!;
+  const cards = Object.values(b.targets.allies);
+  expect(cards).toHaveLength(2);
+  for (const c of cards) {
+    expect(c.w).toBeGreaterThanOrEqual(280);
+    expect(c.h * 2).toBeCloseTo(c.w * 3, 0);
+  }
+  expect(cards[0].y).toBeCloseTo(cards[1].y, 0);
+  expect(b.order.overflow).toBe(0);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/battle-two-allies.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@run a party of five keeps two rows of cards, and every name in the full turn order fits its chip', async ({ page }) => {
+  const everyone = Object.keys(characters);
+  const five = everyone.slice(0, MAX);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: five, roster: everyone }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  const b = (await arrive(page, 'Battle')).battle!;
+  const cards = Object.values(b.targets.allies);
+  expect(cards).toHaveLength(5);
+  expect(new Set(cards.map(c => Math.round(c.y))).size).toBe(2);
+  expect(b.order.overflow).toBe(0);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/battle-five-allies.png` });
+  expect(errors).toEqual([]);
+});
+
 test('@run the turn band shows when the turn passes to the enemies and back; the next actor chip comes forward', async ({ page }) => {
   test.setTimeout(120_000);
   const id = roster[0];

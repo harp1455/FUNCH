@@ -167,8 +167,8 @@ export type BattleView = {
   next: 'Augment' | 'Run' | 'Result' | null;
   /** The turn band on screen now (§3.8 턴 전환 띠), or null. */
   band: string | null;
-  /** The turn order strip: the acting unit's chip, and how many times a new one came forward (panelIn). */
-  order: { head: string | null; ins: number };
+  /** The turn-order strip: the head chip's unit, how many times a new head came in, and how many chips show a name that does not fit. */
+  order: { head: string | null; ins: number; overflow: number };
   /**
    * The enemies' targeting lines: how many times they were drawn (each time they fade in over
    * aimIn), their opacity now, and the units the armed skill's gold sights are on.
