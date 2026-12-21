@@ -111,7 +111,9 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .choice-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; font-weight: 800; color: var(--verd); text-align: left; }
 .opt { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 6px 10px 8px; }
 .opt-n { font: 800 15px/1.7 var(--ui); color: var(--verd); font-variant-numeric: tabular-nums; }
-.opt .text { font: 16px/1.6 var(--script); cursor: text; overflow-wrap: anywhere; }
+.opt { cursor: text; }
+.opt .text { font: 16px/1.6 var(--script); cursor: text; overflow-wrap: anywhere; min-height: 1.6em; }
+.opt .text.blank::before { content: '선택지 글 쓰기'; color: var(--dim); font-style: italic; }
 .opt textarea { font: 16px/1.6 var(--script); padding: 4px 6px; margin: -5px -7px; resize: none; overflow: hidden; border-color: var(--ember); }
 .fx { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .chip { min-height: 30px; padding: 2px 8px; border: 1px solid var(--verd); color: var(--verd); border-radius: var(--r); font-size: 12px; font-weight: 700; white-space: nowrap; }

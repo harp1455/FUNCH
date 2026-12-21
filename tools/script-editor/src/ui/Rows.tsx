@@ -20,21 +20,27 @@ export type RowCtx = {
   tagTap: (it: Item) => void;
   commit: (id: string, text: string, how: 'enter' | 'blur', rest?: string[]) => void;
   editOption: (optionId: string) => void;
-  commitOption: (optionId: string, text: string, rest?: string[]) => void;
+  /** Ends an option's edit box; Enter (`how`) goes on to the next option of the choice. */
+  commitOption: (optionId: string, text: string, how: 'enter' | 'blur', rest?: string[]) => void;
   openChoice: (c: Choice) => void;
   openEffects: (optionId: string) => void;
   addToBranch: (optionId: string) => void;
 };
 
-/** Tap vs. long press (450 ms) on one element; moving the finger cancels both. */
+/**
+ * Tap vs. long press (450 ms) on one element; moving the finger cancels both. A tap acts on the
+ * click that follows the finger lifting, not on the lifting itself: a sheet opened on the lifting
+ * would be under the finger when the phone sends that click, and its backdrop would close it.
+ */
 function usePress(onTap: () => void, onLong: () => void) {
-  const st = useRef<{ t?: ReturnType<typeof setTimeout>; x: number; y: number; long: boolean; on: boolean }>({ x: 0, y: 0, long: false, on: false });
+  const st = useRef<{ t?: ReturnType<typeof setTimeout>; x: number; y: number; long: boolean; on: boolean; tap: boolean }>({ x: 0, y: 0, long: false, on: false, tap: false });
   const cancel = () => { clearTimeout(st.current.t); st.current.on = false; };
   return {
     onPointerDown: (e: PointerEvent) => {
+      const s = st.current;
+      s.tap = false;
       if ((e.target as HTMLElement).closest('textarea,button,input')) return;
       if (e.button !== 0) return;
-      const s = st.current;
       s.x = e.clientX; s.y = e.clientY; s.long = false; s.on = true;
       clearTimeout(s.t);
       s.t = setTimeout(() => { s.long = true; s.on = false; navigator.vibrate?.(12); onLong(); }, 450);
@@ -47,7 +53,13 @@ function usePress(onTap: () => void, onLong: () => void) {
       const s = st.current;
       if (!s.on) return;
       cancel();
-      if (!s.long && !(e.target as HTMLElement).closest('textarea,button,input')) onTap();
+      s.tap = !s.long && !(e.target as HTMLElement).closest('textarea,button,input');
+    },
+    onClick: () => {
+      const s = st.current;
+      if (!s.tap) return;
+      s.tap = false;
+      onTap();
     },
     onPointerCancel: cancel,
     onContextMenu: (e: Event) => e.preventDefault(),
@@ -158,11 +170,12 @@ export function ChoiceView({ c, ctx }: { c: Choice; ctx: RowCtx }) {
         const editing = ctx.editing === `o:${o.id}`;
         const n = u16(o.text.replace(/^["“](.*)["”]$/, '$1'));
         return (
-          <div class="opt" key={o.id} data-option={o.id}>
+          // the whole option line opens its edit box, so an empty option is as easy to tap as a written one
+          <div class="opt" key={o.id} data-option={o.id} onClick={e => { if (!editing && !(e.target as HTMLElement).closest('button,textarea')) ctx.editOption(o.id); }}>
             <span class="opt-n">{k + 1}</span>
             {editing
-              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, _how, rest) => ctx.commitOption(o.id, t, rest)} />
-              : <div class={`text${o.text ? '' : ' blank'}`} role="button" tabIndex={0} onClick={() => ctx.editOption(o.id)}>{toChip(o.text)}</div>}
+              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commitOption(o.id, t, how, rest)} />
+              : <div class={`text${o.text ? '' : ' blank'}`} role="button" tabIndex={0} aria-label={o.text ? undefined : `선택지 ${k + 1} 쓰기`} onKeyDown={e => e.key === 'Enter' && ctx.editOption(o.id)}>{toChip(o.text)}</div>}
             <div class="fx">
               <Count n={n} lim={LIMITS.choice} />
               <button class={`chip${o.effects ? '' : ' add'}`} onClick={() => ctx.openEffects(o.id)}>{o.effects ?? '효과'}</button>
