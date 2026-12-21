@@ -82,17 +82,26 @@ export async function seed(page: Page, save: string): Promise<void> {
  * `packs/<contentPackId>/manifest.json` and the pack at `packs/<contentPackId>/<version>/pack.json`
  * (src/core/update.ts) in the web file store, IndexedDB `funch-files` / `files`
  * (src/platform/fileStore.ts). Boot merges it over the base pack when the merge validates, else
- * boots with the base pack alone. Written from another page of the same origin, as seed() does.
+ * boots with the base pack alone. `art` adds pictures to it (file name `<key>.<ext>` to bytes).
+ * Written from another page of the same origin, as seed() does.
  * The pack lives only in this browser context; nothing of it is in data/.
  */
-export async function seedPack(page: Page, pack: { version: string }): Promise<void> {
+export async function seedPack(page: Page, pack: { version: string }, art: Record<string, { data: Buffer; listed?: Buffer }> = {}): Promise<void> {
+  const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
   const bytes = Buffer.from(JSON.stringify(pack), 'utf8');
+  const entries: { path: string; data: Buffer; listed: Buffer }[] = [{ path: 'pack.json', data: bytes, listed: bytes }];
+  // Pictures sit where a release puts them (src/core/distribution.ts): art/<sha12>/<key>.<ext>.
+  // `listed` (default: the bytes) is what the manifest describes, so a test can install a changed file.
+  for (const [name, a] of Object.entries(art)) {
+    const listed = a.listed ?? a.data, [key, ext] = name.split('.');
+    entries.push({ path: `art/${sha(listed).slice(0, 12)}/${key}.${ext}`, data: a.data, listed });
+  }
   const manifest = {
     packId: meta.contentPackId, version: pack.version, minAppVersion: meta.appVersion,
-    files: [{ path: 'pack.json', sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }],
+    files: entries.map(e => ({ path: e.path, sha256: sha(e.listed), size: e.listed.length })),
   };
   const files: [string, number[]][] = [
-    [`packs/${meta.contentPackId}/${pack.version}/pack.json`, [...bytes]],
+    ...entries.map((e): [string, number[]] => [`packs/${meta.contentPackId}/${pack.version}/${e.path}`, [...e.data]]),
     [`packs/${meta.contentPackId}/manifest.json`, [...Buffer.from(JSON.stringify(manifest), 'utf8')]],
   ];
   await page.goto(pathToFileURL(resolve('data/config.json')).href);

@@ -1,10 +1,11 @@
 // The Android side of the app update (src/core/appUpdate.ts is the pure part): the AppUpdate
 // plugin in android/app/src/main/java/com/funch/game/AppUpdatePlugin.java reads the installed
-// versionCode, fetches latest.json without the WebView's CORS rules, downloads the APK into the
+// versionCode, fetches latest.json (and content-server files) without the WebView's CORS rules, downloads the APK into the
 // app's cache checking its SHA-256, and opens Android's installer. Android always asks the player
 // to confirm an install (and, the first time, to allow FUNCH as an install source); nothing is
 // installed silently. On the web there is no updater: the page is the newest build already.
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { base64ToBytes } from '../core/distribution';
 
 /** What the title's update popup drives. */
 export type Updater = {
@@ -25,6 +26,7 @@ type AppUpdatePlugin = {
   info(): Promise<{ build: number; canInstall: boolean }>;
   canInstall(): Promise<{ value: boolean }>;
   fetchText(o: { url: string }): Promise<{ text: string }>;
+  fetchBytes(o: { url: string }): Promise<{ data: string }>;
   download(o: { url: string; sha256: string }): Promise<void>;
   install(): Promise<void>;
   openInstallSettings(): Promise<void>;
@@ -38,22 +40,30 @@ declare global {
   }
 }
 
+let registered: AppUpdatePlugin | null = null;
+
+/** The Android plugin, registered once. */
+function plugin(): AppUpdatePlugin {
+  registered ??= registerPlugin<AppUpdatePlugin>('AppUpdate');
+  return registered;
+}
+
 function nativeUpdater(): Updater {
-  const plugin = registerPlugin<AppUpdatePlugin>('AppUpdate');
+  const plugin_ = plugin();
   return {
-    installedBuild: async () => (await plugin.info()).build,
-    canInstall: async () => (await plugin.canInstall()).value,
-    fetchText: async (url) => (await plugin.fetchText({ url })).text,
+    installedBuild: async () => (await plugin_.info()).build,
+    canInstall: async () => (await plugin_.canInstall()).value,
+    fetchText: async (url) => (await plugin_.fetchText({ url })).text,
     download: async (url, sha256, onProgress) => {
-      const sub = await plugin.addListener('progress', e => onProgress(e.done, e.total));
+      const sub = await plugin_.addListener('progress', e => onProgress(e.done, e.total));
       try {
-        await plugin.download({ url, sha256 });
+        await plugin_.download({ url, sha256 });
       } finally {
         await sub.remove();
       }
     },
-    install: () => plugin.install(),
-    openInstallSettings: () => plugin.openInstallSettings(),
+    install: () => plugin_.install(),
+    openInstallSettings: () => plugin_.openInstallSettings(),
   };
 }
 
@@ -61,4 +71,14 @@ function nativeUpdater(): Updater {
 export function appUpdater(): Updater | null {
   if (typeof window !== 'undefined' && window.__funchUpdater) return window.__funchUpdater;
   return Capacitor.getPlatform() === 'android' ? nativeUpdater() : null;
+}
+
+/**
+ * How the Android app fetches content-server files: through the plugin, outside the WebView, so
+ * the server needs no CORS rules for the app's https://localhost page. Null elsewhere (the web
+ * build uses the browser's fetch).
+ */
+export function nativeFetchBytes(): ((url: string) => Promise<Uint8Array>) | null {
+  if (Capacitor.getPlatform() !== 'android') return null;
+  return async url => base64ToBytes((await plugin().fetchBytes({ url })).data);
 }

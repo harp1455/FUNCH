@@ -5,6 +5,7 @@
 import { execSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { hideText } from './src/core/obscure';
 
 /** The commit being built, shown by the frame meter: CI's GITHUB_SHA, else git, else 'local'. */
 function buildId(): string {
@@ -29,6 +30,10 @@ export default defineConfig(({ mode }) => ({
     __FUNCH_BUILD__: JSON.stringify(buildId()),
     // The APK workflow's run number (the APK's versionCode), shown on the title; 0 outside CI.
     __FUNCH_BUILD_NUMBER__: JSON.stringify(Number(process.env.FUNCH_BUILD_NUMBER ?? 0) || 0),
+    // The distribution server's root (the APK workflow passes the R2_PUBLIC_URL secret), scrambled so
+    // the built files hold no plain address (src/core/obscure.ts); '' elsewhere, which turns content
+    // updates off. Never written into the repository (src/core/distribution.ts).
+    __FUNCH_CONTENT_ROOT__: JSON.stringify(hideText((process.env.FUNCH_CONTENT_ROOT ?? '').trim())),
   },
   // The game's page only: other pages in the project (one-shots in prototypes/)
   // are not scanned for packages.

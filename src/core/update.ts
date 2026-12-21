@@ -118,7 +118,8 @@ export function installedPath(manifest: Manifest, path: string): string {
   return `packs/${manifest.packId}/${manifest.version}/${path}`;
 }
 
-async function verified(data: Uint8Array | null, entry: ManifestFile): Promise<boolean> {
+/** Whether `data` is the file `entry` lists: its size and sha256 match. */
+export async function verified(data: Uint8Array | null, entry: ManifestFile): Promise<boolean> {
   return data !== null && data.length === entry.size && (await sha256Hex(data)) === entry.sha256;
 }
 

@@ -69,6 +69,7 @@
   "meta": {
     "appVersion": "0.1.0",
     "contentBaseUrl": "",
+    "contentPath": "funch/live",
     "appUpdateUrl": "https://github.com/harp1455/FUNCH/releases/download/game-latest/latest.json",
     "contentPackId": "adult",
     "startChapter": "ch1",

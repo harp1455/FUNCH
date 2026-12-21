@@ -285,6 +285,8 @@ scenes.kai_adult_1.onComplete.statBonus.mods: 'atk' is not a number
 
 ## 8. 배포 서버에 올리기
 
+> **지금은 06 문서의 방식을 쓴다.** 배포 서버는 Cloudflare R2이고, 사용자는 `pack.json`과 그림을 버킷의 `funch/upload/`에 올리기만 한다. `manifest.json`과 sha256은 배포 작업이 만든다(`.github/workflows/content.yml`). 아래 8.1–8.5는 배포 작업이 지키는 규칙이자, 다른 서버에 손으로 올릴 때의 방법이다.
+
 ### 8.1 서버 구조
 
 ```text
@@ -294,9 +296,9 @@ scenes.kai_adult_1.onComplete.statBonus.mods: 'atk' is not a number
 <contentBaseUrl>/cg/cg_kai_adult_1_02.png
 ```
 
-- `contentBaseUrl`은 `data/config.json`의 `meta.contentBaseUrl`이다. 빈 문자열이면 업데이트가 꺼진다. 예를 들어 `https://example.com/funch/adult`이면 앱은 `https://example.com/funch/adult/manifest.json`을 받고, 파일은 `https://example.com/funch/adult/<path>`에서 받는다. 끝의 `/`는 무시한다.
+- `contentBaseUrl`은 APK 빌드의 서버 주소(비밀값 `R2_PUBLIC_URL`)에 `meta.contentPath`(`funch/live`)를 붙인 것이다. `data/config.json`의 `meta.contentBaseUrl`을 채우면 그 주소가 먼저다(시험 서버용). 둘 다 없으면 업데이트가 꺼진다. 예를 들어 `https://example.com/funch/adult`이면 앱은 `https://example.com/funch/adult/manifest.json`을 받고, 파일은 `https://example.com/funch/adult/<path>`에서 받는다. 끝의 `/`는 무시한다.
 - **URL에 비밀번호나 토큰을 넣지 않는다.** 앱 안에 들어가 누구나 볼 수 있다.
-- 서버는 HTTPS 정적 파일 서버면 된다. 성인 콘텐츠를 허용하는 호스팅인지 약관을 확인한다. 웹 판에서 받으려면 서버가 다른 출처 요청을 허용하는 헤더(CORS)를 보내야 할 수 있다(확인 필요, 내려받기 연결 작업에서 확정). 서버 구축 자체는 다음 계획의 범위다.
+- 서버는 HTTPS 정적 파일 서버면 된다. 성인 콘텐츠를 허용하는 호스팅인지 약관을 확인한다. 안드로이드 앱은 앱 안의 통신 기능으로 받아 CORS가 필요 없다. 웹 판에서 받으려면 서버가 CORS 헤더를 보내야 한다(06 문서 5절).
 - 앱 안에서는 `packs/<packId>/<version>/<path>`에 설치되고, `packs/<packId>/manifest.json`이 지금 쓰는 버전을 가리킨다.
 
 ### 8.2 `manifest.json` 필드
@@ -331,7 +333,7 @@ scenes.kai_adult_1.onComplete.statBonus.mods: 'atk' is not a number
 - **파일을 하나라도 바꾸면 `version`을 올린다.** 같은 버전 번호를 다시 쓰지 않는다.
 - **파일을 먼저 올리고 `manifest.json`은 마지막에 올린다.**
 - FTP는 바이너리 모드로 올린다. 텍스트 모드는 줄바꿈을 바꿔 해시가 틀어진다.
-- 앱은 지금 `pack.json`(글·데이터)만 읽는다. 그림 파일도 받아서 검사하고 보관하지만, 화면에 띄우는 연결은 아직 없다(다음 작업). 그림 키를 파일 경로로 바꾸는 규칙은 그때 확정한다. 그때까지는 `cg/<cg 키>.png`로 둔다.
+- 앱은 `pack.json`과 `art/<sha 12자리>/<그림 키>.webp|png` 경로의 그림을 쓴다. 그림은 그 키의 텍스처가 되어, 앱에 든 같은 키의 그림보다 먼저 쓰인다(`src/core/distribution.ts` `packArt`). 다른 경로의 파일은 받아서 검사하고 보관만 한다.
 
 ### 8.4 sha256과 크기 구하기
 
