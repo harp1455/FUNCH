@@ -1,8 +1,9 @@
 // OrderStrip: the battle's turn-order strip (docs/ui/ui-direction.md §3.8 행동 순서): the actor's
-// chip big (88×80) with an `accent` band, then the queue (72×64, enemy chips with a `danger`
-// band), then "NEXT ›". The chips are made once and kept (battle feel findings P1): each chip
-// follows its unit by uid, so a queue that advances moves chips instead of rebuilding them, and a
-// chip's frame and name are redrawn only when what it shows changes.
+// chip big (120×80) with an `accent` band, then the queue (104×64, enemy chips with a `danger`
+// band), then "NEXT ›". A name is fitted inside its chip (ui/text fitText: shrunk, then two lines
+// at a space, then cut with "…"). The chips are made once and kept (battle feel findings P1):
+// each chip follows its unit by uid, so a queue that advances moves chips instead of rebuilding
+// them, and a chip's frame and name are redrawn only when what it shows changes.
 // Motion (§3.3, all divided by the battle speed): the old head leaves left (panelOut), the rest
 // slide one slot left (panelIn, staggerTight apart), the new head grows in from config
 // fxChipLeadScale (chipLead), a chip new to the queue fades in at its slot (panelIn), and when the
@@ -11,7 +12,7 @@ import * as Phaser from 'phaser';
 import { hexToInt } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { insetPolygon, tagPoints } from '../ui/shapes';
-import { addText, setTextColor } from '../ui/text';
+import { addText, fitText, setTextColor } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { orderMoves } from './battleRhythm';
 
@@ -28,6 +29,10 @@ type Chip = {
   big: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   uid: string | null;
+  /** The unit's whole name (the label may show it shrunk, on two lines or cut). */
+  name: string;
+  /** Whether the label was last fitted to the head chip (true) or a queue chip (false); null: not fitted yet. */
+  fittedNow: boolean | null;
   /** What the small frame was last drawn for (its band colour follows the side). */
   smallSide: OrderChipView['side'] | null;
 };
@@ -64,6 +69,26 @@ export class OrderStrip {
       .setPosition(geo.x, geo.y + geo.h - geo.chipH / 2).setDepth(depth).setVisible(false);
   }
 
+  /**
+   * How many shown chips have a name wider or taller than the room inside the chip (0 when every
+   * name fits; the checks read it).
+   */
+  get overflow(): number {
+    let n = 0;
+    for (const chip of this.shown.values()) {
+      const room = this.labelRoom(chip.fittedNow ?? false);
+      const l = chip.label;
+      if (l.width * l.scaleX > room.w + 0.5 || l.height * l.scaleY > room.h + 0.5) n += 1;
+    }
+    return n;
+  }
+
+  /** The room for a name inside the head chip (`now`) or a queue chip: the frame less its band and a margin. */
+  private labelRoom(now: boolean): { w: number; h: number } {
+    const g = this.geo, sp = this.theme.space;
+    return { w: (now ? g.nowW : g.chipW) - sp[2] * 2, h: (now ? g.nowH : g.chipH) - g.band - sp[1] * 2 };
+  }
+
   /** How many chips the strip shows at most. */
   get room(): number {
     return this.slots;
@@ -95,7 +120,8 @@ export class OrderStrip {
         chip = this.take();
         this.shown.set(c.uid, chip);
         chip.uid = c.uid;
-        chip.label.setText(c.name);
+        chip.name = c.name;
+        chip.fittedNow = null;
       }
       this.dress(chip, c, i === 0);
       const x = this.centerX(i);
@@ -142,7 +168,7 @@ export class OrderStrip {
     const small = this.scene.add.graphics();
     const label = addText(this.scene, t, 'caption', '', col.textDim).setOrigin(0.5);
     box.add([small, big, label]);
-    return { box, small, big, label, uid: null, smallSide: null };
+    return { box, small, big, label, uid: null, name: '', fittedNow: null, smallSide: null };
   }
 
   /** A chip frame `w`×`h` standing on (0, 0) bottom-centre, with its top band in `band`. */
@@ -165,6 +191,10 @@ export class OrderStrip {
     chip.big.setVisible(now);
     chip.small.setVisible(!now);
     const h = now ? g.nowH : g.chipH;
+    if (chip.fittedNow !== now) {
+      fitText(chip.label, chip.name, this.labelRoom(now));
+      chip.fittedNow = now;
+    }
     chip.label.setPosition(0, -h / 2 + g.band / 2);
     setTextColor(chip.label, now ? col.text : col.textDim);
   }
