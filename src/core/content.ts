@@ -160,10 +160,28 @@ export function validatePack(p: ContentPack): string[] {
     if (!(ref in set)) unknown(where, kind, ref);
   };
 
+  // Review P-04: every id, flag and quest below is kept in the save as text; one that is not text
+  // (flags [1]) makes the next launch unable to read the save (save.ts isProgress), so it starts over.
+  for (const c of COLLECTIONS) {
+    if (c === 'scripts') continue;
+    for (const [key, rec] of Object.entries(p[c] as Record<string, unknown>)) {
+      if (!isObj(rec) || rec.id !== key) errs.push(`${c}.${key}.id: not '${key}'`);
+    }
+  }
+  for (const r of Object.values(p.runs)) {
+    if (r.completesQuest !== undefined && typeof r.completesQuest !== 'string') errs.push(`runs.${r.id}.completesQuest: not text`);
+  }
+  for (const s of Object.values(p.scenes)) {
+    if (s.onComplete.setFlags !== undefined && !isStrList(s.onComplete.setFlags)) errs.push(`scenes.${s.id}.onComplete.setFlags: not a list of flags`);
+  }
+  for (const ch of Object.values(p.characters)) {
+    if (!ch.outfits.every((o) => isObj(o) && typeof o.id === 'string')) errs.push(`characters.${ch.id}.outfits: an outfit id is not text`);
+  }
+
   const quests = new Set<string>();
-  for (const r of Object.values(p.runs)) if (r.completesQuest) quests.add(r.completesQuest);
+  for (const r of Object.values(p.runs)) if (typeof r.completesQuest === 'string' && r.completesQuest) quests.add(r.completesQuest);
   const flags = new Set<string>();
-  for (const s of Object.values(p.scenes)) for (const f of s.onComplete.setFlags ?? []) flags.add(f);
+  for (const s of Object.values(p.scenes)) if (isStrList(s.onComplete.setFlags)) for (const f of s.onComplete.setFlags) flags.add(f);
   for (const lines of Object.values(p.scripts)) {
     if (!Array.isArray(lines)) continue; // reported below
     for (const l of lines) {

@@ -235,6 +235,41 @@ describe('validatePack: numbers that reach the save', () => {
   });
 });
 
+// Review P-04: a flag, a quest or an id that is not text goes into the save as it is (flags [1]),
+// and the next launch cannot read that save (save.ts isProgress) and starts over. Every value the
+// save keeps as text is checked here, so such a pack never becomes the installed one.
+describe('validatePack: flags, quests and ids that reach the save (P-04)', () => {
+  it('reports scene flags that are not text', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.setFlags = [1 as unknown as string];
+      p.scenes.kai_adult_1.onComplete.setFlags = 'join_x' as unknown as string[];
+    }));
+    expect(errs).toContain('scenes.ch1_intro.onComplete.setFlags: not a list of flags');
+    expect(errs).toContain('scenes.kai_adult_1.onComplete.setFlags: not a list of flags');
+  });
+
+  it('reports a quest a run completes that is not text', () => {
+    const errs = validatePack(packWith((p) => { p.runs.ch1_hunt1.completesQuest = 7 as unknown as string; }));
+    expect(errs).toContain('runs.ch1_hunt1.completesQuest: not text');
+  });
+
+  it('reports a record whose id is not its key (the id goes into the save: seen scenes, roster)', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.id = 5 as unknown as string;
+      p.characters.kai.id = 'kai2';
+      p.runs.ch1_hunt1.id = undefined as unknown as string;
+    }));
+    expect(errs).toContain("scenes.ch1_intro.id: not 'ch1_intro'");
+    expect(errs).toContain("characters.kai.id: not 'kai'");
+    expect(errs).toContain("runs.ch1_hunt1.id: not 'ch1_hunt1'");
+  });
+
+  it('reports an outfit id that is not text', () => {
+    const errs = validatePack(packWith((p) => { p.characters.kai.outfits[1].id = 3 as unknown as string; }));
+    expect(errs).toContain('characters.kai.outfits: an outfit id is not text');
+  });
+});
+
 describe('validatePack: what the battle engine and the screens can run', () => {
   it('reports skills aimed at a target their kind cannot use (damage: enemy/allEnemies; heal, guard: ally/self)', () => {
     const errs = validatePack(packWith((p) => {

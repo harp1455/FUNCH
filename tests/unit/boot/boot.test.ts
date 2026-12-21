@@ -76,6 +76,14 @@ describe('packProblems (P-02: the same test before a download replaces the insta
     expect(packProblems(base, bad)).toContain("scenes.ch1_intro.script: unknown script 'absent'");
   });
 
+  // Review P-04, as reported: one scene copied with setFlags [1] passed, was installed, and its
+  // flag made the next launch's save unreadable.
+  it('rejects an installed pack whose scene sets a flag that is not text (P-04)', () => {
+    const scene = { ...structuredClone(base.scenes.ch1_intro), onComplete: { setFlags: [1 as unknown as string] } };
+    const installed = { scenes: { ch1_intro: scene }, upgrades: [] };
+    expect(packProblems(base, installed)).toEqual(['scenes.ch1_intro.onComplete.setFlags: not a list of flags']);
+  });
+
   it('names a pack that is not an object or cannot be merged', () => {
     expect(packProblems(base, null)).toEqual(['pack: not an object']);
     expect(packProblems(base, [1])).toEqual(['pack: not an object']);
