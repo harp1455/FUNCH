@@ -14,7 +14,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce,
+  EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, shippedArt, state as stateOf, tap, tapsAtOnce,
 } from './game';
 import { anyReady, autoFast, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
 import type { BattleView, Screen, Screens } from './screens';
@@ -880,7 +880,7 @@ test('@run AUTO uses a full gauge ultimate by itself and plays the cut-in throug
   // Nobody presses anything: the cut-in plays at 1x through its hold to the hit.
   await expect.poll(async () => (await battle(page)).ultimate.cutin?.phase, { intervals: [16], timeout: 30_000 }).toBe('hold');
   b = await battle(page);
-  expect(b.ultimate.cutin).toMatchObject({ actor: b.units.find(u => u.side === 'ally')!.uid, skill: characters[TAEHO].ultimate, art: false });
+  expect(b.ultimate.cutin).toMatchObject({ actor: b.units.find(u => u.side === 'ally')!.uid, skill: characters[TAEHO].ultimate, art: shippedArt.has(`cutin_${TAEHO}`) });
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t16-ult-cutin.png` });
   await expect.poll(async () => (await battle(page)).ultimate.hits, { timeout: 10_000 }).toBe(1);

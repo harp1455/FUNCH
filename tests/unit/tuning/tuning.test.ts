@@ -11,6 +11,7 @@ describe('tuning: UI knobs', () => {
     expect(defaultTuning.skipIntervalMs).toBe(config.skipIntervalMs.value);
     expect(defaultTuning.dangerHoldMs).toBe(config.dangerHoldMs.value);
     expect(defaultTuning.fontLoadTimeoutMs).toBe(config.fontLoadTimeoutMs.value);
+    expect(defaultTuning.artLoadTimeoutMs).toBe(config.artLoadTimeoutMs.value);
   });
 
   it('keeps the approved 600 ms danger hold (docs/ui/ui-direction.md §3.2)', () => {
@@ -24,7 +25,7 @@ describe('tuning: UI knobs', () => {
   });
 
   it('keeps every value inside its own min and max', () => {
-    for (const k of ['textSpeed', 'autoWaitBaseMs', 'autoWaitPerCharMs', 'skipIntervalMs', 'dangerHoldMs', 'fontLoadTimeoutMs'] as const) {
+    for (const k of ['textSpeed', 'autoWaitBaseMs', 'autoWaitPerCharMs', 'skipIntervalMs', 'dangerHoldMs', 'fontLoadTimeoutMs', 'artLoadTimeoutMs'] as const) {
       const e = config[k];
       expect(e.value, k).toBeGreaterThanOrEqual(e.min);
       expect(e.value, k).toBeLessThanOrEqual(e.max);

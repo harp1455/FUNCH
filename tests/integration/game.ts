@@ -6,7 +6,7 @@
 // new browser context, so storage starts empty unless the test seeds a save.
 import { expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -16,6 +16,13 @@ export const build = (query = ''): string => `${pathToFileURL(resolve('dist-sing
 export const EVIDENCE = 'production/qa/evidence';
 /** The 16:9 safe area (docs/ui/ui-direction.md §6). */
 export const SAFE = { x: 0, y: 0, w: 1920, h: 1080 };
+
+/** The character pictures the build carries (assets/characters/, src/ui/artFiles.ts), by texture key. */
+export const shippedArt: ReadonlySet<string> = new Set(existsSync(resolve('assets/characters'))
+  ? readdirSync(resolve('assets/characters')).filter(f => /\.(webp|png)$/.test(f)).map(f => f.replace(/\.[^.]+$/, ''))
+  : []);
+/** `key` when the build carries that picture, else null. */
+export const artOr = (...keys: string[]): string | null => keys.find(k => shippedArt.has(k)) ?? null;
 
 /** The characters a new game starts with: those with no `joins` condition (data/base/characters.json). */
 const roster = Object.entries(JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { joins?: unknown[] }>)

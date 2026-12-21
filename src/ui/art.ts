@@ -39,3 +39,73 @@ export function coverScale(w: number, h: number, view: Rect): number {
   if (w <= 0 || h <= 0) return 1;
   return Math.max(1, view.w / w, view.h / h);
 }
+
+/** A file name a script can name: lower-case words joined by `_` (guide 02 §4). */
+const ART_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+
+/**
+ * Picture files (path to URL, as `import.meta.glob` gives them) to texture keys: each file's name
+ * without its extension. A name a script could not write is left out and listed in `skipped`.
+ * @example artFileKeys({ '../../assets/characters/ijun_bust_neutral.webp': url }) // { files: { ijun_bust_neutral: url }, skipped: [] }
+ */
+export function artFileKeys(paths: Record<string, string>): { files: Record<string, string>; skipped: string[] } {
+  const files: Record<string, string> = {}, skipped: string[] = [];
+  for (const [path, url] of Object.entries(paths)) {
+    const name = path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '');
+    if (ART_NAME.test(name)) files[name] = url;
+    else skipped.push(path);
+  }
+  return { files, skipped };
+}
+
+/** The part of a picture (texture px) that shows, and the scale it is drawn at. */
+export type Crop = { scale: number; x: number; y: number; w: number; h: number };
+
+/**
+ * The crop that makes a `w` x `h` picture cover `box` exactly: scaled to the box's larger ratio, the
+ * sides cropped evenly, the top and bottom by `focusY` (0 keeps the top, 0.5 the middle, 1 the bottom).
+ * @example coverCrop(1024, 1536, { w: 512, h: 512 }, 0) // { scale: 0.5, x: 0, y: 0, w: 1024, h: 1024 }
+ */
+export function coverCrop(w: number, h: number, box: { w: number; h: number }, focusY: number): Crop {
+  if (w <= 0 || h <= 0 || box.w <= 0 || box.h <= 0) return { scale: 1, x: 0, y: 0, w: Math.max(0, w), h: Math.max(0, h) };
+  const scale = Math.max(box.w / w, box.h / h);
+  const cw = Math.min(w, box.w / scale), ch = Math.min(h, box.h / scale);
+  const f = Math.max(0, Math.min(1, focusY));
+  return { scale, x: (w - cw) / 2, y: (h - ch) * f, w: cw, h: ch };
+}
+
+/** The battle figure's key (guide 02 §4.3): `<char>_battle_neutral`. */
+export function battleKey(char: string): string {
+  return `${char}_battle_neutral`;
+}
+
+/** The bust's key (guide 02 §4.4): `<char>_bust_neutral`. */
+export function bustKey(char: string): string {
+  return `${char}_bust_neutral`;
+}
+
+/** Where a bust's crop sits (coverCrop focusY): a little above the middle, so the hair stays in. */
+export const BUST_FOCUS = 0.35;
+
+/** A picture to draw in a box, and coverCrop's focusY for it. */
+export type ArtPick = { key: string; focusY: number };
+
+/**
+ * A character's face for a portrait well or a chip: the bust, else the reference standing from its
+ * top (head and shoulders), else null for the placeholder.
+ * @example const face = faceArt(textureResolver(this.textures), 'ijun');
+ */
+export function faceArt(art: ArtResolver, char: string): ArtPick | null {
+  const bust = art(bustKey(char));
+  if (bust) return { key: bust, focusY: BUST_FOCUS };
+  const standing = art(portraitKey(char));
+  return standing ? { key: standing, focusY: 0 } : null;
+}
+
+/**
+ * A character's figure on the battle field: the battle picture, else the reference standing,
+ * else null for the placeholder.
+ */
+export function battleArt(art: ArtResolver, char: string): string | null {
+  return art(battleKey(char)) ?? art(portraitKey(char));
+}

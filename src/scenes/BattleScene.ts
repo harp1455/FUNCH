@@ -57,7 +57,7 @@ import { damageBySource, intentView, popupsOf, type IntentView } from '../core/b
 import { characterName } from '../core/labels';
 import { alliesFor, hpAfterBattle, onBattleEnd, ultAfterBattle } from '../core/run';
 import type { SkillDef } from '../core/types';
-import { textureResolver } from '../ui/art';
+import { battleArt, textureResolver } from '../ui/art';
 import { addBackdrop } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -319,7 +319,8 @@ export class BattleScene extends Phaser.Scene {
       const i = u.side === 'ally' ? allies.indexOf(u) : enemies.indexOf(u);
       const slot = u.side === 'ally' ? ALLY_SLOTS[i % ALLY_SLOTS.length] : ENEMY_SLOTS[order[i]];
       const name = u.side === 'ally' ? characterName(ctx.pack, u.defId) : ctx.pack.enemies[u.defId].name;
-      const fig = new UnitFigure(this, t, u.uid, u.side, slot, name, this.fx.field, () => this.tapUnit(u.uid));
+      const art = u.side === 'ally' ? battleArt(textureResolver(this.textures), u.defId) : null;
+      const fig = new UnitFigure(this, t, u.uid, u.side, slot, name, this.fx.field, () => this.tapUnit(u.uid), art);
       if (u.hp <= 0) fig.setDown();
       if (u.side === 'enemy') {
         const text = addText(this, t, 'numberSmall', '', col.text).setOrigin(1, 0).setPosition(slot.x + slot.w, ENEMY_HP.y + ENEMY_HP.h + sp[1]).setDepth(DEPTH.hud);
@@ -484,7 +485,7 @@ export class BattleScene extends Phaser.Scene {
       if (!card) return;
       const gauge = ctx.pack.characters[id].ultimate !== undefined ? { ult: ults[id] ?? 0, ultMax: ctx.tuning.ultMax } : {};
       card.show({
-        name: characterName(ctx.pack, id), hp: u?.hp ?? 0, max: u?.stats.hp ?? ctx.pack.characters[id].base.hp,
+        name: characterName(ctx.pack, id), char: id, hp: u?.hp ?? 0, max: u?.stats.hp ?? ctx.pack.characters[id].base.hp,
         guard: u?.guard, acting: u !== undefined && u.uid === actor, ...gauge,
       });
     });
@@ -978,6 +979,10 @@ export class BattleScene extends Phaser.Scene {
       armed: this.armed,
       paused: this.paused,
       units: s.units.map(u => ({ uid: u.uid, defId: u.defId, side: u.side, hp: u.hp, max: u.stats.hp, guard: u.guard, ult: u.ult })),
+      art: {
+        figures: Object.fromEntries([...this.figures].map(([uid, f]) => [uid, f.art])),
+        cards: this.cards.map(c => c.portraitArt),
+      },
       ultimate: {
         max: ctx.tuning.ultMax, carried: { ...this.carried }, cutin: this.cutIn?.current ?? null,
         played: this.cutIn?.played ?? 0, skipped: this.cutIn?.skipped ?? 0, hits: this.ultHits,

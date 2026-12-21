@@ -1,6 +1,6 @@
 // AllyCard: one party member's status card, the same part on the run hub's party row (§3.7,
-// 232×168) and the battle's ally row (§3.8, 188×168): a portrait well (bust placeholder until the
-// art), the name, a status mark (shield while guarding), the HP bar (`accent2`, `danger` below
+// 232×168) and the battle's ally row (§3.8, 188×168): a portrait well (the character's bust, else
+// the top of the standing, else a placeholder bust; src/ui/art.ts faceArt), the name, a status mark (shield while guarding), the HP bar (`accent2`, `danger` below
 // config battleLowHpRatio; an HpMeter) and "hp / max" in the number font. The acting member's card
 // has the gold edge and rises by space[4]; a fallen member's card is dimmed with its bar empty; an
 // empty slot is hatched. In the battle (a `pace` given) an hp change plays — the bar's ghost drains
@@ -9,6 +9,8 @@
 // ultimate §2) has the ultimate gauge under the hp bar: a thin `gold` bar that grows over hpDrain;
 // full, the card's edge breathes `gold` (motion blink) and a "필살" tag shows over the bar.
 import * as Phaser from 'phaser';
+import { faceArt, textureResolver } from '../ui/art';
+import { addCoverArt } from '../ui/artImage';
 import { drawBust } from '../ui/backdrop';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
@@ -20,10 +22,13 @@ import { sameView, shakeOffset } from './battleRhythm';
 import { HpMeter, type MeterPace } from './HpMeter';
 
 /**
- * What one card shows; null is an empty slot. `ult` / `ultMax` are the member's ultimate gauge
- * (only for a member with an ultimate, on a card made with the gauge).
+ * What one card shows; null is an empty slot. `char` (the character id) picks the portrait.
+ * `ult` / `ultMax` are the member's ultimate gauge (only for a member with an ultimate, on a card
+ * made with the gauge).
  */
-export type AllyCardView = { name: string; hp: number; max: number; guard?: boolean; acting?: boolean; ult?: number; ultMax?: number } | null;
+export type AllyCardView = {
+  name: string; char?: string; hp: number; max: number; guard?: boolean; acting?: boolean; ult?: number; ultMax?: number;
+} | null;
 
 /** The ultimate gauge's parts on a card: the track, the gold fill, the full card's tag and breathing edge. */
 type Gauge = {
@@ -55,6 +60,8 @@ export class AllyCard extends Phaser.GameObjects.Container {
   private flinching: Phaser.Tweens.Tween | null = null;
   /** The ultimate gauge (a card made with `gauge`), else null. */
   private readonly gauge: Gauge | null = null;
+  /** The portrait picture in the well, or null while the placeholder bust shows. */
+  private portraitImg: Phaser.GameObjects.Image | null = null;
 
   /**
    * Makes the card (empty) and adds it to the scene. `lowRatio` is config battleLowHpRatio.
@@ -113,7 +120,7 @@ export class AllyCard extends Phaser.GameObjects.Container {
     const t = this.theme, col = t.colors, sp = t.space, sh = t.shape, g = this.g;
     const w = this.faceW, h = this.faceH, port = this.portrait();
     const fallen = v !== null && v.hp <= 0;
-    const face = v === null ? '' : JSON.stringify([v.name, v.guard === true, v.acting === true, fallen]);
+    const face = v === null ? '' : JSON.stringify([v.name, v.char ?? '', v.guard === true, v.acting === true, fallen]);
     const redraw = face !== this.face || before === undefined;
     this.face = face;
     const outer = tagPoints(w, h, sh.tagCut);
@@ -122,6 +129,7 @@ export class AllyCard extends Phaser.GameObjects.Container {
       g.fillStyle(hexToInt(col.panelEdge), sh.disabledAlpha).fillPoints(vecs(outer), true);
       g.fillStyle(hexToInt(col.bg)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
       drawHatch(g, t, { x: 0, y: 0, w, h }, sp[3]);
+      this.setPortrait(null);
       this.meter.parts.forEach(p => p.setVisible(false));
       this.nameText.setText('');
       this.hpText.setText('');
@@ -134,9 +142,11 @@ export class AllyCard extends Phaser.GameObjects.Container {
       g.clear();
       g.fillStyle(hexToInt(v.acting ? col.gold : col.panelEdge)).fillPoints(vecs(outer), true);
       g.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
-      // The portrait well and its bust.
+      // The portrait well and its picture (or the placeholder bust).
       g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(sp[3], sp[3], port, port);
-      drawBust(g, { x: sp[3], y: sp[3], w: port, h: port }, mix(col.bg, col.panelEdge, 0.3));
+      const pick = v.char ? faceArt(textureResolver(this.scene.textures), v.char) : null;
+      if (!pick) drawBust(g, { x: sp[3], y: sp[3], w: port, h: port }, mix(col.bg, col.panelEdge, 0.3));
+      this.setPortrait(pick);
       if (v.guard && !fallen) drawIcon(g, t, 'shield', w - sp[3] - sp[5] / 2, sp[3] + sp[5] / 2, sp[5], col.accent2);
     }
     const ratio = v.max > 0 ? v.hp / v.max : 0;
@@ -149,6 +159,22 @@ export class AllyCard extends Phaser.GameObjects.Container {
     this.rise(v.acting === true && !fallen);
     this.showGauge(v.ultMax !== undefined && v.ultMax > 0 ? { ult: v.ult ?? 0, max: v.ultMax } : null, fallen, before !== null && before !== undefined);
     return this;
+  }
+
+  /** The texture the portrait well shows, or null for the placeholder (published for the checks). */
+  get portraitArt(): string | null {
+    return this.portraitImg?.texture.key ?? null;
+  }
+
+  /** Puts `pick` in the portrait well over the card face (null: none), replacing what was there. */
+  private setPortrait(pick: { key: string; focusY: number } | null): void {
+    if (this.portraitImg && this.portraitImg.texture.key === pick?.key) return;
+    this.portraitImg?.destroy();
+    this.portraitImg = null;
+    if (!pick) return;
+    const sp = this.theme.space, port = this.portrait();
+    this.portraitImg = addCoverArt(this.scene, pick, { x: sp[3], y: sp[3], w: port, h: port });
+    this.addAt(this.portraitImg, this.getIndex(this.g) + 1);
   }
 
   /**

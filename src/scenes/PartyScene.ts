@@ -1,10 +1,12 @@
 // Party — 편성 (docs/ui/ui-direction.md §3.6, R13, R26). Eye path: the party row on top (the team
 // now) → the owned row under it (who could swap in) → the detail panel → the primary button.
 //   slots     tuning.partyMax slots across the safe width (five 336x400 with the shipped config):
-//             a member's standing-art slot (a bust placeholder until the art arrives), "01".."05",
+//             a member's standing-art slot (the standing's head to hips when it is loaded, else a
+//             bust placeholder), "01".."05",
 //             name and 전투력; an empty slot shows an engraved cross and "비어 있음". The member
 //             shown in the detail panel has the gold edge. A slot tap shows that member there.
-//   owned     one 136x152 chip per roster character (drag scrolls when the row overflows). A tap
+//   owned     one 136x152 chip per roster character, its face from the bust (src/ui/art.ts
+//             faceArt; drag scrolls when the row overflows). A tap
 //             puts the character into the first empty slot, or takes a member out (the slots
 //             after it close up); either way the detail panel shows that character. A full party
 //             takes no one and says so. Members carry the verdigris "편성" tag.
@@ -27,6 +29,8 @@ import { isPartyValid, partyPower, combatPower, statRows, toggleMember } from '.
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
 import type { StatBlock } from '../core/types';
 import { isImplemented } from '../startup';
+import { faceArt, portraitKey, textureResolver } from '../ui/art';
+import { addCoverArt } from '../ui/artImage';
 import { addBackdrop, drawBust } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -60,9 +64,9 @@ const SUMMARY = { x: 1368, y: 736, w: 480, h: 176 } as const;
 const CROSS = { arm: 36, stroke: 4 } as const;
 
 /** One party slot: its frame (gold when it holds the detail panel's member) and what it shows. */
-type SlotView = { panel: Panel; content: Phaser.GameObjects.Container };
-/** One owned-row chip. */
-type ChipView = { body: Phaser.GameObjects.Container; face: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container; rect: Rect };
+type SlotView = { panel: Panel; content: Phaser.GameObjects.Container; art: string | null };
+/** One owned-row chip; `art` is the picture its face shows (null: the placeholder). */
+type ChipView = { body: Phaser.GameObjects.Container; face: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container; rect: Rect; art: string | null };
 
 /** The party screen. */
 export class PartyScene extends Phaser.Scene {
@@ -169,7 +173,7 @@ export class PartyScene extends Phaser.Scene {
       const hit = this.add.zone(0, 0, w, SLOTS.h).setOrigin(0).setInteractive({ useHandCursor: true });
       hit.on('pointerup', () => this.tapSlot(i));
       panel.add([content, hit]);
-      this.slotViews.push({ panel, content });
+      this.slotViews.push({ panel, content, art: null });
       return panel;
     });
   }
@@ -187,17 +191,20 @@ export class PartyScene extends Phaser.Scene {
       const face = this.add.graphics();
       const art = this.add.graphics();
       const left = -CHIP.w / 2, top = -CHIP.h / 2, e = t.shape.edge;
-      art.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(left + e, top + t.shape.tagCut, CHIP.w - 2 * e, CHIP.portraitH - t.shape.tagCut);
-      drawBust(art, { x: left + sp[4], y: top + sp[3], w: CHIP.w - 2 * sp[4], h: CHIP.portraitH - sp[3] }, mix(col.bg, col.panelEdge, 0.3));
+      const well = { x: left + e, y: top + t.shape.tagCut, w: CHIP.w - 2 * e, h: CHIP.portraitH - t.shape.tagCut };
+      art.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(well.x, well.y, well.w, well.h);
+      const pick = faceArt(textureResolver(this.textures), id);
+      const picture = pick ? addCoverArt(this, pick, well) : null;
+      if (!pick) drawBust(art, { x: left + sp[4], y: top + sp[3], w: CHIP.w - 2 * sp[4], h: CHIP.portraitH - sp[3] }, mix(col.bg, col.panelEdge, 0.3));
       const name = addText(this, t, 'labelSmall', characterName(ctx.pack, id), col.text).setOrigin(0.5)
         .setPosition(0, top + CHIP.portraitH + (CHIP.h - CHIP.portraitH) / 2);
       const tagFace = this.add.graphics().fillStyle(hexToInt(col.accent2)).fillRect(0, 0, CHIP.tagW, CHIP.tagH);
       const tagText = addText(this, t, 'caption', '편성', col.bg).setOrigin(0.5).setPosition(CHIP.tagW / 2, CHIP.tagH / 2);
       const tag = this.add.container(CHIP.w / 2 - CHIP.tagW, top, [tagFace, tagText]);
       const hit = this.add.zone(0, 0, CHIP.w, CHIP.h).setInteractive({ useHandCursor: true });
-      body.add([face, art, name, tag, hit]);
+      body.add([face, art, ...(picture ? [picture] : []), name, tag, hit]);
       this.row.add(body);
-      this.chips.set(id, { body, face, tag, rect: { x, y, w: CHIP.w, h: CHIP.h } });
+      this.chips.set(id, { body, face, tag, rect: { x, y, w: CHIP.w, h: CHIP.h }, art: pick?.key ?? null });
       // Press: tapDown / tapUp from the chip's centre; a tap (not a drag) toggles membership.
       const press = (scale: number, m: { ms: number; ease: string }): void => {
         this.tweens.killTweensOf(body);
@@ -302,14 +309,20 @@ export class PartyScene extends Phaser.Scene {
     v.panel.setSelected(id !== null && id === this.selected);
     const g = this.add.graphics();
     v.content.add(g);
+    v.art = null;
     const no = addText(this, t, 'numberSmall', String(i + 1).padStart(2, '0'), id ? col.gold : col.textDim).setPosition(sp[4], sp[3]);
     if (id) {
       // The art slot: the frame's inner face down to the name row, the bust standing in it.
       const inner = insetPolygon(framePoints(w, SLOTS.h, t.shape.frameCut), e);
       g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12)))
         .fillPoints(vecs([inner[0], inner[1], inner[2], { x: inner[3].x, y: SLOTS.artH }, { x: inner[0].x, y: SLOTS.artH }]), true);
-      drawBust(g, { x: sp[5], y: sp[6], w: w - 2 * sp[5], h: SLOTS.artH - sp[6] }, mix(col.bg, col.panelEdge, 0.3));
-      g.fillStyle(hexToInt(col.panelEdge)).fillRect(e, SLOTS.artH, w - 2 * e, HAIRLINE);
+      const standing = textureResolver(this.textures)(portraitKey(id));
+      if (standing) {
+        v.content.add(addCoverArt(this, { key: standing, focusY: 0 }, { x: e, y: e, w: w - 2 * e, h: SLOTS.artH - e }));
+        v.art = standing;
+      } else drawBust(g, { x: sp[5], y: sp[6], w: w - 2 * sp[5], h: SLOTS.artH - sp[6] }, mix(col.bg, col.panelEdge, 0.3));
+      const line = this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(e, SLOTS.artH, w - 2 * e, HAIRLINE);
+      v.content.add(line);
       const cy = SLOTS.artH + (SLOTS.h - SLOTS.artH) / 2;
       const power = addText(this, t, 'numberStat', formatNumber(combatPower(effectiveStats(id, ctx.progress, ctx.pack), ctx.tuning.powerWeights)), col.text)
         .setOrigin(1, 0.5).setPosition(w - sp[5], cy);
@@ -428,6 +441,7 @@ export class PartyScene extends Phaser.Scene {
       runId: this.runId,
       max: this.max,
       slots: Array.from({ length: this.max }, (_, i) => this.draft[i] ?? null),
+      art: { slots: this.slotViews.map(v => v.art), chips: Object.fromEntries([...this.chips].map(([id, c]) => [id, c.art])) },
       selected: this.selected,
       stats: Object.fromEntries(rows.map(r => {
         const b = buttons.get(r.stat);

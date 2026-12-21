@@ -7,7 +7,8 @@
 //             nothing is paid twice. What it paid is read off the two progresses.
 //   banner    "토벌 완료" (ember slash) or "토벌 실패" (blood slash).
 //   party     the members side by side, the one who dealt the most damage in the run in the
-//             middle and larger (placeholder busts until the art).
+//             middle and larger: each one's standing (head to knees) when it is loaded, the others
+//             a shade darker than the MVP; else placeholder busts.
 //   board     ① exp per member ("+60 EXP"), ② currency, ③ the unlock card when the rewards just
 //             unlocked a scene (NEW + "새 장면 해금 — 카이 · 1단계"); no unlock step for a lost run.
 //   buttons   다시 토벌 (Secondary: the same run again with the saved party) and 로비로 (Primary).
@@ -20,6 +21,8 @@ import { characterName } from '../core/labels';
 import type { Progress } from '../core/progress';
 import { finishRun } from '../core/run';
 import { effectiveStats } from '../core/stats';
+import { portraitKey, textureResolver } from '../ui/art';
+import { addCoverArt } from '../ui/artImage';
 import { addBackdrop, drawBust } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -42,6 +45,8 @@ const SLASH = { x: 72, y: 196, w: 560, h: 8 } as const;
 const ART = { x: 72, y: 240, w: 1000, h: 640 } as const;
 /** The other members stand at this fraction of the centre figure's height. */
 const SIDE_SCALE = 0.75;
+/** The multiply tint on the members beside the MVP, so the MVP reads first. */
+const SIDE_TINT = 0xa8a8a8;
 const BOARD = { x: 1128, y: 144, w: 720, h: 752 } as const;
 const EXP_ROWS = { y: 220, h: 64 } as const;
 const COIN_ROW = { y: 572, h: 96 } as const;
@@ -55,6 +60,8 @@ type Rewards = { won: boolean; runId: string; exp: Record<string, number>; curre
 export class ResultScene extends Phaser.Scene {
   private theme!: Theme;
   private rewards!: Rewards;
+  /** Each member's picture in the party art (null: the placeholder bust). */
+  private partyArt: Record<string, string | null> = {};
   private ready = false;
   private leaving = false;
   private revealed = false;
@@ -189,8 +196,18 @@ export class ResultScene extends Phaser.Scene {
       x += big ? Math.min(fullW, step + (fullW - sideW)) : step;
       return { id, big, r };
     });
+    const art = textureResolver(this.textures);
+    this.partyArt = {};
     for (const p of [...placed.filter(q => !q.big), ...placed.filter(q => q.big)]) {
-      drawBust(g, p.r, mix(col.bg, col.panelEdge, p.big ? 0.45 : 0.28));
+      const key = art(portraitKey(p.id));
+      this.partyArt[p.id] = key;
+      if (key) {
+        const img = addCoverArt(this, { key, focusY: 0 }, p.r);
+        if (!p.big) img.setTint(SIDE_TINT);
+      } else drawBust(g, p.r, mix(col.bg, col.panelEdge, p.big ? 0.45 : 0.28));
+    }
+    // The names over every figure.
+    for (const p of placed) {
       labels.push(addText(this, t, p.big ? 'label' : 'caption', characterName(ctx.pack, p.id), p.big ? col.text : col.textDim)
         .setOrigin(0.5, 1).setPosition(p.r.x + p.r.w / 2, ART.y + ART.h - sp[3]));
     }
@@ -284,6 +301,7 @@ export class ResultScene extends Phaser.Scene {
       currency: r.currency,
       unlocked: r.unlocked.map(u => u.id),
       mvp: r.mvp,
+      art: { ...this.partyArt },
       cta: { ...btn(this.cta), label: '로비로' },
       retry: btn(this.retry),
     });
