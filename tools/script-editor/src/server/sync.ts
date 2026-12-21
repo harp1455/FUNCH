@@ -2,13 +2,15 @@
 // §6–7). A doc opened from the server keeps a link: the file name, the server version it came from
 // (etag) and the text it had then (base). The doc's own text is the temporary save; uploading
 // writes it over that version only, so an edit made on another device is never written over unasked.
+// Links are kept per server (review E-11), and a doc is written together with its link, over what
+// was read before the server answered (E-09).
 import { checkForGame, type GameCheck } from '../core/gameCheck';
 import { parse } from '../core/parse';
 import type { Settings } from '../core/settings';
-import { linkKey, type Store, type StoredDoc } from '../store/store';
+import { linkKey, type Link, type Store, type StoredDoc } from '../store/store';
 import { SCRIPT_NAME, type RemoteScript, type ServerApi } from './client';
 
-export type Link = { name: string; etag: string; base: string };
+export type { Link };
 
 /**
  * synced = same as the server; edited = temporary save not uploaded; behind = changed on the server
@@ -18,19 +20,39 @@ export type SyncState = 'synced' | 'edited' | 'behind' | 'both' | 'new' | 'gone'
 
 export type SyncRow = { name: string; state: SyncState; remote: RemoteScript | null; docId: string | null; title: string };
 
-export async function getLink(store: Store, docId: string): Promise<Link | undefined> {
-  return store.kvGet<Link>(linkKey(docId));
+/** A doc's link; with `server`, only a link to that server. */
+export async function getLink(store: Store, docId: string, server?: string): Promise<Link | undefined> {
+  const l = await store.kvGet<Link>(linkKey(docId));
+  return l && (server === undefined || l.server === server) ? l : undefined;
 }
 
 export function setLink(store: Store, docId: string, link: Link | undefined): Promise<void> {
   return store.kvPut(linkKey(docId), link);
 }
 
-/** Every doc's link, by doc id. */
-export async function allLinks(store: Store): Promise<Map<string, Link>> {
+/** Every doc's link, by doc id; with `server`, only the links to that server. */
+export async function allLinks(store: Store, server?: string): Promise<Map<string, Link>> {
   const out = new Map<string, Link>();
-  for (const [k, v] of await store.kvEntries<Link>('link:')) out.set(k.slice('link:'.length), v);
+  for (const [k, v] of await store.kvEntries<Link>('link:')) {
+    if (server === undefined || v.server === server) out.set(k.slice('link:'.length), v);
+  }
   return out;
+}
+
+/**
+ * Ties links made before servers were told apart (no `server`) to this server, but only where this
+ * server holds the very version the link names (same name and etag): anything else stays a
+ * device-only doc until the user uploads or opens it again. Returns how many were tied.
+ */
+export async function adoptLinks(store: Store, server: string, remote: RemoteScript[]): Promise<number> {
+  const here = new Map(remote.map(r => [r.name, r.etag]));
+  let n = 0;
+  for (const [docId, l] of await allLinks(store)) {
+    if (l.server !== undefined || here.get(l.name) !== l.etag) continue;
+    const d = await store.get(docId);
+    if (d && (await store.putLinked(d, { ...l, server }, d, l)) === 'ok') n++;
+  }
+  return n;
 }
 
 /** The state of a linked doc against the server's file (null: none of that name). */
@@ -71,52 +93,65 @@ export function nameFor(md: string): string | null {
 /**
  * Opens server file `name` on this device and returns the doc id: a new doc when none is linked to
  * it; the linked doc brought up to the server's text when it has no temporary save; the linked
- * doc as it is when it has one (uploading it then shows the conflict).
+ * doc as it is when it has one (uploading it then shows the conflict). The server's text is written
+ * only over what was read before asking (review E-09): an edit saved meanwhile stays, and a doc
+ * deleted meanwhile stays deleted (this throws).
  */
 export async function openRemote(store: Store, api: ServerApi, name: string, now = Date.now()): Promise<string> {
-  const links = await allLinks(store);
-  const docId = [...links].find(([, l]) => l.name === name)?.[0];
-  const d = docId ? await store.get(docId) : undefined;
-  if (docId && d) {
-    const link = links.get(docId)!;
-    if (d.md !== link.base) return docId;
-    const cur = await api.get(name);
-    if (cur.etag !== link.etag || cur.md !== d.md) {
-      await store.put({ ...d, md: cur.md, name: parse(cur.md).title || d.name, updatedAt: now });
-      await setLink(store, docId, { name, etag: cur.etag, base: cur.md });
+  for (let tries = 0; tries < 3; tries++) {
+    const links = await allLinks(store, api.server);
+    const docId = [...links].find(([, l]) => l.name === name)?.[0];
+    const d = docId ? await store.get(docId) : undefined;
+    if (docId && d) {
+      const link = links.get(docId)!;
+      if (d.md !== link.base) return docId;
+      const cur = await api.get(name);
+      if (cur.etag === link.etag && cur.md === d.md) return docId;
+      const r = await store.putLinked(
+        { ...d, md: cur.md, name: parse(cur.md).title || d.name, updatedAt: now },
+        { server: api.server, name, etag: cur.etag, base: cur.md }, d, link);
+      if (r === 'gone') throw new Error('그 사이 이 기기에서 지운 대본입니다. 다시 누르면 새로 받습니다');
+      return docId; // 'conflict': saved meanwhile, so it now has a temporary save to keep
     }
-    return docId;
+    const cur = await api.get(name);
+    const id = globalThis.crypto?.randomUUID?.() ?? `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const doc = { id, name: parse(cur.md).title || name.replace(/\.md$/, ''), md: cur.md, createdAt: now, updatedAt: now };
+    if ((await store.putLinked(doc, { server: api.server, name, etag: cur.etag, base: cur.md }, undefined, undefined)) === 'ok') return id;
+    // another tab brought the same file in meanwhile: open that doc
   }
-  const cur = await api.get(name);
-  const id = globalThis.crypto?.randomUUID?.() ?? `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  await store.put({ id, name: parse(cur.md).title || name.replace(/\.md$/, ''), md: cur.md, createdAt: now, updatedAt: now });
-  await setLink(store, id, { name, etag: cur.etag, base: cur.md });
-  return id;
+  throw new Error('대본을 여는 동안 이 기기에서 계속 바뀌었습니다. 다시 누르세요');
 }
 
-/** ok = written; check = the game would not read it; noName = no script id to name the file by; conflict = the server holds another version. */
+/**
+ * ok = written; check = the game would not read it; noName = no script id to name the file by;
+ * changed = the store no longer holds the copy given to send; conflict = the server holds another version.
+ */
 export type UploadResult =
   | { kind: 'ok'; name: string }
+  | { kind: 'changed' }
   | { kind: 'check'; check: Extract<GameCheck, { ok: false }> }
   | { kind: 'noName' }
   | { kind: 'conflict'; name: string; current: { etag: string; md: string } | null; linked: boolean };
 
 /**
- * Uploads a doc's text as the store holds it, over the server version it is linked to (a doc with
- * no link: only when no file has its name). Nothing is sent when the game would not read it.
- * `over` writes over that version instead (the user chose to keep theirs after a conflict).
+ * Uploads a doc's text as the store holds it, over the version of this server it is linked to (a
+ * doc with no link here: only when no file has its name). Nothing is sent when the game would not
+ * read it. `over` writes over that version instead (the user chose to keep theirs after a conflict).
+ * `sent` is the exact copy an editor saved: it is sent only while the store still holds it, never a
+ * newer text another tab wrote meanwhile (review E-10).
  */
-export async function uploadDoc(store: Store, api: ServerApi, docId: string, settings: Settings, over?: { etag: string | null }): Promise<UploadResult> {
+export async function uploadDoc(store: Store, api: ServerApi, docId: string, settings: Settings, over?: { etag: string | null }, sent?: StoredDoc): Promise<UploadResult> {
   const d = await store.get(docId);
+  if (sent && !(d && d.md === sent.md && d.name === sent.name && d.updatedAt === sent.updatedAt)) return { kind: 'changed' };
   if (!d) throw new Error('대본을 찾을 수 없습니다');
   const check = checkForGame(parse(d.md), settings);
   if (!check.ok) return { kind: 'check', check };
-  const link = await getLink(store, docId);
+  const link = await getLink(store, docId, api.server);
   const name = link?.name ?? nameFor(d.md);
   if (!name) return { kind: 'noName' };
   const r = await api.put(name, d.md, over ? over.etag : link?.etag ?? null);
   if (!r.ok) return { kind: 'conflict', name, current: r.current, linked: !!link };
-  await setLink(store, docId, { name, etag: r.etag, base: d.md });
+  await setLink(store, docId, { server: api.server, name, etag: r.etag, base: d.md });
   return { kind: 'ok', name };
 }
 
@@ -124,15 +159,15 @@ export async function uploadDoc(store: Store, api: ServerApi, docId: string, set
  * Takes the server's text for a doc after a conflict: the doc's own text is kept as a version, the
  * doc becomes the server's text and is linked to that version.
  */
-export async function takeServer(store: Store, docId: string, name: string, current: { etag: string; md: string }, now = Date.now()): Promise<void> {
+export async function takeServer(store: Store, docId: string, server: string, name: string, current: { etag: string; md: string }, now = Date.now()): Promise<void> {
   const d = await store.get(docId);
   if (!d) return;
   if (d.md !== current.md) await store.addVersion({ docId, at: now, md: d.md });
-  await store.put({ ...d, md: current.md, name: parse(current.md).title || d.name, updatedAt: now });
-  await setLink(store, docId, { name, etag: current.etag, base: current.md });
+  await store.putLinked({ ...d, md: current.md, name: parse(current.md).title || d.name, updatedAt: now },
+    { server, name, etag: current.etag, base: current.md }, d, await getLink(store, docId));
 }
 
-export type BatchResult = { uploaded: string[]; blocked: { docId: string; title: string; why: 'check' | 'noName' | 'conflict' | 'error' }[]; published: boolean };
+export type BatchResult = { uploaded: string[]; blocked: { docId: string; title: string; why: Exclude<UploadResult['kind'], 'ok'> | 'error' }[]; published: boolean };
 
 /**
  * Uploads several docs, then starts one publish when at least one went up ("모두 올리기").

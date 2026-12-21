@@ -11,6 +11,7 @@ type File = { etag: string; md: string };
 
 /** The Worker's routes over an in-memory folder, with every PUT and publish counted. */
 class FakeServer {
+  constructor(readonly url = URL_) {}
   files = new Map<string, File>();
   puts: { name: string; base: string | null; ok: boolean }[] = [];
   publishes = 0;
@@ -18,7 +19,7 @@ class FakeServer {
   seed(name: string, md: string): File { const f = { etag: `e${++this.n}`, md }; this.files.set(name, f); return f; }
   async attach(page: Page) {
     const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS' };
-    await page.route(`${URL_}/**`, async route => {
+    await page.route(`${this.url}/**`, async route => {
       const req = route.request();
       const json = (status: number, body: unknown) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -42,11 +43,11 @@ class FakeServer {
 
 const fixture = (name: string) => readFileSync(`${FIX}${name}.md`, 'utf8');
 
-async function connect(page: Page) {
+async function connect(page: Page, host = 'scripts.test') {
   await page.goto('./#/settings');
-  await page.getByLabel('서버 주소').fill('scripts.test');
+  await page.getByLabel('서버 주소').fill(host);
   await page.getByLabel('편집 열쇠').fill(KEY);
-  await page.getByRole('button', { name: '연결하기' }).click();
+  await page.getByRole('button', { name: /^(다시 )?연결하기$|^다시 연결$/ }).click();
   await expect(page.locator('.srv-set [role=status]')).toContainText('연결했습니다');
   await page.goto('./');
 }
@@ -157,4 +158,80 @@ test('a wrong editor key is refused in the settings and nothing is saved', async
   await page.goto('./');
   await expect(page.locator('.srv')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '대본 서버 연결' })).toBeVisible();
+});
+
+/** Every stored server link, read straight from the page. */
+const storedLinks = (page: Page) => page.evaluate(() => new Promise<{ key: string; server?: string; name: string }[]>((ok, fail) => {
+  const r = indexedDB.open('funch-script-editor');
+  r.onerror = () => fail(r.error);
+  r.onsuccess = () => {
+    const st = r.result.transaction('kv').objectStore('kv');
+    const range = IDBKeyRange.bound('link:', 'link:\uffff');
+    const k = st.getAllKeys(range), v = st.getAll(range);
+    v.onsuccess = () => { ok((v.result as { server?: string; name: string }[]).map((l, i) => ({ key: String(k.result[i]), ...l }))); r.result.close(); };
+  };
+}));
+
+test('수정 완료 sends nothing when another tab wrote the same script meanwhile (review E-10)', async ({ page }) => {
+  const server = new FakeServer();
+  server.seed('ch1_intro.md', fixture('ch1-01'));
+  await server.attach(page);
+  await connect(page);
+  await row(page, 'ch1_intro.md').click();
+  await expect(page.locator('.rows .row').first()).toBeVisible();
+
+  // tab B: the same script, an unfinished edit saved on the device only
+  const other = await page.context().newPage();
+  await server.attach(other);
+  await other.goto(page.url());
+  await expect(other.locator('.rows .row').first()).toBeVisible();
+  await editRow(other, '앉을 데는 없으니까 서서 들어.', '다른 탭 미완성.');
+  await other.waitForTimeout(1100);
+
+  // tab A: its own edit, then 수정 완료 straight away
+  await editRow(page, '앉을 데는 없으니까 서서 들어.', '내가 올릴 글.');
+  await page.getByRole('button', { name: /^수정 완료/ }).click();
+  await expect(page.locator('.toast').filter({ hasText: '올리지 않았습니다' })).toBeVisible();
+  expect(server.puts).toEqual([]);
+  expect(server.publishes).toBe(0);
+});
+
+test('a script of the same name on another server is another script (review E-11)', async ({ page }) => {
+  const a = new FakeServer();
+  a.seed('ch1_intro.md', fixture('ch1-01'));
+  await a.attach(page);
+  const b = new FakeServer('https://other-scripts.test');
+  b.seed('ch1_intro.md', fixture('ch1-01').replace('앉을 데는 없으니까 서서 들어.', '다른 서버의 판.'));
+  await b.attach(page);
+
+  await connect(page);
+  await row(page, 'ch1_intro.md').click();
+  await expect(page.locator('.rows')).toContainText('앉을 데는 없으니까 서서 들어.');
+
+  // a link made before servers were told apart is tied to this server when it holds that version
+  await page.evaluate(() => new Promise<void>((ok, fail) => {
+    const r = indexedDB.open('funch-script-editor');
+    r.onerror = () => fail(r.error);
+    r.onsuccess = () => {
+      const t = r.result.transaction('kv', 'readwrite'), st = t.objectStore('kv');
+      const range = IDBKeyRange.bound('link:', 'link:\uffff');
+      const k = st.getAllKeys(range), v = st.getAll(range);
+      v.onsuccess = () => (v.result as { server?: string }[]).forEach((l, i) => { const { server: _s, ...old } = l; st.put(old, k.result[i]); });
+      t.oncomplete = () => { r.result.close(); ok(); };
+    };
+  }));
+  expect((await storedLinks(page))[0].server).toBeUndefined();
+  await page.goto('./');
+  await expect(row(page, 'ch1_intro.md')).toHaveAttribute('data-state', 'synced');
+  await expect.poll(async () => (await storedLinks(page))[0].server).toBe('https://scripts.test');
+
+  // the other server's file of the same name opens as a doc of its own
+  await connect(page, 'other-scripts.test');
+  await expect(row(page, 'ch1_intro.md')).toHaveAttribute('data-state', 'new');
+  await expect(page.getByRole('list', { name: '이 기기에만 있는 대본' })).toContainText('발령');
+  await row(page, 'ch1_intro.md').click();
+  await expect(page.locator('.rows')).toContainText('다른 서버의 판.');
+  const links = await storedLinks(page);
+  expect(links.map(l => [l.server, l.name]).sort()).toEqual([['https://other-scripts.test', 'ch1_intro.md'], ['https://scripts.test', 'ch1_intro.md']]);
+  expect(new Set(links.map(l => l.key)).size).toBe(2);
 });

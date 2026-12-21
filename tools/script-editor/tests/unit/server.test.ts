@@ -2,15 +2,18 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadConn, saveConn, serverApi, serverUrl, ServerError, type RemoteScript, type ServerApi } from '../../src/server/client';
-import { allLinks, getLink, nameFor, openRemote, setLink, stateOf, syncRows, takeServer, uploadAll, uploadDoc } from '../../src/server/sync';
+import { adoptLinks, allLinks, getLink, nameFor, openRemote, setLink, stateOf, syncRows, takeServer, uploadAll, uploadDoc } from '../../src/server/sync';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 import { makeBackup } from '../../src/store/backup';
-import { openStore, type Store } from '../../src/store/store';
+import { linkKey, openStore, type Store } from '../../src/store/store';
 
 const md = (id: string, line = '지문.') => `# 시험 「${id}」\n\n- 스크립트 ID: \`${id}\`\n\n---\n\n${line}\n[장면 끝]\n`;
 
 /** An in-memory script server with the Worker's rules (etag check, create only when absent). */
 class FakeServer implements ServerApi {
+  constructor(readonly server = 'https://a.test') {}
+  /** Runs while a GET is on its way back, as another tab could. */
+  onGet: (() => Promise<void>) | null = null;
   files = new Map<string, { etag: string; md: string }>();
   puts: { name: string; base: string | null }[] = [];
   publishes = 0;
@@ -24,7 +27,9 @@ class FakeServer implements ServerApi {
   async get(name: string) {
     const f = this.files.get(name);
     if (!f) throw new ServerError(404, 'missing');
-    return { ...f };
+    const answer = { ...f };
+    if (this.onGet) { const run = this.onGet; this.onGet = null; await run(); }
+    return answer;
   }
   async put(name: string, text: string, base: string | null) {
     if (this.down) throw new ServerError(0, 'down');
@@ -133,7 +138,7 @@ describe('openRemote', () => {
     const id = await openRemote(store, server, 'ch1_intro.md');
     expect((await store.get(id))?.md).toBe(f.md);
     expect((await store.get(id))?.name).toBe('시험 「ch1_intro」');
-    expect(await getLink(store, id)).toEqual({ name: 'ch1_intro.md', etag: f.etag, base: f.md });
+    expect(await getLink(store, id)).toEqual({ server: 'https://a.test', name: 'ch1_intro.md', etag: f.etag, base: f.md });
     expect(await openRemote(store, server, 'ch1_intro.md')).toBe(id);
     expect((await store.list()).length).toBe(1);
   });
@@ -162,7 +167,7 @@ describe('uploadDoc', () => {
     await store.put({ ...d, md: md('a', '고친 줄.') });
     expect(await uploadDoc(store, server, id, DEFAULT_SETTINGS)).toEqual({ kind: 'ok', name: 'a.md' });
     expect(server.files.get('a.md')?.md).toBe(md('a', '고친 줄.'));
-    expect(await getLink(store, id)).toEqual({ name: 'a.md', etag: server.files.get('a.md')!.etag, base: md('a', '고친 줄.') });
+    expect(await getLink(store, id)).toEqual({ server: 'https://a.test', name: 'a.md', etag: server.files.get('a.md')!.etag, base: md('a', '고친 줄.') });
   });
 
   it('never writes over a version made on another device', async () => {
@@ -200,10 +205,10 @@ describe('uploadDoc', () => {
     const id = await openRemote(store, server, 'a.md');
     await store.put({ ...(await store.get(id))!, md: md('a', '내 판.') });
     const v2 = server.seed('a.md', md('a', '남의 판.'));
-    await takeServer(store, id, 'a.md', v2);
+    await takeServer(store, id, server.server, 'a.md', v2);
     expect((await store.get(id))?.md).toBe(v2.md);
     expect((await store.versions(id))[0].md).toBe(md('a', '내 판.'));
-    expect(await getLink(store, id)).toEqual({ name: 'a.md', etag: v2.etag, base: v2.md });
+    expect(await getLink(store, id)).toEqual({ server: 'https://a.test', name: 'a.md', etag: v2.etag, base: v2.md });
   });
 });
 
@@ -228,5 +233,121 @@ describe('uploadAll', () => {
     const r = await uploadAll(store, server, ['x'], DEFAULT_SETTINGS);
     expect(r).toEqual({ uploaded: [], blocked: [{ docId: 'x', title: 'x', why: 'error' }], published: false });
     expect(server.publishes).toBe(0);
+  });
+});
+
+describe('opening a server script while this device changes it (review E-09)', () => {
+  it('keeps an edit another tab saved while the server answered', async () => {
+    server.seed('a.md', md('a', '첫 판.'));
+    const id = await openRemote(store, server, 'a.md');
+    const link = await getLink(store, id);
+    server.seed('a.md', md('a', '서버에서 고친 판.'));
+    const before = (await store.get(id))!;
+    server.onGet = async () => { expect(await store.putIf({ ...before, md: md('a', '다른 탭 글.'), updatedAt: before.updatedAt + 1 }, before)).toBe('ok'); };
+    expect(await openRemote(store, server, 'a.md')).toBe(id);
+    expect((await store.get(id))?.md).toBe(md('a', '다른 탭 글.'));
+    expect(await getLink(store, id)).toEqual(link);
+  });
+
+  it('does not bring back a doc deleted while the server answered', async () => {
+    server.seed('a.md', md('a', '첫 판.'));
+    const id = await openRemote(store, server, 'a.md');
+    server.seed('a.md', md('a', '서버에서 고친 판.'));
+    server.onGet = () => store.remove(id);
+    await expect(openRemote(store, server, 'a.md')).rejects.toThrow('지운 대본');
+    expect(await store.get(id)).toBeUndefined();
+    expect(await getLink(store, id)).toBeUndefined();
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('makes one doc when the same server script is opened twice at once', async () => {
+    server.seed('a.md', md('a'));
+    const [x, y] = await Promise.all([openRemote(store, server, 'a.md'), openRemote(store, server, 'a.md')]);
+    expect(x).toBe(y);
+    expect((await store.list()).length).toBe(1);
+  });
+
+  it('writes a doc and its link in one go, only over what the caller read', async () => {
+    const doc = { id: 'd1', name: 'a', md: 'A', createdAt: 1, updatedAt: 1 };
+    const l1 = { server: 'https://a.test', name: 'a.md', etag: 'e1', base: 'A' };
+    await store.put(doc);
+    await store.kvPut(linkKey('d1'), l1);
+    const next = { ...doc, md: 'B', updatedAt: 2 }, l2 = { ...l1, etag: 'e2', base: 'B' };
+    // the link moved on since it was read: neither is written
+    expect(await store.putLinked(next, l2, doc, { ...l1, etag: 'e0' })).toBe('conflict');
+    expect(await store.get('d1')).toEqual(doc);
+    expect(await store.kvGet(linkKey('d1'))).toEqual(l1);
+    expect(await store.putLinked(next, l2, doc, l1)).toBe('ok');
+    expect(await store.get('d1')).toEqual(next);
+    expect(await store.kvGet(linkKey('d1'))).toEqual(l2);
+    // a new doc is refused while another doc is tied to the same server file
+    expect(await store.putLinked({ ...doc, id: 'd2' }, l2, undefined, undefined)).toBe('conflict');
+    expect(await store.get('d2')).toBeUndefined();
+  });
+});
+
+describe('uploading the copy the editor saved (review E-10)', () => {
+  it('sends the copy it is given', async () => {
+    server.seed('a.md', md('a'));
+    const id = await openRemote(store, server, 'a.md');
+    const mine = { ...(await store.get(id))!, md: md('a', '내가 올릴 글.'), updatedAt: 5 };
+    await store.put(mine);
+    expect(await uploadDoc(store, server, id, DEFAULT_SETTINGS, undefined, mine)).toEqual({ kind: 'ok', name: 'a.md' });
+    expect(server.files.get('a.md')?.md).toBe(mine.md);
+  });
+
+  it('sends nothing when the store holds another text by now', async () => {
+    server.seed('a.md', md('a'));
+    const id = await openRemote(store, server, 'a.md');
+    const mine = { ...(await store.get(id))!, md: md('a', '내가 올릴 글.'), updatedAt: 5 };
+    await store.put(mine);
+    await store.put({ ...mine, md: md('a', '다른 탭 미완성.'), updatedAt: 6 });
+    expect(await uploadDoc(store, server, id, DEFAULT_SETTINGS, undefined, mine)).toEqual({ kind: 'changed' });
+    await store.remove(id);
+    expect(await uploadDoc(store, server, id, DEFAULT_SETTINGS, undefined, mine)).toEqual({ kind: 'changed' });
+    expect(server.puts).toEqual([]);
+  });
+});
+
+describe('more than one server (review E-11)', () => {
+  it('keeps a file of one server apart from a file of the same name on another', async () => {
+    server.seed('a.md', md('a', 'A 서버 글.'));
+    const idA = await openRemote(store, server, 'a.md');
+    const other = new FakeServer('https://b.test');
+    other.seed('a.md', md('a', 'B 서버 글.'));
+    const idB = await openRemote(store, other, 'a.md');
+    expect(idB).not.toBe(idA);
+    expect((await store.get(idA))?.md).toBe(md('a', 'A 서버 글.'));
+    expect((await store.get(idB))?.md).toBe(md('a', 'B 서버 글.'));
+    expect([...(await allLinks(store, server.server)).keys()]).toEqual([idA]);
+    expect([...(await allLinks(store, other.server)).keys()]).toEqual([idB]);
+    expect(await getLink(store, idA, other.server)).toBeUndefined();
+  });
+
+  it('uploads a doc of another server here only as a new file, then ties it here', async () => {
+    server.seed('a.md', md('a', 'A 서버 글.'));
+    const id = await openRemote(store, server, 'a.md');
+    const other = new FakeServer('https://b.test');
+    other.seed('a.md', md('a', 'B 서버 글.'));
+    expect(await uploadDoc(store, other, id, DEFAULT_SETTINGS)).toMatchObject({ kind: 'conflict', linked: false });
+    expect(other.puts).toEqual([{ name: 'a.md', base: null }]);
+    expect(other.files.get('a.md')?.md).toBe(md('a', 'B 서버 글.'));
+    const empty = new FakeServer('https://c.test');
+    expect(await uploadDoc(store, empty, id, DEFAULT_SETTINGS)).toEqual({ kind: 'ok', name: 'a.md' });
+    expect((await getLink(store, id))?.server).toBe('https://c.test');
+  });
+
+  it('ties an older link (made before servers were told apart) to this server only when it has that very version', async () => {
+    const f = server.seed('a.md', md('a'));
+    server.seed('b.md', md('b'));
+    await store.put({ id: 'x', name: 'x', md: f.md, createdAt: 1, updatedAt: 1 });
+    await store.kvPut(linkKey('x'), { name: 'a.md', etag: f.etag, base: f.md });
+    await store.put({ id: 'y', name: 'y', md: 'B', createdAt: 1, updatedAt: 1 });
+    await store.kvPut(linkKey('y'), { name: 'b.md', etag: 'e-old', base: 'B' });
+    expect(await adoptLinks(store, server.server, await server.list())).toBe(1);
+    expect(await getLink(store, 'x', server.server)).toEqual({ server: server.server, name: 'a.md', etag: f.etag, base: f.md });
+    expect(await getLink(store, 'y', server.server)).toBeUndefined();
+    expect(await getLink(store, 'y')).toEqual({ name: 'b.md', etag: 'e-old', base: 'B' });
+    expect([...(await allLinks(store, server.server)).keys()]).toEqual(['x']);
   });
 });

@@ -57,7 +57,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const api = useMemo(() => (conn ? serverApi(conn) : null), [conn]);
   const [link, setLinkState] = useState<Link | null | undefined>(undefined);
   const [sending, setSending] = useState(false);
-  useEffect(() => { if (conn) void getLink(store, id).then(l => setLinkState(l ?? null)); }, [conn, id]);
+  useEffect(() => { if (conn) void getLink(store, id, conn.url).then(l => setLinkState(l ?? null)); }, [conn, id]);
 
   const setEdit = (v: string | null) => { editingRef.current = v; setEditing(v); if (v && !v.startsWith('o:')) anchor.current = v; };
 
@@ -105,14 +105,19 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     return ops.update(d, e, (it.kind === 'memo' ? { raw: text } : { text }) as Partial<Item>);
   };
 
-  /** Writes the doc now, with the line being typed. A failed write is kept and retried by the saver (review E-01). */
-  const saveNow = async () => {
+  /**
+   * Writes the doc now, with the line being typed. A failed write is kept and retried by the saver
+   * (review E-01). True when the store holds this editor's text: not when the write failed, or the
+   * doc was written by something else or deleted meanwhile (the saver stopped, review E-10).
+   */
+  const saveNow = async (): Promise<boolean> => {
     const d = docRef.current, sv = saver.current;
-    if (!d || !sv) return;
+    if (!d || !sv) return false;
     clearTimeout(draftTimer.current);
     const out = withTyped(d);
     await sv.save(serialize(out), out.title || sv.written.name);
     storedRef.current = sv.written;
+    return !sv.stopped && !sv.pending;
   };
 
   // autosave shortly after each change; flush when the page hides or the editor closes
@@ -263,19 +268,29 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const selItem = sel ? sel.list[sel.index] : null;
 
   /**
-   * "수정 완료": saves, then uploads the doc over the server version it came from and starts the
-   * publish. `over` writes over the version the user chose to replace after a conflict.
+   * "수정 완료": saves, then uploads the copy this editor saved over the server version it came from
+   * and starts the publish. Nothing is sent unless that save landed: never a text another tab wrote
+   * (review E-10). `over` writes over the version the user chose to replace after a conflict.
    */
   const finish = async (over?: { etag: string | null }) => {
     if (!api || sending) return;
     flushEdit();
-    await saveNow();
-    if (saver.current?.pending) { toast('기기에 저장하지 못해 올리지 않았습니다. 잠시 뒤 다시 누르세요'); return; }
+    const saved = await saveNow();
+    const sv = saver.current;
+    if (!saved || !sv) {
+      if (sv?.pending) toast('기기에 저장하지 못해 올리지 않았습니다. 잠시 뒤 다시 누르세요');
+      else toast((await store.get(id))
+        ? '다른 곳에서 바뀐 대본이라 올리지 않았습니다. 이 화면의 글은 판 기록에 남겼습니다'
+        : '이 기기에서 지운 대본이라 올리지 않았습니다');
+      return;
+    }
     setSending(true);
     try {
-      const r = await uploadDoc(store, api, id, settings, over);
-      if (r.kind === 'ok') {
-        setLinkState((await getLink(store, id)) ?? null);
+      const r = await uploadDoc(store, api, id, settings, over, sv.written);
+      if (r.kind === 'changed') {
+        toast('그 사이 다른 곳에서 바뀐 대본이라 올리지 않았습니다. 목록에서 다시 여세요');
+      } else if (r.kind === 'ok') {
+        setLinkState((await getLink(store, id, api.server)) ?? null);
         try {
           await api.publish();
           toast('서버에 올리고 게임 반영을 시작했습니다');
@@ -304,8 +319,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     setEdit(null);
     if (mine !== null && mine !== current.md) await store.addVersion({ docId: id, at: Date.now(), md: mine });
     apply(parse(current.md));
-    await saveNow();
-    const l = { name, etag: current.etag, base: current.md };
+    if (!(await saveNow()) || !api) return; // the saver said what became of it
+    const l = { server: api.server, name, etag: current.etag, base: current.md };
     await setLink(store, id, l);
     setLinkState(l);
     toast('서버 대본을 받았습니다. 내 글은 판 기록에 남겼습니다');

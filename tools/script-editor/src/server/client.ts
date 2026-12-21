@@ -72,6 +72,8 @@ export function serverApi(conn: ServerConn, f: typeof fetch = (...a) => fetch(..
   };
   const path = (name: string) => `/scripts/${encodeURIComponent(name)}`;
   return {
+    /** Which server this is (its address): doc links are kept per server (review E-11). */
+    server: conn.url,
     /** Every script file on the server. */
     async list(): Promise<RemoteScript[]> {
       return ((await call('GET', '/scripts')).json as { scripts: RemoteScript[] }).scripts;
