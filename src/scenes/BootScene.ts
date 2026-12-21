@@ -4,9 +4,11 @@
 //      (a bad or slow pack boots with the base pack and a console warning);
 //   2. a background update check when there is a content server (the build's server root and
 //      config meta.contentPath, or config meta.contentBaseUrl; src/core/distribution.ts) — never
-//      awaited, never fatal, its result logged; a new pack (pictures included) applies on the next
-//      launch. The Android app fetches through its plugin (no CORS). In the Android app, also a
-//      background check for a newer APK (config meta.appUpdateUrl) that the title offers (ctx.appUpdate);
+//      awaited, never fatal, its result logged; a release it installs is shown in this launch as
+//      soon as the title or the lobby is up with nothing open (ctx.content: save, then one page
+//      reload; a note says so after it). The Android app fetches through its plugin (no CORS).
+//      In the Android app, also a background check for a newer APK (config meta.appUpdateUrl)
+//      that the title offers (ctx.appUpdate);
 //   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
 //      cannot be read at all, or not backed up, is never written over this launch (ctx.saveLocked);
 //   4. the character art as textures: the bundled pictures (assets/characters/) and the installed
@@ -23,13 +25,14 @@ import config from '../../data/config.json';
 import { checkForUpdate } from '../core/appUpdate';
 import { loadContent, packProblems, withTimeout } from '../core/boot';
 import { loadBasePack } from '../core/content';
+import { createContentApply, type SessionStore } from '../core/contentApply';
 import { contentBaseUrl, installedArt } from '../core/distribution';
 import { revealText } from '../core/obscure';
 import { makeRng } from '../core/rng';
 import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { defaultTuning } from '../core/tuning';
-import { loadInstalledPack, updateContent, type FileStore } from '../core/update';
+import { loadInstalledPack, readLocalManifest, updateContent, type FileStore } from '../core/update';
 import { appUpdater, nativeFetchBytes } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
 import { defaultStore } from '../platform/storage';
@@ -40,9 +43,10 @@ import { loadArt } from '../ui/artLoad';
 import { SAFE, centerCamera } from '../ui/layout';
 import { addText } from '../ui/text';
 import { loadTheme } from '../ui/theme';
+import { showContentNote } from '../platform/contentNote';
 import { setSaveNotice } from '../platform/saveNotice';
 import { CTX_KEY, type GameCtx } from './ctx';
-import { publishState } from './hookState';
+import { publishGlobalState, publishState } from './hookState';
 
 /** What the player reads when boot fails. */
 const BOOT_ERROR = '게임을 시작하지 못했습니다. 앱을 다시 실행해 주세요.';
@@ -52,6 +56,15 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return new Uint8Array(await res.arrayBuffer());
+}
+
+/** The page's sessionStorage, or null where it cannot be used. */
+function sessionStore(): SessionStore | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
 /** Loads the shared game context, then hands over to the scene `?scene=` asked for (Title by default). */
@@ -87,8 +100,21 @@ export class BootScene extends Phaser.Scene {
   private async boot(): Promise<void> {
     const tuning = defaultTuning;
     const { appVersion, appUpdateUrl, contentPackId, contentPath, playerTitle } = config.meta;
-    const server = contentBaseUrl(revealText(__FUNCH_CONTENT_ROOT__), config.meta.contentBaseUrl, contentPath);
+    // The test seam stands in for the server (and its fetch) in the checks; never set by the game.
+    const seam = window.__funchContent;
+    const server = seam?.baseUrl ?? contentBaseUrl(revealText(__FUNCH_CONTENT_ROOT__), config.meta.contentBaseUrl, contentPath);
     const files = defaultFileStore();
+    // Saving state the content applier needs before it reloads (set once the save is made below).
+    let saver: { flush: () => Promise<void> } | null = null;
+    let saveFailing = false, saveLocked = true;
+    const content = createContentApply({
+      session: sessionStore(),
+      reload: () => window.location.reload(),
+      flush: () => saver?.flush() ?? Promise.resolve(),
+      canReload: () => saver !== null && !saveLocked && !saveFailing,
+    });
+    const showContent = (): void => publishGlobalState(this.registry, 'content', { pending: content.pending });
+    content.onChange(showContent);
     const base = loadBasePack();
     const pack = await loadContent({
       base,
@@ -99,10 +125,15 @@ export class BootScene extends Phaser.Scene {
     if (server !== '') {
       // P-02: a new version replaces the installed one only if the game could boot with it.
       void updateContent({
-        baseUrl: server, appVersion, fetchBytes: nativeFetchBytes() ?? fetchBytes, store: files, localPackId: contentPackId,
+        baseUrl: server, appVersion, fetchBytes: seam?.fetchBytes ?? nativeFetchBytes() ?? fetchBytes, store: files, localPackId: contentPackId,
         check: installed => packProblems(base, installed),
       })
-        .then(result => console.info(`content update: ${result}${result === 'updated' ? ' (applies on next launch)' : ''}`));
+        .then(async result => {
+          console.info(`content update: ${result}${result === 'updated' ? ' (shown on the title or the lobby)' : ''}`);
+          if (result !== 'updated') return;
+          const installed = await readLocalManifest(files, contentPackId).catch(() => null);
+          if (installed) content.installed(installed.version);
+        });
     }
     const updater = appUpdater();
     const appUpdate = updater && appUpdateUrl !== ''
@@ -123,7 +154,14 @@ export class BootScene extends Phaser.Scene {
     // G-02: while writes fail, a notice shows and the newest progress is written again until it works.
     const save = locked
       ? lockedSaver()
-      : createSaver(store, (...args) => console.warn(...args), { onStatus: ok => setSaveNotice(ok ? null : 'failing', theme) });
+      : createSaver(store, (...args) => console.warn(...args), {
+        onStatus: ok => {
+          saveFailing = !ok;
+          setSaveNotice(ok ? null : 'failing', theme);
+        },
+      });
+    saver = save;
+    saveLocked = locked;
     if (locked) setSaveNotice('locked', theme);
     if (BASE_ART.skipped.length) console.warn(`art: left out, their names are not lower-case words joined by _: ${BASE_ART.skipped.join(', ')}`);
     await this.loadArt(files, contentPackId, tuning.artLoadTimeoutMs);
@@ -131,10 +169,15 @@ export class BootScene extends Phaser.Scene {
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning,
-      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate,
+      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content,
     };
     this.registry.set(CTX_KEY, ctx);
-    this.scene.start(startSceneFromAddress());
+    // After a reload for a new content release: say so, and come back to the screen it left.
+    const note = content.takeNote();
+    if (note !== null) showContentNote(theme);
+    publishGlobalState(this.registry, 'contentNote', note?.version ?? null);
+    showContent();
+    this.scene.start(note?.resume === 'Lobby' || note?.resume === 'Title' ? note.resume : startSceneFromAddress());
   }
 
   /**

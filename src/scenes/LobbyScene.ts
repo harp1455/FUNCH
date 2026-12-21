@@ -29,6 +29,7 @@ import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ChapterList, type NodeAction } from './ChapterList';
+import { applyContentWhenSafe } from './contentWatch';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
@@ -78,6 +79,8 @@ export class LobbyScene extends Phaser.Scene {
     const p = ctx.progress;
     this.featured = p.party[0] ?? p.roster.find(id => id in ctx.pack.characters) ?? Object.keys(ctx.pack.characters)[0] ?? '';
     centerCamera(this);
+    // A content release installed meanwhile is shown here once the chapter list is closed (ctx.content).
+    applyContentWhenSafe(this, () => this.ready && !this.leaving && this.list === null);
     // The room's background art slot (협회 숙소), full bleed: a shade lighter than the night, so
     // the name band's scrim reads over it as it will over the art.
     const room = mix(col.bg, col.panelEdge, 0.08);

@@ -6,6 +6,7 @@
 // retried, and play goes on.
 import type * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
+import type { ContentApply } from '../core/contentApply';
 import { withJoined, type Progress } from '../core/progress';
 import type { KeyValueStore } from '../core/save';
 import { effectiveStats } from '../core/stats';
@@ -59,6 +60,12 @@ export type GameCtx = {
    * Null on the web, where there is no updater, and when that address is ''.
    */
   appUpdate: { offer: Promise<UpdateOffer | null>; updater: Updater; url: string } | null;
+  /**
+   * A content release the background update installed this launch, waiting for a safe screen
+   * (title, lobby) to show it: saves, then reloads the page once (src/core/contentApply.ts,
+   * scenes/contentWatch.ts).
+   */
+  content: ContentApply;
 };
 
 /** A summary of progress for window.game.state (plain data, copied). */

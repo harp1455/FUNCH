@@ -35,3 +35,12 @@ export function publishState(scene: Phaser.Scene, key: string, value: unknown): 
     scene.registry.set(OWNERS_KEY, others);
   });
 }
+
+/**
+ * Publishes `value` as `window.game.state[key]` for the whole page, owned by no scene (what Boot
+ * reports about the launch, such as a pending content release).
+ * @example publishGlobalState(this.registry, 'content', { pending: '1.0.2' });
+ */
+export function publishGlobalState(registry: Phaser.Data.DataManager, key: string, value: unknown): void {
+  registry.set(HOOK_STATE_KEY, { ...readHookState(registry), [key]: value });
+}
