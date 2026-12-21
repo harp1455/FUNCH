@@ -46,7 +46,8 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
   - `expr`: 기본 6종은 `neutral` `smile` `serious` `angry` `surprised` `embarrassed`. 더 필요하면 짧은 영어 한 단어
   - 예: `kai_default_smile.png`, `kai_alt_neutral.png`, `kai_battle_neutral.png`, `kai_bust_neutral.png`
 - **PNG 메타데이터**: NAI 그림 파일에는 생성 설정(프롬프트 포함)이 들어 있다. 저장소에 넣을 때 Claude가 지운다.
-- **게임에 들어가는 파일은 WebP다.** 사용자는 PNG(흰 배경이어도 된다)로 넘기고, Claude가 `tools/art/prepare.py`로 배경을 지우고(`cut`) 규격 캔버스에 맞춰 `<그림 키>.webp`로 만든다(`fit`, 배치는 `tools/art/characters.json`). 메타데이터는 이때 빠진다.
+- **게임에 들어가는 파일은 WebP다.** 사용자는 PNG(흰 배경이어도 된다)로 넘기고, Claude가 `tools/art/prepare.py`로 배경을 지우고(`cut`, 기본 모델 `birefnet-general`) 규격 캔버스에 맞춰 `<그림 키>.webp`로 만든다(`fit`, 배치는 `tools/art/characters.json`). 메타데이터는 이때 빠진다.
+  - 배경이 잘 안 지워진 그림은 `prepare.py compare`로 여러 모델(isnet-anime, birefnet-general, birefnet-portrait)의 결과를 나란히 만들어 사용자에게 보이고 고르게 한다. 2026-12-21 비교에서 birefnet-general이 팔 사이 빈틈, 잔머리, 반사띠를 가장 잘 땄다.
 - **게임이 그림을 읽는 법**: `assets/characters/`의 `.webp`·`.png`를 모두 빌드에 넣고, 부팅 때 파일 이름(확장자 뺀 것)을 그림 키로 불러온다(`src/ui/artFiles.ts`, `src/ui/artLoad.ts`, 최대 대기 config `artLoadTimeoutMs`). 키가 없는 자리는 임시 실루엣을 그린다. 그래서 그림은 파일만 넣으면 화면에 나온다.
 - **저장소에 넣어도 되는 그림**은 성적으로 노골적이지 않은 그림이다. 성기, 성행위, 성적 체액 묘사가 없어야 한다. 근육과 상반신이 드러나는 일반 스탠딩은 여기에 든다. **애매하면 저장소 밖**에 둔다(6절).
 
