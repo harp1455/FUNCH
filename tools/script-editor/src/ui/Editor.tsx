@@ -158,7 +158,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const flushEdit = () => {
     const e = editingRef.current;
     if (!e) return;
-    if (e.startsWith('o:')) commitOption(e.slice(2), live.current);
+    if (e.startsWith('o:')) commitOption(e.slice(2), live.current, 'blur');
     else commit(e, live.current, 'blur');
   };
 
@@ -205,16 +205,19 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     setEdit(null);
   };
 
-  const commitOption = (optionId: string, raw: string, rest?: string[]) => {
+  const commitOption = (optionId: string, raw: string, how: 'enter' | 'blur', rest?: string[]) => {
     if (editingRef.current !== `o:${optionId}`) return;
     const cur = docRef.current!;
     const c = ops.choiceOf(cur, optionId);
-    const o = c?.options.find(x => x.id === optionId);
+    const k = c ? c.options.findIndex(x => x.id === optionId) : -1;
+    const o = c?.options[k];
     // a choice is one line: pasted lines are joined, not dropped
     const text = [raw, ...(rest ?? [])].map(clean).filter(Boolean).join(' ');
     if (rest?.length) toast('선택지는 한 줄이라 붙여 넣은 줄을 이었습니다');
     if (o && text !== o.text) apply(ops.updateOption(cur, optionId, { text }));
-    setEdit(null);
+    // Enter goes on to the next option, as it goes on to a new line in the rows
+    const next = how === 'enter' && !rest?.length ? c?.options[k + 1] : undefined;
+    setEdit(next ? `o:${next.id}` : null);
   };
 
   /** Inserts a new item after the anchor (the row being edited or selected), or at the end. */

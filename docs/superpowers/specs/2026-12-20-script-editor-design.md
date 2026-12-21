@@ -103,7 +103,7 @@
 ## 8. 배포
 
 - 웹: GitHub Pages(`https://harp1455.github.io/FUNCH/`), Actions로 빌드·배포. 공개되는 것은 빈 편집기뿐. 저장소를 비공개로 돌리면 무료 요금제에선 멈춘다.
-- APK: Actions에서 빌드(Node 24, Java 21, `npx cap add android`를 CI에서 실행해 android 폴더는 커밋하지 않음). GitHub Release `script-editor-latest`(사전 공개)에 `funch-script-editor.apk`로 올려 폰에서 바로 받는다. appId `com.funch.scripts`, 이름 "FUNCH 대본편집". 공개 APK는 GitHub 비밀값에 둔 비공개 키로만 서명한다(손으로 실행한 빌드만). 처음엔 저장소의 공개 디버그 키로 `com.funch.scripteditor`를 냈으나 GPT 검수 A-01로 바꿨다(옮기는 법: `tools/script-editor/README.md` "APK 서명").
+- APK: Actions에서 빌드(Node 24, Java 21). 처음엔 `npx cap add android`를 CI에서 실행해 android 폴더를 커밋하지 않았으나, 2026-12-21 앱 업데이트(사용자 요청: 새 릴리스가 있으면 앱 안에서 업데이트)를 넣으며 업데이트 플러그인이 든 android 폴더를 커밋한다. 릴리스에 `latest.json`과 빌드 번호 APK도 올리고, 앱은 켜질 때 확인해 권한다(`tools/script-editor/README.md` "앱 업데이트"). GitHub Release `script-editor-latest`(사전 공개)에 `funch-script-editor.apk`로 올려 폰에서 바로 받는다. appId `com.funch.scripts`, 이름 "FUNCH 대본편집". 공개 APK는 GitHub 비밀값에 둔 비공개 키로만 서명한다(손으로 실행한 빌드만). 처음엔 저장소의 공개 디버그 키로 `com.funch.scripteditor`를 냈으나 GPT 검수 A-01로 바꿨다(옮기는 법: `tools/script-editor/README.md` "APK 서명").
 - 디자인: 게임 글꼴(Hahmlet 대본 글, Asta Sans 화면 글자, OFL) 포함. 폰의 밝은/어두운 설정을 따른다.
 
 ## 9. 빌더에게 맡긴 것

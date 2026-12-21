@@ -1,5 +1,4 @@
 node_modules/
 dist/
-android/
 test-results/
 playwright-report/

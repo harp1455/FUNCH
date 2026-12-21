@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { DEFAULT_SETTINGS, type Settings } from '../core/settings';
 import { loadConn, type ServerConn } from '../server/client';
 import { openStore, type Store } from '../store/store';
+import { AppUpdate } from './AppUpdate';
 import { Editor } from './Editor';
 import { Library } from './Library';
 import { Preview } from './Preview';
@@ -58,6 +59,7 @@ export function App() {
       {route.name === 'doc' && <Editor key={route.id} store={store} id={route.id} settings={settings} conn={conn} />}
       {route.name === 'play' && <Preview store={store} id={route.id} script={route.script} from={route.from} settings={settings} />}
       {route.name === 'settings' && <SettingsPage store={store} settings={settings} onSave={saveSettings} conn={conn} onConn={setConn} />}
+      <AppUpdate />
       <ToastHost />
     </>
   );
