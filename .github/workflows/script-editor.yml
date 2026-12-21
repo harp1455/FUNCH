@@ -1,7 +1,9 @@
 # FUNCH 대본 편집 앱 (tools/script-editor): tests, then the web build to GitHub Pages and a
 # signed release APK, published to the "script-editor-latest" release (a direct download link for
 # the phone) only when the workflow is run by hand on main.
-# The app holds no scripts: they live on each device. The only secrets are the APK signing key
+# The app holds no scripts: they live on each device and, once the user connects it in the settings,
+# on the script server (tools/script-server), whose editor key the user types in; no build carries a
+# key. The only secrets here are the APK signing key
 # (SCRIPT_EDITOR_KEYSTORE_B64, SCRIPT_EDITOR_KEYSTORE_PASSWORD), used only on a run by hand.
 # Spec: docs/superpowers/specs/2026-12-20-script-editor-design.md §8
 name: script-editor

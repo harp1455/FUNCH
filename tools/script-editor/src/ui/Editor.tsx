@@ -8,6 +8,8 @@ import { parse } from '../core/parse';
 import { positionOf } from '../core/play';
 import { serialize, type Owner } from '../core/serialize';
 import type { Settings } from '../core/settings';
+import { serverApi, type ServerConn } from '../server/client';
+import { getLink, setLink, uploadDoc, type Link } from '../server/sync';
 import { dropSaver, makeSaver, saverFor, type Saver, type SaveState } from '../store/saver';
 import type { Store, StoredDoc, Version } from '../store/store';
 import { go } from './App';
@@ -23,13 +25,14 @@ type SheetState =
   | { t: 'effects'; optionId: string }
   | { t: 'info' }
   | { t: 'export' }
-  | { t: 'delete'; itemId: string };
+  | { t: 'delete'; itemId: string }
+  | { t: 'conflict'; name: string; current: { etag: string; md: string } | null; linked: boolean };
 
 const UNDO_MAX = 50;
 const SAVE_MS = 500;
 const clean = (s: string) => fromChip(s).replace(/\s*\n\s*/g, ' ').trim();
 
-export function Editor({ store, id, settings }: { store: Store; id: string; settings: Settings }) {
+export function Editor({ store, id, settings, conn = null }: { store: Store; id: string; settings: Settings; conn?: ServerConn | null }) {
   const [stored, setStored] = useState<StoredDoc | null>(null);
   const [doc, setDocState] = useState<ScriptDoc | null>(null);
   const [siRaw, setSi] = useState(0);
@@ -49,6 +52,12 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
   const alive = useRef(true);
   const undo = useRef<ScriptDoc[]>([]);
   const redo = useRef<ScriptDoc[]>([]);
+  // the script server (spec 2026-12-21-script-server-design §6): the link says which server version
+  // this doc came from; its text differing from the link's is the temporary save
+  const api = useMemo(() => (conn ? serverApi(conn) : null), [conn]);
+  const [link, setLinkState] = useState<Link | null | undefined>(undefined);
+  const [sending, setSending] = useState(false);
+  useEffect(() => { if (conn) void getLink(store, id).then(l => setLinkState(l ?? null)); }, [conn, id]);
 
   const setEdit = (v: string | null) => { editingRef.current = v; setEditing(v); if (v && !v.startsWith('o:')) anchor.current = v; };
 
@@ -250,6 +259,57 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
   const sel = selected ? ops.find(doc, selected) : null;
   const selItem = sel ? sel.list[sel.index] : null;
 
+  /**
+   * "수정 완료": saves, then uploads the doc over the server version it came from and starts the
+   * publish. `over` writes over the version the user chose to replace after a conflict.
+   */
+  const finish = async (over?: { etag: string | null }) => {
+    if (!api || sending) return;
+    flushEdit();
+    await saveNow();
+    if (saver.current?.pending) { toast('기기에 저장하지 못해 올리지 않았습니다. 잠시 뒤 다시 누르세요'); return; }
+    setSending(true);
+    try {
+      const r = await uploadDoc(store, api, id, settings, over);
+      if (r.kind === 'ok') {
+        setLinkState((await getLink(store, id)) ?? null);
+        try {
+          await api.publish();
+          toast('서버에 올리고 게임 반영을 시작했습니다');
+        } catch {
+          toast('서버에 올렸지만 게임 반영을 시작하지 못했습니다. 목록에서 다시 반영하세요');
+        }
+      } else if (r.kind === 'check') {
+        toast('게임이 읽지 못하는 줄이 있어 올리지 않았습니다');
+        setSheet({ t: 'export' });
+      } else if (r.kind === 'noName') {
+        toast('대본 ID(영문 소문자·숫자·_)가 있어야 서버에 올릴 수 있습니다');
+        setSheet({ t: 'info' });
+      } else {
+        setSheet({ t: 'conflict', name: r.name, current: r.current, linked: r.linked });
+      }
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /** After a conflict: the server's text becomes the doc (an undoable edit); the device text stays as a version. */
+  const takeServerText = async (name: string, current: { etag: string; md: string }) => {
+    const mine = docRef.current ? serialize(withTyped(docRef.current)) : null;
+    setEdit(null);
+    if (mine !== null && mine !== current.md) await store.addVersion({ docId: id, at: Date.now(), md: mine });
+    apply(parse(current.md));
+    await saveNow();
+    const l = { name, etag: current.etag, base: current.md };
+    await setLink(store, id, l);
+    setLinkState(l);
+    toast('서버 대본을 받았습니다. 내 글은 판 기록에 남겼습니다');
+  };
+
+  const edited = useMemo(() => (doc && link ? serialize(doc) !== link.base : true), [doc, link]);
+
   const tool = (icon: IconName, label: string, run: () => void, cls = '') => (
     <button class={`tool ${cls}`} onMouseDown={e => e.preventDefault()} onClick={run}><Icon name={icon} />{label}</button>
   );
@@ -306,6 +366,11 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
               {tool('scene', '배경', () => insert({ ...ops.blank('direction'), tag: '배경' } as Item))}
               {tool('cue', '연출', () => insert({ ...ops.blank('direction'), tag: '연출' } as Item))}
               {tool('choice', '선택지', () => insert(ops.blank('choice')))}
+              {api && (
+                <button class="tool done" aria-label={edited ? '수정 완료 (임시 저장 있음)' : '수정 완료'} disabled={sending} onMouseDown={e => e.preventDefault()} onClick={() => void finish()}>
+                  <Icon name="check" />{sending ? '올리는 중' : '수정 완료'}{edited && <span class="dot" />}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -359,6 +424,22 @@ export function Editor({ store, id, settings }: { store: Store; id: string; sett
           onHeader={text => apply(si === 0 ? setHeader(doc, text) : setHeading(doc, si, text))}
           onRestore={(v: Version) => { setSheet(null); apply(parse(v.md)); toast('그 판으로 되돌렸습니다'); }}
           onDelete={async () => { dropSaver(id); await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
+      )}
+      {sheet?.t === 'conflict' && (
+        <Sheet
+          title={sheet.current ? (sheet.linked ? '서버 대본이 먼저 바뀌었습니다' : '서버에 같은 이름의 대본이 있습니다') : '서버에서 지워진 대본입니다'}
+          sub={sheet.current
+            ? `${sheet.name}을(를) ${sheet.linked ? '다른 곳에서 고쳐 올렸습니다' : '이미 누가 올렸습니다'}. 어느 쪽을 남길지 고르세요. 서버 것을 받으면 내 글은 판 기록에 남습니다.`
+            : `${sheet.name}이(가) 서버에 없습니다. 다시 올리면 서버에 새로 만듭니다.`}
+          onClose={() => setSheet(null)}>
+          <div class="acts">
+            <button class="btn quiet" onClick={() => setSheet(null)}>취소</button>
+            {sheet.current && <button class="btn secondary" onClick={() => { const c = sheet.current!; setSheet(null); void takeServerText(sheet.name, c); }}>서버 것 받기</button>}
+            <button class={`btn ${sheet.current ? 'danger' : 'primary'}`} onClick={() => { const etag = sheet.current?.etag ?? null; setSheet(null); void finish({ etag }); }}>
+              {sheet.current ? '내 것으로 덮어쓰기' : '다시 올리기'}
+            </button>
+          </div>
+        </Sheet>
       )}
       {sheet?.t === 'export' && <ExportSheet doc={doc} name={stored.name} settings={settings} onClose={() => setSheet(null)} onJump={jump} />}
     </div>

@@ -1,11 +1,12 @@
 // Builds a content release from a copy of the server's upload folder (docs/handoff/06-distribution.md).
 //   node tools/content/publish.mjs <upload dir> <out dir> <version>
-// Reads <upload dir>/pack.json (optional) and <upload dir>/art/*.webp|png, builds the release with
-// src/core/distribution.ts buildRelease (pack id and minimum app version from data/config.json
+// Reads <upload dir>/pack.json (optional), <upload dir>/art/*.webp|png and the script server's
+// <upload dir>/scripts/*.md (read into the pack by src/core/uploadScripts.ts, over pack.json's
+// scripts of the same id), builds the release with src/core/distribution.ts buildRelease (pack id and minimum app version from data/config.json
 // meta), checks the pack the game would boot with (boot.ts packProblems over the base pack), and
 // writes every file to <out dir> under its release path, manifest.json last. The workflow
 // (.github/workflows/content.yml) uploads <out dir>. Its log is public: it prints counts, never
-// file contents. Exit 1 when the pack would not boot.
+// file contents or names. Exit 1 when a script md cannot be read or the pack would not boot.
 import { register } from 'node:module';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -15,6 +16,7 @@ const core = (p) => import(new URL(`../../src/core/${p}.ts`, import.meta.url).hr
 const { buildRelease } = await core('distribution');
 const { packProblems } = await core('boot');
 const { loadBasePack } = await core('content');
+const { withUploadScripts } = await core('uploadScripts');
 
 const [uploadDir, outDir, version] = process.argv.slice(2);
 if (!uploadDir || !outDir || !/^\d+\.\d+\.\d+$/.test(version ?? '')) {
@@ -37,7 +39,15 @@ function walk(dir) {
   return out.sort();
 }
 
-const upload = walk(uploadDir).map((name) => ({ name, data: new Uint8Array(readFileSync(join(uploadDir, name))) }));
+const files = walk(uploadDir).map((name) => ({ name, data: new Uint8Array(readFileSync(join(uploadDir, name))) }));
+let upload, scripts;
+try {
+  ({ upload, scripts } = withUploadScripts(loadBasePack(), files, { packId: meta.contentPackId, version }));
+} catch (e) {
+  // The message names the file by its place in the list and the line, never its name or text.
+  console.error(`the uploaded scripts could not be read: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+}
 const release = await buildRelease({ packId: meta.contentPackId, version, minAppVersion: meta.appVersion, upload });
 const packFile = release.files.find((f) => f.path === 'pack.json');
 let problems;
@@ -59,4 +69,5 @@ for (const f of release.files) {
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(release.manifest, null, 2));
 const pictures = release.files.filter((f) => f.path.startsWith('art/')).length;
 const bytes = release.files.reduce((n, f) => n + f.data.length, 0);
-console.log(`release ${version}: ${pictures} pictures, pack.json ${upload.some((f) => f.name === 'pack.json') ? 'from the upload folder' : '(empty)'}, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (names that are not pictures)`);
+const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts > 0 ? 'made for the scripts' : '(empty)';
+console.log(`release ${version}: ${pictures} pictures, ${scripts} scripts from md, pack.json ${packFrom}, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (names that are not pictures)`);

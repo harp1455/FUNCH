@@ -1,0 +1,18 @@
+// The script server's Worker (docs/superpowers/specs/2026-12-21-script-server-design.md).
+// Deployed by .github/workflows/script-server.yml, which writes the bucket name from the R2_BUCKET
+// secret over the placeholder bucket name below and sets the secrets EDITOR_TOKEN and GH_TOKEN.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "funch-scripts",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "r2-bucket-from-secret" }],
+  "vars": {
+    "REPO": "harp1455/FUNCH",
+    "WORKFLOW": "content.yml",
+    "PREFIX": "funch/upload/scripts/"
+  }
+}

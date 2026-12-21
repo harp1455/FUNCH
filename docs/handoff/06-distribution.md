@@ -9,6 +9,7 @@
 2. **Claude**가 GitHub의 배포 작업(`.github/workflows/content.yml`)을 main에서 실행한다.
    - 작업은 `funch/upload/`을 복사해 배포본을 만들고 `funch/live/`에 올린다.
    - 사용자가 "배포해 줘"라고 하거나, 올렸다고 알리면 실행한다.
+   - 대본은 **편집 앱**이 대본 서버(Worker)를 거쳐 `funch/upload/scripts/`에 쓰고, "수정 완료"·"모두 올리기" 때 이 배포 작업을 스스로 시작한다(7절).
 3. **게임 앱**은 켜질 때와 켜 둔 동안 몇 분마다 `funch/live/manifest.json`을 확인한다. 새 배포본이면 뒤에서 받아 설치하고, 타이틀이나 홈 화면에서 **한 번 새로고침해 그 실행 안에서 바로** 보여 준다(5절).
 
 ## 2. 버킷 구조
@@ -19,6 +20,7 @@
     upload/                  ← 사용자가 올리는 곳 (원본)
       art/<그림 키>.webp       예: art/ijun_default_neutral.webp
       pack.json              성인 팩 (있을 때만, 03 지침서 6절)
+      scripts/<이름>.md       대본 원본. 편집 앱이 대본 서버로 쓴다 (7절)
     live/                    ← 배포 작업이 만드는 곳 (손대지 않는다)
       manifest.json          파일 목록과 sha256. 마지막에 올라간다
       pack.json              upload의 pack.json, 없으면 빈 팩
@@ -85,8 +87,17 @@ gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f 
 - 수위 있는 글과 그림은 GitHub에 절대 올리지 않는다. 비공개 저장소도 안 된다. R2에만 둔다(README 공통 규칙 1).
 - 앱에 버킷 열쇠(R2 API 토큰)를 넣지 않는다. 앱은 공개 주소에서 읽기만 한다.
 - R2 열쇠는 GitHub 비밀값에만 있다. Claude는 그 값을 읽을 수 없고, 저장소나 메모에 적지 않는다.
+- 대본 서버(Worker)는 R2를 바인딩으로 쓰고 GitHub 토큰을 비밀값으로 가진다. 편집 앱에는 편집 열쇠만 있다.
 
-## 7. 아직 하지 않은 것
+## 7. 대본 (R2가 원본)
+
+- 대본 원본은 `funch/upload/scripts/<이름>.md`(이름은 보통 첫 스크립트 ID). 편집 앱이 **대본 서버**(`tools/script-server`, Cloudflare Worker `funch-scripts`)를 거쳐 읽고 쓴다. 서버는 받은 판(etag) 위에만 쓴다. 설계: `docs/superpowers/specs/2026-12-21-script-server-design.md`.
+- 배포 작업은 그 md를 게임 해석기로 읽어 `pack.json`의 `scripts`에 넣는다(`src/core/uploadScripts.ts`, 같은 id면 md가 이김). 읽지 못하는 md가 있으면 배포가 멈추고, 로그에는 몇 번째 파일 몇째 줄인지만 찍힌다.
+- 저장소의 `design/narrative/scripts/*.md`는 게임에 함께 묶이는 기본판이다. R2 대본이 같은 id를 덮는다. 처음 한 번, 보류가 아닌 저장소 대본을 R2로 옮겼다(`script-server.yml`의 `seed`). 그 뒤로 대본은 R2에서 고친다.
+- 대본 서버 배포: `.github/workflows/script-server.yml` (main에서 `tools/script-server`가 바뀌면 자동). 비밀값 `CLOUDFLARE_API_TOKEN`, `SCRIPT_SERVER_TOKEN`(편집 열쇠), `SCRIPT_SERVER_GH_TOKEN`(FUNCH Actions 읽기·쓰기).
+- 무료 요금제: Workers 하루 10만 요청(넘으면 오류 1027, 과금 없음, 오전 9시에 풀림), R2 쓰기 월 100만 회.
+
+## 8. 아직 하지 않은 것
 
 - **배포 목록 서명 (검수 P-03).** 지금은 HTTPS와 파일별 sha256만 믿는다. 버킷 열쇠가 새면 남이 배포본을 바꿀 수 있다. 서명 키 관리와 함께 정한다.
 - **예전 그림 정리.** `funch/live/art/`에 예전 배포본의 그림이 남는다. 받는 중인 폰이 있을 수 있어 바로 지우지 않는다. 쌓이면 오래된 것을 지우는 단계를 더한다.
