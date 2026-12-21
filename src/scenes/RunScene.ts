@@ -239,7 +239,7 @@ export class RunScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** 토벌 포기 (after the hold): the run ends as lost and the result shows the reduced exp. */
+  /** 토벌 포기 (after the hold): the run ends as lost; the result shows the reduced exp, or nothing before its first battle. */
   private giveUp(): void {
     if (this.leaving) return;
     const ctx = getCtx(this);

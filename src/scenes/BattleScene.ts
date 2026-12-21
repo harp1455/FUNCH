@@ -56,7 +56,7 @@ import { act, autoAct, canUltimate, startBattle, type BattleState, type Unit } f
 import { damageBySource, intentView, popupsOf, type IntentView } from '../core/battleView';
 import { characterName } from '../core/labels';
 import { battleFatigue } from '../core/care';
-import { addRunFatigue, alliesFor, hpAfterBattle, onBattleEnd, ultAfterBattle } from '../core/run';
+import { alliesFor, foughtBattle, hpAfterBattle, onBattleEnd, ultAfterBattle } from '../core/run';
 import type { SkillDef } from '../core/types';
 import { battleArt, textureResolver } from '../ui/art';
 import { addBackdrop } from '../ui/backdrop';
@@ -811,7 +811,7 @@ export class BattleScene extends Phaser.Scene {
     const dealt = { ...this.session.dealt };
     for (const [id, n] of Object.entries(damageBySource(s.log, s.units))) dealt[id] = (dealt[id] ?? 0) + n;
     // 피로도 (spec 2026-12-21-lobby-care-overheat §2): every ally who fought, won or lost.
-    const tired = addRunFatigue(this.session.rs, battleFatigue(s, ctx.tuning));
+    const tired = foughtBattle(this.session.rs, battleFatigue(s, ctx.tuning));
     const rs = onBattleEnd(tired, won ? 'win' : 'lose', hpAfterBattle(tired, allies), ctx.pack, ctx.rng, ultAfterBattle(tired, allies));
     this.session = { ...this.session, rs, dealt };
     setRun(this, this.session);
@@ -946,7 +946,7 @@ export class BattleScene extends Phaser.Scene {
     this.gapTimer = null;
     const rs = this.session.rs;
     // A battle given up still tires those who fought it.
-    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(addRunFatigue(rs, battleFatigue(this.state, ctx.tuning)), 'lose', {}, ctx.pack, ctx.rng) });
+    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(foughtBattle(rs, battleFatigue(this.state, ctx.tuning)), 'lose', {}, ctx.pack, ctx.rng) });
     wipeTo(this, this.theme, 'Result');
   }
 

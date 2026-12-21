@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scriptSources } from '../../../src/core/baseScripts';
-import { scriptIdOf } from '../../../src/core/scriptMd';
+import { parseScriptsMd, scriptIdOf } from '../../../src/core/scriptMd';
 import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
@@ -186,6 +186,12 @@ describe('stageAt: the cast (spec 2026-12-21-lobby-care-overheat §6)', () => {
   const said = (char: string, text: string, extra: Partial<ScriptLine> = {}): ScriptLine => ({ speaker: char, text, portrait: [{ char, pos: 'center' }], ...extra });
   const cast = (p: ContentPack, picks: number): { char: string; pos: string }[] =>
     stageAt(walk(p, 't', Array(picks).fill(null)), p).portraits.map(({ char, pos }) => ({ char, pos }));
+
+  it('[등장: 카이, 렌] then 카이 speaking: 카이 left, 렌 right, as the md names them (review M-11)', () => {
+    const md = '# 시험\n\n- 스크립트 ID: `t`\n\n---\n\n[등장: 카이, 렌]\n\n**카이:** 안녕.\n\n[장면 끝]\n';
+    const [parsed] = parseScriptsMd(md, { file: 't.md', cast: { 카이: 'kai', 렌: 'ren' } });
+    expect(cast(packWithScript(parsed.lines), 0)).toEqual([{ char: 'kai', pos: 'left' }, { char: 'ren', pos: 'right' }]);
+  });
 
   it('one speaker stands in the centre; a second makes them left and right in order of coming on', () => {
     const p = packWithScript([said('kai', 'a'), { text: 'narration' }, said('ren', 'b'), said('kai', 'c')]);

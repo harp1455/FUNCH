@@ -27,6 +27,12 @@ export type RunState = {
    * addRunFatigue); finishRun puts it into progress. A missing key (or field) means none.
    */
   fatigue?: Record<string, number>;
+  /**
+   * Battles of this run that were fought (played to their end, or given up inside the battle):
+   * foughtBattle counts them. A run given up from its hub before any (0) pays nothing (finishRun).
+   * A missing field means none.
+   */
+  fought?: number;
   status: 'battle' | 'pick' | 'won' | 'lost';
 };
 
@@ -42,7 +48,7 @@ export function startRun(
     throw new Error(`party must be 1-${tuning.partyMax}, got ${party.length}`);
   }
   for (const c of party) if (!pack.characters[c]) throw new Error(`unknown character: ${c}`);
-  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, partyUlt: {}, fatigue: {}, status: 'battle' };
+  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, partyUlt: {}, fatigue: {}, fought: 0, status: 'battle' };
 }
 
 /**
@@ -53,6 +59,15 @@ export function addRunFatigue(rs: RunState, gains: Record<string, number>): RunS
   const fatigue = { ...(rs.fatigue ?? {}) };
   for (const [c, g] of Object.entries(gains)) fatigue[c] = (fatigue[c] ?? 0) + g;
   return { ...rs, fatigue };
+}
+
+/**
+ * The run after one battle its party fought, won, lost or given up inside the battle: that
+ * battle's 피로도 added (addRunFatigue) and the battle counted (`fought`). Input untouched.
+ * @example onBattleEnd(foughtBattle(rs, battleFatigue(state, tuning)), 'win', ...)
+ */
+export function foughtBattle(rs: RunState, gains: Record<string, number>): RunState {
+  return { ...addRunFatigue(rs, gains), fought: (rs.fought ?? 0) + 1 };
 }
 
 /**
@@ -113,7 +128,9 @@ export function onBattleEnd(
  * dropped). Won: currency, exp per party member, quest recorded once. Lost:
  * each member gets floor(exp x `tuning.loseExpRatio`) only. Either way the run's
  * 피로도 goes on each member (capped at tuning.overheatAt) and the 케어 기회 refill
- * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2).
+ * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2) — but a run given up
+ * before it fought a battle (`fought` 0) pays and refills nothing, so 포기 → 다시 토벌
+ * cannot farm exp or care chances (review 2026-12-22, 전투 전 포기 보상).
  * @throws Error unless status is 'won' or 'lost'.
  */
 export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: Tuning = defaultTuning): Progress {
@@ -121,6 +138,7 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
   const { rewards, completesQuest } = pack.runs[rs.runId];
   const out = structuredClone(p);
   const won = rs.status === 'won';
+  if (!won && (rs.fought ?? 0) === 0) return out;
   const exp = won ? rewards.exp : Math.floor(rewards.exp * tuning.loseExpRatio);
   for (const c of rs.party) out.exp[c] = (out.exp[c] ?? 0) + exp;
   if (won) {

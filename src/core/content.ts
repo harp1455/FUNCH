@@ -306,6 +306,10 @@ export function validatePack(p: ContentPack): string[] {
       if (l.portrait !== undefined && !(Array.isArray(l.portrait) && l.portrait.every(isPlaced))) {
         bad('portrait', 'is not a list of placed characters');
       }
+      // P-05: the stage walks `exit` as a list; a number, an object or a lone string would stop the scene.
+      if (l.exit !== undefined && !(isStrList(l.exit) && l.exit.every((x) => x === '*' || x in p.characters))) {
+        bad('exit', 'is not a list of characters (or * for everyone)');
+      }
       if (l.choice === undefined) return;
       if (!Array.isArray(l.choice)) return bad('choice', 'is not a list');
       if (!l.choice.every((c) => isObj(c) && typeof c.text === 'string')) bad('choice.text', 'is not text');

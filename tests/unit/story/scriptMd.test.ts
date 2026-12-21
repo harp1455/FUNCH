@@ -384,9 +384,19 @@ describe('final review: the editor\'s default shapes and unreadable lines', () =
 });
 
 describe('stage directives [등장] / [퇴장] (spec 2026-12-21-lobby-care-overheat §6)', () => {
-  it('[등장: …] puts the named characters on the next line, before its speaker', () => {
-    const p = parse('[등장: 태호, 이준]\n\n**태호:** 왔어.');
-    expect(p.lines[0].portrait).toEqual([{ char: 'ijun', pos: 'center' }, { char: 'taeho', pos: 'center' }]);
+  it('[등장: …] puts the named characters on the next line in the order it names them, whoever speaks first', () => {
+    const order = (md: string) => parse(md).lines[0].portrait!.map(x => x.char);
+    // review M-11: the first speaker used to go to the end of the list (the right of the stage)
+    expect(order('[등장: 태호, 이준]\n\n**태호:** 왔어.')).toEqual(['taeho', 'ijun']);
+    expect(order('[등장: 태호, 이준]\n\n**이준:** 왔어.')).toEqual(['taeho', 'ijun']);
+    expect(order('[등장: 태호, 이준, 도윤]\n\n**태호:** 왔어.')).toEqual(['taeho', 'ijun', 'doyun']);
+    expect(order('[등장: 태호, 이준, 도윤]\n\n**이준:** 왔어.')).toEqual(['taeho', 'ijun', 'doyun']);
+    expect(order('[등장: 태호, 이준, 도윤]\n\n**도윤:** 왔어.')).toEqual(['taeho', 'ijun', 'doyun']);
+    expect(parse('[등장: 태호, 이준]\n\n**태호:** 왔어.').lines[0].portrait).toEqual([{ char: 'taeho', pos: 'center' }, { char: 'ijun', pos: 'center' }]);
+  });
+
+  it('a speaker [등장: …] does not name comes on after the named ones', () => {
+    expect(parse('[등장: 이준]\n\n**태호:** 왔어.').lines[0].portrait!.map(x => x.char)).toEqual(['ijun', 'taeho']);
   });
 
   it('[퇴장: …] marks the next line\'s exit; 모두 clears the stage; neither is a caption', () => {

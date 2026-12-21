@@ -165,9 +165,19 @@ describe('validatePack: scripts the story screen can play to the end', () => {
     ['choice.text: line 0 is not text', [{ text: '가', choice: [{ goto: 1 }] }, { text: '나' }]],
     ['choice.set: line 0 is not a list of flags', [{ text: '가', choice: [{ text: '나', goto: 1, set: 'f' }] }, { text: '다' }]],
     ['portrait: line 0 is not a list of placed characters', [{ text: '가', portrait: [{ char: 'kai', pos: 'top' }] }]],
+    // review P-05: a pack written as JSON by hand; the stage walks `exit` as a list
+    ['exit: line 0 is not a list of characters (or * for everyone)', [{ text: '가', exit: 1 }]],
+    ['exit: line 0 is not a list of characters (or * for everyone)', [{ text: '가', exit: 'kai' }]],
+    ['exit: line 0 is not a list of characters (or * for everyone)', [{ text: '가', exit: { kai: true } }]],
+    ['exit: line 0 is not a list of characters (or * for everyone)', [{ text: '가', exit: [1] }]],
+    ['exit: line 0 is not a list of characters (or * for everyone)', [{ text: '가', exit: ['nobody'] }]],
     ['line: line 0 is not an object', [null]],
   ])('reports %s', (msg, lines) => {
     expect(validatePack(withScript(lines))).toContain(`scripts.ch1_intro.${msg}`);
+  });
+
+  it('accepts an exit list of characters and *', () => {
+    expect(validatePack(withScript([{ text: '가', exit: ['kai', '*'] }]))).toEqual([]);
   });
 });
 
