@@ -4,7 +4,7 @@
 
 | 파일 | 원본 (게임) | 복사한 커밋 |
 |---|---|---|
-| `scriptMd.ts` | `src/core/scriptMd.ts` | `[등장]`·`[퇴장]` 추가 (브랜치 `claude/project-thread-qqqt1f`) |
+| `scriptMd.ts` | `src/core/scriptMd.ts` | `658ce37` (GPT 3차 검수 M-11: `[등장]` 순서대로 무대에 세움) |
 | `types.ts` | `src/core/types.ts`의 `ScriptLine`만 | `claude/project-thread-qqqt1f` (`exit` 추가) |
 
 `tests/unit/gameCheck.test.ts`가 챕터 1 초안이 이 해석기로 읽히는지 확인한다.

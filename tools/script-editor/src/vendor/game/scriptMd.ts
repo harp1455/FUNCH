@@ -158,8 +158,13 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     if (directions.length > 0) line.direction = directions.join(' / ');
     if (exiting.length > 0) line.exit = exiting;
     if (entering.length > 0) {
+      // in the order the `[등장: …]` names them; a speaker among them keeps his place (M-11), one
+      // who is not named there comes on after them
       const speaking = line.portrait ?? [];
-      line.portrait = [...entering.filter((c) => !speaking.some((p) => p.char === c)).map((char) => ({ char, pos: 'center' as const })), ...speaking];
+      line.portrait = [
+        ...entering.map((char) => speaking.find((p) => p.char === char) ?? { char, pos: 'center' as const }),
+        ...speaking.filter((p) => !entering.includes(p.char)),
+      ];
     }
     bg = undefined;
     directions = [];
