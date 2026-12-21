@@ -1,4 +1,5 @@
 import type { Choice, Item, ScriptDoc } from './model';
+import { ARROW, asWritten, headLine, joinLine, markerLine, optionLine, respell } from './tokens';
 
 /** The editor row that wrote an md line: script index and item id (a choice owns its option, marker and join lines). */
 export type Owner = { scriptIdx: number; itemId: string };
@@ -24,26 +25,27 @@ function branchOrder(c: Choice): number[] {
 
 function emit(out: Sink, item: Item): void {
   blanks(out, item.gap);
-  const own = (line: string) => put(out, line, item.id);
+  const own = (line: string) => put(out, item.pad ? `${item.pad[0]}${line}${item.pad[1]}` : line, item.id);
   switch (item.kind) {
-    case 'speech': own(`**${item.speaker}:** ${item.text}`); return;
+    case 'speech': own(`**${item.speaker}:**${item.sep ?? ' '}${item.text}`); return;
     case 'player': own(`${item.open}${item.text}${item.close}`); return;
     case 'narration': own(item.text); return;
     case 'direction': own(`[${item.tag}${item.sep ?? ': '}${item.text}]`); return;
     case 'flow': own(`[${item.text}]`); return;
     case 'memo': own(item.raw); return;
     case 'choice': {
-      own(`> **${item.title}**`);
-      item.options.forEach((o, i) => own(`> ${o.num ?? i + 1}. ${o.text}${o.effects !== null ? `${o.arrow ?? ' → '}${o.effects}` : ''}`));
+      const line = (l: string) => put(out, l, item.id);
+      line(asWritten(item.headRaw, headLine(item.title), respell.head));
+      item.options.forEach((o, i) => line(asWritten(o.raw, optionLine(o.num ?? i + 1, o.text, o.effects, o.arrow ?? ARROW), respell.option)));
       for (const i of branchOrder(item)) {
         const o = item.options[i];
         blanks(out, o.markerGap);
-        own(`**(${o.num ?? i + 1} 선택)**`);
+        line(asWritten(o.markerRaw, markerLine(o.num ?? i + 1), respell.marker));
         for (const b of o.branch!) emit(out, b);
       }
       if (item.join) {
         blanks(out, item.joinGap);
-        own('**(합류)**');
+        line(asWritten(item.joinRaw, joinLine(), respell.join));
       }
       return;
     }

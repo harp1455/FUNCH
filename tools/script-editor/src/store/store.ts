@@ -5,12 +5,20 @@ import { DEFAULT_SETTINGS, type Settings } from '../core/settings';
 export type StoredDoc = { id: string; name: string; md: string; createdAt: number; updatedAt: number };
 export type DocMeta = Omit<StoredDoc, 'md'>;
 export type Version = { docId: string; at: number; md: string };
+/** ok = written; conflict = the store held something else, `d` was kept as a version; gone = no such doc. */
+export type PutResult = 'ok' | 'conflict' | 'gone';
 
 export interface Store {
   /** Every doc without its text, newest change first. */
   list(): Promise<DocMeta[]>;
   get(id: string): Promise<StoredDoc | undefined>;
   put(d: StoredDoc): Promise<void>;
+  /**
+   * Writes `d` only while the store still holds `base` (same text, name and time), checked in the
+   * same transaction, so a write that waited cannot land on top of a newer one (review E-07). On a
+   * conflict `d.md` is kept as a version of the doc instead; a deleted doc is left deleted.
+   */
+  putIf(d: StoredDoc, base: StoredDoc, now?: number): Promise<PutResult>;
   /** Removes the doc and its versions. */
   remove(id: string): Promise<void>;
   /** Saved versions of a doc, newest first. */
@@ -80,6 +88,26 @@ export async function openStore(name = 'funch-script-editor'): Promise<Store> {
       const t = db.transaction('docs', 'readwrite');
       t.objectStore('docs').put(d);
       await done(t);
+    },
+    async putIf(d, base, now = Date.now()) {
+      const t = db.transaction(['docs', 'versions'], 'readwrite');
+      const finished = done(t);
+      const cur = (await req(t.objectStore('docs').get(d.id))) as StoredDoc | undefined;
+      let r: PutResult;
+      if (!cur) r = 'gone';
+      else if (cur.md !== base.md || cur.name !== base.name || cur.updatedAt !== base.updatedAt) {
+        r = 'conflict';
+        if (cur.md !== d.md) {
+          t.objectStore('versions').add({ docId: d.id, at: now, md: d.md } satisfies Version);
+          const all = await versionsWithKeys(t, d.id);
+          for (const { key } of all.slice(KEEP_VERSIONS)) t.objectStore('versions').delete(key);
+        }
+      } else {
+        t.objectStore('docs').put(d);
+        r = 'ok';
+      }
+      await finished;
+      return r;
     },
     async remove(id) {
       const t = db.transaction(['docs', 'versions'], 'readwrite');

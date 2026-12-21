@@ -31,6 +31,21 @@ describe('store', () => {
     expect((await s.versions('b')).length).toBe(1);
   });
 
+  it('putIf writes only over the doc it was given as base (review E-07)', async () => {
+    const s = await fresh();
+    const base = doc('a', 1, 'A');
+    await s.put(base);
+    expect(await s.putIf(doc('a', 2, 'B'), base)).toBe('ok');
+    expect((await s.get('a'))?.md).toBe('B');
+    // a second writer that still thinks the doc is A: kept as a version, the doc stays B
+    expect(await s.putIf(doc('a', 3, 'C'), base, 7)).toBe('conflict');
+    expect((await s.get('a'))?.md).toBe('B');
+    expect(await s.versions('a')).toEqual([{ docId: 'a', at: 7, md: 'C' }]);
+    await s.remove('a');
+    expect(await s.putIf(doc('a', 4, 'D'), doc('a', 2, 'B'))).toBe('gone');
+    expect(await s.get('a')).toBeUndefined();
+  });
+
   it('gives default settings until saved', async () => {
     const s = await fresh();
     expect(await s.settings()).toEqual(DEFAULT_SETTINGS);
