@@ -9,7 +9,10 @@
 // node for that character that is still locked: then the tile is disabled and its caption says
 // what the node waits on (R25). 이야기 (and the goal card) opens the chapter's node list.
 // Ways into scenes later tasks build (Party, Story) show "준비 중" and are disabled (R1).
+// Like the title, the lobby applies a content release and offers a newer APK build the moment one
+// comes in while nothing is open (src/scenes/contentWatch.ts).
 import * as Phaser from 'phaser';
+import type { UpdateOffer } from '../core/appUpdate';
 import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
 import { characterName, formatCondition, runSummary } from '../core/labels';
@@ -29,10 +32,11 @@ import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ChapterList, type NodeAction } from './ChapterList';
-import { applyContentWhenSafe } from './contentWatch';
+import { applyContentWhenSafe, offerAppUpdateWhenSafe } from './contentWatch';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
+import { UpdatePopup } from './updatePopup';
 
 // §3.5 layout (world px).
 const STANDING = { x: 120, y: 40, w: 980, h: 1040 } as const;
@@ -67,6 +71,8 @@ export class LobbyScene extends Phaser.Scene {
   private affection!: { value: Phaser.GameObjects.Text; goal: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics };
   private goal!: { next: Phaser.GameObjects.Text; marks: Phaser.GameObjects.Graphics; panel: Panel };
   private list: ChapterList | null = null;
+  /** The app update popup, while it is open. */
+  private updatePopup: UpdatePopup | null = null;
 
   constructor() { super('Lobby'); }
 
@@ -75,12 +81,16 @@ export class LobbyScene extends Phaser.Scene {
     this.ready = false;
     this.leaving = false;
     this.list = null;
+    this.updatePopup = null;
     this.input.enabled = true;
     const p = ctx.progress;
     this.featured = p.party[0] ?? p.roster.find(id => id in ctx.pack.characters) ?? Object.keys(ctx.pack.characters)[0] ?? '';
     centerCamera(this);
-    // A content release installed meanwhile is shown here once the chapter list is closed (ctx.content).
-    applyContentWhenSafe(this, () => this.ready && !this.leaving && this.list === null);
+    // A content release installed meanwhile is shown here once nothing is open (ctx.content), and a
+    // newer APK build is offered (ctx.appUpdate).
+    const free = (): boolean => this.ready && !this.leaving && this.list === null && this.updatePopup === null;
+    applyContentWhenSafe(this, free);
+    offerAppUpdateWhenSafe(this, free, (offer, up) => this.openUpdate(offer, up));
     // The room's background art slot (협회 숙소), full bleed: a shade lighter than the night, so
     // the name band's scrim reads over it as it will over the art.
     const room = mix(col.bg, col.panelEdge, 0.08);
@@ -349,6 +359,15 @@ export class LobbyScene extends Phaser.Scene {
 
   // --- checks --------------------------------------------------------------------------------
 
+  /** Opens the update popup for `offer` (offerAppUpdateWhenSafe: the lobby is up with nothing open). */
+  private openUpdate(offer: UpdateOffer, up: NonNullable<GameCtx['appUpdate']>): void {
+    const popup = this.updatePopup = new UpdatePopup(this, this.theme, offer, up.updater, up.url, () => this.publish(), () => {
+      if (this.updatePopup === popup) this.updatePopup = null;
+      this.publish();
+    });
+    this.publish();
+  }
+
   private publish(): void {
     const ctx = getCtx(this);
     const btn = (b: Button): { rect: Rect; enabled: boolean } => ({ rect: b.bounds(), enabled: !b.disabled });
@@ -367,7 +386,8 @@ export class LobbyScene extends Phaser.Scene {
         menu: btn(this.menu),
       },
       wallet: this.wallet.bounds(),
-      modal: this.list ? 'chapter' : null,
+      modal: this.updatePopup ? 'update' : this.list ? 'chapter' : null,
+      update: this.updatePopup?.view() ?? null,
       nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, btn(b)])) : {},
     });
     publishState(this, 'bounds', uiBounds(this));

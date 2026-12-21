@@ -57,6 +57,14 @@ export type Tuning = {
   msaa: boolean;
   /** Boot: the longest wait in ms for the installed content pack before booting with the base pack. */
   packLoadTimeoutMs: number;
+  /**
+   * While the game runs (src/core/updateWatch.ts): how often (ms) the distribution server is asked
+   * for a newer content release, and the game-latest release for a newer APK; and the least time
+   * (ms) since the last check before coming back to the game checks again at once.
+   */
+  contentCheckMs: number;
+  appCheckMs: number;
+  resumeCheckGapMs: number;
   /** Lobby: affection one tap of 케어 (care) adds to the featured character; no daily limit. */
   talkAffection: number;
   /** Name entry: the longest player name, in UTF-16 code units (`string.length`). */
@@ -153,7 +161,7 @@ type ConfigLike = {
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
-  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
+  dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; talkAffection?: Entry; playerNameMax?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -188,6 +196,9 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     frameCap: (cfg.frameCap ?? config.frameCap).value,
     msaa: (cfg.msaa ?? config.msaa).value === 1,
     packLoadTimeoutMs: (cfg.packLoadTimeoutMs ?? config.packLoadTimeoutMs).value,
+    contentCheckMs: (cfg.contentCheckMs ?? config.contentCheckMs).value,
+    appCheckMs: (cfg.appCheckMs ?? config.appCheckMs).value,
+    resumeCheckGapMs: (cfg.resumeCheckGapMs ?? config.resumeCheckGapMs).value,
     talkAffection: (cfg.talkAffection ?? config.talkAffection).value,
     playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,
     powerWeights: {

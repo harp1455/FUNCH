@@ -9,6 +9,8 @@
 //   ?manual=1           the loop does not run; only step() moves the game
 //   ?scene=<name>       start in that scene
 //   ?seed=<n>           the seed, instead of data/config.json's (src/core/seed.ts chooseSeed)
+//   ?updateEvery=<ms>   check for a content release and an APK that often (config contentCheckMs, appCheckMs)
+//   ?updateGap=<ms>     coming back to the game checks again once this long has passed (config resumeCheckGapMs)
 //
 // Players never see any of it. window.game is set once the game can be driven; a library that
 // starts after the page loads (Phaser, PixiJS) sets it then, and until then window.game is the
