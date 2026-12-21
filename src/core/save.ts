@@ -83,6 +83,19 @@ function sanitize(p: Progress, pack: ContentPack): Progress {
   return { ...p, roster, party };
 }
 
+/**
+ * True when `text` is a save loadSave reads back as it is (review P-04): a progress holding a value
+ * of the wrong type (a pack's flag 1) would make the next launch start over.
+ */
+function loadsBack(text: string): boolean {
+  try {
+    const v: unknown = JSON.parse(text);
+    return isObj(v) && isProgress(v);
+  } catch {
+    return false;
+  }
+}
+
 /** Serialises progress to the JSON string stored under `SAVE_KEY`. */
 export function serialize(p: Progress): string {
   return JSON.stringify(p);
@@ -119,6 +132,8 @@ export const SAVE_RETRY_MS = 5000;
  * or private-mode localStorage must not crash the game. While writes fail (G-02), `onStatus(false)`
  * is called once and the newest progress is written again every `retryMs` until a write works,
  * then `onStatus(true)`; so a failure does not leave the newest progress only in memory.
+ * A progress the next launch could not read back (P-04: a value of the wrong type) counts as a
+ * failed write and is never written: the last good save stays.
  * @example const save = createSaver(defaultStore(), console.warn, { onStatus: ok => notice(ok) }); await save(next);
  */
 export function createSaver(
@@ -136,6 +151,7 @@ export function createSaver(
   const write = (text: string): Promise<boolean> => {
     const run = queue.then(async () => {
       try {
+        if (!loadsBack(text)) throw new Error('this progress would not load back (a value of the wrong type); the last good save is kept');
         await store.set(SAVE_KEY, text);
         if (failing) {
           failing = false;

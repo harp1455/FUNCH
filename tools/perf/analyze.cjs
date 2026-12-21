@@ -29,25 +29,24 @@ const SLOW_GAP = 25;
 
 /**
  * The game's own pace (F-01): the gaps between consecutive Phaser steps (prestep start to prestep
- * start) whose later step starts inside one of `windows` (all steps when none are given) — steps
- * per second over the windows, p50 / p95 / p99 / max, and the percent of gaps over 25 ms. The rAF
- * frame rows measure the browser's callbacks; a game that steps on every other or every fourth
- * callback shows only here.
+ * start) that both start inside the same one of `windows` (all steps when none are given) — steps
+ * per second (the gaps over the time they cover, 1000 / the mean gap), p50 / p95 / p99 / max, and
+ * the percent of gaps over 25 ms. The rAF frame rows measure the browser's callbacks; a game that
+ * steps on every other or every fourth callback shows only here. Review F-04: the time between two
+ * windows (between two fights) is never a gap, and both ends of a window count alike.
  */
 function stepPace(steps, windows) {
   const starts = steps.map(s => s[0]);
-  const inside = t => !windows || windows.some(([a, b]) => t >= a && t <= b);
+  const windowOf = t => (windows ? windows.findIndex(([a, b]) => t >= a && t <= b) : 0);
   const gaps = [];
-  let n = 0;
-  for (let i = 0; i < starts.length; i++) {
-    if (!inside(starts[i])) continue;
-    n++;
-    if (i > 0 && inside(starts[i - 1])) gaps.push(starts[i] - starts[i - 1]);
+  for (let i = 1; i < starts.length; i++) {
+    const w = windowOf(starts[i]);
+    if (w >= 0 && windowOf(starts[i - 1]) === w) gaps.push(starts[i] - starts[i - 1]);
   }
-  const span = windows ? windows.reduce((sum, [a, b]) => sum + (b - a), 0) : starts.length > 1 ? starts[starts.length - 1] - starts[0] : 0;
+  const covered = gaps.reduce((sum, g) => sum + g, 0);
   const s = sorted(gaps);
   return {
-    n: gaps.length, perSec: span > 0 ? round((1000 * n) / span) : null,
+    n: gaps.length, perSec: covered > 0 ? round((1000 * gaps.length) / covered) : null,
     p50: round(quantile(s, 0.5)), p95: round(quantile(s, 0.95)), p99: round(quantile(s, 0.99)), max: round(s[s.length - 1]),
     slowPct: gaps.length ? round((100 * gaps.filter(g => g > SLOW_GAP).length) / gaps.length) : null,
   };

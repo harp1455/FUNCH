@@ -244,13 +244,14 @@
 
 | 어디 | 규칙 |
 |---|---|
-| 캐릭터 | `skills`의 스킬이 있어야 한다. 복장 `requires`의 조건이 5절 조건 규칙에 맞아야 한다 |
+| 모든 항목(대본 빼고) | `id`는 그 항목의 키와 같은 글이어야 한다(`"scenes": {"kai_adult_1": {"id": "kai_adult_1", ...}}`). 장면·캐릭터 `id`는 저장에 그대로 들어간다 |
+| 캐릭터 | `skills`의 스킬이 있어야 한다. 복장 `id`는 글이고, 복장 `requires`의 조건이 5절 조건 규칙에 맞아야 한다 |
 | 스킬 | `kind`에 맞는 `target`만: `damage`는 `enemy`·`allEnemies`, `heal`·`guard`는 `ally`·`self` |
 | 적 | `pattern`이 비어 있지 않고, 그 스킬이 있어야 한다 |
-| 토벌 | `battles`가 1판 이상, 판마다 적이 1마리 이상이고 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자 |
+| 토벌 | `battles`가 1판 이상, 판마다 적이 1마리 이상이고 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자. `completesQuest`는 글 |
 | 강화(upgrades) | `stat`은 6개 능력치(`hp` `atk` `def` `spd` `crit` `reflect`) 중 하나. `perLevel`은 숫자, `costBase`·`costGrowth`는 0 이상 숫자, `maxLevel`은 0 이상 정수 |
 | 증강 | `mods`의 능력치는 3개까지(카드의 능력치 줄 수) |
-| 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `onComplete.statBonus.mods`는 6개 능력치 이름에 숫자 값, `onComplete.affection.delta`는 숫자(`"2"`처럼 따옴표 친 글자는 안 됨: 저장에 들어가 다음 실행에서 저장을 못 읽게 된다). `requires`가 조건 규칙에 맞아야 한다 |
+| 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `onComplete.statBonus.mods`는 6개 능력치 이름에 숫자 값, `onComplete.affection.delta`는 숫자(`"2"`처럼 따옴표 친 글자는 안 됨: 저장에 들어가 다음 실행에서 저장을 못 읽게 된다). `onComplete.setFlags`는 글 목록(`[1]`처럼 숫자면 같은 이유로 안 됨). `requires`가 조건 규칙에 맞아야 한다 |
 | 장(chapter) | 노드 `ref`: `scene`은 장면, `run`은 토벌, `interact`는 캐릭터가 있어야 한다(`minigame`은 검사하지 않음). 노드 `requires`와 `nextRequires`가 조건 규칙에 맞아야 한다 |
 | 대본 | 1줄 이상. 줄마다 `text`는 글, `speaker`·`direction`은 글, `bg`·`cg`는 글 또는 `null`, `end`는 true/false, `portrait`는 자리(`left` `center` `right`)가 있는 캐릭터 목록. 한 줄의 선택지는 3개까지, 선택지마다 `text`는 글, `set`은 깃발 목록, `affection`은 캐릭터와 숫자 `delta`. 선택지 `goto`와 줄 `goto`가 정수이고 0 이상, 대본 줄 수 미만이어야 한다. 선택지 `affection.char`의 캐릭터가 있어야 한다. 0번 줄에서 닿는 모든 줄이 끝에 닿을 수 있어야 한다(빠져나갈 길 없는 반복은 오류) |
 
@@ -269,7 +270,6 @@ scenes.kai_adult_1.onComplete.statBonus.mods: 'atk' is not a number
 
 - 글자 수(4.3)
 - 그림 파일이 실제로 있는지
-- `id`와 키가 같은지
 - JSON 문법. 깨진 `pack.json`은 앱이 통째로 무시하고 기본 팩만으로 실행된다
 
 ### 7.3 Claude에게 구조 검사 받기 (대사를 가린 사본으로)

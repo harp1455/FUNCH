@@ -317,6 +317,42 @@ describe('createSaver', () => {
   });
 });
 
+// Review P-04: a progress holding a value of the wrong type (a pack's flag 1) was written, and the
+// next launch could not read it and started over. Such a progress is never written: the last good
+// save stays, saving is reported as failing, and the game plays on.
+describe('createSaver: a progress that would not load back (P-04)', () => {
+  it.each([
+    ['a flag that is not text', { flags: [1] }],
+    ['a quest that is not text', { questsDone: [7] }],
+    ['a seen scene that is not text', { seenScenes: [5] }],
+    ['an affection that is not a number', { affection: { kai: '3' } }],
+  ])('never writes %s; the last good save stays', async (_, change) => {
+    const good = { ...newProgress(pack), currency: 789, playerName: '한결' };
+    const store = memoryStore({ [SAVE_KEY]: serialize(good) });
+    const warnings: unknown[][] = [];
+    const status: boolean[] = [];
+    const save = createSaver(store, (...args) => warnings.push(args), { onStatus: (ok) => status.push(ok), schedule: () => {} });
+    expect(await save({ ...good, ...(change as object) })).toBe(false);
+    expect(store.data.get(SAVE_KEY)).toBe(serialize(good));
+    expect(warnings).toHaveLength(1);
+    expect(status).toEqual([false]);
+    const next = await loadSave(store, pack);
+    expect(next.recovered).toBe(false);
+    expect(next.progress).toMatchObject({ currency: 789, playerName: '한결' });
+  });
+
+  it('writes the next progress that loads back', async () => {
+    const store = memoryStore();
+    const status: boolean[] = [];
+    const save = createSaver(store, () => {}, { onStatus: (ok) => status.push(ok), schedule: () => {} });
+    expect(await save({ ...newProgress(pack), flags: [1 as unknown as string] })).toBe(false);
+    const p = { ...newProgress(pack), currency: 5 };
+    expect(await save(p)).toBe(true);
+    expect(store.data.get(SAVE_KEY)).toBe(serialize(p));
+    expect(status).toEqual([false, true]);
+  });
+});
+
 describe('lockedSaver', () => {
   it('never writes and always resolves false (G-01)', async () => {
     const store = memoryStore({ [SAVE_KEY]: 'kept' });
