@@ -6,7 +6,7 @@ import {
 } from '../../../src/core/care';
 import { linePool, pickGreeter, pickLine, poolId, wordOf } from '../../../src/core/lines';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
-import { addRunFatigue, finishRun, startRun } from '../../../src/core/run';
+import { addRunFatigue, finishRun, foughtBattle, startRun } from '../../../src/core/run';
 import { applySettings, parseSettings } from '../../../src/core/settings';
 import { effectiveStats } from '../../../src/core/stats';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
@@ -48,8 +48,9 @@ describe('fatigue', () => {
 
   it('adds up over a run and goes into progress when it settles, capped at overheatAt; care chances refill', () => {
     let rs = startRun('ch1_hunt1', ['kai', 'ren'], pack, () => 0, T);
-    rs = addRunFatigue(addRunFatigue(rs, { kai: 30 }), { kai: 30, ren: 12 });
+    rs = foughtBattle(addRunFatigue(rs, { kai: 30 }), { kai: 30, ren: 12 });
     expect(rs.fatigue).toEqual({ kai: 60, ren: 12 });
+    expect(rs.fought).toBe(1); // addRunFatigue adds 피로도 only; foughtBattle also counts the battle
     const before = { ...fresh(), fatigue: { kai: 50 }, careLeft: 0 };
     const after = finishRun({ ...rs, status: 'won' }, before, pack, T);
     expect(after.fatigue).toEqual({ kai: 100, ren: 12 });

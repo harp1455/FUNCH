@@ -84,6 +84,13 @@ describe('packProblems (P-02: the same test before a download replaces the insta
     expect(packProblems(base, installed)).toEqual(['scenes.ch1_intro.onComplete.setFlags: not a list of flags']);
   });
 
+  // Review P-05, as reported: a pack script with "exit": 1 passed, and the title's 시작 stopped on
+  // "number 1 is not iterable" when the story stage walked it.
+  it('rejects an installed pack whose script line has an exit that is not a list (P-05)', () => {
+    const installed = { scripts: { prologue_world: [{ text: 'test', exit: 1 }] }, upgrades: [] };
+    expect(packProblems(base, installed)).toEqual(['scripts.prologue_world.exit: line 0 is not a list of characters (or * for everyone)']);
+  });
+
   it('names a pack that is not an object or cannot be merged', () => {
     expect(packProblems(base, null)).toEqual(['pack: not an object']);
     expect(packProblems(base, [1])).toEqual(['pack: not an object']);

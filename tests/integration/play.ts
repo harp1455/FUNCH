@@ -121,6 +121,15 @@ export async function autoFast(page: Page): Promise<void> {
   }
 }
 
+/**
+ * AUTO at 2x, then waits (up to 90 s) for the battle to end. The screen after it then has
+ * arrive()'s own 10 s to get ready: that limit is for a screen, not for a whole battle (review T-01).
+ */
+export async function autoToEnd(page: Page): Promise<void> {
+  await autoFast(page);
+  await leave(page, 'Battle', 90_000);
+}
+
 /** From the lobby: 출격 → the party screen (sortie) → 출격 → the run hub. */
 export async function depart(page: Page): Promise<Screens> {
   let s = await arrive(page, 'Lobby');

@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, artOr, expectInsideSafe, open, seed, seedPack, seedSave, tap } from './game';
-import { autoFast } from './play';
+import { autoToEnd } from './play';
 import type { Screen, Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'partyMax', { value: number }>;
@@ -85,7 +85,7 @@ test('@art the run hub and the battle show the members\' portraits and battle fi
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/art-battle.png` });
 
-  await autoFast(page);
+  await autoToEnd(page);
   s = await arrive(page, 'Result');
   expect(s.result!.art).toEqual(Object.fromEntries(PARTY.map(id => [id, standing(id)])));
   expectInsideSafe(s);

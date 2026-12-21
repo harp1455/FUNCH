@@ -16,16 +16,16 @@ import { resolve } from 'node:path';
 import {
   EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, shippedArt, state as stateOf, tap, tapsAtOnce,
 } from './game';
-import { anyReady, autoFast, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
+import { anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
 import type { BattleView, Screen, Screens } from './screens';
 import type { Rect } from './game';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
-  'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale', { value: number }>;
+  'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale' | 'careMax' | 'overheatAt', { value: number }>;
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
   battles: string[][]; augmentChoices: number; rewards: { exp: number; currency: number }; completesQuest?: string;
 }>;
-const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { base: Record<string, number>; skills: string[]; ultimate: string; joins?: unknown[] }>;
+const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string; base: Record<string, number>; skills: string[]; ultimate: string; joins?: unknown[] }>;
 const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string; power: number }>;
 const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number }[];
 const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number> }>;
@@ -510,7 +510,7 @@ test('@run a lost battle ends the run: 토벌 실패 with the reduced exp and no
   expect(s.run).toMatchObject({ runId: 'test_lose', index: 0, battles: 1 });
   await tap(page, s.run!.cta.rect);
   await arrive(page, 'Battle');
-  await autoFast(page);
+  await autoToEnd(page);
   s = await arrive(page, 'Result');
   expect(s.result).toMatchObject({
     outcome: 'lost', title: '토벌 실패', exp: { [id]: loseExp(testPack.runs.test_lose.rewards.exp) }, currency: 0, unlocked: [],
@@ -524,19 +524,99 @@ test('@run a lost battle ends the run: 토벌 실패 with the reduced exp and no
   expect(errors).toEqual([]);
 });
 
-test('@run 토벌 포기 needs a hold: a tap does nothing, a hold ends the run as 토벌 실패', async ({ page }) => {
+// Review 2026-12-22 (전투 전 포기 보상): 포기 → 다시 토벌 over and over paid the lost exp and refilled
+// the care chances every time without a battle. A run given up before its first battle pays nothing.
+test('@run 토벌 포기 needs a hold: a tap does nothing, a hold ends the run as 토벌 실패; before any battle it pays nothing', async ({ page }) => {
   const id = roster[0];
-  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], careLeft: 0 }));
   const errors = await open(page, 'scene=Run&seed=1');
-  const s = await arrive(page, 'Run');
+  let s = await arrive(page, 'Run');
   expect(s.run!.runId).toBe(RUN);
   await tap(page, s.run!.abandon.rect);
   await page.waitForTimeout(config.dangerHoldMs.value + 300);
   expect((await state(page)).scene).toBe('Run');
   await hold(page, s.run!.abandon.rect, () => expect.poll(async () => (await state(page)).scene, { timeout: 15_000 }).toBe('Result'));
-  const r = (await arrive(page, 'Result')).result!;
-  expect(r).toMatchObject({ outcome: 'lost', title: '토벌 실패', exp: { [id]: loseExp(HUNT.rewards.exp) }, currency: 0 });
+  s = await arrive(page, 'Result');
+  expect(s.result!).toMatchObject({ outcome: 'lost', title: '토벌 실패', exp: { [id]: 0 }, currency: 0, forfeit: true });
+  await page.screenshot({ path: `${EVIDENCE}/run-forfeit-before-battle.png` });
+  await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Lobby');
+  expect(s.progress!.careLeft).toBe(0);
   expect(errors).toEqual([]);
+});
+
+test('@run 토벌 포기 after a battle: the reduced exp, and the care chances refill', async ({ page }) => {
+  test.setTimeout(120_000);
+  const team = roster.slice(0, 2);
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: team, careLeft: 0 }));
+  const errors = await open(page, 'scene=Run&seed=1');
+  let s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  await arrive(page, 'Battle');
+  await autoToEnd(page);
+  s = await arrive(page, 'Augment');
+  await tap(page, s.augment!.cards[0]);
+  await expect.poll(async () => (await state(page)).augment!.cta.enabled).toBe(true);
+  await tap(page, (await state(page)).augment!.cta.rect);
+  s = await arrive(page, 'Run');
+  expect(s.run!.index).toBe(1);
+  await hold(page, s.run!.abandon.rect, () => expect.poll(async () => (await state(page)).scene, { timeout: 15_000 }).toBe('Result'));
+  s = await arrive(page, 'Result');
+  const gain = loseExp(HUNT.rewards.exp);
+  expect(s.result!).toMatchObject({ outcome: 'lost', exp: Object.fromEntries(team.map(id => [id, gain])), currency: 0, forfeit: false });
+  await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Lobby');
+  expect(s.progress!.careLeft).toBe(config.careMax.value);
+  expect(errors).toEqual([]);
+});
+
+// Review G-05: with every saved member overheated, 다시 토벌 used to stay on and lead to the lobby.
+test.describe('@run the result\'s secondary button when the overheat keeps members out', () => {
+  const [a, b] = roster;
+  const HOT = config.overheatAt.value;
+  /** Loses test_lose (one battle; losing tires each member past 90 → overheated) and returns the result. */
+  async function loseWith(page: Page, over: Parameters<typeof seedSave>[0]): Promise<State> {
+    await seedPack(page, testPack);
+    await seed(page, seedSave(over));
+    await open(page, 'scene=Run&run=test_lose&seed=1');
+    const s = await arrive(page, 'Run');
+    await tap(page, s.run!.cta.rect);
+    await arrive(page, 'Battle');
+    await autoToEnd(page);
+    return arrive(page, 'Result');
+  }
+
+  test('part of the party overheated: 다시 토벌 goes on without him, and the board says so', async ({ page }) => {
+    test.setTimeout(90_000);
+    const s = await loseWith(page, { party: [a, b], fatigue: { [a]: 90 } });
+    expect(s.result!.fatigue[a].hot).toBe(true);
+    expect(s.result!.fatigue[b].hot).toBe(false);
+    expect(s.result!.retry).toMatchObject({ label: '다시 토벌', to: 'Run', enabled: true, note: `${characters[a].name} 과열 — 다음 토벌에서 빠집니다` });
+    await page.screenshot({ path: `${EVIDENCE}/result-retry-part-hot.png` });
+    await tap(page, s.result!.retry.rect);
+    const run = (await arrive(page, 'Run')).run!;
+    expect(run.party.map(m => m.id)).toEqual([b]);
+  });
+
+  test('the whole party overheated, another member free: 편성으로 opens the party screen', async ({ page }) => {
+    test.setTimeout(90_000);
+    const s = await loseWith(page, { party: [a], fatigue: { [a]: 90 } });
+    expect(s.result!.retry).toMatchObject({ label: '편성으로', to: 'Party', enabled: true, note: '파티 전원 과열 — 다른 동료로 편성하세요' });
+    await page.screenshot({ path: `${EVIDENCE}/result-retry-party.png` });
+    await tap(page, s.result!.retry.rect);
+    await arrive(page, 'Party');
+  });
+
+  test('everyone overheated: 케어로 opens the care room on the overheated member', async ({ page }) => {
+    test.setTimeout(90_000);
+    // the test pack's own member joins the roster too: everyone else is overheated already
+    const others = Object.fromEntries([b, ...Object.keys(testPack.characters)].map(id => [id, HOT]));
+    const s = await loseWith(page, { party: [a], fatigue: { [a]: 90, ...others } });
+    expect(s.result!.retry).toMatchObject({ label: '케어로', to: 'Care', enabled: true, note: '전원 과열 — 케어에서 진정시키세요' });
+    await page.screenshot({ path: `${EVIDENCE}/result-retry-care.png` });
+    await tap(page, s.result!.retry.rect);
+    expect((await arrive(page, 'Care')).care!.selected).toBe(a);
+  });
 });
 
 test('@run the augment screen lays out as many cards as the run offers; the same card twice takes it', async ({ page }) => {
@@ -547,7 +627,7 @@ test('@run the augment screen lays out as many cards as the run offers; the same
   let s = await arrive(page, 'Run');
   await tap(page, s.run!.cta.rect);
   await arrive(page, 'Battle');
-  await autoFast(page);
+  await autoToEnd(page);
   s = await arrive(page, 'Augment');
   const a = s.augment!;
   expect(a.candidates).toHaveLength(testPack.runs.test_two.augmentChoices);

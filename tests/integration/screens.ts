@@ -266,7 +266,10 @@ export type ResultView = {
   /** Each member's picture in the party art (null: the placeholder bust). */
   art: Record<string, string | null>;
   cta: Btn & { label: string };
-  retry: Btn;
+  /** 다시 토벌, or 편성으로 / 케어로 when nobody in the saved party can go; the board's overheat note. */
+  retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care'; note: string | null };
+  /** A run given up before its first battle: it paid nothing. */
+  forfeit: boolean;
   /** 피로도 the run added per member, where it stands, and whether he overheated. */
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */

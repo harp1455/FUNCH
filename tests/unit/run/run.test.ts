@@ -4,7 +4,7 @@ import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
 import { defaultTuning } from '../../../src/core/tuning';
 import { effectiveStats } from '../../../src/core/stats';
-import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, alliesFor, hpAfterBattle, ultAfterBattle } from '../../../src/core/run';
+import { startRun, offerAugments, pickAugment, onBattleEnd, finishRun, foughtBattle, alliesFor, hpAfterBattle, ultAfterBattle } from '../../../src/core/run';
 import type { RunState } from '../../../src/core/run';
 import type { StatBlock } from '../../../src/core/types';
 
@@ -28,7 +28,7 @@ function playWin(seed = 1): RunState {
 describe('run flow', () => {
   it('starts in battle 0 with empty state', () => {
     const rs = startRun(RUN, party, pack, makeRng(1));
-    expect(rs).toMatchObject({ runId: RUN, index: 0, augments: [], mods: {}, offer: [], party, partyHp: {}, status: 'battle' });
+    expect(rs).toMatchObject({ runId: RUN, index: 0, augments: [], mods: {}, offer: [], party, partyHp: {}, fought: 0, status: 'battle' });
   });
 
   it('runs battle -> pick -> battle -> pick -> battle -> won', () => {
@@ -160,12 +160,34 @@ describe('finishRun', () => {
   it('lost: floor(exp * loseExpRatio), no currency, no quest', () => {
     const p = newProgress(pack);
     const rng = makeRng(1);
-    const rs = onBattleEnd(startRun(RUN, party, pack, rng), 'lose', {}, pack, rng);
+    const rs = onBattleEnd(foughtBattle(startRun(RUN, party, pack, rng), {}), 'lose', {}, pack, rng);
     const out = finishRun(rs, p, pack);
     const gain = Math.floor(runDef.rewards.exp * defaultTuning.loseExpRatio);
     for (const c of party) expect(out.exp[c]).toBe(p.exp[c] + gain);
     expect(out.currency).toBe(p.currency);
     expect(out.questsDone).toEqual([]);
+    expect(out.careLeft).toBe(defaultTuning.careMax);
+  });
+
+  // Review 2026-12-22 (전투 전 포기 보상): 포기 → 다시 토벌 over and over paid the lost exp and
+  // refilled the care chances each time without a single battle.
+  it('given up before any battle: pays nothing and refills no care chance', () => {
+    const p = { ...newProgress(pack), careLeft: 0 };
+    const rng = makeRng(1);
+    const out = finishRun(onBattleEnd(startRun(RUN, party, pack, rng), 'lose', {}, pack, rng), p, pack);
+    expect(out).toEqual(p);
+  });
+
+  it('given up after a battle won: the lost exp and the care refill as for any lost run', () => {
+    const p = { ...newProgress(pack), careLeft: 0 };
+    const rng = makeRng(1);
+    const first = foughtBattle(startRun(RUN, party, pack, rng), {});
+    const won = onBattleEnd(first, 'win', hpAll(first), pack, rng);
+    const rs = pickAugment(won, won.offer[0], pack);
+    expect(rs.fought).toBe(1);
+    const out = finishRun(onBattleEnd(rs, 'lose', {}, pack, rng), p, pack);
+    for (const c of party) expect(out.exp[c]).toBe(p.exp[c] + Math.floor(runDef.rewards.exp * defaultTuning.loseExpRatio));
+    expect(out.careLeft).toBe(defaultTuning.careMax);
   });
 
   it('throws unless the run is over', () => {
