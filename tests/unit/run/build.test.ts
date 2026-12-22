@@ -2,7 +2,8 @@
 // augments, weighted deals and the reroll, the opening pick, the rest between battles, medals.
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
-import { addTally, battleTally, currencyWithMedals, medalsOf } from '../../../src/core/grade';
+import { addTally, battleTally, currencyWithMedals, medalGoals, medalsOf } from '../../../src/core/grade';
+import { effectRows } from '../../../src/core/labels';
 import { perksOf, setViews, stepsReached } from '../../../src/core/perks';
 import { newProgress } from '../../../src/core/progress';
 import { makeRng } from '../../../src/core/rng';
@@ -28,6 +29,19 @@ describe('perks and sets', () => {
     ]);
     expect(stepsReached(['shoulder_up'], 'arm_up', pack)).toEqual([{ name: '상체', at: 2, text: '강타 피해 +30%' }]);
     expect(stepsReached([], 'arm_up', pack)).toEqual([]);
+    // the hub lists the sets still empty too, last
+    const all = setViews(['arm_up'], pack, true);
+    expect(all).toHaveLength(4);
+    expect(all.map((s) => s.have)).toEqual([1, 0, 0, 0]);
+  });
+
+  it('writes an augment as rows, stats first, each with its amount', () => {
+    expect(effectRows({ mods: { hp: 8 }, perks: { gripDmg: 0.25 } })).toEqual([{ label: '최대 체력', value: '+8' }, { label: '제압 피해', value: '+25%' }]);
+    for (const a of Object.values(pack.augments)) {
+      const rows = effectRows(a);
+      expect(rows.length, a.id).toBeGreaterThan(0);
+      for (const r of rows) expect(`${r.label}${r.value}`, a.id).not.toMatch(/undefined|NaN/);
+    }
   });
 });
 
@@ -89,6 +103,13 @@ describe('medals', () => {
     expect(currencyWithMedals(won, pack, tuning)).toBe(160);
     expect(medalsOf({ ...won, tally: { ...tally, rounds: 9, fallen: 1, rallies: 2 } }, pack, tuning).some((m) => m.earned)).toBe(false);
     expect(medalsOf({ ...won, status: 'lost' }, pack, tuning).some((m) => m.earned)).toBe(false);
+  });
+
+  it('read as goals between battles: open, met, or out of reach', () => {
+    const par = pack.runs.ch1_hunt1.par!, goals = (over: object) => medalGoals(run({ tally: { ...tally, ...over } }), pack, tuning).map((g) => g.state);
+    expect(medalGoals(run(), pack, tuning).map((g) => [g.note, g.state])).toEqual([['모두 무사', 'open'], [`0 / ${par}라운드`, 'open'], ['협공 0 / 3', 'open']]);
+    expect(goals({ rounds: par, fallen: 0, rallies: 3 })).toEqual(['open', 'open', 'met']);
+    expect(goals({ rounds: par + 1, fallen: 1, rallies: 2 })).toEqual(['missed', 'missed', 'open']);
   });
 
   it('count a battle from its log, and add up', () => {

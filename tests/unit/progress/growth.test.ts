@@ -1,7 +1,7 @@
 // Vitest: levels, learned skills and traits (spec 2026-12-22-battle-break §5).
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
-import { battleKit, learnList, learnText, learnedSkills, levelOf, levelView, newlyLearned, trainedOf } from '../../../src/core/growth';
+import { battleKit, effectLine, learnList, learnText, learnedSkills, levelOf, levelView, newlyLearned, nextLearns, trainedOf } from '../../../src/core/growth';
 import { newProgress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
 import { defaultTuning } from '../../../src/core/tuning';
@@ -47,5 +47,22 @@ describe('learning', () => {
     expect(list.map((l) => learnText(l.at))).toEqual(['강화 5단계', '레벨 2', '레벨 3', '레벨 6']);
     expect(newlyLearned('taeho', save(0), save(60), pack, tuning).map((l) => l.name)).toEqual(['내화']);
     expect(newlyLearned('taeho', save(60), save(60), pack, tuning)).toEqual([]);
+  });
+});
+
+describe('what the growth panel says', () => {
+  it('a small cell shows the last sentence of a text: what it does', () => {
+    expect(effectLine('구조대 시절부터 불에는 이골이 났다. 불 공격을 60% 덜 받는다.')).toBe('불 공격을 60% 덜 받는다.');
+    expect(effectLine('막기 성공 때 반격한다.')).toBe('막기 성공 때 반격한다.');
+    expect(effectLine('')).toBe('');
+  });
+
+  it('names what comes next by level and by 강화, and nothing once all is learned', () => {
+    const list = learnList('taeho', save(0), pack, tuning);
+    const next = nextLearns('taeho', save(0), pack, tuning);
+    expect(next.level?.at.level).toBe(Math.min(...list.filter((l) => !l.at.trained).map((l) => l.at.level!)));
+    expect(next.trained?.at.trained).toBe(Math.min(...list.filter((l) => l.at.trained).map((l) => l.at.trained!)));
+    const top = { ...defaultTuning };
+    expect(nextLearns('taeho', save(999999, 99), pack, top)).toEqual({ level: null, trained: null });
   });
 });

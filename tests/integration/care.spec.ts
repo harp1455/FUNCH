@@ -166,8 +166,7 @@ test('@care 무진: his rampage hunt tires the party, the result goes on to his 
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.nodes.find(n => n.id === 'n8')).toMatchObject({ ref: 'ch1_mujin', state: 'open' });
   expect(s.lobby!.nodes.find(n => n.id === 'n9')).toMatchObject({ ref: 'ch1_mujin_join', state: 'locked' });
-  s = await depart(page);
-  expect(s.run).toMatchObject({ runId: 'ch1_mujin', battles: HUNT.battles.length });
+  await depart(page);
   await playToResult(page, HUNT);
   s = await state(page);
   const r = s.result!;

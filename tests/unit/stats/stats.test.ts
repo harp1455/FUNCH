@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress, type Progress } from '../../../src/core/progress';
-import { buyUpgrade, effectiveStats, unlockedOutfits, upgradeCost } from '../../../src/core/stats';
+import { buyUpgrade, canUpgrade, effectiveStats, unlockedOutfits, upgradeCost } from '../../../src/core/stats';
 import type { UpgradeDef } from '../../../src/core/types';
 
 const pack = loadTestPack();
@@ -83,5 +83,15 @@ describe('unlockedOutfits', () => {
       p = buyUpgrade(p, 'kai', 'hp', pack) as Progress;
     }
     expect(unlockedOutfits('kai', p, pack)).toEqual(['kai_default', 'kai_alt']);
+  });
+});
+
+describe('canUpgrade', () => {
+  it('is true exactly when some upgrade could be bought now', () => {
+    const cheapest = Math.min(...pack.upgrades.map((u) => upgradeCost(u, 0)));
+    expect(canUpgrade({ ...fresh(), currency: cheapest }, 'kai', pack)).toBe(true);
+    expect(canUpgrade({ ...fresh(), currency: cheapest - 1 }, 'kai', pack)).toBe(false);
+    const maxed = { ...fresh(), currency: 1e9, upgradeLevels: { kai: Object.fromEntries(pack.upgrades.map((u) => [u.stat, u.maxLevel])) } };
+    expect(canUpgrade(maxed, 'kai', pack)).toBe(false);
   });
 });

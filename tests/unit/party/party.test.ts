@@ -2,9 +2,10 @@
 // party may be saved, combat power, and the detail panel's stat rows with their upgrade offer.
 import { describe, expect, it } from 'vitest';
 import config from '../../../data/config.json';
+import { loadBasePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { formatStat } from '../../../src/core/labels';
-import { combatPower, isPartyValid, partyPower, statRows, toggleMember } from '../../../src/core/party';
+import { attackTypesOf, combatPower, isPartyValid, partyPower, runFoes, statRows, toggleMember } from '../../../src/core/party';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { STAT_KEYS, effectiveStats, upgradeCost } from '../../../src/core/stats';
 import { defaultTuning } from '../../../src/core/tuning';
@@ -132,5 +133,25 @@ describe('formatStat', () => {
     expect(formatStat('crit', 0.05)).toBe('5%');
     expect(formatStat('reflect', 0)).toBe('0%');
     expect(formatStat('hp', 110)).toBe('110');
+  });
+});
+
+describe('what a hunt asks of the party', () => {
+  const base = loadBasePack();
+
+  it('counts the attack types a member has learned, not the ones still ahead', () => {
+    const p = newProgress(base), all = Object.keys(base.characters);
+    for (const id of all) {
+      const now = attackTypesOf(id, p, base), later = attackTypesOf(id, { ...p, exp: { [id]: 999999 } }, base);
+      expect(now.length, id).toBeGreaterThan(0);
+      for (const type of now) expect(later, id).toContain(type);
+    }
+  });
+
+  it('lists each enemy of a run once, in the order met, marking the last battle\'s', () => {
+    expect(runFoes({ runs: { r: { id: 'r', battles: [['a'], ['a', 'b', 'b'], ['c', 'a']], rewards: { exp: 0, currency: 0 } } } }, 'r')).toEqual([
+      { id: 'a', count: 3, last: true }, { id: 'b', count: 2, last: false }, { id: 'c', count: 1, last: true },
+    ]);
+    expect(runFoes(base, 'no_such_run')).toEqual([]);
   });
 });

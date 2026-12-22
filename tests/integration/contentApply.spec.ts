@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive, hold, open, seed, seedSave, state, tap, type BaseState } from './game';
+import { takeFirst } from './play';
 import type { Screens } from './screens';
 
 const meta = (JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { meta: { appVersion: string; contentPackId: string } }).meta;
@@ -151,6 +152,7 @@ test('@dist a release installed during a run waits for the lobby, then reloads o
   await serve(page, release('1.0.2', { 'title_key.png': { data: TINY } }));
   const loaded = loads(page), results = updates(page);
   const errors = await open(page, 'scene=Run&seed=1');
+  await takeFirst(page); // the hunt opens on an augment pick
   let s = await arrive<View>(page, 'Run');
   await expect.poll(async () => (await state<View>(page)).content?.pending ?? null, { timeout: 10_000 }).toBe('1.0.2');
   expect(results).toEqual(['updated']);

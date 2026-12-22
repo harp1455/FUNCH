@@ -66,20 +66,20 @@ test('@art the lobby stands the featured member; the party screen shows faces on
   expect(errors).toEqual([]);
 });
 
-test('@art the run hub and the battle show the members\' portraits and battle figures; the result their standings', async ({ page }) => {
+test('@art the run hub and the battle show the members\' battle figures; the result their standings', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, artPack);
   await seed(page, seedSave(SAVE));
   const errors = await open(page, 'scene=Run&run=test_art&seed=1');
   let s = await arrive(page, 'Run');
-  expect(s.run!.art).toEqual(perSlot(face));
+  expect(s.run!.art).toEqual(perSlot(figure));
   await page.screenshot({ path: `${EVIDENCE}/art-run.png` });
 
   await tap(page, s.run!.cta.rect);
   s = await arrive(page, 'Battle');
   const b = s.battle!;
   expect(b.art.figures).toEqual(Object.fromEntries(b.units.map(u => [u.uid, u.side === 'ally' ? figure(u.defId) : null])));
-  expect(b.art.cards).toEqual(perSlot(face));
+  for (const [id, art] of Object.entries(b.art.faces)) expect(art, id).toBe(figure(id));
   // Each ally stands on the field as a 2:3 card (the picture inside a frame).
   for (const r of Object.values(b.targets.allies)) expect(r.h * 2).toBe(r.w * 3);
   expectInsideSafe(s);
