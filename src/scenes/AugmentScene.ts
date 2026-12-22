@@ -55,18 +55,18 @@ import { uiBounds } from './uiBounds';
 const TITLE = { x: 72, y: 52 } as const;
 const EMBER = { w: 56, h: 8 } as const;
 const OWNED = { x: 1576, y: 64, w: 272, h: 64 } as const;
-const CARD = { y: 216, w: 480, h: 640, gap: 72 } as const;
+const CARD = { y: 208, w: 480, h: 692, gap: 72 } as const;
 /** The cards' cut corner. */
 const CUT = 6;
-/** Inside a card (from its top-left): the picture, then the words. */
-const PIC_H = 212;
-const NAME_Y = 252, DESC = { x: 32, y: 290, w: 416 } as const;
-const RULE_Y = 390;
+/** Inside a card (from its top-left): the picture (16:9), then the words. */
+const PIC_H = 268;
+const NAME_Y = 306, DESC = { x: 32, y: 342, w: 416 } as const;
+const RULE_Y = 442;
 /** The rows of what it changes (§3.9): as many as validatePack lets an augment's stats have. */
 const EFFECT_ROWS = PACK_LIMITS.augmentStats;
-const EFFECTS = { x: 32, y: 398, w: 416, pitch: 42 } as const;
+const EFFECTS = { x: 32, y: 450, w: 416, pitch: 42 } as const;
 /** The lines of the body regions it belongs to: a card has room for two under full rows. */
-const SET_LINES = { x: 14, y: 536, w: 452, h: 44, pitch: 48, max: 2 } as const;
+const SET_LINES = { x: 14, y: 588, w: 452, h: 44, pitch: 48, max: 2 } as const;
 /** The run's sets along the screen's foot. */
 const SETS = { x: 72, y: 936, w: 240, h: 104, gap: 16 } as const;
 /** How dark the run's place is behind the opening pick. */

@@ -7,7 +7,7 @@ import type { Rect } from './layout';
 import {
   bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, type Pt,
 } from './shapes';
-import { drawIcon, type LineIcon } from './marks';
+import { drawCoin, drawIcon, type LineIcon } from './marks';
 import { addText, setTextColor } from './text';
 import { holdProgress } from './timing';
 import { loadTheme, type ColorToken, type Theme } from './theme';
@@ -17,6 +17,8 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plat
 
 /** A tile's mark (world px square). */
 const TILE_MARK = 60;
+/** The radius of the coin before a price. */
+const COIN = 11;
 
 /** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
 export type PlateIcon = 'back' | 'menu' | 'pause';
@@ -41,6 +43,8 @@ export type ButtonOptions = {
   caption?: string;
   /** Tiles only (a `caption`): a faint line icon on the tile's right side. */
   mark?: LineIcon;
+  /** Secondary only: a price after the label, with the coin before it (see setPrice). */
+  price?: string;
   /** Secondary only: `left` puts a single-line label at the left padding (story choices, §3.11). Default centred. */
   align?: 'center' | 'left';
   /** Plate only: the icon drawn on the face (the label is then not shown). Without one the plate shows its label. */
@@ -83,11 +87,13 @@ export class Button extends Phaser.GameObjects.Container {
   private readonly label: Phaser.GameObjects.Text;
   private readonly sub?: Phaser.GameObjects.Text;
   private readonly caption?: Phaser.GameObjects.Text;
+  private readonly price?: Phaser.GameObjects.Text;
   private readonly icon?: PlateIcon;
   private readonly mark?: LineIcon;
   private readonly selectedColor: ColorToken;
   private readonly align: 'center' | 'left';
   private readonly hit: Phaser.GameObjects.Zone;
+  private priceShort = false;
   private isDisabled = false;
   private isSelected = false;
   private pressed = false;
@@ -118,13 +124,14 @@ export class Button extends Phaser.GameObjects.Container {
     if (opts.variant === 'primary' && opts.sub) this.sub = addText(scene, t, 'numberSmall', opts.sub, t.colors.bg);
     if (tile) this.mark = opts.mark;
     if (tile) this.caption = addText(scene, t, 'caption', opts.caption ?? '', t.colors.textDim);
+    if (opts.variant === 'secondary' && opts.price !== undefined) this.price = addText(scene, t, 'numberSmall', opts.price, t.colors.flare);
     if (opts.variant === 'ghost') this.label.setStroke(t.colors.bg, t.shape.edge * 2); // legible over art (§3.2)
     this.selectedColor = opts.selectedColor ?? 'accent2';
     if (opts.variant === 'plate') {
       this.icon = opts.icon;
       this.label.setVisible(this.icon === undefined);
     }
-    this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : []), ...(this.caption ? [this.caption] : [])]);
+    this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : []), ...(this.caption ? [this.caption] : []), ...(this.price ? [this.price] : [])]);
     this.placeLabel();
 
     // The touch target: the face, grown to at least touchMin each way (§3.1), centred on it.
@@ -194,6 +201,16 @@ export class Button extends Phaser.GameObjects.Container {
   setLabel(text: string): this {
     this.label.setText(text);
     this.placeLabel();
+    return this;
+  }
+
+  /** Shows `label` with `price` after it (null: the label alone); `short` marks a price out of reach in `danger`. */
+  setPrice(label: string, price: string | null, short: boolean): this {
+    this.label.setText(label);
+    this.price?.setText(price ?? '').setVisible(price !== null);
+    this.priceShort = short;
+    this.placeLabel();
+    this.draw();
     return this;
   }
 
@@ -284,6 +301,11 @@ export class Button extends Phaser.GameObjects.Container {
       const top = -(this.label.height + s[2] + this.caption.height) / 2;
       this.label.setOrigin(0, 0).setPosition(-w / 2 + s[6], top);
       this.caption.setOrigin(0, 0).setPosition(this.label.x, top + this.label.height + s[2]);
+    } else if (this.price?.visible) {
+      // Label, coin and price on one line, centred together.
+      const wide = this.label.width + s[4] + 2 * COIN + s[2] + this.price.width;
+      this.label.setOrigin(0, 0.5).setPosition(-wide / 2, 0);
+      this.price.setOrigin(0, 0.5).setPosition(wide / 2 - this.price.width, 0);
     } else if (this.variant === 'secondary' && this.align === 'left') {
       this.label.setOrigin(0, 0.5).setPosition(-w / 2 + s[6], 0);
     } else {
@@ -324,6 +346,11 @@ export class Button extends Phaser.GameObjects.Container {
         if (this.mark) drawIcon(g, t, this.mark, w / 2 - t.space[6] - TILE_MARK / 2, 0, TILE_MARK, this.c(focus ? col.surge : col.paper));
         setTextColor(this.label, this.c(focus ? col.flare : col.paper));
         if (this.caption) setTextColor(this.caption, this.c(col.textDim));
+        if (this.price?.visible) {
+          const color = this.priceShort ? col.danger : this.c(col.flare);
+          setTextColor(this.price, color);
+          drawCoin(g, t, this.price.x - t.space[2] - COIN, 0, COIN, color);
+        }
         break;
       }
       case 'plate': {

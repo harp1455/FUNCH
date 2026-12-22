@@ -77,6 +77,7 @@ import { vecs } from '../ui/draw';
 import { centerCamera, viewArea, type Rect } from '../ui/layout';
 import { drawCrest } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
+import { chevronPoints } from '../ui/shapes';
 import { addEmbers, addStage, foeLook } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -88,7 +89,7 @@ import { BlockRing } from './BlockRing';
 import type { MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx, type MarkKind } from './battleFx';
-import { ALLY_CARDS, AUG_ROW, HUD, formation, allyCards, enemyPlate, enemySlots, intentBadge } from './battleLayout';
+import { ALLY_CARDS, AUG_ROW, HUD, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from './battleLayout';
 import { actionBeats, cutinBeats } from './battleRhythm';
 import { getCtx } from './ctx';
 import { CutIn } from './CutIn';
@@ -567,8 +568,11 @@ export class BattleScene extends Phaser.Scene {
     this.linesDrawn += 1;
     this.aim.clear();
     for (const { to } of lines) {
-      const s = this.figures.get(to)!.slot, head = { x: s.x + s.w / 2, y: s.y };
-      this.aim.lineStyle(6, hexToInt(col.shock)).lineBetween(head.x - 36, head.y - 10, head.x + 36, head.y - 10);
+      // Over the head that stands out of a full card, an arrow down to it; on the rail's small cards a line on the edge.
+      const s = this.figures.get(to)!.slot, x = s.x + s.w / 2, over = cardFrame(s).h < s.h;
+      this.aim.lineStyle(over ? 7 : 6, hexToInt(col.shock));
+      if (over) this.aim.strokePoints(vecs(chevronPoints(x, s.y - 18, 24, 'down')), false);
+      else this.aim.lineBetween(x - 36, s.y - 6, x + 36, s.y - 6);
     }
     this.fadeIn(this.aim, moving, m.aimIn);
   }
@@ -591,7 +595,8 @@ export class BattleScene extends Phaser.Scene {
       const f = this.figures.get(u.uid)!, s = f.slot, c = f.center, all = sk!.target !== 'enemy' && sk!.target !== 'ally';
       const on = all || u.uid === this.aimed;
       if (u.side === 'ally') {
-        g.lineStyle(on ? 6 : 3, hexToInt(col.gold), on ? 1 : 0.6).strokeRect(s.x - 8, s.y - 8, s.w + 16, s.h + 16);
+        const b = cardFrame(s);
+        g.lineStyle(on ? 6 : 3, hexToInt(col.gold), on ? 1 : 0.6).strokeRoundedRect(b.x - 8, b.y - 8, b.w + 16, b.h + 16, 18);
         continue;
       }
       // Four corners round the enemy's middle; the aimed one's are closer and brighter.

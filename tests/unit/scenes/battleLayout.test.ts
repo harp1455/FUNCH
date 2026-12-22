@@ -1,6 +1,6 @@
 // Vitest: the battle field's layout (src/scenes/battleLayout.ts, docs/ui/ui-direction.md §3.8):
 import { describe, expect, it } from 'vitest';
-import { ALLY_CARDS, AUG_ROW, GROUND, HUD, formation, allyCards, enemyPlate, enemySlots, intentBadge } from '../../../src/scenes/battleLayout';
+import { ALLY_CARDS, AUG_ROW, GROUND, HUD, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from '../../../src/scenes/battleLayout';
 import type { Rect } from '../../../src/ui/layout';
 
 /** The left edge of the enemies' side, however many they are. */
@@ -43,6 +43,20 @@ describe('ALLY_CARDS', () => {
       expect(c.y).toBeGreaterThanOrEqual(AUG_ROW.y + AUG_ROW.icon);
       expect(c.y + c.h).toBeLessThanOrEqual(GROUND);
     }
+  });
+});
+
+describe('cardFrame', () => {
+  it('stands on the bottom of a full card, lower than its slot, so his head rises over it', () => {
+    for (const c of ALLY_CARDS.slice(0, 2)) {
+      const f = cardFrame(c);
+      expect([f.x, f.w, f.y + f.h]).toEqual([c.x, c.w, c.y + c.h]);
+      expect(f.y).toBeGreaterThan(c.y);
+    }
+  });
+
+  it('is the whole of a small card on the rail', () => {
+    for (const c of ALLY_CARDS.slice(2)) expect(cardFrame(c)).toEqual(c);
   });
 });
 

@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { skillIcons } from '../ui/skillIcons';
+import { readySkillIcons, skillIcon } from '../ui/skillIcons';
 import { skillEffect } from '../core/labels';
 import type { SkillDef } from '../core/types';
 import { drawFlame, drawTypeMark, drawTypePlate } from '../ui/battleMarks';
@@ -38,14 +38,13 @@ type Cell = {
 
 /** The skill board at `rect` (world px) with `cells` cells across it. */
 export class SkillBoard {
-  private readonly symbols: Map<string, string>;
   private readonly cells: Cell[] = [];
   private readonly cellW: number;
 
   /** Makes the board; `onTap` gets the tapped skill's id (only for cells that take taps). */
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, rect: Rect, count: number, onTap: (id: string) => void, private readonly motion: BoardMotion | null = null, depth = 0) {
     const t = theme, sp = t.space, gap = sp[4];
-    this.symbols = skillIcons(scene);
+    readySkillIcons(scene);
     this.cellW = (rect.w - (count - 1) * gap) / count;
     for (let i = 0; i < count; i++) {
       const r = { x: rect.x + i * (this.cellW + gap), y: rect.y, w: this.cellW, h: rect.h };
@@ -188,8 +187,7 @@ export class SkillBoard {
       c.effect.setText('');
       return;
     }
-    const custom = 'skill_' + v.skill.id;
-    const key = this.scene.textures.exists(custom) ? custom : this.symbols.get(v.skill.id);
+    const key = skillIcon(this.scene, v.skill.id);
     if (key) c.symbol.setTexture(key).setDisplaySize(100, 100).setVisible(true).setAlpha(v.locked ? 0.4 : 1);
     else if (v.skill.type) drawTypeMark(g, v.skill.type, x + 60, -12, 54, col.paper);
     else drawIcon(g, t, v.skill.kind === 'heal' ? 'cross' : 'shield', x + 60, -12, 54, col.paper);

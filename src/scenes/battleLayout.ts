@@ -12,6 +12,15 @@ export const ALLY_CARDS: readonly Rect[] = [
   ...[0, 1, 2].map(i => ({ x: 36, y: 178 + i * 195, w: 200, h: 180 })),
 ];
 
+/** The frame of a full card, on its slot's bottom edge: shorter than the slot, so his head and shoulders rise over it. */
+export const CARD_FRAME_H = 490;
+
+/** The frame of the card in `slot`: the whole slot on the rail, the lower CARD_FRAME_H of a full card's. */
+export function cardFrame(slot: Rect): Rect {
+  const h = Math.min(slot.h, CARD_FRAME_H);
+  return { x: slot.x, y: slot.y + slot.h - h, w: slot.w, h };
+}
+
 /** Return independent slots, since the cast changes places at the turn boundary. */
 export function allyCards(count: number): Rect[] {
   return ALLY_CARDS.slice(0, Math.max(0, count)).map(r => ({ ...r, x: count <= 2 ? r.x - 110 : r.x }));
