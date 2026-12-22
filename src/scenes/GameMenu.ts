@@ -16,7 +16,7 @@ import { commitSettings, getCtx } from './ctx';
 /** The popup's rect (world px). */
 const BOX = { x: 420, y: 90, w: 1080, h: 900 } as const;
 /** A speed step button. */
-const STEP = { w: 200, h: 80, gap: 16 } as const;
+const STEP = { w: 216, h: 88, gap: 14 } as const;
 /** The help popup. */
 const HELP = { x: 240, y: 24, w: 1440, h: 1032 } as const;
 
@@ -62,14 +62,14 @@ export class GameMenu {
 
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, private readonly opts: MenuOptions) {
     const t = theme, col = t.colors, sp = t.space, ctx = getCtx(scene);
-    this.modal = new Modal(scene, { ...BOX }, { title: '메뉴', eyebrow: 'MENU', theme: t, onClose: () => opts.onClose?.() });
+    this.modal = new Modal(scene, { ...BOX }, { title: '메뉴', eyebrow: '읽기와 전투 설정', theme: t, onClose: () => opts.onClose?.() });
     const c = this.modal.contentRect(), panel = this.modal.panel;
     if (this.modal.closeButton) this.buttons.set('close', this.modal.closeButton);
 
     // 설정: a row of three steps each.
     let y = c.y;
     const row = ({ key, label, steps }: (typeof ROWS)[number]): void => {
-      const name = addText(scene, t, 'label', label, col.text).setOrigin(0, 0.5).setPosition(c.x, y + STEP.h / 2);
+      const name = addText(scene, t, 'cue', label, col.paper).setOrigin(0, 0.5).setPosition(c.x, y + STEP.h / 2);
       panel.add(name);
       steps.forEach((s, i) => {
         const b = new Button(scene, c.x + 260 + i * (STEP.w + STEP.gap), y, {

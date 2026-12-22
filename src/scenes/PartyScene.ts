@@ -1,3 +1,4 @@
+import { openRoster, roleOf } from './RosterPicker';
 // Party — 편성 (docs/ui/ui-direction.md §3.6, R13, R26; spec 2026-12-22-battle-break §9), over the
 // place the hunt is in. Eye path: the party row on top (the team now) → the owned row under it (who
 // could swap in) → the detail panel → the primary button.
@@ -64,17 +65,17 @@ export type PartyData = { runId?: string };
 const BACK = { x: 72, y: 16 } as const;
 const TITLE = { x: 184, cy: 48 } as const;
 /** The party row: partyMax slots share this width, gutters of space[5] between them. */
-const SLOTS = { x: 72, y: 104, w: 1776, h: 384 } as const;
-const OWNED = { x: 72, y: 512, w: 1776, h: 144 } as const;
+const SLOTS = { x: 72, y: 182, w: 1060, h: 448 } as const;
+const OWNED = { x: 72, y: 674, w: 760, h: 144 } as const;
 const CHIP = { w: 136, h: 144, tagW: 60, tagH: 30 } as const;
 /** Headed for a run the owned row gives its right side to the run's enemies. */
-const FOES = { x: 872, w: 976, cellW: 300, pic: 108 } as const;
-const DETAIL = { x: 72, y: 736, w: 1264, h: 304 } as const;
-const SUMMARY = { x: 1368, y: 736, w: 480, h: 176 } as const;
+const FOES = { x: 72, w: 616, cellW: 280, pic: 74 } as const;
+const DETAIL = { x: 1190, y: 300, w: 658, h: 568 } as const;
+const SUMMARY = { x: 712, y: 850, w: 448, h: 180 } as const;
 /** The cross of an empty slot: arm length and stroke. */
 const CROSS = { arm: 34, stroke: 4 } as const;
 /** How dark the place behind the screen is. */
-const VEIL = 0.8;
+const VEIL = 0.46;
 
 /** One party slot: its face (the member's picture), what is written on it, and the gold edge of the detail panel's member. */
 type SlotView = { box: Phaser.GameObjects.Container; content: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect; art: string | null };
@@ -138,7 +139,7 @@ export class PartyScene extends Phaser.Scene {
     this.selected = this.draft[0] ?? roster[0] ?? '';
     this.note = '';
     centerCamera(this);
-    addVeiledStage(this, t, (this.runId && ctx.pack.runs[this.runId].stage) || 'gym', VEIL);
+    addVeiledStage(this, t, 'garage', VEIL);
 
     // Top band (§3.1): back plate, title, wallet, menu plate (GameMenu: settings and help).
     this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.go('Lobby') }).setName('back');
@@ -155,7 +156,14 @@ export class PartyScene extends Phaser.Scene {
 
     const entering: Phaser.GameObjects.Container[] = [];
     this.makeSlots().forEach(p => entering.push(p));
-    this.ownedW = this.runId ? FOES.x - OWNED.x - t.space[5] : OWNED.w;
+    this.ownedW = OWNED.w;
+    this.add.graphics().fillGradientStyle(hexToInt(col.bg), hexToInt(col.bg), hexToInt(col.bg), hexToInt(col.bg), 0, 0.98, 0, 0.98)
+      .fillRect(950, 0, 1200, 1080).setDepth(-1);
+    new Button(this, 856, 692, {
+      label: '전체 명단  +', width: 276, height: 108, variant: 'secondary', theme: t,
+      onTap: () => openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft),
+    });
+    addText(this, t, 'labelSmall', '출격 대원', col.paper).setPosition(72, 116);
     entering.push(this.makeOwnedRow(roster));
     if (this.runId) entering.push(this.makeFoes(this.runId));
     this.detail = new PartyDetail(this, DETAIL, {
@@ -190,14 +198,14 @@ export class PartyScene extends Phaser.Scene {
 
   /** partyMax slots across the party row, each with a tap zone; refresh() fills them. */
   private makeSlots(): Phaser.GameObjects.Container[] {
-    const t = this.theme, gap = t.space[5];
+    const t = this.theme, gap = t.space[3];
     const w = (SLOTS.w - (this.max - 1) * gap) / this.max;
     return Array.from({ length: this.max }, (_, i) => {
       const rect = { x: SLOTS.x + i * (w + gap), y: SLOTS.y, w, h: SLOTS.h };
       const box = this.add.container(rect.x, rect.y), content = this.add.container(0, 0);
       const outer = framePoints(w, SLOTS.h, t.shape.frameCut);
-      const edge = this.add.graphics().lineStyle(6, hexToInt(t.colors.gold), 0.28).strokePoints(vecs(insetPolygon(outer, -2)), true, true)
-        .lineStyle(3, hexToInt(t.colors.gold)).strokePoints(vecs(insetPolygon(outer, 1)), true, true).setVisible(false);
+      const edge = this.add.graphics()
+        .lineStyle(4, hexToInt(t.colors.surge)).strokePoints(vecs(insetPolygon(outer, 1)), true, true).setVisible(false);
       const hit = this.add.zone(0, 0, w, SLOTS.h).setOrigin(0).setInteractive({ useHandCursor: true });
       hit.on('pointerup', () => this.tapSlot(i));
       box.add([content, edge, hit]);
@@ -282,7 +290,7 @@ export class PartyScene extends Phaser.Scene {
   /** The run's enemies beside the owned row: each kind's picture, name and weaknesses; refresh() lights the ones the party covers. */
   private makeFoes(runId: string): Phaser.GameObjects.Container {
     const t = this.theme, col = t.colors, sp = t.space, ctx = getCtx(this), foes = runFoes(ctx.pack, runId);
-    const box = this.add.container(FOES.x, OWNED.y), g = this.add.graphics();
+    const box = this.add.container(FOES.x, 868), g = this.add.graphics();
     const outer = tagPoints(FOES.w, OWNED.h, t.shape.tagCut);
     g.fillStyle(hexToInt(col.bg), 0.62).fillPoints(vecs(outer), true)
       .lineStyle(HAIRLINE, hexToInt(col.panelEdge)).strokePoints(vecs(insetPolygon(outer, HAIRLINE / 2)), true, true)
@@ -383,22 +391,26 @@ export class PartyScene extends Phaser.Scene {
     const t = this.theme, col = t.colors, sp = t.space, w = v.rect.w, h = v.rect.h, i = this.slotViews.indexOf(v);
     v.content.removeAll(true);
     v.edge.setVisible(id !== null && id === this.selected);
+    const y = SLOTS.y - (id !== null && id === this.selected ? 14 : 0);
+    v.box.setY(y);
+    v.rect.y = y;
     v.art = null;
     const no = addText(this, t, 'numberSmall', String(i + 1).padStart(2, '0'), id ? col.gold : col.textDim).setPosition(sp[4], sp[3]);
     if (id) {
-      v.art = textureResolver(this.textures)(portraitKey(id));
+      const resolve = textureResolver(this.textures);
+      v.art = resolve('party_' + id) ?? resolve(portraitKey(id)) ?? resolve(id + '_battle_neutral');
       const face = this.add.image(0, 0, portraitTexture(this, t, 'party-slot', w, h, {
-        shape: (cw, ch) => framePoints(cw, ch, t.shape.frameCut), char: id, art: v.art, band: 0.42, brass: t.shape.frameInset,
+        shape: (cw, ch) => framePoints(cw, ch, t.shape.frameCut), char: id, art: v.art, band: 0.52,
       })).setOrigin(0).setScale(1 / BAKE);
       const foot = h - sp[5], marks = this.add.graphics();
       const power = addText(this, t, 'numberStat', formatNumber(combatPower(effectiveStats(id, ctx.progress, ctx.pack), ctx.tuning.powerWeights)), col.text)
-        .setOrigin(0, 0.5).setPosition(sp[5], foot - 14);
-      const label = addText(this, t, 'caption', '전투력', col.textDim).setOrigin(0, 0.5).setPosition(power.x + power.width + sp[2], foot - 13);
-      const name = addText(this, t, 'label', '', col.text).setOrigin(0, 0.5).setPosition(sp[5], foot - 62);
-      const lv = addText(this, t, 'numberStat', `LV ${levelOf(ctx.progress, id, ctx.tuning)}`, col.gold).setOrigin(1, 0.5).setPosition(w - sp[5], foot - 62);
-      fitText(name, characterName(ctx.pack, id), { w: lv.x - lv.width - sp[3] - name.x, h: 48 });
+        .setOrigin(0, 0.5).setPosition(sp[4], foot - 14);
+      const label = addText(this, t, 'caption', roleOf(id, ctx.pack), col.flare).setPosition(sp[4], foot - 119);
+      const name = addText(this, t, 'label', '', col.text).setOrigin(0, 0.5).setPosition(sp[4], foot - 62);
+      const lv = addText(this, t, 'numberSmall', `LV ${levelOf(ctx.progress, id, ctx.tuning)}`, col.gold).setOrigin(1, 0.5).setPosition(w - sp[3], 32);
+      fitText(name, characterName(ctx.pack, id), { w: w - sp[6], h: 48 });
       const types = attackTypesOf(id, ctx.progress, ctx.pack, ctx.tuning);
-      types.forEach((type, k) => drawTypePlate(marks, t, type, w - sp[5] - 17 - (types.length - 1 - k) * 42, foot - 14, 34, true));
+      types.forEach((type, k) => drawTypePlate(marks, t, type, w - sp[3] - 14 - (types.length - 1 - k) * 32, foot - 14, 28, true));
       v.content.add([face, no, name, lv, power, label, marks]);
     } else {
       const g = this.add.graphics(), outer = framePoints(w, h, t.shape.frameCut), cx = w / 2, cy = h / 2 - sp[5], a = CROSS.arm, k = CROSS.stroke;

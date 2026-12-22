@@ -234,11 +234,11 @@ export class StoryStage extends Phaser.GameObjects.Container {
     const root = scene.add.container(0, 0);
     let paint: () => void;
     // A background with no picture yet: a drawing of such a place, when there is one, under its name.
-    const place = kind === 'bg' ? placeOf(key) : null, own = this.art(key), tex = own ?? (place && stageTexture(scene, place));
+    const place = kind === 'bg' ? placeOf(key) : null, own = this.art(key), tex = own ?? (kind === 'bg' ? stageTexture(scene, place ?? 'redevelopment') : null);
     if (tex) {
       const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, tex);
       root.add(img);
-      if (!own) root.add(addText(scene, t, 'caption', key, col.textDim).setPosition(sp[9], sp[6]));
+      if (!own && !tex.startsWith('city_')) root.add(addText(scene, t, 'caption', key, col.textDim).setPosition(sp[9], sp[6]));
       paint = () => { img.setScale(coverScale(img.width, img.height, viewArea(scene))); };
     } else {
       const g = scene.add.graphics();
@@ -303,7 +303,7 @@ export class StoryStage extends Phaser.GameObjects.Container {
   private dress(root: Phaser.GameObjects.Container, v: StandingView): (dim: number) => void {
     const scene = this.scene, t = this.theme, col = t.colors, sh = t.shape;
     root.removeAll(true);
-    const tex = this.art(portraitKey(v.char, v.pose ?? undefined));
+    const tex = this.art(portraitKey(v.char, v.pose ?? undefined)) ?? this.art(portraitKey(v.char));
     if (tex) {
       const img = scene.add.image(0, -SLOT.h, tex).setOrigin(0.5, 0);
       img.setScale(SLOT.w / img.width);
@@ -315,7 +315,7 @@ export class StoryStage extends Phaser.GameObjects.Container {
     const g = addFigure(scene, t, v.char, -SLOT.w / 2, -SLOT.h, SLOT.w, SLOT.h);
     const cy = -SLOT.h + CHEST * SLOT.h;
     const name = addText(scene, t, 'labelSmall', v.name, col.text).setOrigin(0.5, 1).setPosition(0, cy);
-    const pose = addText(scene, t, 'caption', v.pose ?? '', col.textDim).setOrigin(0.5, 0).setPosition(0, cy + t.space[1]);
+    const pose = addText(scene, t, 'caption', '', col.textDim).setOrigin(0.5, 0).setPosition(0, cy + t.space[1]);
     root.add([g, name, pose]);
     return dim => {
       const k = dim * sh.standingDim;

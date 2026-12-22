@@ -29,13 +29,13 @@ import type { Theme } from '../ui/theme';
 import { LearnBoard } from './LearnBoard';
 
 /** §3.6 stat cell: 3 columns x 2 rows, each 400x120. */
-const CELL = { w: 400, h: 120, cols: 3 } as const;
+const CELL = { w: 298, h: 155, cols: 2 } as const;
 /** The stat mark (art kit icon slot, 48px). */
 const ICON = 48;
 /** §3.6: the cell's upgrade button (Secondary 120x56). */
-const UPGRADE = { w: 120, h: 56 } as const;
+const UPGRADE = { w: 92, h: 64 } as const;
 /** The header over the panel's top edge: its height, the name's share, a tab's width, a tab's touch height. */
-const HEAD = { h: 52, nameW: 268, tabW: 208, touch: 72 } as const;
+const HEAD = { h: 174, nameW: 420, tabW: 222, touch: 88 } as const;
 /** The board's margin inside the panel. */
 const BOARD_PAD = 16;
 /** The two tabs, in order. */
@@ -113,18 +113,14 @@ export class PartyDetail {
       this.cells.set(stat, this.makeCell(stat, x, y, sold.has(stat) ? () => onUpgrade(stat) : null));
     });
 
-    // The header: a dark plate with a gold bar for the name and level, the two tabs, the two bars.
     this.plate = scene.add.graphics();
-    this.name = addText(scene, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(sp[5], HEAD.h / 2);
-    this.level = addText(scene, t, 'numberSmall', '', col.gold).setOrigin(0, 0.5);
+    this.name = addText(scene, t, 'heading', '', col.paper).setOrigin(0, 0.5).setPosition(0, 29);
+    this.level = addText(scene, t, 'numberStat', '', col.flare).setOrigin(0, 0.5);
     this.head = scene.add.container(rect.x, rect.y - HEAD.h, [this.plate, this.name, this.level]);
-    const lean = slantOffset(HEAD.h, t.shape.slantDeg);
-    this.plate.fillStyle(hexToInt(col.bg), t.shape.scrimAlpha)
-      .fillPoints(vecs([{ x: 0, y: 0 }, { x: HEAD.nameW + lean, y: 0 }, { x: HEAD.nameW, y: HEAD.h }, { x: 0, y: HEAD.h }]), true)
-      .fillStyle(hexToInt(col.gold)).fillRect(0, 0, sp[2] - sp[1] / 2, HEAD.h);
+    const lean = 0;
     TABS.forEach(([id, label], i) => {
-      const x = HEAD.nameW + sp[3] + i * (HEAD.tabW + sp[2]);
-      const face = scene.add.graphics(), word = addText(scene, t, 'caption', label, col.text).setOrigin(0.5).setPosition(x + (HEAD.tabW + lean) / 2, HEAD.h / 2);
+      const x = i * (HEAD.tabW + sp[2]);
+      const face = scene.add.graphics(), word = addText(scene, t, 'labelSmall', label, col.text).setOrigin(0.5).setPosition(x + (HEAD.tabW + lean) / 2, HEAD.h - 42);
       const hit = scene.add.zone(x, HEAD.h - HEAD.touch, HEAD.tabW + lean, HEAD.touch).setOrigin(0).setInteractive({ useHandCursor: true });
       hit.on('pointerup', () => {
         if (this.tab === id) return;
@@ -134,11 +130,11 @@ export class PartyDetail {
       this.head.add([face, word, hit]);
       this.tabs.set(id, { face, label: word, rect: { x: rect.x + x, y: rect.y - HEAD.touch, w: HEAD.tabW + lean, h: HEAD.touch } });
     });
-    const from = HEAD.nameW + sp[3] + 2 * (HEAD.tabW + sp[2]) + lean + sp[4], w = (rect.w - from - sp[5]) / 2;
+    const from = 0, w = (rect.w - sp[5]) / 2;
     for (const i of [0, 1]) {
       const x = from + i * (w + sp[5]);
-      const g = scene.add.graphics(), what = addText(scene, t, 'caption', '', mix(col.gold, col.text, 0.25)).setOrigin(0, 0.5).setPosition(x, 19);
-      const left = addText(scene, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(x + w, 19);
+      const g = scene.add.graphics(), what = addText(scene, t, 'caption', '', mix(col.gold, col.text, 0.25)).setOrigin(0, 0.5).setPosition(x, 765);
+      const left = addText(scene, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(x + w, 765);
       this.head.add([g, what, left]);
       this.bars.push({ g, what, left, x, w });
     }
@@ -155,16 +151,14 @@ export class PartyDetail {
 
   /** Shows `tab`: its contents, and its face joined to the panel under a gold edge. */
   setTab(tab: DetailTab): void {
-    const t = this.theme, col = t.colors, lean = slantOffset(HEAD.h, t.shape.slantDeg);
+    const t = this.theme, col = t.colors;
     this.tab = tab;
     this.statsBox.setVisible(tab === 'stats');
     this.board.box.setVisible(tab === 'learn');
     for (const [id, x] of this.tabs) {
       const on = id === tab, left = x.rect.x - this.head.x;
-      x.face.clear()
-        .fillStyle(hexToInt(on ? col.panelEdge : col.bg), on ? 1 : t.shape.scrimAlpha)
-        .fillPoints(vecs([{ x: left + lean, y: 0 }, { x: left + x.rect.w, y: 0 }, { x: left + x.rect.w - lean, y: HEAD.h }, { x: left, y: HEAD.h }]), true);
-      if (on) x.face.fillStyle(hexToInt(col.gold)).fillPoints(vecs([{ x: left + lean, y: 0 }, { x: left + x.rect.w, y: 0 }, { x: left + x.rect.w - 1, y: 4 }, { x: left + lean - 1, y: 4 }]), true);
+      x.face.clear();
+      if (on) x.face.fillStyle(hexToInt(col.surge)).fillRect(left + 12, HEAD.h - 9, x.rect.w - 24, 5);
       x.label.setColor(on ? col.text : col.textDim);
     }
   }
@@ -186,7 +180,7 @@ export class PartyDetail {
     const t = this.theme, col = t.colors, sp = t.space;
     const lv = levelView(p.exp[char] ?? 0, tuning), trained = trainedOf(p, char), next = nextLearns(char, p, pack, tuning);
     fitText(this.name, characterName(pack, char), { w: HEAD.nameW - 2 * sp[5] - 80, h: HEAD.h });
-    this.level.setText(`LV ${lv.level}`).setPosition(this.name.x + this.name.displayWidth + sp[4], HEAD.h / 2);
+    this.level.setText(`LV ${lv.level}`).setPosition(this.name.x + this.name.displayWidth + sp[4], 36);
     this.board.show(char, p, pack, tuning);
     // The bars: experience toward the next level, 강화 steps toward the next thing they teach.
     const step = next.trained?.at.trained ?? 0;
@@ -225,7 +219,7 @@ export class PartyDetail {
     b.left.setText(left);
     fitText(b.what, next, { w: b.w - b.left.width - t.space[3], h: 34 });
     b.g.clear();
-    drawBar(b.g, t, { x: b.x, y: HEAD.h - 14, w: b.w, h: 6 }, ratio, i === 0 ? col.gold : col.accent);
+    drawBar(b.g, t, { x: b.x, y: 787, w: b.w, h: 6 }, ratio, i === 0 ? col.gold : col.accent);
   }
 
   /** One cell at (x, y) in the panel: mark, name, value, rise, level; the button and price when sold. */
@@ -236,12 +230,12 @@ export class PartyDetail {
     g.fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(x, iconY, ICON, ICON);
     g.lineStyle(HAIRLINE, hexToInt(col.panelEdge)).strokeRect(x + HAIRLINE / 2, iconY + HAIRLINE / 2, ICON - HAIRLINE, ICON - HAIRLINE);
     const mark = addText(s, t, 'numberSmall', STAT_MARK[stat], col.textDim).setOrigin(0.5).setPosition(x + ICON / 2, iconY + ICON / 2);
-    const textX = x + ICON + sp[4];
+    const textX = x + ICON + sp[2];
     const name = addText(s, t, 'caption', STAT_NAMES[stat], col.textDim).setPosition(textX, y + sp[1]);
     const value = addText(s, t, 'numberStat', '', col.text).setPosition(textX, name.y + name.height + sp[1]);
     const gain = addText(s, t, 'numberSmall', '', col.accent2).setOrigin(0, 0.5);
     const level = addText(s, t, 'numberSmall', '', col.textDim).setPosition(textX, value.y + value.height + sp[2]);
-    const bx = x + CELL.w - sp[5] - UPGRADE.w, by = y + sp[3];
+    const bx = x + CELL.w - sp[3] - UPGRADE.w, by = y + sp[3];
     const cost = addText(s, t, 'numberSmall', '', col.gold).setPosition(bx, by + UPGRADE.h + sp[2]);
     const costMark = s.add.graphics();
     let button: Button | null = null;

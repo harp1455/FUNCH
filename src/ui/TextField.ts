@@ -74,7 +74,7 @@ export class TextField {
     this.place();
     scene.scale.on('resize', this.place, this);
     addEventListener('resize', this.onWindowResize);
-    scene.events.once('shutdown', () => this.destroy());
+    scene.events.once('shutdown', this.destroy, this);
   }
 
   /** The current text. */
@@ -87,6 +87,7 @@ export class TextField {
 
   /** Removes the element and its listeners. Safe to call twice. */
   destroy(): void {
+    this.scene.events.off('shutdown', this.destroy, this);
     this.scene.scale.off('resize', this.place, this);
     removeEventListener('resize', this.onWindowResize);
     this.el.remove();

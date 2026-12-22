@@ -52,7 +52,7 @@ import { UpdatePopup } from './updatePopup';
 // §3.5 layout (world px).
 const STANDING = { x: 120, y: 40, w: 980, h: 1040 } as const;
 /** The standing picture's width on the lobby (world px): its head near the top of the slot, cut at the hips by the screen. */
-const STANDING_ART_W = 880;
+const STANDING_ART_W = 1150;
 const PLAYER_PLATE = { x: 72, y: 16, w: 400, h: 64 } as const;
 const NAME_BAND = { y: 792, right: 780, h: 248 } as const;
 const EMBER_BAR = { x: 72, y: 792, w: 120, h: 6 } as const;
@@ -60,15 +60,15 @@ const NAMEPLATE = { x: 72, y: 816 } as const;
 const AFFECTION_BAR_W = 260;
 /** The 과열 tag beside the name. */
 const HEAT_TAG = { w: 96, h: 38 } as const;
-const GOAL_CARD = { x: 1272, y: 144, w: 576, h: 216 } as const;
+const GOAL_CARD = { x: 1256, y: 674, w: 592, h: 206 } as const;
 /** Where the next hunt's boss stands on the goal card (its feet on the card's bottom edge). */
 const GOAL_BOSS = { x: 372, y: 14, w: 190, h: 198 } as const;
 /** The branch's dormitory behind the lobby, and how dark the night lies over it. */
-const PLACE = { name: 'dorm', veil: 0.42 } as const;
-const TILE = { w: 276, h: 120, xs: [1272, 1572], ys: [392, 528] } as const;
+const PLACE = { name: 'garage', veil: 0.12 } as const;
+const TILE = { w: 174, h: 174, xs: [1116, 1302, 1488, 1674], ys: [170] } as const;
 const NEW_TAG = { w: 88, h: 34, inset: 12 } as const;
 /** The team row: a panel under the tiles, one chip a member. */
-const TEAM = { x: 1272, y: 680, w: 576, h: 224, chipW: 100, chipGap: 12, face: 84 } as const;
+const TEAM = { x: 1256, y: 382, w: 592, h: 222, chipW: 100, chipGap: 12, face: 84 } as const;
 /** The speech panel a tap on the featured character brings up, and how long it stays (ms). */
 const TALK = { x: 640, y: 120, w: 600, holdMs: 4200 } as const;
 /** Draw order: the speech panel over the standing. */
@@ -137,7 +137,9 @@ export class LobbyScene extends Phaser.Scene {
     applyContentWhenSafe(this, free);
     offerAppUpdateWhenSafe(this, free, (offer, up) => this.openUpdate(offer, up));
     // The room (협회 숙소), full bleed.
-    addVeiledStage(this, t, PLACE.name, PLACE.veil);
+    addVeiledStage(this, t, this.textures.exists('bg_lobby') ? 'lobby' : PLACE.name, PLACE.veil);
+    const night = hexToInt(col.bg);
+    this.add.graphics().fillGradientStyle(night, night, night, night, 0, 0.88, 0, 0.92).fillRect(740, 0, 1550, 1080).setDepth(-1);
 
     // The featured character's standing art slot, breathing from its bottom centre; a tap talks.
     const standing = this.standing = this.add.container(STANDING.x + STANDING.w / 2, STANDING.y + STANDING.h);
@@ -154,7 +156,7 @@ export class LobbyScene extends Phaser.Scene {
     const wrap = (...items: Phaser.GameObjects.GameObject[]): void => { column.push(this.add.container(0, 0, items)); };
     wrap(this.makeGoalCard(ctx));
     const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: () => void): Button =>
-      new Button(this, TILE.xs[i % 2], TILE.ys[Math.floor(i / 2)], {
+      new Button(this, TILE.xs[i], TILE.ys[0], {
         label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', mark, theme: t, onTap,
       }).setName(key);
     this.tiles = {
@@ -173,9 +175,9 @@ export class LobbyScene extends Phaser.Scene {
     wrap(this.makeTeam(ctx));
     const run = this.sortieNode(ctx);
     const partyReady = isImplemented('Party');
-    const cta = slots(t).cta;
+    const cta = { x: GOAL_CARD.x, y: 905 };
     this.sortie = new Button(this, cta.x, cta.y, {
-      label: '출격', variant: 'primary', theme: t,
+      label: '출격', variant: 'primary', theme: t, width: GOAL_CARD.w, height: 134,
       sub: !partyReady ? '준비 중' : run ? run.sub : undefined,
       disabled: !partyReady || !run || run.node.state === 'locked',
       onTap: () => { if (run && this.ableCount() > 0) this.go('Party', { runId: run.node.ref }); },
@@ -209,11 +211,9 @@ export class LobbyScene extends Phaser.Scene {
     const t = this.theme, col = t.colors, sp = t.space;
     const band = this.add.graphics();
     const paint = (): void => {
-      const v = viewArea(this), lean = slantOffset(NAME_BAND.h, t.shape.slantDeg);
-      band.clear().fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillPoints(vecs([
-        { x: v.x, y: NAME_BAND.y }, { x: NAME_BAND.right, y: NAME_BAND.y },
-        { x: NAME_BAND.right - lean, y: NAME_BAND.y + NAME_BAND.h }, { x: v.x, y: NAME_BAND.y + NAME_BAND.h },
-      ]), true);
+      const v = viewArea(this), ink = hexToInt(col.bg);
+      band.clear().fillGradientStyle(ink, ink, ink, ink, 0, 0, 0.96, 0.77).fillRect(v.x, 630, v.w, 450);
+
     };
     paint();
     this.scale.on('resize', paint);
@@ -254,9 +254,9 @@ export class LobbyScene extends Phaser.Scene {
       .fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(r.x, r.y, r.w, r.h)
       .fillStyle(hexToInt(col.panelEdge)).fillRect(r.x, r.y + r.h - t.shape.edge, r.w, t.shape.edge);
     const cy = r.y + (r.h - t.shape.edge) / 2;
-    const honor = addText(this, t, 'caption', ctx.playerTitle, col.gold).setOrigin(0, 0.5).setPosition(r.x + sp[4], cy);
+    const honor = addText(this, t, 'cue', 'FUNCH', col.paper).setOrigin(0, 0.5).setPosition(r.x + sp[4], cy);
     addText(this, t, 'labelSmall', ctx.progress.playerName || '이름 없음', col.text).setOrigin(0, 0.5).setPosition(honor.x + honor.width + sp[3], cy);
-    addText(this, t, 'caption', '협회 숙소', col.textDim).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
+    addText(this, t, 'caption', ctx.playerTitle, col.textDim).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
     this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t });
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {
@@ -383,15 +383,16 @@ export class LobbyScene extends Phaser.Scene {
   private dressStanding(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space;
     this.standing.removeAll(true);
-    this.featuredArt = this.featured ? textureResolver(this.textures)(portraitKey(this.featured)) : null;
+    this.featuredArt = this.featured ? textureResolver(this.textures)('lobby_' + this.featured) ?? textureResolver(this.textures)(portraitKey(this.featured)) : null;
     if (this.featuredArt) {
       const img = this.add.image(0, -STANDING.h, this.featuredArt).setOrigin(0.5, 0);
-      this.standing.add(img.setScale(STANDING_ART_W / img.width));
+      if (img.width > img.height) {
+        img.setPosition(960 - STANDING.x - STANDING.w / 2, -1080).setScale(Math.max(2400 / img.width, 1080 / img.height));
+      } else img.setScale(STANDING_ART_W / img.width);
+      this.standing.add(img);
     } else {
       const art = addFigure(this, t, this.featured, -STANDING.w / 2, -STANDING.h, STANDING.w, STANDING.h);
-      const artLabel = addText(this, t, 'caption', `${characterName(ctx.pack, this.featured)} · 스탠딩 일러스트 자리`, col.textDim)
-        .setOrigin(1, 1).setPosition(STANDING.w / 2 - sp[5], -sp[5] - (STANDING.y + STANDING.h - NAME_BAND.y)).setAlpha(0.6);
-      this.standing.add([art, artLabel]);
+      this.standing.add(art);
     }
   }
 

@@ -1,3 +1,4 @@
+import { openRoster } from './RosterPicker';
 // Care — 케어 (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §3). The dormitory's
 // care room: pick a member, then a care action, and he answers.
 //   top band  back plate, title, the 케어 기회 left (diamonds and "n / careMax") and the menu plate.
@@ -47,8 +48,8 @@ export type CareData = { char?: string };
 const BACK = { x: 72, y: 16 } as const;
 const TITLE = { x: 184, cy: 48 } as const;
 const CHANCES = { right: 1752, cy: 48 } as const;
-const LIST = { x: 72, y: 120, w: 400, h: 132, gap: 16, face: 104 } as const;
-const STANDING = { cx: 870, top: 70, w: 760 } as const;
+const LIST = { x: 38, y: 120, w: 378, h: 132, gap: 16, face: 94 } as const;
+const STANDING = { cx: 834, top: 12, w: 1040 } as const;
 const STATUS = { x: 1272, y: 120, w: 576, h: 268 } as const;
 const ACTION = { x: 1272, y: 412, w: 576, h: 104, pitch: 120 } as const;
 /** Where the status bars start, right of the numbers' left edge. */
@@ -102,11 +103,15 @@ export class CareScene extends Phaser.Scene {
     const roster = this.roster(ctx);
     this.selected = data?.char && roster.includes(data.char) ? data.char : roster[0] ?? '';
     centerCamera(this);
-    addVeiledStage(this, t, 'dorm', 0.5);
+    addVeiledStage(this, t, 'dorm', 0.15);
 
     this.standing = this.add.container(STANDING.cx, 1080);
     this.makeTopBand(ctx);
-    roster.forEach((id, i) => this.cards.push(this.makeCard(id, i)));
+    roster.slice(0, 5).forEach((id, i) => this.cards.push(this.makeCard(id, i)));
+    new Button(this, LIST.x, 878, {
+      variant: 'secondary', width: LIST.w, height: 92, theme: t, label: '전체 명단  +',
+      onTap: () => { if (!this.blocked()) openRoster(this, roster, this.selected, id => this.select(id, true)); },
+    });
     this.makeStatus();
     CARE_ACTIONS.forEach((a, i) => {
       const b = new Button(this, ACTION.x, ACTION.y + i * ACTION.pitch, {
@@ -218,6 +223,10 @@ export class CareScene extends Phaser.Scene {
   /** Selects a member: his standing slides in and every readout follows. */
   private select(id: string, animate: boolean): void {
     this.selected = id;
+    if (id && this.cards.length === 5 && !this.cards.some(c => c.id === id)) {
+      this.cards.pop()!.panel.destroy();
+      this.cards.push(this.makeCard(id, 4));
+    }
     this.dressStanding(animate);
     this.refresh();
     this.publish();
@@ -227,15 +236,16 @@ export class CareScene extends Phaser.Scene {
     const t = this.theme, col = t.colors, sp = t.space;
     this.tweens.killTweensOf(this.standing);
     this.standing.removeAll(true);
-    this.standingArt = this.selected ? textureResolver(this.textures)(portraitKey(this.selected)) : null;
+    this.standingArt = this.selected ? textureResolver(this.textures)('care_' + this.selected) ?? textureResolver(this.textures)(portraitKey(this.selected)) : null;
     if (this.standingArt) {
       const img = this.add.image(0, STANDING.top - 1080, this.standingArt).setOrigin(0.5, 0);
-      this.standing.add(img.setScale(STANDING.w / img.width));
+      if (img.width > img.height) {
+        img.setPosition(960 - STANDING.cx, -1080).setScale(Math.max(2400 / img.width, 1080 / img.height));
+      } else img.setScale(STANDING.w / img.width);
+      this.standing.add(img);
     } else if (this.selected) {
       const g = addFigure(this, t, this.selected, -STANDING.w / 2, STANDING.top - 1080, STANDING.w, 1080 - STANDING.top);
-      const label = addText(this, t, 'caption', `${characterName(getCtx(this).pack, this.selected)} · 스탠딩 일러스트 자리`, col.textDim)
-        .setOrigin(0.5, 1).setPosition(0, -sp[7]).setAlpha(0.6);
-      this.standing.add([g, label]);
+      this.standing.add(g);
     }
     if (animate) {
       this.standing.setAlpha(0).setX(STANDING.cx - sp[5]);

@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { bake, pictureOf } from '../ui/bake';
+import { skillIcons } from '../ui/skillIcons';
 import { skillEffect } from '../core/labels';
 import type { SkillDef } from '../core/types';
 import { drawFlame, drawTypeMark } from '../ui/battleMarks';
@@ -36,31 +36,14 @@ type Cell = {
 
 /** The skill board at `rect` (world px) with `cells` cells across it. */
 export class SkillBoard {
-  private readonly symbols = new Map<string, string>();
+  private readonly symbols: Map<string, string>;
   private readonly cells: Cell[] = [];
   private readonly cellW: number;
 
   /** Makes the board; `onTap` gets the tapped skill's id (only for cells that take taps). */
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, rect: Rect, count: number, onTap: (id: string) => void, private readonly motion: BoardMotion | null = null, depth = 0) {
     const t = theme, sp = t.space, gap = sp[4];
-    const atlas = pictureOf(scene, 'skill_ink');
-    const rows = [
-      ['taeho_strike', 'taeho_hold', 'taeho_wall', 'taeho_backdraft'],
-      ['ijun_strike', 'ijun_rush', 'ijun_hook', 'ijun_duck'],
-      ['doyun_strike', 'doyun_tune', 'doyun_needle', 'doyun_all'],
-      ['mujin_strike', 'mujin_beast', 'mujin_rend', 'mujin_howl'],
-      ['giseok_strike', 'giseok_press', 'giseok_slam', 'giseok_anchor'],
-    ];
-    if (atlas) rows.forEach((row, j) => row.forEach((id, i) => {
-      const tex = bake(scene, 'skill-' + id, 192, 192, c => {
-        const w = atlas.w / 4, h = atlas.h / 5;
-        c.drawImage(atlas.src, i * w + 2, j * h + 2, w - 4, h - 4, 0, 0, 192, 192);
-        const data = c.getImageData(0, 0, 192, 192), d = data.data;
-        for (let p = 0; p < d.length; p += 4) d[p + 3] = Math.min(255, Math.max(0, Math.max(d[p], d[p + 1], d[p + 2]) - 35) * 2);
-        c.putImageData(data, 0, 0);
-      }, 1);
-      this.symbols.set(id, tex);
-    }));
+    this.symbols = skillIcons(scene);
     this.cellW = (rect.w - (count - 1) * gap) / count;
     for (let i = 0; i < count; i++) {
       const r = { x: rect.x + i * (this.cellW + gap), y: rect.y, w: this.cellW, h: rect.h };

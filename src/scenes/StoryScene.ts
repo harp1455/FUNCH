@@ -1,3 +1,4 @@
+import { addText, fitText } from '../ui/text';
 // Story — the visual-novel screen (docs/ui/ui-direction.md §3.11, Task 13). Story scenes and adult
 // scenes (the repo holds dummy text only) play here alike, one SceneDef at a time:
 //   start     `{ sceneId, from? }` from the lobby's chapter list or the gallery; with no data, the
@@ -83,6 +84,7 @@ export class StoryScene extends Phaser.Scene {
   private picking = false;
   private guard: Phaser.Time.TimerEvent | null = null;
   /** The script line on screen, raw, and as shown (names filled in). */
+  private sceneLabel!: Phaser.GameObjects.Text;
   private raw: ScriptLine | null = null;
   private shown: ScriptLine | null = null;
   /** The state last published, packed into one number (see signature()). */
@@ -137,6 +139,9 @@ export class StoryScene extends Phaser.Scene {
     this.scale.on('resize', fit);
     this.events.once('shutdown', () => this.scale.off('resize', fit));
 
+    this.sceneLabel = addText(this, t, 'labelSmall', '', t.colors.paper).setPosition(72, 42)
+      .setShadow(2, 3, t.colors.ink).setDepth(DEPTH.box);
+    fitText(this.sceneLabel, def?.title ?? '', { w: 760, h: 42 });
     this.box = new DialogueBox(this, t, {
       tuning: ctx.tuning,
       titleOf: () => this.plateTitle(),
@@ -333,6 +338,7 @@ export class StoryScene extends Phaser.Scene {
   /** Every frame: choices and the menu hide with the window; the state republishes when it changed. */
   private watch(): void {
     const hidden = this.box.hidden;
+    this.sceneLabel.setVisible(!hidden);
     if (this.choiceLayer.visible === hidden) this.choiceLayer.setVisible(!hidden);
     if (hidden && this.choiceDim.visible) this.choiceDim.setVisible(false);
     if (!hidden && !this.choiceDim.visible && this.choiceButtons.length > 0) this.choiceDim.setVisible(true);

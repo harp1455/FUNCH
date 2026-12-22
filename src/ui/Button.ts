@@ -275,6 +275,10 @@ export class Button extends Phaser.GameObjects.Container {
     } else if (this.variant === 'danger') {
       const band = this.theme.shape.dangerBand;
       this.label.setOrigin(0.5).setPosition(band / 2, 0);
+    } else if (this.caption && this.mark && w < 200) {
+      this.label.setOrigin(0.5).setPosition(0, 14);
+      this.caption.setOrigin(0.5).setPosition(0, 58);
+      this.caption.setScale(Math.min(1, (w - 8) / Math.max(1, this.caption.width)));
     } else if (this.caption) {
       // Menu tile: label over caption, left-aligned, the pair centred top to bottom (§3.5).
       const top = -(this.label.height + s[2] + this.caption.height) / 2;
@@ -307,6 +311,12 @@ export class Button extends Phaser.GameObjects.Container {
       }
       case 'secondary': {
         const focus = this.isSelected || this.pressed;
+        if (this.mark && w < 200) {
+          g.fillStyle(hexToInt(focus ? col.blue : col.ink), focus ? 0.9 : 0.52).fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+          drawIcon(g, t, this.mark, 0, -44, 62, this.c(focus ? col.surge : col.paper));
+          setTextColor(this.label, this.c(col.paper));
+          break;
+        }
         g.fillStyle(hexToInt(this.c(focus ? col.blue : col.panel)), focus ? 1 : 0.9);
         g.fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
         g.lineStyle(focus ? 3 : sh.edge, hexToInt(this.c(focus ? col.surge : col.paper)), focus ? 1 : 0.24);
