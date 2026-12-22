@@ -1,39 +1,45 @@
 // The party screen's detail panel (docs/ui/ui-direction.md §3.6, R13; spec 2026-12-22-battle-break
-// §5) and its upgrade popup. The panel shows one character, and the header over its top edge says
-// whose it is: his name and level, two tabs, and two growth bars — how far the next level is and
-// how many 강화 steps he has had, each with what it teaches him next.
-//   능력치 · 강화  six stats in 3 columns x 2 rows of 400x120 cells: a stat mark, the stat's name,
-//               its value, and — for a stat the pack sells an upgrade for — a 120x56 강화 button with
-//               the price in gold under it, the level, and the rise the next level brings in
-//               verdigris. A maxed stat shows MAX; a stat with no upgrade says so.
+// §5) and its upgrade popup. The panel shows one character. The header over its top edge says whose
+// it is (name, level, 전투력) and holds two tabs; the foot of the panel has two growth bars — how far
+// the next level is and how many 강화 steps he has had, each with what it teaches him next.
+//   능력치 · 강화  a row for each stat the pack sells an upgrade for: its glyph, name and value, the
+//               rise the next level brings in mint, a lamp for every level (lit: bought) and one
+//               강화 button with the price in it. A maxed stat's button reads MAX. The stats with no
+//               upgrade share a strip under the rows.
 //   스킬 · 특성  LearnBoard: every skill and trait, the ones to come with when he learns them.
 // The popup (Modal) confirms a purchase: the value before and after, the price and the wallet
 // before and after; 강화 buys, 취소 closes.
 import type * as Phaser from 'phaser';
 import { levelView, nextLearns, trainedOf } from '../core/growth';
 import { STAT_NAMES, characterName, formatStat } from '../core/labels';
-import { statRows, type StatRow } from '../core/party';
+import { combatPower, statRows, type StatRow } from '../core/party';
 import type { Progress } from '../core/progress';
+import { effectiveStats } from '../core/stats';
 import type { Tuning } from '../core/tuning';
 import type { ContentPack, StatBlock } from '../core/types';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { SAFE, type Rect } from '../ui/layout';
-import { drawBar } from '../ui/marks';
+import { drawBar, drawCoin } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
-import { HAIRLINE, chevronPoints, slantOffset } from '../ui/shapes';
+import { chevronPoints } from '../ui/shapes';
+import { addGlyph } from '../ui/statIcons';
 import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { LearnBoard } from './LearnBoard';
 
-/** §3.6 stat cell: 3 columns x 2 rows, each 400x120. */
-const CELL = { w: 298, h: 155, cols: 2 } as const;
-/** The stat mark (art kit icon slot, 48px). */
-const ICON = 48;
-/** §3.6: the cell's upgrade button (Secondary 120x56). */
-const UPGRADE = { w: 92, h: 64 } as const;
+/** §3.6: a stat's row inside the panel: its height (less when the pack sells more than four), the first one's top, and the glyph's tile. */
+const ROW = { h: 98, top: 14, tile: 56, glyph: 30 } as const;
+/** The value ends here and the rise follows it; the lamps end where the value does (from the panel's left edge). */
+const VALUE_X = 372;
+/** The row's button, on its right end. */
+const UPGRADE = { w: 168, h: 68 } as const;
+/** The strip of the stats with no upgrade, under the rows. */
+const STRIP = { h: 76, gap: 14 } as const;
+/** The foot of the panel, with the growth bars. */
+const FOOT_H = 92;
 /** The header over the panel's top edge: its height, the name's share, a tab's width, a tab's touch height. */
 const HEAD = { h: 174, nameW: 420, tabW: 222, touch: 88 } as const;
 /** The board's margin inside the panel. */
@@ -46,23 +52,21 @@ export type DetailTab = (typeof TABS)[number][0];
 const POPUP_PRIMARY_W = 360;
 /** The upgrade popup's width. */
 const POPUP_W = 800;
-/** Short marks on the placeholder stat icons. */
-const STAT_MARK: Record<keyof StatBlock, string> = { hp: 'HP', atk: 'ATK', def: 'DEF', spd: 'SPD', crit: 'CRT', reflect: 'REF' };
-
-/** One cell's moving parts. */
+/** One stat's moving parts. */
 type Cell = {
   value: Phaser.GameObjects.Text;
   gain: Phaser.GameObjects.Text;
   level: Phaser.GameObjects.Text;
-  cost: Phaser.GameObjects.Text;
-  costMark: Phaser.GameObjects.Graphics;
+  lamps: Phaser.GameObjects.Graphics;
+  /** The middle of the row (the panel's own coordinates). */
+  y: number;
   button: Button | null;
 };
 
 /** How the detail panel is built. */
 export type PartyDetailOptions = {
   theme: Theme;
-  /** The stats in cell order (STAT_KEYS: 3 per row). */
+  /** The stats in row order. */
   stats: readonly (keyof StatBlock)[];
   /** The stats the pack sells an upgrade for: only these get a 강화 button. */
   sold: ReadonlySet<keyof StatBlock>;
@@ -76,7 +80,7 @@ export type PartyDetailOptions = {
  * The detail panel at `rect` (world px), its header just above it. show() fills it for a character;
  * a tap on a cell's 강화 calls `onUpgrade` with that stat.
  * @example
- * const detail = new PartyDetail(this, { x: 72, y: 736, w: 1264, h: 304 }, {
+ * const detail = new PartyDetail(this, { x: 1190, y: 300, w: 658, h: 616 }, {
  *   theme, stats: STAT_KEYS, sold: new Set(pack.upgrades.map(u => u.stat)), onUpgrade: stat => this.openUpgrade(stat),
  * });
  */
@@ -91,11 +95,12 @@ export class PartyDetail {
   private readonly cells = new Map<keyof StatBlock, Cell>();
   private readonly statsBox: Phaser.GameObjects.Container;
   private readonly board: LearnBoard;
-  private readonly plate: Phaser.GameObjects.Graphics;
   private readonly name: Phaser.GameObjects.Text;
   private readonly level: Phaser.GameObjects.Text;
+  private readonly power: Phaser.GameObjects.Text;
+  private readonly powerLabel: Phaser.GameObjects.Text;
   private readonly tabs = new Map<DetailTab, { face: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text; rect: Rect }>();
-  private readonly bars: { g: Phaser.GameObjects.Graphics; what: Phaser.GameObjects.Text; left: Phaser.GameObjects.Text; x: number; w: number }[] = [];
+  private readonly bars: { g: Phaser.GameObjects.Graphics; what: Phaser.GameObjects.Text; left: Phaser.GameObjects.Text; x: number; y: number; w: number }[] = [];
   private tab: DetailTab = 'stats';
 
   /** Makes the panel (empty until show()) and adds it to the scene. */
@@ -104,19 +109,27 @@ export class PartyDetail {
     const t = this.theme = opts.theme, col = t.colors, sp = t.space;
     const { stats, sold, onUpgrade } = opts;
     this.panel = new Panel(scene, rect.x, rect.y, rect.w, rect.h, { variant: 'default', theme: t });
-    const c = this.panel.content();
     this.statsBox = scene.add.container(0, 0);
-    this.board = new LearnBoard(scene, t, { x: BOARD_PAD, y: BOARD_PAD, w: rect.w - 2 * BOARD_PAD, h: rect.h - 2 * BOARD_PAD });
+    const foot = rect.h - FOOT_H, pad = sp[5];
+    this.board = new LearnBoard(scene, t, { x: BOARD_PAD, y: BOARD_PAD / 2, w: rect.w - 2 * BOARD_PAD, h: foot - BOARD_PAD });
     this.panel.add([this.statsBox, this.board.box]);
-    stats.forEach((stat, i) => {
-      const x = c.x + (i % CELL.cols) * CELL.w, y = c.y + Math.floor(i / CELL.cols) * CELL.h;
-      this.cells.set(stat, this.makeCell(stat, x, y, sold.has(stat) ? () => onUpgrade(stat) : null));
+    const grown = stats.filter(x => sold.has(x)), fixed = stats.filter(x => !sold.has(x));
+    const rows = scene.add.graphics(), strip = fixed.length ? STRIP.h + 8 : 0;
+    const rowH = Math.min(ROW.h, (foot - ROW.top - strip) / Math.max(1, grown.length));
+    this.statsBox.add(rows);
+    grown.forEach((stat, i) => {
+      const y = ROW.top + i * rowH;
+      if (i > 0) rows.fillStyle(hexToInt(col.panelEdge), 0.56).fillRect(pad, y, rect.w - 2 * pad, 1);
+      this.cells.set(stat, this.makeRow(stat, y + rowH / 2, rect.w, () => onUpgrade(stat)));
     });
+    const top = ROW.top + grown.length * rowH + (grown.length ? 4 : 0), w = (rect.w - 2 * pad - (fixed.length - 1) * STRIP.gap) / Math.max(1, fixed.length);
+    fixed.forEach((stat, i) => this.cells.set(stat, this.makeTile(stat, { x: pad + i * (w + STRIP.gap), y: top, w, h: STRIP.h }, rows)));
 
-    this.plate = scene.add.graphics();
     this.name = addText(scene, t, 'heading', '', col.paper).setOrigin(0, 0.5).setPosition(0, 29);
     this.level = addText(scene, t, 'numberStat', '', col.flare).setOrigin(0, 0.5);
-    this.head = scene.add.container(rect.x, rect.y - HEAD.h, [this.plate, this.name, this.level]);
+    this.power = addText(scene, t, 'numberLarge', '', col.paper).setOrigin(1, 0.5).setPosition(rect.w, 30);
+    this.powerLabel = addText(scene, t, 'caption', '전투력', col.textDim).setOrigin(1, 0.5);
+    this.head = scene.add.container(rect.x, rect.y - HEAD.h, [this.name, this.level, this.power, this.powerLabel]);
     const lean = 0;
     TABS.forEach(([id, label], i) => {
       const x = i * (HEAD.tabW + sp[2]);
@@ -130,13 +143,16 @@ export class PartyDetail {
       this.head.add([face, word, hit]);
       this.tabs.set(id, { face, label: word, rect: { x: rect.x + x, y: rect.y - HEAD.touch, w: HEAD.tabW + lean, h: HEAD.touch } });
     });
-    const from = 0, w = (rect.w - sp[5]) / 2;
+    const line = scene.add.graphics().fillStyle(hexToInt(col.bg), 0.5).fillRect(2, foot, rect.w - 4, FOOT_H - 2)
+      .fillStyle(hexToInt(col.panelEdge)).fillRect(2, foot, rect.w - 4, 1);
+    this.panel.add(line);
+    const half = (rect.w - 2 * pad - sp[6]) / 2;
     for (const i of [0, 1]) {
-      const x = from + i * (w + sp[5]);
-      const g = scene.add.graphics(), what = addText(scene, t, 'caption', '', mix(col.gold, col.text, 0.25)).setOrigin(0, 0.5).setPosition(x, 765);
-      const left = addText(scene, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(x + w, 765);
-      this.head.add([g, what, left]);
-      this.bars.push({ g, what, left, x, w });
+      const x = pad + i * (half + sp[6]), y = foot + 36;
+      const g = scene.add.graphics(), what = addText(scene, t, 'caption', '', mix(col.gold, col.text, 0.25)).setOrigin(0, 0.5).setPosition(x, y);
+      const left = addText(scene, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(x + half, y);
+      this.panel.add([g, what, left]);
+      this.bars.push({ g, what, left, x, y: y + 24, w: half });
     }
     this.setTab('stats');
   }
@@ -179,6 +195,8 @@ export class PartyDetail {
   show(char: string, p: Progress, pack: ContentPack, tuning: Tuning): void {
     const t = this.theme, col = t.colors, sp = t.space;
     const lv = levelView(p.exp[char] ?? 0, tuning), trained = trainedOf(p, char), next = nextLearns(char, p, pack, tuning);
+    this.power.setText(formatNumber(combatPower(effectiveStats(char, p, pack), tuning.powerWeights)));
+    this.powerLabel.setPosition(this.power.x - this.power.width - sp[3], 36);
     fitText(this.name, characterName(pack, char), { w: HEAD.nameW - 2 * sp[5] - 80, h: HEAD.h });
     this.level.setText(`LV ${lv.level}`).setPosition(this.name.x + this.name.displayWidth + sp[4], 36);
     this.board.show(char, p, pack, tuning);
@@ -192,25 +210,24 @@ export class PartyDetail {
       const cell = this.cells.get(r.stat);
       if (!cell) continue;
       cell.value.setText(formatStat(r.stat, r.value));
-      cell.gain.setText(r.gain === null ? '' : `+${formatStat(r.stat, r.gain)}`)
-        .setPosition(cell.value.x + cell.value.width + sp[3], cell.value.y + cell.value.height / 2);
-      cell.level.setText(r.maxLevel === null ? '' : `LV ${r.level} / ${r.maxLevel}`);
       if (!cell.button) continue;
       const maxed = r.cost === null;
-      cell.button.setDisabled(!r.affordable);
-      cell.cost.setText(maxed ? 'MAX' : formatNumber(r.cost!)).setColor(maxed ? col.textDim : r.affordable ? col.gold : col.danger);
-      // The price's coin mark (a brass diamond, as on the wallet) sits left of it, centred as a pair.
-      const b = cell.button, cx = b.x + b.faceW / 2, rad = sp[2] - sp[1] / 2;
-      const left = cx - (cell.cost.width + (maxed ? 0 : 2 * rad + sp[2])) / 2;
-      cell.costMark.clear();
-      if (!maxed) {
-        const my = cell.cost.y + cell.cost.height / 2;
-        cell.costMark.fillStyle(hexToInt(r.affordable ? col.gold : col.danger)).fillPoints(vecs([
-          { x: left + rad, y: my - rad }, { x: left + 2 * rad, y: my }, { x: left + rad, y: my + rad }, { x: left, y: my },
-        ]), true);
-      }
-      cell.cost.setX(maxed ? left : left + 2 * rad + sp[2]);
+      cell.gain.setText(r.gain === null ? '' : `+${formatStat(r.stat, r.gain)}`);
+      cell.level.setText(r.maxLevel === null ? '' : `${r.level}/${r.maxLevel}`);
+      this.paintLamps(cell, r.level, r.maxLevel ?? 0);
+      cell.button.setPrice(maxed ? 'MAX' : '강화', maxed ? null : formatNumber(r.cost!), !maxed && !r.affordable).setDisabled(!r.affordable);
     }
+  }
+
+  /** The levels bought (`have` of `max`) as a row of lamps under the stat's name, ending where the count begins; one bar when there are too many to tell apart. */
+  private paintLamps(cell: Cell, have: number, max: number): void {
+    const col = this.theme.colors, x = this.theme.space[5] + ROW.tile + this.theme.space[4], w = VALUE_X - x - 64, gap = 4, each = (w - (max - 1) * gap) / Math.max(1, max);
+    cell.lamps.clear();
+    if (each < 2 * gap) {
+      if (max > 0) drawBar(cell.lamps, this.theme, { x, y: cell.y + 20, w, h: 8 }, have / max, col.surge);
+      return;
+    }
+    for (let i = 0; i < max; i++) cell.lamps.fillStyle(hexToInt(i < have ? col.surge : col.text), i < have ? 1 : 0.18).fillRoundedRect(x + i * (each + gap), cell.y + 20, each, 8, 2);
   }
 
   /** Growth bar `i`: what it teaches next, how far that is (`left`) and how full it is. */
@@ -219,36 +236,35 @@ export class PartyDetail {
     b.left.setText(left);
     fitText(b.what, next, { w: b.w - b.left.width - t.space[3], h: 34 });
     b.g.clear();
-    drawBar(b.g, t, { x: b.x, y: 787, w: b.w, h: 6 }, ratio, i === 0 ? col.gold : col.accent);
+    drawBar(b.g, t, { x: b.x, y: b.y, w: b.w, h: 8 }, ratio, i === 0 ? col.gold : col.accent2);
   }
 
-  /** One cell at (x, y) in the panel: mark, name, value, rise, level; the button and price when sold. */
-  private makeCell(stat: keyof StatBlock, x: number, y: number, onTap: (() => void) | null): Cell {
-    const s = this.scene, t = this.theme, col = t.colors, sp = t.space;
-    const g = s.add.graphics();
-    const iconY = y + sp[3];
-    g.fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(x, iconY, ICON, ICON);
-    g.lineStyle(HAIRLINE, hexToInt(col.panelEdge)).strokeRect(x + HAIRLINE / 2, iconY + HAIRLINE / 2, ICON - HAIRLINE, ICON - HAIRLINE);
-    const mark = addText(s, t, 'numberSmall', STAT_MARK[stat], col.textDim).setOrigin(0.5).setPosition(x + ICON / 2, iconY + ICON / 2);
-    const textX = x + ICON + sp[2];
-    const name = addText(s, t, 'caption', STAT_NAMES[stat], col.textDim).setPosition(textX, y + sp[1]);
-    const value = addText(s, t, 'numberStat', '', col.text).setPosition(textX, name.y + name.height + sp[1]);
-    const gain = addText(s, t, 'numberSmall', '', col.accent2).setOrigin(0, 0.5);
-    const level = addText(s, t, 'numberSmall', '', col.textDim).setPosition(textX, value.y + value.height + sp[2]);
-    const bx = x + CELL.w - sp[3] - UPGRADE.w, by = y + sp[3];
-    const cost = addText(s, t, 'numberSmall', '', col.gold).setPosition(bx, by + UPGRADE.h + sp[2]);
-    const costMark = s.add.graphics();
-    let button: Button | null = null;
-    const parts: Phaser.GameObjects.GameObject[] = [g, mark, name, value, gain, level, costMark, cost];
-    if (onTap) {
-      button = new Button(s, bx, by, { label: '강화', variant: 'secondary', width: UPGRADE.w, height: UPGRADE.h, theme: t, onTap })
-        .setName(`upgrade-${stat}`);
-      parts.push(button);
-    } else {
-      parts.push(addText(s, t, 'caption', '강화 없음', col.textDim).setOrigin(0.5).setPosition(bx + UPGRADE.w / 2, by + UPGRADE.h / 2));
-    }
-    this.statsBox.add(parts);
-    return { value, gain, level, cost, costMark, button };
+  /** The row of a stat that can be raised, its middle at `cy` in a panel `w` wide. */
+  private makeRow(stat: keyof StatBlock, cy: number, w: number, onTap: () => void): Cell {
+    const s = this.scene, t = this.theme, col = t.colors, sp = t.space, x = sp[5];
+    const textX = x + ROW.tile + sp[4];
+    const glyph = addGlyph(s, t, stat, x + ROW.tile / 2, cy, ROW.glyph, col.flare, ROW.tile);
+    const name = addText(s, t, 'labelSmall', STAT_NAMES[stat], col.text).setOrigin(0, 0.5).setPosition(textX, cy - 14);
+    const value = addText(s, t, 'numberStat', '', col.paper).setOrigin(1, 0.5).setPosition(VALUE_X, cy - 14);
+    const gain = addText(s, t, 'numberSmall', '', col.accent2).setOrigin(0, 0.5).setPosition(VALUE_X + sp[3], cy - 13);
+    const level = addText(s, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(VALUE_X, cy + 24);
+    const lamps = s.add.graphics();
+    const button = new Button(s, w - sp[5] - UPGRADE.w, cy - UPGRADE.h / 2, { label: '강화', variant: 'secondary', price: '', width: UPGRADE.w, height: UPGRADE.h, theme: t, onTap })
+      .setName(`upgrade-${stat}`);
+    this.statsBox.add([glyph, name, value, gain, level, lamps, button]);
+    return { value, gain, level, lamps, y: cy, button };
+  }
+
+  /** The tile of a stat with no upgrade in the strip under the rows, its face drawn on `g`. */
+  private makeTile(stat: keyof StatBlock, r: Rect, g: Phaser.GameObjects.Graphics): Cell {
+    const s = this.scene, t = this.theme, col = t.colors, sp = t.space, cy = r.y + r.h / 2;
+    g.fillStyle(hexToInt(col.bg), 0.5).fillRoundedRect(r.x, r.y, r.w, r.h, t.radius);
+    const glyph = addGlyph(s, t, stat, r.x + sp[4] + 14, cy, 28, col.textDim);
+    const name = addText(s, t, 'caption', STAT_NAMES[stat], col.textDim).setOrigin(0, 0.5).setPosition(r.x + sp[4] + 28 + sp[3], cy);
+    const value = addText(s, t, 'numberStat', '', col.text).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
+    const none = addText(s, t, 'caption', '', col.textDim), lamps = s.add.graphics();
+    this.statsBox.add([glyph, name, value, none, lamps]);
+    return { value, gain: none, level: none, lamps, y: cy, button: null };
   }
 }
 
@@ -292,11 +308,8 @@ export function openUpgrade(scene: Phaser.Scene, theme: Theme, offer: UpgradeOff
   // The price, and the wallet before and after.
   const costY = b.y + line('numberLarge') + sp[5] + line('numberStat') / 2;
   const label = addText(scene, t, 'caption', '비용', col.textDim).setOrigin(0, 0.5).setPosition(b.x, costY);
-  const rad = sp[2];
-  const mx = label.x + label.width + sp[4] + rad;
-  g.fillStyle(hexToInt(col.gold)).fillPoints(vecs([
-    { x: mx, y: costY - rad }, { x: mx + rad, y: costY }, { x: mx, y: costY + rad }, { x: mx - rad, y: costY },
-  ]), true);
+  const rad = 13, mx = label.x + label.width + sp[4] + rad;
+  drawCoin(g, t, mx, costY, rad, col.gold);
   const cost = r.cost ?? 0;
   add(label);
   add(addText(scene, t, 'numberStat', formatNumber(cost), col.gold).setOrigin(0, 0.5).setPosition(mx + rad + sp[2], costY));

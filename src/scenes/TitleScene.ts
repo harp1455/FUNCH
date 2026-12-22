@@ -130,7 +130,7 @@ export class TitleScene extends Phaser.Scene {
     }
 
     // Logo block: the wordmark (placeholder until the logo art, §7) scaled into the logo slot,
-    // the ember 12° bar under it, then the subtitle.
+    // then the ember bar under it.
     const logo = this.add.container(0, 0);
     const word = addText(this, t, 'title', 'FUNCH', col.paper).setLetterSpacing(-4);
     const k = Math.min(LOGO.w / word.width, (LOGO.h - sp[7]) / word.height);
@@ -140,8 +140,7 @@ export class TitleScene extends Phaser.Scene {
       { x: LOGO.x + slantOffset(barH, t.shape.slantDeg), y: barY }, { x: LOGO.x + barW, y: barY },
       { x: LOGO.x + barW - slantOffset(barH, t.shape.slantDeg), y: barY + barH }, { x: LOGO.x, y: barY + barH },
     ]), true);
-    const sub = addText(this, t, 'caption', '현대 판타지 수집형 RPG · 비주얼 노벨', col.textDim).setPosition(LOGO.x, barY + barH + sp[4]);
-    logo.add([word, bar, sub]);
+    logo.add([word, bar]);
 
     this.prompt = addText(this, t, 'labelSmall', '화면을 터치하세요', col.text)
       .setOrigin(0, 0.5).setPosition(PROMPT.x, PROMPT.y + PROMPT.h / 2).setAlpha(0);

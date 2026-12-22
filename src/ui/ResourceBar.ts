@@ -1,10 +1,10 @@
 // ResourceBar: the currency pill fixed in the top band's first resource slot, right side of the
-// safe area (docs/ui/ui-direction.md §3.1, §3.5): a dark strip with a 2px panelEdge underline, a
-// brass diamond (placeholder for the art kit's currency icon, §7.3) and the amount in the number
-// font. setCurrency() counts the shown number to the new amount (motion countUp).
+// safe area (docs/ui/ui-direction.md §3.1, §3.5): a dark rounded strip, the coin and the amount in
+// the number font. setCurrency() counts the shown number to the new amount (motion countUp).
 import * as Phaser from 'phaser';
 import { hexToInt } from './color';
 import { slots, type Rect } from './layout';
+import { drawCoin } from './marks';
 import { addText, formatNumber } from './text';
 import { loadTheme, type Theme } from './theme';
 
@@ -46,9 +46,8 @@ export class ResourceBar extends Phaser.GameObjects.Container {
     const g = scene.add.graphics();
     g.fillStyle(hexToInt(col.bg), sh.scrimAlpha);
     g.fillRoundedRect(0, 0, w, h, theme.radius);
-    const r = h / 4, cx = pad + r, cy = h / 2;
-    g.lineStyle(sh.edge + 1, hexToInt(col.flare)).strokeCircle(cx, cy, r);
-    g.fillStyle(hexToInt(col.flare)).fillRect(cx - 5, cy - 8, 4, 16).fillRect(cx - 5, cy - 8, 12, 4).fillRect(cx - 5, cy - 1, 9, 4);
+    const r = h / 4, cy = h / 2;
+    drawCoin(g, theme, pad + r, cy, r, col.flare);
     this.amount = addText(scene, theme, 'numberStat', formatNumber(opts.currency), col.text).setOrigin(1, 0.5).setPosition(w - pad, cy);
     this.add([g, this.amount]);
     scene.add.existing(this);

@@ -9,17 +9,18 @@
 // fxKoSinkPx and fades to frameLineAlpha).
 import * as Phaser from 'phaser';
 import type { Unit } from '../core/battle';
-import { bake, pictureOf, drawCover, drawFigure } from '../ui/bake';
+import { bake, drawCover, drawFigure, EARED, headroom, pictureOf } from '../ui/bake';
 import { faceArt, textureResolver } from '../ui/art';
 import { hexToInt, rgba } from '../ui/color';
 import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
 import { drawIcon, type LineIcon } from '../ui/marks';
-import { light, vgrad } from '../ui/paint';
+import { light, vgrad, type Ctx } from '../ui/paint';
 import { insetPolygon, platePoints } from '../ui/shapes';
 import { foeLook, stageTexture } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
+import { CARD_FRAME_H, cardFrame } from './battleLayout';
 import { HpMeter, type MeterPace } from './HpMeter';
 
 /** A point in world px. */
@@ -33,6 +34,8 @@ export abstract class UnitFigure {
   abstract readonly body: Phaser.GameObjects.Image;
   /** What a hit flashes: the picture on screen now. */
   get face(): Phaser.GameObjects.Image { return this.body; }
+  /** Every picture a hit's colour washes over. */
+  get washed(): Phaser.GameObjects.Image[] { return [this.face]; }
   /** Gives the body its colours back after a flash. */
   restTint(): void { this.body.clearTint(); }
   /** The picture the body shows, or null for a drawn stand-in. */
@@ -112,8 +115,19 @@ export type Stance = 'guard' | 'cover' | 'counter' | null;
 /** A stance's mark: a shield; covering the others or striking back, the shield in the stance's colour. */
 const STANCE_ICON: Record<Exclude<Stance, null>, LineIcon> = { guard: 'shield', cover: 'shield', counter: 'sword' };
 
+/** The corner of a card's frame. */
+const CARD_RADIUS = 12;
+/**
+ * His picture on the full card: its height by the slot's, the share of it kept clear over his hair, and
+ * the most of its empty top that may go above the slot (more would lift its bottom off the card).
+ */
+const CARD_PICTURE = { scale: 1.07, clear: 0.008, lift: 0.065 } as const;
+/** How far the drawn stand-in is raised, so his head (or his ears) reaches the slot's top. */
+const STAND_IN_LIFT = { plain: 80, eared: 17 } as const;
+/** The gold outline of a skill's target: this far outside the frame. */
+const SIGHT_GAP = 8;
 
-/** An ally on the field: his card (2:3) with his name, hp, gauge and stance on it. */
+/** An ally on the field: his card with his name, hp, gauge and stance on it; on the full card (2:3) he stands out over the frame's top edge. */
 export class AllyFigure extends UnitFigure {
   readonly body: Phaser.GameObjects.Image;
   readonly art: string | null;
@@ -121,6 +135,9 @@ export class AllyFigure extends UnitFigure {
   /** The gauge on the full card and on the small one: its fills, its ready tags, and the full card's glow. */
   private readonly gauge: { fills: Phaser.GameObjects.Rectangle[]; glow: Phaser.GameObjects.Graphics; tags: Phaser.GameObjects.Container[] } | null = null;
   private readonly edge: Phaser.GameObjects.Graphics;
+  private readonly aim: Phaser.GameObjects.Graphics;
+  /** The place and the frame, behind him on the full card. */
+  private readonly back: Phaser.GameObjects.Image;
   private readonly stanceBox: Phaser.GameObjects.Container;
   private readonly stanceMark: Phaser.GameObjects.Graphics;
   private stance: Stance = null;
@@ -149,29 +166,66 @@ export class AllyFigure extends UnitFigure {
     const pic = pictureOf(scene, art);
     this.art = pic ? art : null;
     const face = faceArt(textureResolver(scene.textures), char);
-    const portrait = (cw: number, ch: number, small: boolean) => {
-      const source = small && face ? pictureOf(scene, face.key) : pic;
-      const key = bake(scene, 'cast-' + (small ? face?.key : art) + '-' + char + '-' + cw + '-' + place, cw, ch, c => {
-        c.beginPath();
-        c.roundRect(2, 2, cw - 4, ch - 4, 12);
-        c.clip();
-        const behind = pictureOf(scene, stageTexture(scene, place));
-        if (behind) drawCover(c, behind, {x: 0, y: 0, w: cw, h: ch}, 0.5);
-        c.fillStyle = rgba(col.ink, 0.32);
+    const round = (c: Ctx, r: Rect): void => {
+      c.beginPath();
+      c.roundRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, CARD_RADIUS);
+    };
+    // One layer of a card, `cw` x `ch` and standing on its bottom edge: what `paint` draws, the fade
+    // the words sit on (from `fade` of the height down), then the line round `frame` when it has one.
+    const layer = (name: string, cw: number, ch: number, fade: number, frame: Rect | null, paint: (c: Ctx) => void) => {
+      const key = bake(scene, `cast-${name}-${cw}`, cw, ch, c => {
+        c.save();
+        paint(c);
+        c.restore();
+        c.globalCompositeOperation = 'source-atop';
+        c.fillStyle = vgrad(c, 0, ch, [[0, rgba(col.ink, 0)], [fade, rgba(col.ink, 0)], [0.96, col.ink]]);
         c.fillRect(0, 0, cw, ch);
-        const r = {x: 0, y: 0, w: cw, h: ch};
-        if (source) drawCover(c, source, r, small ? face?.focusY ?? 0 : 0);
-        else drawFigure(c, t, { ...r, h: small ? ch * 1.75 : ch }, char);
-        c.fillStyle = vgrad(c, 0, ch, [[0, rgba(col.ink, 0)], [small ? 0.34 : 0.56, rgba(col.ink, 0)], [0.96, col.ink]]);
-        c.fillRect(0, 0, cw, ch);
-        c.lineWidth = 4;
+        c.globalCompositeOperation = 'source-over';
+        if (!frame) return;
+        round(c, frame);
+        c.lineWidth = 3;
         c.strokeStyle = rgba(col.paper, 0.7);
         c.stroke();
       }, 1.5);
       return scene.add.image(0, 0, key).setOrigin(0.5, 1).setDisplaySize(cw, ch);
     };
-    this.body = portrait(w, h, false);
-    this.mini = portrait(200, 180, true);
+    // The place behind him, inside the rounded frame `r` (what is drawn next stays inside it too).
+    const behind = (c: Ctx, r: Rect): void => {
+      round(c, r);
+      c.clip();
+      const pic = pictureOf(scene, stageTexture(scene, place));
+      if (pic) drawCover(c, pic, r, 0.5);
+      c.fillStyle = rgba(col.ink, 0.32);
+      c.fillRect(r.x, r.y, r.w, r.h);
+    };
+    // The full card is two layers, so he stands in front of its frame: the place with the frame's
+    // line, then he himself, held inside the frame at its sides and rising over its top edge.
+    const frame = { x: 0, y: h - CARD_FRAME_H, w, h: CARD_FRAME_H };
+    this.back = layer('back-' + place, w, h, 0.58, frame, c => behind(c, frame));
+    this.body = layer(`out-${art}-${char}`, w, h, 0.58, null, c => {
+      const side = 3, bend = frame.y + CARD_RADIUS;
+      c.beginPath();
+      c.rect(0, 0, w, bend);
+      c.roundRect(side, bend, w - 2 * side, h - bend - side, [0, 0, CARD_RADIUS, CARD_RADIUS]);
+      c.clip();
+      if (!pic) {
+        const lift = EARED.has(char) ? STAND_IN_LIFT.eared : STAND_IN_LIFT.plain;
+        drawFigure(c, t, { x: 0, y: -lift, w, h: h + lift }, char);
+        return;
+      }
+      c.shadowColor = rgba(col.ink, 0.85);
+      c.shadowBlur = 26;
+      const tall = h * CARD_PICTURE.scale, wide = (tall * 2) / 3;
+      const air = Math.max(0, Math.min(CARD_PICTURE.lift, headroom(pic) - CARD_PICTURE.clear));
+      drawCover(c, pic, { x: (w - wide) / 2, y: -tall * air, w: wide, h: tall }, 0);
+    });
+    const tile = { x: 0, y: 0, w: 200, h: 180 };
+    this.mini = layer(`mini-${face?.key}-${place}-${char}`, tile.w, tile.h, 0.34, tile, c => {
+      const source = face ? pictureOf(scene, face.key) : pic;
+      behind(c, tile);
+      if (source) drawCover(c, source, tile, face?.focusY ?? 0);
+      else drawFigure(c, t, { ...tile, h: tile.h * 1.75 }, char);
+    });
     const short = addText(scene, t, 'caption', name, col.paper).setOrigin(0, 1).setPosition(-88, -26);
     short.setScale(Math.min(1, 114 / short.width));
     this.hp = addText(scene, t, 'numberSmall', '', col.paper).setOrigin(1, 1).setPosition(88, -26);
@@ -180,10 +234,11 @@ export class AllyFigure extends UnitFigure {
     this.reserve = scene.add.container(0, 0, [this.mini, track, this.smallBar, short, this.hp]);
     const glow = (color: string): Phaser.GameObjects.Graphics => {
       const g = scene.add.graphics().setAlpha(0);
-      g.lineStyle(5, hexToInt(color)).strokeRoundedRect(-w / 2, -h, w, h, 12);
+      g.lineStyle(5, hexToInt(color)).strokeRoundedRect(-w / 2, -frame.h, w, frame.h, CARD_RADIUS);
       return g;
     };
     this.edge = glow(col.surge);
+    this.aim = scene.add.graphics();
     // From the bottom: the gauge, the hp bar over it, then the name and the number on one line.
     const barX = -w / 2 + pad, barW = w - 2 * pad, gaugeH = sp[2], hpH = sp[3];
     const gaugeY = -pad - gaugeH, hpY = (gauge ? gaugeY - sp[1] : -pad) - hpH;
@@ -192,15 +247,15 @@ export class AllyFigure extends UnitFigure {
     const num = addText(scene, t, 'numberStat', '', col.paper).setOrigin(1, 1).setPosition(barX + barW, hpY - (sp[1]));
     this.meter = new HpMeter(scene, t, { x: barX, y: hpY, w: barW, h: hpH }, num, null, 0, false);
     this.stanceMark = scene.add.graphics();
-    this.stanceBox = scene.add.container(-w / 2 + pad + 22, -h + pad + 22, [this.stanceMark]).setVisible(false);
-    const extra: Phaser.GameObjects.GameObject[] = [];
+    this.stanceBox = scene.add.container(0, 0, [this.stanceMark]).setVisible(false);
+    const extra: Phaser.GameObjects.GameObject[] = [], rims: Phaser.GameObjects.GameObject[] = [this.aim, this.edge];
     if (gauge) {
       const bar = (color: string, alpha: number): Phaser.GameObjects.Rectangle =>
         scene.add.rectangle(barX, gaugeY, barW, gaugeH, hexToInt(color), alpha).setOrigin(0, 0);
       const track = bar(col.text, t.shape.frameLineAlpha), gfill = bar(col.surge, 1).setScale(0, 1);
       const word = addText(scene, t, 'caption', '필살', col.bg).setOrigin(0.5), tw = word.width + 2 * sp[3], th = 34;
       const tg = scene.add.graphics().fillStyle(hexToInt(col.gold)).fillPoints(vecs(platePoints(tw, th, 6).map(p => ({ x: p.x - tw / 2, y: p.y - th / 2 }))), true);
-      const tag = scene.add.container(w / 2 - pad - tw / 2 - sp[2], -h + pad + th / 2, [tg, word]).setVisible(false);
+      const tag = scene.add.container(w / 2 - pad - tw / 2 - sp[2], -frame.h + pad + th / 2, [tg, word]).setVisible(false);
       // The small card: the same gauge as a thin line under its hp bar, the tag in its corner.
       const thin = (color: string, alpha: number): Phaser.GameObjects.Rectangle => scene.add.rectangle(-88, -8, 176, 4, hexToInt(color), alpha).setOrigin(0, 0.5);
       const small = thin(col.surge, 1).setScale(0, 1);
@@ -209,19 +264,34 @@ export class AllyFigure extends UnitFigure {
       const corner = scene.add.container(92 - plate.width / 2, -157, [plate, ready]).setVisible(false);
       this.reserve.add([thin(col.paper, 0.3), small, corner]);
       this.gauge = { fills: [gfill, small], glow: glow(col.gold), tags: [tag, corner] };
-      extra.push(track, gfill, this.gauge.glow, tag);
+      extra.push(track, gfill, tag);
+      rims.push(this.gauge.glow);
     }
     const badge = (label: string, on: boolean) => addText(scene, t, 'caption', label, on ? col.ink : col.paper)
-      .setBackgroundColor(on ? col.surge : col.ink).setPadding(10, 4, 10, 4).setPosition(-w / 2 + 10, -h + 12).setVisible(false);
+      .setBackgroundColor(on ? col.surge : col.ink).setPadding(10, 4, 10, 4).setPosition(-w / 2 + 12, -frame.h + 12).setVisible(false);
     this.turn = badge('행동 중', true);
     this.next = badge('다음 아군', false);
-    this.portrait = scene.add.container(0, 0, [this.body, ...this.meter.parts, ...extra, this.edge, label, num, this.turn, this.next]);
+    this.portrait = scene.add.container(0, 0, [this.back, ...rims, this.body, ...this.meter.parts, ...extra, label, num, this.turn, this.next]);
     this.box.add([this.portrait, this.reserve, this.stanceBox]);
     this.tap = this.addTap(onTap);
     this.place(slot, false, false, v => v);
   }
 
   get face(): Phaser.GameObjects.Image { return this.reserve.visible ? this.mini : this.body; }
+
+  get washed(): Phaser.GameObjects.Image[] { return this.reserve.visible ? [this.mini] : [this.back, this.body]; }
+
+  /**
+   * The gold outline of a skill's target round the full card's frame, behind him (`level` 0 none, 1 it
+   * can go to him, 2 it will). Returns what it drew, or null on a small card, which shows none.
+   */
+  sight(level: 0 | 1 | 2): Phaser.GameObjects.Graphics | null {
+    this.aim.clear();
+    if (level === 0 || this.reserve.visible) return null;
+    const f = cardFrame(this.slot), on = level === 2, gap = SIGHT_GAP;
+    return this.aim.lineStyle(on ? 6 : 3, hexToInt(this.theme.colors.gold), on ? 1 : 0.6)
+      .strokeRoundedRect(-f.w / 2 - gap, -f.h - gap, f.w + 2 * gap, f.h + 2 * gap, CARD_RADIUS + gap);
+  }
 
   /** Switch focus only between actions. Keep the input zone on the published slot throughout. */
   place(slot: Rect, next: boolean, animate: boolean, pace: (ms: number) => number): boolean {
@@ -230,7 +300,7 @@ export class AllyFigure extends UnitFigure {
     this.next.setVisible(next);
     this.portrait.setVisible(!small);
     this.reserve.setVisible(small);
-    this.stanceBox.setPosition(-slot.w / 2 + 32, small ? -slot.h + 28 : -slot.h + 88);
+    this.stanceBox.setPosition(-slot.w / 2 + 32, small ? -slot.h + 28 : -CARD_FRAME_H + 88);
     if (changed || !animate) {
       Object.assign(this.slot, slot);
       this.box.setPosition(this.home.x, this.home.y);

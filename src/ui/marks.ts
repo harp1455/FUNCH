@@ -84,6 +84,16 @@ export function drawDiamond(g: Phaser.GameObjects.Graphics, theme: Theme, cx: nu
 }
 
 /**
+ * The currency's coin of radius `r` centred at (cx, cy): a ring with an F in it, as on the wallet.
+ * @example drawCoin(g, theme, 36, 28, 14, theme.colors.flare)
+ */
+export function drawCoin(g: Phaser.GameObjects.Graphics, theme: Theme, cx: number, cy: number, r: number, color: string): void {
+  const u = r / 14;
+  g.lineStyle(Math.max(2, (theme.shape.edge + 1) * u), hexToInt(color)).strokeCircle(cx, cy, r);
+  g.fillStyle(hexToInt(color)).fillRect(cx - 5 * u, cy - 8 * u, 4 * u, 16 * u).fillRect(cx - 5 * u, cy - 8 * u, 12 * u, 4 * u).fillRect(cx - 5 * u, cy - u, 9 * u, 4 * u);
+}
+
+/**
  * Faint diagonal hatching over a rect (the locked gallery card, §3.12), every `pitch` px.
  * @example drawHatch(g, theme, { x: 0, y: 0, w: 408, h: 230 }, theme.space[3])
  */

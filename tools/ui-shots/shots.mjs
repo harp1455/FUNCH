@@ -4,6 +4,8 @@
 //   npm run build:single
 //   node tools/ui-shots/shots.mjs before                  # everything, into .scratch/ui-shots/before/
 //   node tools/ui-shots/shots.mjs after --only battle     # screens | battle | result
+//   node tools/ui-shots/shots.mjs art --only traits       # the 스킬 · 특성 tab of all five
+//   node tools/ui-shots/shots.mjs art --only augments     # all the augment cards, three to a shot
 //
 // Options: --size 2400x1080 (the phone's shape; 1920x1080 is the safe area alone), --build <file>
 // (dist-single/index.html), --browser <exe> (else the one the e2e checks use: PAGE_SHOT_BROWSER, what
@@ -28,7 +30,8 @@ const only = opt('only', 'screens,battle,result').split(',');
 const [width, height] = opt('size', '2400x1080').split('x').map(Number);
 const build = pathToFileURL(resolve(ROOT, opt('build', 'dist-single/index.html'))).href;
 const out = resolve(ROOT, '.scratch/ui-shots', label);
-const skills = read('data/base/skills.json'), enemies = read('data/base/enemies.json');
+const skills = read('data/base/skills.json'), enemies = read('data/base/enemies.json'), augments = read('data/base/augments.json');
+const everyone = Object.keys(read('data/base/characters.json'));
 
 /** A save past the first hunt: `party` stands ready with `exp` each. */
 const saveOf = (party, exp) => JSON.stringify({
@@ -51,7 +54,7 @@ const browser = await chromium.launch({
 });
 
 /** Opens the build at `query` with a save, and returns the hands that play it. */
-async function play(query, party = ['taeho', 'ijun'], exp = 160) {
+async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1) {
   const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
   page.on('pageerror', e => { console.error(`error in the page (${query}): ${e.message}`); process.exitCode = 1; });
   await page.addInitScript(() => {
@@ -74,7 +77,7 @@ async function play(query, party = ['taeho', 'ijun'], exp = 160) {
   });
   await page.goto(pathToFileURL(resolve(ROOT, 'data/config.json')).href); // the build's origin (file://)
   await page.evaluate(s => localStorage.setItem('funch.save', s), saveOf(party, exp));
-  await page.goto(`${build}?manual=1&seed=1&${query}`);
+  await page.goto(`${build}?manual=1&seed=${seed}&${query}`);
   await page.waitForFunction(() => window.game?.step);
   const h = {
     state: () => page.evaluate(() => window.game.state),
@@ -171,7 +174,7 @@ async function meetRing(h) {
 /** Says so when a moment never came: its shots are missing. */
 function report(seen, wanted) {
   const missing = wanted.filter(k => !seen.has(k));
-  if (missing.length) { console.error(`never came in this battle: ${missing.join(', ')}`); process.exitCode = 1; }
+  if (missing.length) { console.error(`never came: ${missing.join(', ')}`); process.exitCode = 1; }
 }
 
 /** A battle played well: the opening, a break, 전원 협공, the ultimate and the win. */
@@ -241,10 +244,41 @@ async function result() {
   throw new Error('the hunt never reached the result');
 }
 
+/** Each member's 스킬 · 특성 tab, everything learned: the check of the skill and trait icon sheets. */
+async function traits() {
+  const h = await play('scene=Party', everyone, 99999);
+  let s = await h.arrive('Party');
+  await h.tap(s.party.detail.tabs.learn);
+  for (const [i, id] of s.party.slots.entries()) {
+    if (s.party.selected !== id) await h.tap(s.party.targets.slots[i]);
+    await h.step(20);
+    s = await h.state();
+    if (s.party.selected !== id || s.party.detail.tab !== 'learn') throw new Error(`the skill tab of ${id} is not up`);
+    await h.shot(`40-traits-${id}`);
+  }
+  await h.close();
+}
+
+/** Every augment on a card: the opening picks of a few seeds, each dealt twice. The first one has the three samples of docs/handoff/08 §4.2. */
+async function augmentCards() {
+  const seen = new Set();
+  await Promise.all([16, 1, 5, 8, 114, 36].map(async seed => {
+    const h = await play('scene=Run&run=ch1_hunt1', undefined, undefined, seed);
+    for (const deal of ['a', 'b']) {
+      const s = await h.arrive('Augment');
+      s.augment.candidates.forEach(id => seen.add(id));
+      await h.shot(`41-augments-${String(seed).padStart(3, '0')}${deal}`);
+      if (deal === 'a') { await h.tap(s.augment.reroll.rect); await h.step(60); }
+    }
+    await h.close();
+  }));
+  report(seen, Object.keys(augments));
+}
+
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 try {
-  await Promise.all([['screens', screens], ['battle', battle], ['battle', block], ['result', result]].filter(([name]) => only.includes(name)).map(([, run]) => run()));
+  await Promise.all([['screens', screens], ['battle', battle], ['battle', block], ['result', result], ['traits', traits], ['augments', augmentCards]].filter(([name]) => only.includes(name)).map(([, run]) => run()));
 } finally {
   await browser.close();
 }
