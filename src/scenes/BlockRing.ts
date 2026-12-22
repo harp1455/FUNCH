@@ -1,105 +1,137 @@
-// BlockRing: 막기 (spec 2026-12-22-battle-break §2, §9). As the enemy's gathered attack comes, a
-// diamond closes on each ally it will hit; a tap anywhere as it meets the fixed one turns the
-// attack aside. The ring lights gold while a tap would count. One tap per attack: one too early is
-// spent. The ring runs on the scene's tween clock at its own pace (2x does not hurry it), and the
-// judgement reads the same clock, so what the eye sees is what counts.
 import * as Phaser from 'phaser';
 import type { Block } from '../core/battle';
 import { bake, BAKE } from '../ui/bake';
-import { hexToInt } from '../ui/color';
-import { viewArea } from '../ui/layout';
+import { hexToInt, rgba } from '../ui/color';
+import { viewArea, type Point } from '../ui/layout';
 import { line } from '../ui/paint';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { judgeBlock, type BlockTiming } from './battleRhythm';
 
-/** The fixed diamond's half width (world px). */
-const R = 92;
+const R = 94, D = 252;
 
-/** The rings and the tap that meets them, bound to one scene. */
+/** One tap covers all marked allies. Only this clock ignores the battle speed. */
 export class BlockRing {
-  /** The ring on screen: ms since it started, and when it closes (published for the checks). */
+  /** Time elapsed and target time, published for input checks. */
   now: { at: number; closes: number } | null = null;
-  private readonly rings: { fixed: Phaser.GameObjects.Image; closing: Phaser.GameObjects.Image }[] = [];
-  private readonly hint: Phaser.GameObjects.Text;
+  private readonly target: Phaser.GameObjects.Container;
+  private readonly closing: Phaser.GameObjects.Image;
+  private readonly pins: Phaser.GameObjects.Image[];
   private readonly zone: Phaser.GameObjects.Zone;
   private clock: Phaser.Tweens.Tween | null = null;
   private tap: (() => void) | null = null;
 
-  /** Makes `count` rings at `depth`, hidden; `from` is config fxRingScale. */
-  constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, count: number, private readonly depth: number, private readonly from: number) {
-    const diamond = (width: number): string => bake(scene, `block-ring-${width}`, 2 * R + 40, 2 * R + 40, c => {
-      const m = R + 20;
-      line(c, [{ x: m, y: m - R }, { x: m + R, y: m }, { x: m, y: m + R }, { x: m - R, y: m }], '#FFFFFF', width, true);
+  constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, count: number, depth: number, private readonly from: number) {
+    const col = theme.colors;
+    const dial = bake(scene, 'block-dial', D, D, c => {
+      c.translate(D / 2, D / 2);
+      c.beginPath();
+      c.arc(0, 0, R, 0, 2 * Math.PI);
+      c.fillStyle = rgba(col.ink, 0.89);
+      c.fill();
+      c.strokeStyle = col.ice;
+      c.lineWidth = 5;
+      c.stroke();
+      for (let i = 0; i < 32; i++) {
+        c.rotate(Math.PI / 16);
+        c.fillStyle = i % 8 ? rgba(col.ice, 0.5) : col.paper;
+        c.fillRect(-2, -R + 9, 4, i % 8 ? 5 : 13);
+      }
     });
-    const img = (w: number): Phaser.GameObjects.Image => scene.add.image(0, 0, diamond(w)).setScale(1 / BAKE).setDepth(depth).setVisible(false);
-    for (let i = 0; i < count; i++) this.rings.push({ fixed: img(6), closing: img(10) });
-    this.hint = addText(scene, theme, 'labelSmall', '고리가 겹칠 때 누르기', theme.colors.text).setOrigin(0.5).setDepth(depth + 1).setVisible(false);
-    this.hint.setStroke(theme.colors.bg, 8);
+    const wheel = bake(scene, 'block-wheel', D, D, c => {
+      c.translate(D / 2, D / 2);
+      for (let i = 0; i < 4; i++) {
+        c.rotate(Math.PI / 2);
+        c.beginPath();
+        c.arc(0, 0, R, -0.71, 0.71);
+        c.lineWidth = 12;
+        c.strokeStyle = col.ink;
+        c.stroke();
+        c.lineWidth = 8;
+        c.strokeStyle = col.paper;
+        c.stroke();
+        line(c, [{x: R + 19, y: -10}, {x: R + 9, y: 0}, {x: R + 19, y: 10}], col.paper, 5);
+      }
+    });
+    const shield = bake(scene, 'block-shield', 56, 60, c => {
+      c.beginPath();
+      c.moveTo(28, 6);
+      c.lineTo(49, 13);
+      c.quadraticCurveTo(49, 44, 28, 54);
+      c.quadraticCurveTo(7, 44, 7, 13);
+      c.closePath();
+      c.fillStyle = col.ink;
+      c.fill();
+      c.strokeStyle = col.ice;
+      c.lineWidth = 5;
+      c.stroke();
+      line(c, [{x: 28, y: 19}, {x: 28, y: 38}], col.ice, 5);
+    });
+    const img = (key: string) => scene.add.image(0, 0, key).setScale(1 / BAKE).setDepth(depth);
+    this.pins = Array.from({ length: count }, () => img(shield).setVisible(false));
+    this.target = scene.add.container(0, 0, [img(dial), addText(scene, theme, 'call', '막기', col.paper).setOrigin(0.5)]).setDepth(depth).setVisible(false);
+    this.closing = img(wheel).setVisible(false);
     const v = viewArea(scene);
     this.zone = scene.add.zone(v.x, v.y, v.w, v.h).setOrigin(0).setDepth(depth + 2).setInteractive();
     this.zone.input!.enabled = false;
     this.zone.on('pointerdown', () => this.tap?.());
   }
 
-  /**
-   * Closes the rings on `at` (world px), what to do written at `label`. `done` gets how the tap met it: on the tap once it counts,
-   * else when the last moment has passed. `itself` (the assist setting 자동) meets it well enough
-   * without a tap.
-   */
-  play(at: readonly { x: number; y: number }[], label: { x: number; y: number }, timing: BlockTiming, itself: boolean, done: (block: Block) => void): void {
+  /** Marks the targets and closes one dial on their centre. An early tap spends the attempt. */
+  play(at: readonly Point[], timing: BlockTiming, itself: boolean, done: (block: Block) => void): void {
     const col = this.theme.colors, total = timing.windupMs + timing.goodMs, spare = this.theme.motion.skipGuard.ms;
-    const shown = this.rings.slice(0, at.length);
-    shown.forEach((r, i) => {
-      r.fixed.setPosition(at[i].x, at[i].y).setVisible(true).setTint(hexToInt(col.gold)).setAlpha(0.9);
-      r.closing.setPosition(at[i].x, at[i].y).setVisible(true).setTint(hexToInt(col.text)).setAlpha(0);
+    const x = at.reduce((sum, p) => sum + p.x, 0) / at.length;
+    const y = Math.min(610, Math.max(...at.map(p => p.y)) + 44);
+    const wheel = this.closing;
+    this.scene.tweens.killTweensOf(wheel);
+    at.forEach((p, i) => {
+      // Keep each shield outside the moving rim, in the lower half of its card.
+      const dx = Math.sign(p.x - x) * 72;
+      this.pins[i].setPosition(p.x + dx, p.y + 38).setVisible(at.length > 1);
     });
-    this.hint.setVisible(!itself).setPosition(label.x, label.y);
+    this.target.setPosition(x, y).setVisible(true).setAlpha(1);
+    wheel.setPosition(x, y).setVisible(true).setScale(this.from / BAKE).setAlpha(0).clearTint();
     this.now = { at: 0, closes: timing.windupMs };
     let spent = false;
     const end = (block: Block): void => {
+      if (!this.now) return;
       this.clock?.remove();
       this.clock = null;
-      this.tap = null;
-      this.now = null;
+      this.tap = this.now = null;
       this.zone.input!.enabled = false;
-      this.hint.setVisible(false);
-      for (const r of shown) {
-        r.fixed.setVisible(false);
-        this.scene.tweens.add({
-          targets: r.closing, alpha: 0, scale: (block === 'miss' ? 0.8 : 1.7) / BAKE, duration: this.theme.motion.slash.ms, ease: this.theme.motion.slash.ease,
-          onComplete: () => r.closing.setVisible(false),
-        });
-      }
+      this.target.setVisible(false);
+      this.pins.forEach(p => p.setVisible(false));
+      const m = this.theme.motion.slash;
+      this.scene.tweens.add({
+        targets: wheel, alpha: 0, scale: (block === 'perfect' ? 2.4 : block === 'good' ? 1.3 : 0.6) / BAKE,
+        duration: m.ms, ease: m.ease, onComplete: () => wheel.setVisible(false),
+      });
       done(block);
     };
     this.tap = () => {
       if (spent || itself || !this.now || this.now.at < spare) return;
       const block = judgeBlock(this.now.at, timing);
       if (block !== 'miss') return end(block);
-      spent = true; // too early: this attack lands
-      for (const r of shown) r.closing.setTint(hexToInt(col.panelEdge));
-      this.hint.setVisible(false);
+      spent = true;
+      wheel.setTint(hexToInt(col.shock));
+      this.target.setAlpha(0.35);
     };
     this.zone.input!.enabled = !itself;
     this.clock = this.scene.tweens.addCounter({
       from: 0, to: total, duration: total,
       onUpdate: tw => {
-        const ms = tw.getValue() ?? 0, k = Math.min(1, ms / timing.windupMs);
+        const ms = tw.getValue() ?? 0, k = ms / timing.windupMs;
         if (this.now) this.now.at = ms;
-        const scale = (1 + (this.from - 1) * (1 - k)) / BAKE, near = !spent && judgeBlock(ms, timing) !== 'miss';
-        for (const r of shown) {
-          r.closing.setScale(scale).setAlpha(Math.min(1, k * 3));
-          if (!spent) r.closing.setTint(hexToInt(near ? col.gold : col.text));
-          r.fixed.setAlpha(near ? 1 : 0.75);
-        }
+        const grade = judgeBlock(ms, timing);
+        wheel.setScale(Math.max(0.5, 1 + (this.from - 1) * (1 - k)) / BAKE).setAlpha(Math.min(1, k * 6));
+        if (!spent) wheel.setTint(hexToInt(grade === 'perfect' ? col.surge : grade === 'good' ? col.ice : col.paper));
         if (itself && ms >= timing.windupMs) end('good');
       },
       onComplete: () => end('miss'),
     });
   }
 
-  /** Holds the ring (the pause plate) or lets it go on. */
+  /** Pause with the scene. */
   hold(on: boolean): void {
     if (on) this.clock?.pause();
     else this.clock?.resume();
