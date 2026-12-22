@@ -11,21 +11,10 @@ import { viewArea } from '../ui/layout';
 import { line } from '../ui/paint';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
-
-/** The ring's timing (config block*): when it closes, and the taps that count, before and after that. */
-export type BlockTiming = { windupMs: number; goodMs: number; perfectMs: number };
+import { judgeBlock, type BlockTiming } from './battleRhythm';
 
 /** The fixed diamond's half width (world px). */
 const R = 92;
-
-/**
- * How a tap `at` ms after the ring started is judged.
- * @example judgeBlock(1000, { windupMs: 1050, goodMs: 220, perfectMs: 90 }) // 'perfect'
- */
-export function judgeBlock(at: number, t: BlockTiming): Block {
-  const off = Math.abs(at - t.windupMs);
-  return off <= t.perfectMs ? 'perfect' : off <= t.goodMs ? 'good' : 'miss';
-}
 
 /** The rings and the tap that meets them, bound to one scene. */
 export class BlockRing {

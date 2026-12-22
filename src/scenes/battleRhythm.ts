@@ -2,6 +2,8 @@
 // changed in a readout's view, and how the turn-order strip's chips move when the queue advances.
 // Pure: no Phaser, so it is unit-tested in Node.
 
+import type { Block } from '../core/battle';
+
 /**
  * True when two flat views (a card's, a cell's) have the same fields with the same values, so the
  * readout can skip redrawing. Null is an empty slot.
@@ -111,4 +113,16 @@ export function cutinBeats(m: Record<'cutin' | 'bandIn' | 'panelOut', { ms: numb
   const total = m.cutin.ms;
   const inn = Math.min(m.bandIn.ms, total / 2), out = Math.min(m.panelOut.ms, total - inn);
   return { in: inn / speed, hold: (total - inn - out) / speed, out: out / speed, total: total / speed };
+}
+
+/** The 막기 ring's timing (config block*): when it closes, and how far off that a tap still counts. */
+export type BlockTiming = { windupMs: number; goodMs: number; perfectMs: number };
+
+/**
+ * How a tap `at` ms after the 막기 ring started is judged.
+ * @example judgeBlock(1000, { windupMs: 1050, goodMs: 220, perfectMs: 90 }) // 'perfect'
+ */
+export function judgeBlock(at: number, t: BlockTiming): Block {
+  const off = Math.abs(at - t.windupMs);
+  return off <= t.perfectMs ? 'perfect' : off <= t.goodMs ? 'good' : 'miss';
 }
