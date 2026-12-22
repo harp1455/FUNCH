@@ -68,7 +68,7 @@ const SLOTS = { x: 72, y: 104, w: 1776, h: 384 } as const;
 const OWNED = { x: 72, y: 512, w: 1776, h: 144 } as const;
 const CHIP = { w: 136, h: 144, tagW: 60, tagH: 30 } as const;
 /** Headed for a run the owned row gives its right side to the run's enemies. */
-const FOES = { x: 872, w: 976, cellW: 232, pic: 108 } as const;
+const FOES = { x: 872, w: 976, cellW: 300, pic: 108 } as const;
 const DETAIL = { x: 72, y: 736, w: 1264, h: 304 } as const;
 const SUMMARY = { x: 1368, y: 736, w: 480, h: 176 } as const;
 /** The cross of an empty slot: arm length and stroke. */

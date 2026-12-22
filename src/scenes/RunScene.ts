@@ -202,7 +202,7 @@ export class RunScene extends Phaser.Scene {
     node.add([g, no]);
     if (last) {
       drawIcon(g, t, 'crown', w - 44, 42, 38, done ? col.textDim : col.gold);
-      node.add(addText(this, t, 'caption', '우두머리', done ? col.textDim : col.gold).setOrigin(1, 0.5).setPosition(w - 74, 42));
+      node.add(addText(this, t, 'caption', '우두머리', done ? col.textDim : col.gold).setOrigin(1, 0.5).setPosition(w - 24, 80));
     }
     const has = new Set(rs.party.flatMap(id => attackTypesOf(id, ctx.progress, ctx.pack, ctx.tuning)));
     const weak = [...new Set(foes.flatMap(id => ctx.pack.enemies[id].weak ?? []))];

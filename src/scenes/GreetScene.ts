@@ -12,11 +12,9 @@ import { makeRng } from '../core/rng';
 import { personalizeLine } from '../core/text';
 import type { ScriptLine } from '../core/types';
 import { textureResolver } from '../ui/art';
-import { hexToInt, mix } from '../ui/color';
 import { DialogueBox } from '../ui/DialogueBox';
 import { centerCamera, viewArea } from '../ui/layout';
 import { StoryStage } from '../ui/StoryStage';
-import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { getCtx } from './ctx';
@@ -41,7 +39,7 @@ export class GreetScene extends Phaser.Scene {
   constructor() { super('Greet'); }
 
   create(): void {
-    const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors;
+    const ctx = getCtx(this), t = this.theme = ctx.theme;
     this.ready = false;
     this.leaving = false;
     this.complete = false;
@@ -59,15 +57,8 @@ export class GreetScene extends Phaser.Scene {
     this.line = personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle });
 
     const stage = new StoryStage(this, t, textureResolver(this.textures));
-    // The dormitory's tone over the night, as the lobby has it, until the room's art exists.
-    const room = this.add.graphics();
-    const paint = (): void => { const v = viewArea(this); room.clear().fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.08)), 1).fillRect(v.x, v.y, v.w, v.h); };
-    paint();
-    this.scale.on('resize', paint);
-    this.events.once('shutdown', () => this.scale.off('resize', paint));
-    stage.addAt(room, 0);
-    stage.set({ bg: null, cg: null, portraits: [{ char, name: characterName(ctx.pack, char), pose: null, pos: 'center', lit: true }] }, false);
-    addText(this, t, 'caption', '협회 숙소', col.textDim).setPosition(t.space[9], t.space[6]);
+    // The words name the dormitory, so the stage hangs its picture (or the drawn room) with them.
+    stage.set({ bg: '협회 숙소', cg: null, portraits: [{ char, name: characterName(ctx.pack, char), pose: null, pos: 'center', lit: true }] }, false);
 
     const tap = this.add.zone(0, 0, 1, 1).setOrigin(0).setInteractive();
     const fit = (): void => { const v = viewArea(this); tap.setPosition(v.x, v.y).setSize(v.w, v.h); };
@@ -93,8 +84,6 @@ export class GreetScene extends Phaser.Scene {
     this.publish();
     wipeTo(this, this.theme, 'Lobby');
   }
-
-
 
   private watch(): void {
     if (this.box && this.box.complete !== this.complete) {
