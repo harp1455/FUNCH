@@ -1,19 +1,11 @@
-// SkillBoard: the battle's skill cells (docs/ui/ui-direction.md §3.8 스킬 판; spec 2026-12-22-battle-
-// break §9), the screen's real main action. Each cell is a tag-shaped face with a slanted band in
-// its attack type's colour (강타 ember, 연타 brass, 제압 verdigris; a guard or a heal has its line
-// icon), the 열기 it costs or gains as flames, its name and two lines of what it does. "약점" lights
-// over a cell that would strike a weakness now. The armed cell is lifted with a gold edge. A cell on
-// cooldown shows the turns left; one the team has too little 열기 for is dim with its flames red; one
-// not learned yet is hatched and says when it will be. Cells swap, dim and pulse in motion.
 import * as Phaser from 'phaser';
+import { bake, pictureOf } from '../ui/bake';
 import { skillEffect } from '../core/labels';
 import type { SkillDef } from '../core/types';
-import { drawFlame, drawTypeMark, typeColor } from '../ui/battleMarks';
+import { drawFlame, drawTypeMark } from '../ui/battleMarks';
 import { hexToInt, mix } from '../ui/color';
-import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
-import { drawHatch, drawIcon, drawLock } from '../ui/marks';
-import { insetPolygon, slantOffset, tagPoints } from '../ui/shapes';
+import { drawIcon, drawLock } from '../ui/marks';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { sameView } from './battleRhythm';
@@ -35,39 +27,57 @@ export type BoardMotion = { pace: (ms: number) => number; outPx: number; inPx: n
 
 /** How far (world px) the armed cell is lifted. */
 const LIFT = 10;
-/** The type mark's box at a cell's top left, and a flame's size and pitch at its top right. */
-const MARK = 52, FLAME = { size: 26, pitch: 24 } as const;
 
 type Cell = {
   box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; name: Phaser.GameObjects.Text;
   effect: Phaser.GameObjects.Text; cd: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Container; rect: Rect; view: SkillCellView | null; drawn: SkillCellView | null | undefined;
-  swapping: boolean; pulse: Phaser.Tweens.Tween | null; fade: Phaser.Tweens.Tween | null;
+  symbol: Phaser.GameObjects.Image; heat: Phaser.GameObjects.Text; swapping: boolean; pulse: Phaser.Tweens.Tween | null; fade: Phaser.Tweens.Tween | null;
 };
 
 /** The skill board at `rect` (world px) with `cells` cells across it. */
 export class SkillBoard {
+  private readonly symbols = new Map<string, string>();
   private readonly cells: Cell[] = [];
   private readonly cellW: number;
 
   /** Makes the board; `onTap` gets the tapped skill's id (only for cells that take taps). */
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, rect: Rect, count: number, onTap: (id: string) => void, private readonly motion: BoardMotion | null = null, depth = 0) {
     const t = theme, sp = t.space, gap = sp[4];
+    const atlas = pictureOf(scene, 'skill_ink');
+    const rows = [
+      ['taeho_strike', 'taeho_hold', 'taeho_wall', 'taeho_backdraft'],
+      ['ijun_strike', 'ijun_rush', 'ijun_hook', 'ijun_duck'],
+      ['doyun_strike', 'doyun_tune', 'doyun_needle', 'doyun_all'],
+      ['mujin_strike', 'mujin_beast', 'mujin_rend', 'mujin_howl'],
+      ['giseok_strike', 'giseok_press', 'giseok_slam', 'giseok_anchor'],
+    ];
+    if (atlas) rows.forEach((row, j) => row.forEach((id, i) => {
+      const tex = bake(scene, 'skill-' + id, 192, 192, c => {
+        const w = atlas.w / 4, h = atlas.h / 5;
+        c.drawImage(atlas.src, i * w + 2, j * h + 2, w - 4, h - 4, 0, 0, 192, 192);
+        const data = c.getImageData(0, 0, 192, 192), d = data.data;
+        for (let p = 0; p < d.length; p += 4) d[p + 3] = Math.min(255, Math.max(0, Math.max(d[p], d[p + 1], d[p + 2]) - 35) * 2);
+        c.putImageData(data, 0, 0);
+      }, 1);
+      this.symbols.set(id, tex);
+    }));
     this.cellW = (rect.w - (count - 1) * gap) / count;
     for (let i = 0; i < count; i++) {
       const r = { x: rect.x + i * (this.cellW + gap), y: rect.y, w: this.cellW, h: rect.h };
       const box = scene.add.container(r.x + r.w / 2, r.y + r.h / 2).setDepth(depth);
       const g = scene.add.graphics();
       const left = -r.w / 2 + sp[4];
-      const name = addText(scene, t, 'labelSmall', '', t.colors.text).setPosition(left, -r.h / 2 + 88).setOrigin(0, 0.5);
-      const effect = addText(scene, t, 'caption', '', t.colors.text, { wrapWidth: r.w - 2 * sp[4] }).setPosition(left, -r.h / 2 + 112).setOrigin(0, 0);
-      const cd = addText(scene, t, 'numberLarge', '', t.colors.text).setOrigin(1, 0).setPosition(r.w / 2 - sp[4], -r.h / 2 + sp[2]);
-      const word = addText(scene, t, 'caption', '약점', t.colors.bg).setOrigin(0.5), tw = word.width + 2 * sp[3], lean = slantOffset(32, t.shape.slantDeg);
-      const plate = scene.add.graphics().fillStyle(hexToInt(t.colors.gold)).fillPoints(vecs([{ x: -tw / 2 + lean, y: -16 }, { x: tw / 2 + lean, y: -16 }, { x: tw / 2, y: 16 }, { x: -tw / 2, y: 16 }]), true);
-      const tag = scene.add.container(left + MARK + sp[3] + tw / 2, -r.h / 2 + sp[4] + 10, [plate, word]).setVisible(false);
+      const name = addText(scene, t, 'cue', '', t.colors.paper).setPosition(left + 104, 10).setOrigin(0, 0.5);
+      const effect = addText(scene, t, 'caption', '', t.colors.paper).setPosition(0, 60).setOrigin(0.5);
+      const cd = addText(scene, t, 'labelSmall', '', t.colors.flare).setOrigin(1, 0.5).setPosition(r.w / 2 - sp[4], -52);
+      const heat = addText(scene, t, 'cue', '', t.colors.paper).setOrigin(1, 0.5).setPosition(r.w / 2 - sp[4], -52);
+      const word = addText(scene, t, 'caption', '약점', t.colors.flare).setOrigin(0, 0.5);
+      const tag = scene.add.container(left + 104, -52, [word]).setVisible(false);
+      const symbol = scene.add.image(left + 43, -12, 'skill_ink').setVisible(false);
       // The face moves (swap, dim, pulse); the box takes the press; the hit zone stays put.
-      const face = scene.add.container(0, 0, [g, name, effect, cd, tag]);
+      const face = scene.add.container(0, 0, [g, symbol, name, effect, cd, tag, heat]);
       const hit = scene.add.zone(0, 0, r.w, r.h).setInteractive({ useHandCursor: true });
-      const cell: Cell = { box, face, g, name, effect, cd, tag, rect: r, view: null, drawn: undefined, swapping: false, pulse: null, fade: null };
+      const cell: Cell = { box, face, g, symbol, heat, name, effect, cd, tag, rect: r, view: null, drawn: undefined, swapping: false, pulse: null, fade: null };
       const press = (scale: number, m: { ms: number; ease: string }): void => {
         scene.tweens.killTweensOf(box);
         scene.tweens.add({ targets: box, scale, duration: m.ms, ease: m.ease });
@@ -177,45 +187,37 @@ export class SkillBoard {
 
   /** Draws a cell's face for its current view. */
   private draw(c: Cell): void {
-    const t = this.theme, col = t.colors, sh = t.shape, sp = t.space, v = c.view, w = c.rect.w, h = c.rect.h, g = c.g;
+    const t = this.theme, col = t.colors, v = c.view, w = c.rect.w, h = c.rect.h, g = c.g;
     const before = c.drawn;
     c.drawn = v;
-    const outer = tagPoints(w, h, sh.tagCut).map(p => ({ x: p.x - w / 2, y: p.y - h / 2 }));
-    const hue = !v || v.locked !== undefined ? col.panelEdge : v.skill.type ? typeColor(t, v.skill.type) : v.skill.kind === 'heal' ? col.accent2 : col.textDim;
-    g.clear();
-    if (v?.armed) g.fillStyle(hexToInt(col.gold), 0.3).fillPoints(vecs(insetPolygon(outer, -7)), true);
-    g.fillStyle(hexToInt(v?.armed ? col.gold : v ? mix(col.panelEdge, hue, 0.45) : col.panelEdge), v ? 1 : sh.disabledAlpha).fillPoints(vecs(outer), true);
-    const face = insetPolygon(outer, v?.armed ? 2 * sh.edge : sh.edge);
-    g.fillStyle(hexToInt(v ? mix(col.panel, hue, v.armed ? 0.24 : 0.1) : col.bg), v ? 1 : 0.8).fillPoints(vecs(face), true);
-    if (!v || v.locked !== undefined) drawHatch(g, t, { x: -w / 2, y: -h / 2, w, h }, sp[3]);
+    const x = -w / 2, y = -h / 2;
+    g.clear().fillStyle(hexToInt(v?.armed ? col.blue : col.ink)).fillRoundedRect(x, y, w, h, 10);
+    g.lineStyle(v?.armed ? 4 : 2, hexToInt(v?.armed ? col.surge : col.paper), v?.armed ? 1 : 0.24).strokeRoundedRect(x, y, w, h, 10);
+    if (v?.armed) g.fillStyle(hexToInt(col.surge)).fillRect(-48, -y - 5, 96, 6);
     c.tag.setVisible(v?.weak === true && v.cooldown === 0 && !v.short);
-    c.cd.setText(v && v.cooldown > 0 ? String(v.cooldown) : '');
+    c.cd.setText(v && v.cooldown > 0 ? '대기 ' + v.cooldown : '');
+    c.heat.setText('');
+    c.symbol.setVisible(false);
     if (!v) {
       c.name.setText('');
       c.effect.setText('');
       return;
     }
-    // The type's slanted band with its mark.
-    const top = -h / 2 + 2, left = -w / 2 + 2, lean = slantOffset(MARK, sh.slantDeg);
-    g.fillStyle(hexToInt(hue), v.locked === undefined ? 1 : 0.4).fillPoints(vecs([
-      { x: left + sh.tagCut, y: top }, { x: left + sp[4] + MARK + lean, y: top }, { x: left + sp[4] + MARK, y: top + MARK }, { x: left, y: top + MARK }, { x: left, y: top + sh.tagCut },
-    ]), true);
-    const mx = left + (sp[4] + MARK) / 2 + 3, my = top + MARK / 2;
-    if (v.locked !== undefined) drawLock(g, t, mx - 13, my - 14, 26, col.text);
-    else if (v.skill.type) drawTypeMark(g, v.skill.type, mx, my, 32, col.bg);
-    else drawIcon(g, t, v.skill.kind === 'heal' ? 'cross' : 'shield', mx, my, 32, col.bg);
-    // The 열기: what it costs as lit flames, what it gains as a plus and flames.
-    const heat = v.skill.heat ?? 0, n = Math.abs(heat), fx = w / 2 - sp[4] - FLAME.size / 2;
-    if (v.locked === undefined && v.cooldown === 0) {
-      for (let i = 0; i < n; i++) drawFlame(g, fx - i * FLAME.pitch, -h / 2 + 30, FLAME.size, heat < 0 ? (v.short ? col.danger : col.accent) : col.gold);
-      if (heat > 0) {
-        const px = fx - n * FLAME.pitch;
-        g.fillStyle(hexToInt(col.gold)).fillRect(px - 8, -h / 2 + 28, 16, 4).fillRect(px - 2, -h / 2 + 22, 4, 16);
-      }
+    const custom = 'skill_' + v.skill.id;
+    const key = this.scene.textures.exists(custom) ? custom : this.symbols.get(v.skill.id);
+    if (key) c.symbol.setTexture(key).setDisplaySize(100, 100).setVisible(true).setAlpha(v.locked ? 0.4 : 1);
+    else if (v.skill.type) drawTypeMark(g, v.skill.type, x + 60, -12, 54, col.paper);
+    else drawIcon(g, t, v.skill.kind === 'heal' ? 'cross' : 'shield', x + 60, -12, 54, col.paper);
+    const heat = v.skill.heat ?? 0;
+    if (v.locked) drawLock(g, t, -x - 44, -68, 26, col.paper);
+    else if (v.cooldown === 0 && heat !== 0) {
+      c.heat.setText((heat > 0 ? '+' : '−') + Math.abs(heat)).setColor(v.short ? col.shock : col.paper);
+      drawFlame(g, -x - 74, -52, 26, v.short ? col.shock : col.flare);
     }
     if (before?.skill.id === v.skill.id && before.locked === v.locked) return;
-    fitText(c.name, v.skill.name, { w: w - 2 * sp[4], h: 34 });
-    c.effect.setText(v.locked ?? skillEffect(v.skill)).setColor(v.locked === undefined ? mix(col.text, col.textDim, 0.35) : col.textDim);
+    fitText(c.name, v.skill.name, { w: w - 130, h: 41 });
+    fitText(c.effect, (v.locked ?? skillEffect(v.skill)).replace(/\n/g, ' '), { w: w - 20, h: 32 }, 0.62);
+    c.effect.setColor(v.locked ? col.flare : mix(col.paper, col.ice, 0.2));
   }
 }
 

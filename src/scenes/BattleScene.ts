@@ -75,9 +75,8 @@ import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, viewArea, type Rect } from '../ui/layout';
-import { drawCrest, drawDashed, drawDiamond } from '../ui/marks';
+import { drawCrest } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
-import { slantOffset } from '../ui/shapes';
 import { addEmbers, addStage, foeLook } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -89,7 +88,7 @@ import { BlockRing } from './BlockRing';
 import type { MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx, type MarkKind } from './battleFx';
-import { ALLY_CARDS, AUG_ROW, HUD, allyCards, enemyPlate, enemySlots, intentBadge } from './battleLayout';
+import { ALLY_CARDS, AUG_ROW, HUD, formation, allyCards, enemyPlate, enemySlots, intentBadge } from './battleLayout';
 import { actionBeats, cutinBeats } from './battleRhythm';
 import { getCtx } from './ctx';
 import { CutIn } from './CutIn';
@@ -106,8 +105,8 @@ import { UltButton } from './UltButton';
 import { AllyFigure, FoeFigure, type UnitFigure } from './UnitFigure';
 
 // §3.8 layout (world px); the field's slots and the bottom HUD are in battleLayout.ts.
-const ORDER = { x: 72, y: 16, w: 800, h: 80, chipW: 104, chipH: 64, nowW: 120, nowH: 80, band: 6 } as const;
-const ROUND = { x: 900, y: 12 } as const;
+const ORDER = { x: 510, y: 10, w: 870, h: 80, chipW: 86, chipH: 64, nowW: 108, nowH: 80, band: 6 } as const;
+const ROUND = { x: 207, y: 26 } as const;
 /** The speed toggle: two plate halves (1× and 2×) side by side, space[2] apart. */
 const SPEED = { x: 1400, y: 16, w: 200, h: 64 } as const;
 const AUTO = { x: 1616, y: 16, w: 152, h: 64 } as const;
@@ -143,6 +142,7 @@ export class BattleScene extends Phaser.Scene {
   /** The battle is opening (the wipe, then the 전투 개시 band): the fight starts once the band has gone. */
   private opening = true;
   private nextScene: 'Augment' | 'Run' | 'Result' | null = null;
+  private places: string[] = [];
   private figures = new Map<string, UnitFigure>();
   private allies = new Map<string, AllyFigure>();
   private foes = new Map<string, FoeFigure>();
@@ -286,6 +286,9 @@ export class BattleScene extends Phaser.Scene {
       this.events.off('postupdate', frameEnd);
     });
     addStage(this, def.stage ?? DEFAULT_STAGE);
+    const vStage = viewArea(this), night = hexToInt(t.colors.ink);
+    this.add.graphics().fillGradientStyle(night, night, night, night, 0.87, 0.87, 0, 0).fillRect(vStage.x, 0, vStage.w, 230).setDepth(-1.5);
+    this.add.graphics().fillGradientStyle(night, night, night, night, 0, 0, 0.85, 0.85).fillRect(vStage.x, 590, vStage.w, 242).setDepth(-1.5);
     addEmbers(this, ctx.tuning.battle.embers, hexToInt(t.colors.accent));
     this.fx = new BattleFx(this, t, ctx.tuning.battle, () => this.speed(), () => this.publish());
     this.makeUnits();
@@ -317,7 +320,7 @@ export class BattleScene extends Phaser.Scene {
   private makeUnits(): void {
     const ctx = getCtx(this), t = this.theme, knobs = ctx.tuning.battle, art = textureResolver(this.textures);
     const allies = this.state.units.filter(u => u.side === 'ally');
-    // Up to three allies stand in one row of larger cards; four or five in two rows (battleLayout).
+    this.places = allies.map(u => u.uid);
     const cards = allyCards(Math.min(allies.length, ALLY_CARDS.length));
     // Back row first, so the front row is drawn over it.
     for (const u of [...allies].reverse()) {
@@ -344,11 +347,12 @@ export class BattleScene extends Phaser.Scene {
   private makeTopBand(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors;
     this.strip = new OrderStrip(this, t, ORDER, DEPTH.hud, ms => ms / this.speed(), ctx.tuning.battle.chipLeadScale);
-    const shade = (x: Phaser.GameObjects.Text): Phaser.GameObjects.Text => x.setStroke(col.bg, 6).setDepth(DEPTH.hud);
-    this.roundText = shade(addText(this, t, 'numberLarge', '', col.text).setPosition(ROUND.x, ROUND.y));
-    this.roundLimit = shade(addText(this, t, 'numberSmall', `/${ctx.tuning.battleRoundLimit}`, col.textDim));
+    const shade = (x: Phaser.GameObjects.Text): Phaser.GameObjects.Text => x.setShadow(1, 2, col.ink).setDepth(DEPTH.hud);
+    shade(addText(this, t, 'call', 'FUNCH', col.paper).setPosition(36, 23).setLetterSpacing(-2));
+    this.roundText = shade(addText(this, t, 'cue', '', col.surge).setPosition(ROUND.x, ROUND.y));
+    this.roundLimit = shade(addText(this, t, 'numberSmall', `/${ctx.tuning.battleRoundLimit}`, col.paper));
     const rs = this.session.rs, n = ctx.pack.runs[rs.runId].battles.length;
-    shade(addText(this, t, 'numberSmall', `BATTLE ${rs.index + 1}/${n}`, col.gold).setPosition(ROUND.x, ROUND.y + t.text.numberLarge.size + t.space[1]));
+    shade(addText(this, t, 'labelSmall', '전투 ' + (rs.index + 1) + '/' + n, col.paper).setPosition(362, 29));
     const plate = (x: number, w: number, label: string, onTap: () => void, extra: Partial<ConstructorParameters<typeof Button>[3]> = {}): Button =>
       new Button(this, x, SPEED.y, { label, variant: 'plate', width: w, height: SPEED.h, theme: t, onTap, ...extra }).setDepth(DEPTH.controls);
     const half = (SPEED.w - t.space[2]) / 2;
@@ -376,16 +380,17 @@ export class BattleScene extends Phaser.Scene {
 
   /** The bottom HUD: who acts, the 열기, the hint line and the 협공 button, the skill cells, the ultimate. */
   private makeHud(): void {
-    const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, knobs = ctx.tuning.battle, art = textureResolver(this.textures);
+    const ctx = getCtx(this), t = this.theme, col = t.colors, knobs = ctx.tuning.battle, art = textureResolver(this.textures);
     const allies = this.state.units.filter(u => u.side === 'ally');
     this.panel = new ActorPanel(this, t, HUD.actor, allies.map(u => ({
       uid: u.uid, char: u.defId, name: characterName(ctx.pack, u.defId), level: levelOf(ctx.progress, u.defId, ctx.tuning),
     })), art, DEPTH.hud);
     this.heat = new HeatMeter(this, t, HUD.heat, this.state.heatMax, DEPTH.hud);
-    const r = HUD.rally, lean = slantOffset(HUD.heat.h, t.shape.slantDeg);
-    const back = this.add.graphics().fillStyle(hexToInt(col.bg), 0.6).fillPoints(vecs([{ x: lean, y: 0 }, { x: r.w, y: 0 }, { x: r.w - lean, y: HUD.heat.h }, { x: 0, y: HUD.heat.h }]), true);
-    this.hintText = addText(this, t, 'caption', '', col.text).setOrigin(0, 0.5).setPosition(lean + sp[4], HUD.heat.h / 2);
-    this.hint = this.add.container(r.x, HUD.heat.y, [back, this.hintText]).setDepth(DEPTH.hud).setVisible(false);
+    const r = HUD.rally;
+    const v = viewArea(this);
+    this.add.rectangle(960, 960, v.w, 254, hexToInt(col.ink), 0.97).setDepth(DEPTH.hud - 1);
+    this.hintText = addText(this, t, 'caption', '', col.paper).setOrigin(1, 0.5);
+    this.hint = this.add.container(1872, 798, [this.hintText]).setDepth(DEPTH.hud).setVisible(false);
     this.rallyBtn = new RallyButton(this, t, r, DEPTH.hud + 1, () => this.callRally(), allies, art, ms => this.fx.ms(ms));
     const motion = { pace: (ms: number) => this.fx.ms(ms), outPx: knobs.boardOutPx, inPx: knobs.boardInPx, pulseScale: knobs.turnPulseScale, rested: () => this.publish() };
     this.board = new SkillBoard(this, t, HUD.skills, HUD.cells, id => this.tapSkill(id), motion, DEPTH.hud);
@@ -493,13 +498,24 @@ export class BattleScene extends Phaser.Scene {
   private refresh(): void {
     const t = this.theme, s = this.state;
     this.shownActor = this.actor()?.uid ?? null;
+    if (this.actor()?.side === 'ally') {
+      const living = s.units.filter(u => u.hp > 0 && u.side === 'ally').map(u => u.uid);
+      const order = [...new Set([...s.turnQueue, ...this.places])].filter(id => living.includes(id));
+      this.places = formation(this.places, order);
+      const cards = allyCards(this.places.length);
+      this.places.forEach((uid, i) => {
+        if (cards[i] && this.allies.get(uid)?.place(cards[i], i === 1 && living.length > 1, this.ready, ms => this.fx.ms(ms))) {
+          this.aimDrawn = this.sightKey = '';
+        }
+      });
+    }
     this.refreshHp();
     for (const [uid, f] of this.allies) f.setActing(uid === this.shownActor);
     this.paintIntents();
     this.paintOrder();
     this.roundText.setText(`R${String(s.round).padStart(2, '0')}`);
     // "/30" after the round, on its baseline, smaller.
-    this.roundLimit.setPosition(this.roundText.x + this.roundText.width + t.space[1], this.roundText.y + t.text.numberLarge.size - t.text.numberSmall.size);
+    this.roundLimit.setPosition(this.roundText.x + this.roundText.width + t.space[1], this.roundText.y + 3);
     this.paintBoard();
     this.paintAim();
     this.slow.setSelected(!this.session.fast);
@@ -518,7 +534,8 @@ export class BattleScene extends Phaser.Scene {
     for (const [uid, b] of this.badges) {
       const u = this.unit(uid);
       const iv = u.hp > 0 && !u.broken && this.state.result === 'ongoing' ? this.intent(uid) : null;
-      b.show(iv, this.ready);
+      const target = iv?.targets[0];
+      b.show(iv, this.ready, target ? characterName(getCtx(this).pack, this.unit(target).defId) : '');
       // The targeting line: from under the badge to the head of each ally it aims at.
       if (iv?.kind === 'attack') for (const target of iv.targets) if (this.figures.has(target)) lines.push({ from: b.rect, to: target });
     }
@@ -532,10 +549,9 @@ export class BattleScene extends Phaser.Scene {
     this.aimDrawn = key;
     this.linesDrawn += 1;
     this.aim.clear();
-    for (const { from, to } of lines) {
+    for (const { to } of lines) {
       const s = this.figures.get(to)!.slot, head = { x: s.x + s.w / 2, y: s.y };
-      drawDashed(this.aim, { x: from.x + from.w / 2, y: from.y + from.h }, { x: head.x, y: head.y - AIM.sight }, AIM.width, AIM.dash, AIM.gap, col.danger);
-      drawDiamond(this.aim, t, head.x, head.y, AIM.sight, col.danger, true);
+      this.aim.lineStyle(6, hexToInt(col.shock)).lineBetween(head.x - 36, head.y - 10, head.x + 36, head.y - 10);
     }
     this.fadeIn(this.aim, moving, m.aimIn);
   }
@@ -563,12 +579,11 @@ export class BattleScene extends Phaser.Scene {
       }
       // Four corners round the enemy's middle; the aimed one's are closer and brighter.
       const r = Math.min(s.w, s.h) * (on ? 0.36 : 0.42), arm = on ? 34 : 22;
-      g.lineStyle(on ? 6 : 3, hexToInt(col.gold), on ? 1 : 0.45);
+      g.lineStyle(on ? 6 : 3, hexToInt(col.paper), on ? 1 : 0.35);
       for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
         const x = c.x + dx * r, y = c.y + dy * r;
         g.strokePoints(vecs([{ x: x - dx * arm, y }, { x, y }, { x, y: y - dy * arm }]), false);
       }
-      if (on) drawDiamond(g, t, c.x, s.y + 6, AIM.sight, col.gold, true);
     }
     this.fadeIn(g, this.ready, t.motion.aimIn);
   }
@@ -608,7 +623,7 @@ export class BattleScene extends Phaser.Scene {
   private paintBoard(): void {
     const ctx = getCtx(this), s = this.state, actor = this.actor(), t = this.theme;
     const last = this.boardAlly !== null ? this.unit(this.boardAlly) : undefined;
-    const shown = (actor?.side === 'ally' ? actor : s.turnQueue.map(uid => this.unit(uid)).find(u => u.side === 'ally'))
+    const shown = (actor?.side === 'ally' ? actor : last && last.hp > 0 ? last : s.turnQueue.map(uid => this.unit(uid)).find(u => u.side === 'ally'))
       ?? (last && last.hp > 0 ? last : s.units.find(u => u.side === 'ally' && u.hp > 0))
       ?? null;
     this.boardAlly = shown?.uid ?? null;

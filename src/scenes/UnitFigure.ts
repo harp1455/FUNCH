@@ -9,13 +9,14 @@
 // fxKoSinkPx and fades to frameLineAlpha).
 import * as Phaser from 'phaser';
 import type { Unit } from '../core/battle';
-import { bake, pictureOf, portraitTexture, BAKE } from '../ui/bake';
-import { hexToInt } from '../ui/color';
+import { bake, pictureOf, drawCover, drawFigure } from '../ui/bake';
+import { faceArt, textureResolver } from '../ui/art';
+import { hexToInt, rgba } from '../ui/color';
 import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
 import { drawIcon, type LineIcon } from '../ui/marks';
-import { light } from '../ui/paint';
-import { framePoints, insetPolygon, platePoints } from '../ui/shapes';
+import { light, vgrad } from '../ui/paint';
+import { insetPolygon, platePoints } from '../ui/shapes';
 import { foeLook } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -48,10 +49,11 @@ export abstract class UnitFigure {
   }
 
   /** Adds the tap zone over the slot (last, so it is on top). */
-  protected addTap(onTap: () => void): void {
+  protected addTap(onTap: () => void): Phaser.GameObjects.Zone {
     const hit = this.scene.add.zone(0, -this.slot.h / 2, this.slot.w, this.slot.h).setInteractive({ useHandCursor: true });
     hit.on('pointerup', onTap);
     this.box.add(hit);
+    return hit;
   }
 
   /** Where the figure stands at rest: the middle of the slot's bottom edge (world px). */
@@ -106,8 +108,6 @@ export type Stance = 'guard' | 'cover' | 'counter' | null;
 /** A stance's mark: a shield; covering the others or striking back, the shield in the stance's colour. */
 const STANCE_ICON: Record<Exclude<Stance, null>, LineIcon> = { guard: 'shield', cover: 'shield', counter: 'sword' };
 
-/** The share of a card the dark band behind its name and bars takes, at the bottom. */
-const BAND = 0.36;
 
 /** An ally on the field: his card (2:3) with his name, hp, gauge and stance on it. */
 export class AllyFigure extends UnitFigure {
@@ -122,6 +122,13 @@ export class AllyFigure extends UnitFigure {
   private ratio = -1;
   private breathing: Phaser.Tweens.Tween | null = null;
   private acting = false;
+  private readonly portrait: Phaser.GameObjects.Container;
+  private readonly reserve: Phaser.GameObjects.Container;
+  private readonly smallBar: Phaser.GameObjects.Rectangle;
+  private readonly hp: Phaser.GameObjects.Text;
+  private readonly tap: Phaser.GameObjects.Zone;
+  private readonly turn: Phaser.GameObjects.Text;
+  private readonly next: Phaser.GameObjects.Text;
 
   /**
    * Makes the card of `char` in `slot`; `art` is a loaded texture (null: the drawn stand-in). With
@@ -132,21 +139,51 @@ export class AllyFigure extends UnitFigure {
     private readonly lowRatio: number, parent: Phaser.GameObjects.Container, onTap: () => void,
   ) {
     super(scene, theme, uid, 'ally', slot, parent);
-    const t = theme, col = t.colors, sp = t.space, w = slot.w, h = slot.h, large = w >= 280, pad = large ? sp[4] : sp[3];
+    const t = theme, col = t.colors, sp = t.space, w = 380, h = 570, pad = sp[4];
     const pic = pictureOf(scene, art);
     this.art = pic ? art : null;
-    this.body = scene.add.image(0, 0, portraitTexture(scene, t, 'battle-card', w, h, { shape: (cw, ch) => framePoints(cw, ch, t.shape.frameCut), char, art: this.art, band: BAND, brass: t.shape.frameInset })).setOrigin(0.5, 1).setScale(1 / BAKE);
+    const face = faceArt(textureResolver(scene.textures), char);
+    const portrait = (cw: number, ch: number, small: boolean) => {
+      const source = small && face ? pictureOf(scene, face.key) : pic;
+      const key = bake(scene, 'cast-' + (small ? face?.key : art) + '-' + char + '-' + cw, cw, ch, c => {
+        c.beginPath();
+        c.roundRect(2, 2, cw - 4, ch - 4, 12);
+        c.clip();
+        const city = pictureOf(scene, 'city_run');
+        if (city) drawCover(c, city, {x: 0, y: 0, w: cw, h: ch}, 0.5);
+        c.fillStyle = rgba(col.ink, 0.32);
+        c.fillRect(0, 0, cw, ch);
+        const r = {x: 0, y: 0, w: cw, h: ch};
+        if (source) drawCover(c, source, r, small ? face?.focusY ?? 0 : 0);
+        else drawFigure(c, t, { ...r, h: small ? ch * 1.75 : ch }, char);
+        c.fillStyle = vgrad(c, 0, ch, [[0, rgba(col.ink, 0)], [small ? 0.34 : 0.56, rgba(col.ink, 0)], [0.96, col.ink]]);
+        c.fillRect(0, 0, cw, ch);
+        c.lineWidth = 4;
+        c.strokeStyle = rgba(col.paper, 0.7);
+        c.stroke();
+      }, 1.5);
+      return scene.add.image(0, 0, key).setOrigin(0.5, 1).setDisplaySize(cw, ch);
+    };
+    this.body = portrait(w, h, false);
+    const mini = portrait(200, 180, true);
+    const short = addText(scene, t, 'caption', name, col.paper).setOrigin(0, 1).setPosition(-88, -26);
+    short.setScale(Math.min(1, 114 / short.width));
+    this.hp = addText(scene, t, 'numberSmall', '', col.paper).setOrigin(1, 1).setPosition(88, -26);
+    this.smallBar = scene.add.rectangle(-88, -16, 176, 7, hexToInt(col.ice)).setOrigin(0, 0.5);
+    const track = scene.add.rectangle(0, -16, 176, 7, hexToInt(col.paper), 0.3);
+    this.reserve = scene.add.container(0, 0, [mini, track, this.smallBar, short, this.hp]);
     const glow = (color: string): Phaser.GameObjects.Graphics => {
       const g = scene.add.graphics().setAlpha(0);
-      g.lineStyle(3 * t.shape.edge, hexToInt(color)).strokePoints(vecs(framePoints(w, h, t.shape.frameCut).map(p => ({ x: p.x - w / 2, y: p.y - h }))), true, true);
+      g.lineStyle(5, hexToInt(color)).strokeRoundedRect(-w / 2, -h, w, h, 12);
       return g;
     };
-    this.edge = glow(col.text);
+    this.edge = glow(col.surge);
     // From the bottom: the gauge, the hp bar over it, then the name and the number on one line.
-    const barX = -w / 2 + pad, barW = w - 2 * pad, gaugeH = large ? sp[2] : 6, hpH = large ? sp[3] : 10;
+    const barX = -w / 2 + pad, barW = w - 2 * pad, gaugeH = sp[2], hpH = sp[3];
     const gaugeY = -pad - gaugeH, hpY = (gauge ? gaugeY - sp[1] : -pad) - hpH;
-    const label = addText(scene, t, large ? 'labelSmall' : 'caption', name, col.text).setOrigin(0, 1).setPosition(barX, hpY - (large ? sp[2] : 2));
-    const num = addText(scene, t, large ? 'numberStat' : 'numberSmall', '', col.text).setOrigin(1, 1).setPosition(barX + barW, hpY - (large ? sp[1] : 4));
+    const label = addText(scene, t, 'cue', name, col.paper).setOrigin(0, 1).setPosition(barX, hpY - (sp[2]));
+    label.setScale(Math.min(1, (barW - 100) / label.width));
+    const num = addText(scene, t, 'numberStat', '', col.paper).setOrigin(1, 1).setPosition(barX + barW, hpY - (sp[1]));
     this.meter = new HpMeter(scene, t, { x: barX, y: hpY, w: barW, h: hpH }, num, null, 0, false);
     this.stanceMark = scene.add.graphics();
     this.stanceBox = scene.add.container(-w / 2 + pad + 22, -h + pad + 22, [this.stanceMark]).setVisible(false);
@@ -154,21 +191,53 @@ export class AllyFigure extends UnitFigure {
     if (gauge) {
       const bar = (color: string, alpha: number): Phaser.GameObjects.Rectangle =>
         scene.add.rectangle(barX, gaugeY, barW, gaugeH, hexToInt(color), alpha).setOrigin(0, 0);
-      const track = bar(col.text, t.shape.frameLineAlpha), gfill = bar(col.gold, 1).setScale(0, 1);
+      const track = bar(col.text, t.shape.frameLineAlpha), gfill = bar(col.surge, 1).setScale(0, 1);
       const word = addText(scene, t, 'caption', '필살', col.bg).setOrigin(0.5), tw = word.width + 2 * sp[3], th = 34;
       const tg = scene.add.graphics().fillStyle(hexToInt(col.gold)).fillPoints(vecs(platePoints(tw, th, 6).map(p => ({ x: p.x - tw / 2, y: p.y - th / 2 }))), true);
       const tag = scene.add.container(w / 2 - pad - tw / 2 - sp[2], -h + pad + th / 2, [tg, word]).setVisible(false);
       this.gauge = { fill: gfill, glow: glow(col.gold), tag };
       extra.push(track, gfill, this.gauge.glow, tag);
     }
-    this.box.add([this.body, ...this.meter.parts, ...extra, this.edge, label, num, this.stanceBox]);
-    this.addTap(onTap);
+    const badge = (label: string, on: boolean) => addText(scene, t, 'caption', label, on ? col.ink : col.paper)
+      .setBackgroundColor(on ? col.surge : col.ink).setPadding(10, 4, 10, 4).setPosition(-w / 2 + 10, -h + 12).setVisible(false);
+    this.turn = badge('행동 중', true);
+    this.next = badge('다음 아군', false);
+    this.portrait = scene.add.container(0, 0, [this.body, ...this.meter.parts, ...extra, this.edge, label, num, this.turn, this.next]);
+    this.box.add([this.portrait, this.reserve, this.stanceBox]);
+    this.tap = this.addTap(onTap);
+    this.place(slot, false, false, v => v);
+  }
+
+  /** Switch focus only between actions. Keep the input zone on the published slot throughout. */
+  place(slot: Rect, next: boolean, animate: boolean, pace: (ms: number) => number): boolean {
+    const changed = slot.x !== this.slot.x || slot.y !== this.slot.y;
+    const small = slot.w < 280;
+    this.next.setVisible(next);
+    this.portrait.setVisible(!small);
+    this.reserve.setVisible(small);
+    this.stanceBox.setPosition(-slot.w / 2 + 32, small ? -slot.h + 28 : -slot.h + 88);
+    if (changed || !animate) {
+      Object.assign(this.slot, slot);
+      this.box.setPosition(this.home.x, this.home.y);
+      this.tap.setY(-slot.h / 2).setSize(slot.w, slot.h);
+      (this.tap.input!.hitArea as Phaser.Geom.Rectangle).setSize(slot.w, slot.h);
+      if (animate) {
+        const m = this.theme.motion.panelIn, face = small ? this.reserve : this.portrait;
+        this.scene.tweens.killTweensOf(face);
+        face.setY(30).setAlpha(0);
+        this.scene.tweens.add({ targets: face, y: 0, alpha: 1, duration: pace(m.ms), ease: m.ease });
+      }
+    }
+    return changed;
   }
 
   /** Shows his hp (played with `how`), the gauge's `ratio` (0..1) and the stance he keeps. */
   show(u: Pick<Unit, 'hp' | 'guard' | 'cover' | 'counter'> & { stats: { hp: number } }, ratio: number, how: MeterPace | null): void {
     const col = this.theme.colors, m = this.theme.motion;
-    this.meter.set(u.hp, u.stats.hp, u.hp <= u.stats.hp * this.lowRatio ? col.danger : col.accent2, how);
+    const color = u.hp <= u.stats.hp * this.lowRatio ? col.shock : col.ice;
+    this.smallBar.setScale(u.hp / u.stats.hp, 1).setFillStyle(hexToInt(color));
+    this.hp.setText(String(u.hp));
+    this.meter.set(u.hp, u.stats.hp, color, how);
     this.setStance(u.hp <= 0 || !u.guard ? null : u.cover ? 'cover' : u.counter > 0 ? 'counter' : 'guard');
     const g = this.gauge, k = Math.max(0, Math.min(1, ratio));
     if (!g || k === this.ratio) return;
@@ -188,6 +257,7 @@ export class AllyFigure extends UnitFigure {
   setActing(on: boolean): void {
     if (on === this.acting) return;
     this.acting = on;
+    this.turn.setVisible(on);
     this.scene.tweens.killTweensOf(this.edge);
     this.scene.tweens.add({ targets: this.edge, alpha: on ? 1 : 0, duration: this.theme.motion.dim.ms, ease: this.theme.motion.dim.ease });
   }
