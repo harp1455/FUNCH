@@ -53,6 +53,10 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .doc-list li { border-bottom: 1px solid var(--edge); }
 .doc-list a, .doc-list .doc-row { display: grid; width: 100%; text-align: left; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 18px; color: inherit; text-decoration: none; }
 .doc-list a:active, .doc-list .doc-row:active { background: var(--sunk); }
+/* a server row opens the script; the bin beside it is its own button */
+.srv-list li { display: flex; align-items: center; }
+.srv-list .doc-row { flex: 1 1 0; min-width: 0; padding-right: 8px; }
+.srv-list .ib { flex: none; margin-right: 8px; color: var(--dim); }
 .doc-name { font: 700 17px/1.35 var(--script); }
 .doc-meta { grid-column: 1; color: var(--dim); font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; }
 .doc-meta code { font-family: var(--ui); color: var(--verd); font-weight: 700; }

@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadConn, saveConn, serverApi, serverUrl, ServerError, type RemoteScript, type ServerApi } from '../../src/server/client';
-import { adoptLinks, allLinks, getLink, nameFor, openRemote, setLink, stateOf, syncRows, takeServer, uploadAll, uploadDoc } from '../../src/server/sync';
+import { adoptLinks, allLinks, deleteRemote, getLink, nameFor, openRemote, setLink, stateOf, syncRows, takeServer, uploadAll, uploadDoc } from '../../src/server/sync';
 import { newDocMarkdown } from '../../src/core/docs';
 import type { PublishRun } from '../../src/server/client';
 import { GIVE_UP_MS, lastAsked, noteAsked, noteRun, publishing, resetPublishWatch } from '../../src/server/publishWatch';
@@ -40,6 +40,17 @@ class FakeServer implements ServerApi {
     const cur = this.files.get(name);
     if (base === null ? cur : !cur || cur.etag !== base) return { ok: false as const, current: cur ? { ...cur } : null };
     return { ok: true as const, etag: this.seed(name, text).etag };
+  }
+  /** Runs just before a delete is checked, as another device's upload could. */
+  onRemove: (() => void) | null = null;
+  removes: { name: string; base: string }[] = [];
+  async remove(name: string, base: string) {
+    this.onRemove?.();
+    this.removes.push({ name, base });
+    const cur = this.files.get(name);
+    if (cur && cur.etag !== base) return { ok: false as const };
+    this.files.delete(name);
+    return { ok: true as const };
   }
   async publish() { this.publishes++; }
   async status() { return null; }
@@ -83,6 +94,17 @@ describe('serverApi', () => {
     expect(await api.put('a.md', '내 판', 'e1')).toEqual({ ok: false, current: { etag: 'e2', md: '서버 판' } });
     expect(calls[0].init.method).toBe('PUT');
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ md: '내 판', base: 'e1' });
+  });
+
+  it('deletes with the version it is based on; a file already gone counts as deleted', async () => {
+    const calls: Call[] = [];
+    const answer = (status: number) => serverApi(conn, fake(calls, () => Response.json({}, { status })));
+    expect(await answer(200).remove('a.md', 'e/1&x')).toEqual({ ok: true });
+    expect(calls[0].url).toBe(`${conn.url}/scripts/a.md?base=e%2F1%26x`);
+    expect(calls[0].init.method).toBe('DELETE');
+    expect(await answer(404).remove('a.md', 'e1')).toEqual({ ok: true });
+    expect(await answer(409).remove('a.md', 'e1')).toEqual({ ok: false });
+    await expect(answer(500).remove('a.md', 'e1')).rejects.toThrow('HTTP 500');
   });
 
   it('turns a refused key, a daily limit and no network into messages for the user', async () => {
@@ -424,5 +446,68 @@ describe('publishing (how the publish asked for goes)', () => {
     expect(publishing(lastAsked(), run(9, 'completed', 1_000_000 - 3_600_000), 1_001_000)).toBe(true);
     expect(publishing(lastAsked(), run(10, 'completed', 1_000_900), 1_001_000)).toBe(false);
     expect(publishing(lastAsked(), run(9, 'completed', 1_000_000 - 3_600_000), 1_000_000 + GIVE_UP_MS)).toBe(false);
+  });
+});
+
+describe('deleteRemote', () => {
+  const texts = async () => (await Promise.all((await store.list()).map(d => store.get(d.id)))).map(d => d!.md);
+
+  it('deletes a script never opened here, and keeps its text as a doc of this device', async () => {
+    const f = server.seed('a.md', md('a'));
+    server.seed('b.md', md('b'));
+    const r = await deleteRemote(store, server, 'a.md', f.etag);
+    expect(r.kind).toBe('ok');
+    expect([...server.files.keys()]).toEqual(['b.md']);
+    expect(await texts()).toEqual([f.md]);
+    expect((await allLinks(store)).size).toBe(0);
+    // so it can go back up as a new file
+    const [d] = await store.list();
+    expect(await uploadDoc(store, server, d.id, DEFAULT_SETTINGS)).toEqual({ kind: 'ok', name: 'a.md' });
+    expect(server.files.get('a.md')?.md).toBe(f.md);
+  });
+
+  it('keeps an edit not uploaded as it is, with the server text among its versions', async () => {
+    const f = server.seed('a.md', md('a'));
+    const id = await openRemote(store, server, 'a.md');
+    await store.put({ ...(await store.get(id))!, md: md('a', '올리지 않은 고침.') });
+    expect(await deleteRemote(store, server, 'a.md', f.etag)).toEqual({ kind: 'ok', docId: id });
+    expect(await texts()).toEqual([md('a', '올리지 않은 고침.')]);
+    expect((await store.versions(id)).map(v => v.md)).toEqual([f.md]);
+    expect(await getLink(store, id)).toBeUndefined();
+  });
+
+  it('deletes nothing when the server holds another version than the list showed', async () => {
+    const old = server.seed('a.md', md('a'));
+    const now = server.seed('a.md', md('a', '다른 기기 판.'));
+    expect(await deleteRemote(store, server, 'a.md', old.etag)).toEqual({ kind: 'changed' });
+    expect(server.files.get('a.md')).toEqual(now);
+    expect(server.removes).toEqual([]);
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('deletes nothing when another device uploads while it is being deleted', async () => {
+    const f = server.seed('a.md', md('a'));
+    const id = await openRemote(store, server, 'a.md');
+    server.onRemove = () => { server.seed('a.md', md('a', '그 사이 올린 판.')); };
+    expect(await deleteRemote(store, server, 'a.md', f.etag)).toEqual({ kind: 'changed' });
+    expect(server.files.get('a.md')?.md).toBe(md('a', '그 사이 올린 판.'));
+    expect((await getLink(store, id))?.name).toBe('a.md');
+  });
+
+  it('says so when the script is already gone from the server', async () => {
+    expect(await deleteRemote(store, server, 'a.md', 'e1')).toEqual({ kind: 'gone' });
+    expect(await store.list()).toEqual([]);
+  });
+
+  it('does not touch the server when this device cannot keep the text', async () => {
+    const f = server.seed('a.md', md('a'));
+    const full: Store = { ...store, putLinked: () => Promise.reject(new Error('disk full')) };
+    await expect(deleteRemote(full, server, 'a.md', f.etag)).rejects.toThrow('disk full');
+    const id = await openRemote(store, server, 'a.md');
+    await store.put({ ...(await store.get(id))!, md: md('a', '고침.') });
+    const noVersion: Store = { ...store, addVersion: () => Promise.reject(new Error('disk full')) };
+    await expect(deleteRemote(noVersion, server, 'a.md', f.etag)).rejects.toThrow('disk full');
+    expect(server.removes).toEqual([]);
+    expect(server.files.get('a.md')).toEqual(f);
   });
 });
