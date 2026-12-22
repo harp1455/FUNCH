@@ -178,3 +178,8 @@ $RECYCLE.BIN/
 dist-single/
 .vitest/
 /playwright-report/
+
+# === FUNCH: character pictures ===
+# The repository is public; the pictures reach players from the distribution server
+# (docs/handoff/06-distribution.md). Put them here only to look at a local build.
+assets/characters/
