@@ -8,6 +8,7 @@
 //   window.GAME_AUDIO   an AudioContext a check may inject
 //   ?manual=1           the loop does not run; only step() moves the game
 //   ?scene=<name>       start in that scene
+//   ?battle=<n>         with ?scene=Battle, the run's n-th battle (src/scenes/runSession.ts sessionFor)
 //   ?seed=<n>           the seed, instead of data/config.json's (src/core/seed.ts chooseSeed)
 //   ?updateEvery=<ms>   check for a content release and an APK that often (config contentCheckMs, appCheckMs)
 //   ?updateGap=<ms>     coming back to the game checks again once this long has passed (config resumeCheckGapMs)

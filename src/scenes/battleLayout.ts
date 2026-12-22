@@ -33,6 +33,8 @@ export const ALLY_CARDS_ONE_ROW: readonly Rect[] = [
  */
 export function allyCards(count: number): readonly Rect[] {
   if (count <= 0) return [];
+  // One or two stand further from the enemies: room for the strikes and the numbers between them.
+  if (count < ALLY_CARDS_ONE_ROW.length) return ALLY_CARDS_ONE_ROW.slice(0, count).map(r => ({ ...r, x: r.x - 116 }));
   return count <= ALLY_CARDS_ONE_ROW.length ? ALLY_CARDS_ONE_ROW.slice(0, count) : ALLY_CARDS.slice(0, count);
 }
 
@@ -54,7 +56,7 @@ export function enemySlots(count: number): readonly Rect[] {
 
 /** An enemy's plate under its feet: its name, weaknesses, hp and 자세. */
 export function enemyPlate(slot: Rect): Rect {
-  const w = Math.min(slot.w, 460);
+  const w = Math.min(slot.w - 28, 460);
   return { x: slot.x + (slot.w - w) / 2, y: 662, w, h: 94 };
 }
 

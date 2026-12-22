@@ -54,19 +54,18 @@ export class BlockRing {
   }
 
   /**
-   * Closes the rings on `at` (world px). `done` gets how the tap met it: on the tap once it counts,
+   * Closes the rings on `at` (world px), what to do written at `label`. `done` gets how the tap met it: on the tap once it counts,
    * else when the last moment has passed. `itself` (the assist setting 자동) meets it well enough
    * without a tap.
    */
-  play(at: readonly { x: number; y: number }[], timing: BlockTiming, itself: boolean, done: (block: Block) => void): void {
+  play(at: readonly { x: number; y: number }[], label: { x: number; y: number }, timing: BlockTiming, itself: boolean, done: (block: Block) => void): void {
     const col = this.theme.colors, total = timing.windupMs + timing.goodMs, spare = this.theme.motion.skipGuard.ms;
     const shown = this.rings.slice(0, at.length);
     shown.forEach((r, i) => {
       r.fixed.setPosition(at[i].x, at[i].y).setVisible(true).setTint(hexToInt(col.gold)).setAlpha(0.9);
       r.closing.setPosition(at[i].x, at[i].y).setVisible(true).setTint(hexToInt(col.text)).setAlpha(0);
     });
-    const mid = at.reduce((s, p) => ({ x: s.x + p.x / at.length, y: Math.max(s.y, p.y) }), { x: 0, y: 0 });
-    this.hint.setVisible(!itself).setPosition(mid.x, mid.y + R + 44);
+    this.hint.setVisible(!itself).setPosition(label.x, label.y);
     this.now = { at: 0, closes: timing.windupMs };
     let spent = false;
     const end = (block: Block): void => {

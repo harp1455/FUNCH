@@ -181,17 +181,18 @@ export class BattleFx {
    * flash) over motion damagePunch while the hit holds for `holdMs`, then rises config
    * fxPopupRise over popupRise and fades over panelOut. `delayMs` staggers several popups of one
    * action. Crit is ember with "CRIT", heal verdigris with "+", reflect brass with "반사" (§3.8).
-   * `punch` overrides the scale it lands from (an ultimate's big number: config fxCutinPunchScale).
+   * `punch` overrides the scale it lands from (an ultimate's big number: config fxCutinPunchScale);
+   * `tagged` false leaves its word off (all but the last blow of a skill of several).
    * Every time here is already at the battle's speed except `delayMs` and `holdMs`, which are too.
    */
-  popup(x: number, y: number, p: Popup, delayMs = 0, holdMs = 0, punch?: number): void {
+  popup(x: number, y: number, p: Popup, delayMs = 0, holdMs = 0, { punch, tagged = true }: { punch?: number; tagged?: boolean } = {}): void {
     const t = this.theme, m = t.motion, crit = p.style === 'crit';
     const look: Look = p.style !== 'normal' ? p.style : p.weak ? 'weak' : p.eased ? 'eased' : 'normal';
     const view = this.popups[look].find(v => !v.busy) ?? this.grow(look);
     const { box, num, tag } = view;
     view.busy = true;
     num.setText(`${p.style === 'heal' ? '+' : ''}${formatNumber(p.amount)}`);
-    tag?.setX(num.width / 2 + t.space[1]);
+    tag?.setX(num.width / 2 + t.space[1]).setVisible(tagged);
     this.scene.tweens.killTweensOf(box);
     box.setPosition(x, y).setScale(punch ?? (crit || look === 'weak' ? this.knobs.punchCritScale : this.knobs.punchScale)).setAlpha(1).setVisible(delayMs <= 0);
     this.counts.popups[p.style] += 1;
@@ -272,6 +273,12 @@ export class BattleFx {
   flash(o: Phaser.GameObjects.Components.Tint, ms: number): void {
     // Pure white is the flash itself, not a palette colour.
     o.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+    this.wait(ms, () => o.clearTint());
+  }
+
+  /** `color` washes over a picture (an ally's card: a whole white card would glare) and goes after `ms`. */
+  wash(o: Phaser.GameObjects.Components.Tint, color: string, ms: number): void {
+    o.setTint(hexToInt(color)).setTintMode(Phaser.TintModes.MULTIPLY);
     this.wait(ms, () => o.clearTint());
   }
 

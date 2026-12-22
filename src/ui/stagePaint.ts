@@ -94,12 +94,12 @@ function gym(c: Ctx, w: number, h: number): void {
   c.font = "900 92px 'Big Shoulders', 'Asta Sans', sans-serif";
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  light(c, mid + 275, 215, 420, [[0, `${ember}0.42)`], [1, `${ember}0)`]]);
-  glow(c, '#F2572B', 34, () => { c.fillStyle = '#F2703F'; c.fillText('MUSCLE', mid + 275, 170); c.fillText('FACTORY', mid + 275, 262); });
+  light(c, mid - 10, 215, 420, [[0, `${ember}0.42)`], [1, `${ember}0)`]]);
+  glow(c, '#F2572B', 34, () => { c.fillStyle = '#F2703F'; c.fillText('MUSCLE', mid - 10, 170); c.fillText('FACTORY', mid - 10, 262); });
   c.fillStyle = '#FFE6CF';
-  c.fillText('MUSCLE', mid + 275, 170);
-  c.fillText('FACTORY', mid + 275, 262);
-  line(c, [P(mid + 105, 318), P(mid + 445, 318)], '#FFD9B8', 4);
+  c.fillText('MUSCLE', mid - 10, 170);
+  c.fillText('FACTORY', mid - 10, 262);
+  line(c, [P(mid - 180, 318), P(mid + 160, 318)], '#FFD9B8', 4);
   c.restore();
   // The mirror wall on the far right, lit by what is behind the party's enemies.
   const mx = mid + 760;

@@ -157,6 +157,7 @@ export class UltButton {
       c.fillRect(0, h * 0.5, w, h * 0.5);
       // Some browsers paint blends outside the clip: keep the blade's shape.
       c.globalCompositeOperation = 'destination-in';
+      c.fillStyle = '#000';
       c.beginPath();
       pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
       c.closePath();

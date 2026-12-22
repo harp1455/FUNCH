@@ -3,6 +3,7 @@
 //                         inlined, which every check opens from disk
 // Vitest reads the test block; Playwright has its own config.
 import { execSync } from 'node:child_process';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { hideText } from './src/core/obscure';
@@ -18,6 +19,25 @@ function buildId(): string {
   }
 }
 
+/**
+ * Phaser 4.2.1's batch shader picks a sprite's texture with `outTexDatum == float(n)`, on a value
+ * interpolated across the quad. Where the interpolation is a hair off (rotated quads on SwiftShader;
+ * any GPU may do it) no texture matches and that part of the sprite is not drawn: tilted numbers and
+ * slumped enemies had pieces missing. Rounding it to the texture it means draws them whole. Fails the
+ * build when Phaser's text no longer matches, so an upgrade does not lose the fix silently.
+ */
+function wholeSprites(): Plugin {
+  return {
+    name: 'phaser-whole-sprites',
+    transform(code, id) {
+      if (!/[\\/]phaser(\.esm)?\.js/.test(id) || !code.includes('outTexDatum')) return null;
+      const n = code.split('outTexDatum ==').length - 1;
+      if (n < 2) throw new Error('phaser-whole-sprites: the texture pick in Phaser has changed; check vite.config.ts');
+      return { code: code.replaceAll('outTexDatum ==', 'floor(outTexDatum + 0.5) ==').replaceAll('float texId = outTexDatum', 'float texId = floor(outTexDatum + 0.5)'), map: null };
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   // Relative paths, so the build works from any folder, itch.io included.
   base: './',
@@ -25,7 +45,7 @@ export default defineConfig(({ mode }) => ({
   // so Vite hashes them and the single file inlines them. A public folder would
   // not be inlined, so there is none.
   publicDir: false,
-  plugins: mode === 'single' ? [viteSingleFile()] : [],
+  plugins: mode === 'single' ? [wholeSprites(), viteSingleFile()] : [wholeSprites()],
   define: {
     __FUNCH_BUILD__: JSON.stringify(buildId()),
     // The APK workflow's run number (the APK's versionCode), shown on the title; 0 outside CI.
