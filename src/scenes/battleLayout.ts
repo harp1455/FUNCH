@@ -74,7 +74,7 @@ export const HUD = {
   actor: { x: 72, y: 776, w: 300, h: 280 },
   heat: { x: 396, y: 776, w: 388, h: 68 },
   /** The hint line, and in its place the 전원 협공 button while it can be called. */
-  rally: { x: 800, y: 766, w: 668, h: 88 },
+  rally: { x: 800, y: 772, w: 668, h: 76 },
   skills: { x: 396, y: 860, w: 1072, h: 196 },
   cells: 4,
   ult: { x: 1492, y: 776, w: 356, h: 280 },

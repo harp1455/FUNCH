@@ -4,8 +4,7 @@
 import themeJson from '../../data/theme.json';
 
 /** Colour token names, in the order docs/ui/ui-direction.md lists them. */
-export const COLOR_TOKENS = ['bg', 'panel', 'panelEdge', 'accent', 'accent2', 'text', 'textDim', 'danger', 'gold',
-  'ink', 'ice', 'paper', 'shock', 'surge', 'blue', 'flare'] as const;
+export const COLOR_TOKENS = ['bg', 'panel', 'panelEdge', 'accent', 'accent2', 'text', 'textDim', 'danger', 'gold'] as const;
 /** One colour token name. */
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 
@@ -16,7 +15,6 @@ export type FontRole = (typeof FONT_ROLES)[number];
 
 /** Named text styles (the type scale). */
 export const TEXT_STYLES = [
-  'call', 'cue', 'impact', 'headline', 'solo',
   'title', 'heading', 'subheading', 'label', 'labelSmall', 'nameplate',
   'dialogue', 'body', 'caption',
   'numberHero', 'numberLarge', 'numberStat', 'numberSmall',
@@ -59,7 +57,7 @@ export type SizeToken = (typeof SIZE_KEYS)[number];
  * (Task 13) is how far a standing who is not speaking is mixed toward the background colour.
  */
 export const SHAPE_TOKENS = [
-  'taehoFocus', 'ijunFocus', 'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
+  'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
   'dialogueCut', 'dialogueAlpha', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
   'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim',
 ] as const;
@@ -68,7 +66,7 @@ export type ShapeToken = (typeof SHAPE_TOKENS)[number];
 
 /** Shape tokens that are alphas or scale factors, so must lie in 0..1. */
 const UNIT_SHAPE_TOKENS: readonly ShapeToken[] = [
-  'frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim', 'taehoFocus', 'ijunFocus',
+  'frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim',
 ];
 
 /**
