@@ -3,7 +3,7 @@ import { poolIds } from './lines';
 import { PERK_KEYS } from './perks';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
 import { STAT_KEYS } from './stats';
-import type { Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
+import type { AugmentDef, ChapterDef, Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
 import manifest from '../../data/base/manifest.json';
 import characters from '../../data/base/characters.json';
 import skills from '../../data/base/skills.json';
@@ -125,6 +125,10 @@ const isPlaced = (v: unknown): boolean =>
 /** A finite number (a string "2" or JSON's 1e400 is not one). */
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isCount = (v: unknown): boolean => isNum(v) && v >= 0;
+const isWhole = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0;
+const isStat = (v: unknown): boolean => (STAT_KEYS as readonly unknown[]).includes(v);
+const NODE_TYPES: readonly ChapterDef['nodes'][number]['type'][] = ['scene', 'run', 'minigame', 'interact'];
+const RARITIES: readonly AugmentDef['rarity'][] = ['common', 'rare', 'epic'];
 /** A choice's affection: a character id and a number to add. */
 const isAffection = (v: unknown): boolean => isObj(v) && typeof v.char === 'string' && isNum(v.delta);
 
@@ -203,10 +207,31 @@ export function validatePack(p: ContentPack): string[] {
     for (const c of conds) {
       switch (c.kind) {
         case 'quest': if (!quests.has(c.id)) unknown(where, 'quest', c.id); break;
-        case 'stat': case 'affection': need(where, 'character', c.char, p.characters); break;
+        case 'stat': case 'affection':
+          need(where, 'character', c.char, p.characters);
+          if (!isNum(c.gte)) errs.push(`${where}: '${c.kind}' gte is not a number`);
+          if (c.kind === 'stat' && !isStat(c.stat)) errs.push(`${where}: unknown stat '${c.stat}'`);
+          break;
         case 'flag': if (!flags.has(c.id)) unknown(where, 'flag', c.id); break;
         case 'sceneSeen': need(where, 'scene', c.id, p.scenes); break;
+        // evaluate() would read a kind it does not know as never met: a lock nobody can open.
+        default: errs.push(`${where}: unknown condition '${(c as { kind: unknown }).kind}'`);
       }
+    }
+  };
+  // The battle adds and multiplies these: a "100" joins as text ("1000" hp), a missing one is NaN
+  // (a fight won or lost at once). `hp` above 0, or the unit falls before the first turn.
+  const checkBase = (where: string, base: unknown) => {
+    for (const k of STAT_KEYS) {
+      const v = isObj(base) ? base[k] : undefined;
+      if (k === 'hp' ? !(isNum(v) && v > 0) : !isCount(v)) errs.push(`${where}.base.${k}: not a number ${k === 'hp' ? 'above 0' : '0 or more'}`);
+    }
+  };
+  const checkMods = (where: string, mods: unknown) => {
+    if (!isObj(mods)) return void errs.push(`${where}: not a set of stat numbers`);
+    for (const [k, v] of Object.entries(mods)) {
+      if (!isStat(k)) errs.push(`${where}: unknown stat '${k}'`);
+      else if (!isNum(v)) errs.push(`${where}: '${k}' is not a number`);
     }
   };
 
@@ -219,6 +244,8 @@ export function validatePack(p: ContentPack): string[] {
   for (const sk of Object.values(p.skills)) {
     const w = `skills.${sk.id}`;
     if (!TARGETS[sk.kind]?.includes(sk.target)) errs.push(`${w}.target: a ${sk.kind} skill cannot target '${sk.target}'`);
+    if (!isCount(sk.power)) errs.push(`${w}.power: not a number 0 or more`);
+    if (!isWhole(sk.cooldown)) errs.push(`${w}.cooldown: not a whole number 0 or more`);
     if (sk.type !== undefined && !ATTACK_TYPES.includes(sk.type)) errs.push(`${w}.type: unknown attack type '${sk.type}'`);
     if (sk.element !== undefined && !ELEMENTS.includes(sk.element)) errs.push(`${w}.element: unknown element '${sk.element}'`);
     if (sk.heat !== undefined && !Number.isInteger(sk.heat)) errs.push(`${w}.heat: not a whole number`);
@@ -227,7 +254,10 @@ export function validatePack(p: ContentPack): string[] {
     }
   }
   for (const a of Object.values(p.augments)) {
-    const n = Object.keys(a.mods).length;
+    checkMods(`augments.${a.id}.mods`, a.mods);
+    if (!isStrList(a.tags)) errs.push(`augments.${a.id}.tags: not a list of strings`);
+    if (!RARITIES.includes(a.rarity)) errs.push(`augments.${a.id}.rarity: unknown rarity '${a.rarity}'`);
+    const n = Object.keys(a.mods ?? {}).length;
     if (n > PACK_LIMITS.augmentStats) errs.push(`augments.${a.id}.mods: ${n} stats, at most ${PACK_LIMITS.augmentStats}`);
     checkPerks(`augments.${a.id}.perks`, a.perks);
   }
@@ -235,6 +265,7 @@ export function validatePack(p: ContentPack): string[] {
     if (ch.aka !== undefined && !(Array.isArray(ch.aka) && ch.aka.every((a) => typeof a === 'string'))) {
       errs.push(`characters.${ch.id}.aka: not a list of strings`);
     }
+    checkBase(`characters.${ch.id}`, ch.base);
     checkConds(`characters.${ch.id}.joins`, ch.joins ?? []);
     for (const s of ch.skills) need(`characters.${ch.id}.skills`, 'skill', s, p.skills);
     // The ultimate is a skill of its own (its kind's target rules are checked with every skill above).
@@ -258,6 +289,7 @@ export function validatePack(p: ContentPack): string[] {
     for (const o of ch.outfits) checkConds(`characters.${ch.id}.outfits`, o.requires);
   }
   for (const e of Object.values(p.enemies)) {
+    checkBase(`enemies.${e.id}`, e.base);
     if (e.pattern.length === 0) errs.push(`enemies.${e.id}.pattern: empty`);
     for (const s of e.pattern) need(`enemies.${e.id}.pattern`, 'skill', s, p.skills);
     for (const t of e.weak ?? []) if (!ATTACK_TYPES.includes(t)) errs.push(`enemies.${e.id}.weak: unknown attack type '${t}'`);
@@ -298,14 +330,7 @@ export function validatePack(p: ContentPack): string[] {
     const { statBonus, affection } = s.onComplete;
     if (statBonus) {
       need(`${w}.onComplete.statBonus`, 'character', statBonus.char, p.characters);
-      const mods: unknown = statBonus.mods;
-      if (!isObj(mods)) errs.push(`${w}.onComplete.statBonus.mods: not a set of stat numbers`);
-      else {
-        for (const [k, v] of Object.entries(mods)) {
-          if (!(STAT_KEYS as readonly string[]).includes(k)) errs.push(`${w}.onComplete.statBonus.mods: unknown stat '${k}'`);
-          else if (!isNum(v)) errs.push(`${w}.onComplete.statBonus.mods: '${k}' is not a number`);
-        }
-      }
+      checkMods(`${w}.onComplete.statBonus.mods`, statBonus.mods);
     }
     if (affection) {
       need(`${w}.onComplete.affection`, 'character', affection.char, p.characters);
@@ -323,6 +348,7 @@ export function validatePack(p: ContentPack): string[] {
       if (n.type === 'scene') need(w, 'scene', n.ref, p.scenes);
       else if (n.type === 'run') need(w, 'run', n.ref, p.runs);
       else if (n.type === 'interact') need(w, 'character', n.ref, p.characters);
+      else if (!NODE_TYPES.includes(n.type)) errs.push(`${w}: unknown node type '${String(n.type)}'`);
       checkConds(w, n.requires);
     }
     checkConds(`chapters.${c.id}.nextRequires`, c.nextRequires);

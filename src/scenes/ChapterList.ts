@@ -15,8 +15,9 @@ import { HAIRLINE } from '../ui/shapes';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 
-/** Height of one node row (world px). */
+/** Height of one node row (world px); a long chapter's rows shrink to ROW_MIN so the popup stays on the screen. */
 const ROW_H = 100;
+const ROW_MIN = 76;
 /** Popup left edge and width (§3.1 grid: columns 1.5-10.5, centred). */
 const LIST_X = 300;
 const LIST_W = 1320;
@@ -57,14 +58,19 @@ export class ChapterList {
   private readonly scene: Phaser.Scene;
   private readonly opts: ChapterListOptions;
   private readonly rows: Phaser.GameObjects.Container;
+  /** This chapter's row height. */
+  private readonly rowH: number;
 
-  /** Opens the popup, sized to the chapter's node count and centred on the screen. */
+  /** Opens the popup, sized to the chapter's node count and centred on the screen, `space[6]` clear of its top and bottom. */
   constructor(scene: Phaser.Scene, opts: ChapterListOptions) {
     this.scene = scene;
     this.opts = opts;
     const t = opts.theme, sp = t.space;
     const line = (k: 'numberSmall' | 'subheading'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
-    const h = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5] + opts.nodes().length * ROW_H;
+    const head = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5];
+    const n = Math.max(1, opts.nodes().length);
+    this.rowH = Math.max(ROW_MIN, Math.min(ROW_H, Math.floor((SAFE.h - 2 * sp[6] - head) / n)));
+    const h = head + n * this.rowH;
     const rect: Rect = { x: LIST_X, y: Math.round((SAFE.h - h) / 2), w: LIST_W, h };
     this.modal = new Modal(scene, rect, { title: opts.title, eyebrow: opts.eyebrow, theme: t, onClose: opts.onClose });
     this.modal.closeButton?.setName('chapter-close');
@@ -75,17 +81,17 @@ export class ChapterList {
 
   /** Rebuilds every row from `nodes()` (after a care tap, states can change). */
   refresh(): void {
-    const t = this.opts.theme, col = t.colors, sp = t.space, s = this.scene;
+    const t = this.opts.theme, col = t.colors, sp = t.space, s = this.scene, rowH = this.rowH;
     this.rows.removeAll(true);
     this.actions.clear();
     const b = this.modal.contentRect();
     const next = this.opts.nextId();
     this.opts.nodes().forEach((n, i) => {
-      const y = b.y + i * ROW_H, cy = y + ROW_H / 2;
+      const y = b.y + i * rowH, cy = y + rowH / 2;
       const g = s.add.graphics();
       if (i > 0) g.lineStyle(HAIRLINE, hexToInt(col.panelEdge)).lineBetween(b.x, y + HAIRLINE / 2, b.x + b.w, y + HAIRLINE / 2);
       const isNext = n.id === next;
-      if (isNext) g.fillStyle(hexToInt(col.accent)).fillRect(b.x - sp[5], y + sp[5], sp[1], ROW_H - 2 * sp[5]);
+      if (isNext) g.fillStyle(hexToInt(col.accent)).fillRect(b.x - sp[5], y + sp[5], sp[1], rowH - 2 * sp[5]);
       const no = addText(s, t, 'numberStat', String(i + 1).padStart(2, '0'), isNext ? col.accent : n.state === 'done' ? col.textDim : col.text)
         .setOrigin(0, 0.5).setPosition(b.x, cy);
       // Kind chip: a 2px-edged box with the kind in caption type.

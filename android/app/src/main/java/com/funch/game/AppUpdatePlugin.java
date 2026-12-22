@@ -21,6 +21,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The app update (src/platform/appUpdate.ts): reads the installed versionCode, fetches
@@ -38,6 +39,11 @@ public class AppUpdatePlugin extends Plugin {
     private static final int MAX_TEXT_BYTES = 64 * 1024;
     /** The largest content-server file fetchBytes hands over (a picture is a few hundred KB). */
     private static final int MAX_FILE_BYTES = 32 * 1024 * 1024;
+
+    /** The end of a download's own file name, before it takes the APK's place. */
+    private static final String PART = ".part";
+    /** Counts the downloads: a newer one makes the one before it stop. */
+    private final AtomicInteger downloads = new AtomicInteger();
 
     private File apkFile() {
         File dir = new File(getContext().getCacheDir(), "updates");
@@ -159,19 +165,28 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("no url or sha256");
             return;
         }
+        int mine = downloads.incrementAndGet();
         new Thread(() -> {
+            // Each download writes its own file, which takes the APK's place only once its hash is
+            // right: two at a time (나중에 leaves one running) never mix into one APK.
             File file = apkFile();
+            File part = new File(file.getParentFile(), file.getName() + "." + mine + PART);
             HttpURLConnection c = null;
             try {
+                if (downloads.get() == mine) {
+                    dropParts(file.getParentFile());
+                    file.delete();
+                }
                 c = open(address);
                 long total = c.getContentLengthLong();
                 MessageDigest sha = MessageDigest.getInstance("SHA-256");
                 long done = 0;
                 int lastPct = -1;
-                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(file)) {
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
                     byte[] buf = new byte[64 * 1024];
                     int n;
                     while ((n = in.read(buf)) != -1) {
+                        if (downloads.get() != mine) throw new IllegalStateException("a newer download took over");
                         out.write(buf, 0, n);
                         sha.update(buf, 0, n);
                         done += n;
@@ -188,18 +203,25 @@ public class AppUpdatePlugin extends Plugin {
                 StringBuilder hex = new StringBuilder();
                 for (byte b : sha.digest()) hex.append(String.format("%02x", b));
                 if (!hex.toString().equals(want)) {
-                    file.delete();
                     call.reject("the download does not match its SHA-256");
                     return;
                 }
+                if (!part.renameTo(file)) throw new IllegalStateException("could not keep the download");
                 call.resolve();
             } catch (Exception e) {
-                file.delete();
                 call.reject("could not download " + address + ": " + e.getMessage(), e);
             } finally {
+                part.delete();
                 if (c != null) c.disconnect();
             }
         }).start();
+    }
+
+    /** Removes what stopped downloads left behind (the app was closed in the middle of one). */
+    private static void dropParts(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) if (f.getName().endsWith(PART)) f.delete();
     }
 
     @PluginMethod

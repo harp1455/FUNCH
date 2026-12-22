@@ -31,6 +31,8 @@ type Stub = {
   canInstall: boolean;
   /** How many downloads fail before one works. */
   failDownloads?: number;
+  /** The phone does not open the install setting (openInstallSettings rejects). */
+  settingShut?: boolean;
   /** canInstall() answers only when the test says so (window.__upd.answer()). */
   holdCanInstall?: boolean;
 };
@@ -70,7 +72,11 @@ async function stubUpdater(page: Page, o: Stub): Promise<void> {
       },
       install: async () => { log.installs++; },
       // The player turns the setting on and comes back.
-      openInstallSettings: async () => { log.settings++; canInstall = true; },
+      openInstallSettings: async () => {
+        log.settings++;
+        if (o.settingShut) throw new Error('test: no such setting');
+        canInstall = true;
+      },
     };
   }, o);
 }
@@ -143,6 +149,23 @@ test('@flow when Android does not allow FUNCH to install yet, 설정 열기 then
   await tap(page, (await update(page))!.action.rect);
   await phase(page, 'installing');
   expect((await log(page)).installs).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('@flow when the phone does not open the install setting, the popup says where it is and 설치 stays', async ({ page }) => {
+  await stubUpdater(page, { installed: 5, latest: LATEST, canInstall: false, settingShut: true });
+  const errors = await open(page);
+  await arrive(page);
+  await phase(page, 'downloading');
+  await release(page);
+  await tap(page, (await phase(page, 'ready')).action.rect);
+  await expect.poll(async () => (await update(page))?.action).toMatchObject({ label: '설치', enabled: true });
+  expect((await update(page))!.status).toContain('출처를 알 수 없는 앱 설치');
+  await page.screenshot({ path: `${EVIDENCE}/update-setting-shut.png` });
+  // Still not allowed: 설치 asks again instead of opening an installer.
+  await tap(page, (await update(page))!.action.rect);
+  await expect.poll(async () => (await update(page))?.action.label).toBe('설정 열기');
+  expect((await log(page)).installs).toBe(0);
   expect(errors).toEqual([]);
 });
 

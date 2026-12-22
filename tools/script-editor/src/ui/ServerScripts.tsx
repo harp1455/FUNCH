@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Settings } from '../core/settings';
 import { serverApi, type PublishRun, type RemoteScript, type ServerConn } from '../server/client';
-import { adoptLinks, openRemote, syncRows, uploadAll, type BatchResult, type Link, type SyncState } from '../server/sync';
+import { lastAsked, noteAsked, noteRun, publishing } from '../server/publishWatch';
+import { adoptLinks, deleteRemote, openRemote, syncRows, uploadAll, type BatchResult, type Link, type SyncRow, type SyncState } from '../server/sync';
 import type { Store, StoredDoc } from '../store/store';
 import { go } from './App';
 import { Icon } from './icons';
@@ -21,13 +22,11 @@ const WHY: Record<BatchResult['blocked'][number]['why'], string> = {
   noName: '대본 ID가 없음',
   conflict: '서버에서 먼저 바뀜',
   changed: '그 사이 이 기기에서 바뀜',
+  dupId: '같은 대본 ID가 서버의 다른 파일에 있음',
   error: '서버에 닿지 못함',
 };
 
-/** A publish counts as ours when GitHub made it after we asked, give or take clock drift. */
-const DRIFT_MS = 120_000;
 const POLL_MS = 15_000;
-const GIVE_UP_MS = 15 * 60_000;
 
 function ago(iso: string): string {
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -39,7 +38,8 @@ function ago(iso: string): string {
 
 /**
  * The library's server part (spec 2026-12-21-script-server-design §6): the server's scripts with
- * how this device's copy stands, "모두 올리기" for every temporary save, and how the last publish went.
+ * how this device's copy stands, "모두 올리기" for every temporary save, deleting a script from the
+ * server, and how the last publish went.
  */
 export function ServerScripts({ store, conn, settings, docs, links, onChanged }: {
   store: Store; conn: ServerConn; settings: Settings; docs: StoredDoc[]; links: Map<string, Link>; onChanged: () => Promise<void>;
@@ -48,13 +48,19 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
   const [remote, setRemote] = useState<RemoteScript[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState<PublishRun | null>(null);
-  const [asked, setAsked] = useState<number | null>(null);
+  const [asked, setAsked] = useState(lastAsked);
   const [busy, setBusy] = useState<string | null>(null);
+  const [asking, setAsking] = useState<SyncRow | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [result, setResult] = useState<BatchResult | null>(null);
   const [unpublished, setUnpublished] = useState(false);
 
   const loadRun = async () => {
-    try { setRun(await api.status()); } catch { /* the status line is a convenience */ }
+    try {
+      const r = await api.status();
+      noteRun(r);
+      setRun(r);
+    } catch { /* the status line is a convenience */ }
   };
   const refresh = async () => {
     try {
@@ -76,14 +82,14 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
     return () => document.removeEventListener('visibilitychange', back);
   }, [api]);
 
-  // ours = the run GitHub made for the publish we asked for; until it ends, ask again now and then
-  const ours = asked !== null && run !== null && Date.parse(run.created) >= asked - DRIFT_MS;
-  const waiting = asked !== null && (!ours || run?.status !== 'completed') && Date.now() - asked < GIVE_UP_MS;
+  // while a publish goes on (this app's or another's), ask again now and then; a request that
+  // failed is asked again too
+  const waiting = publishing(asked, run);
   useEffect(() => {
     if (!waiting) return;
-    const t = setTimeout(() => void loadRun(), POLL_MS);
-    return () => clearTimeout(t);
-  }, [waiting, run]);
+    const t = setInterval(() => void loadRun(), POLL_MS);
+    return () => clearInterval(t);
+  }, [waiting, api]);
 
   const rows = remote ? syncRows(remote, docs, links) : [];
   const toUpload = rows.filter(r => r.docId && (r.state === 'edited' || r.state === 'both'));
@@ -103,7 +109,8 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
   const publishAgain = async () => {
     try {
       await api.publish();
-      setAsked(Date.now());
+      noteAsked();
+      setAsked(lastAsked());
       setUnpublished(false);
       toast('게임 반영을 시작했습니다');
     } catch (e) {
@@ -111,11 +118,42 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
     }
   };
 
+  /** Deletes the version the list showed from the server, then publishes. The text stays on this device. */
+  const remove = async (r: SyncRow) => {
+    if (busy || !r.remote) return;
+    setBusy(r.name);
+    setRemoving(true);
+    try {
+      const done = await deleteRemote(store, api, r.name, r.remote.etag);
+      if (done.kind === 'changed') toast('다른 곳에서 먼저 고쳐 올린 대본이라 지우지 않았습니다');
+      else if (done.kind === 'gone') toast('이미 서버에서 지워진 대본입니다');
+      else {
+        try {
+          await api.publish();
+          noteAsked();
+          setAsked(lastAsked());
+          setUnpublished(false);
+          toast('서버에서 지웠습니다. 글은 이 기기에 남아 있습니다');
+        } catch {
+          setUnpublished(true);
+          toast('서버에서 지웠지만 게임 반영을 시작하지 못했습니다');
+        }
+      }
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      await onChanged();
+      await refresh();
+      setRemoving(false);
+      setBusy(null);
+    }
+  };
+
   const all = async () => {
     setBusy('all');
     try {
       const r = await uploadAll(store, api, toUpload.map(x => x.docId!), settings);
-      if (r.published) setAsked(Date.now());
+      if (r.published) { noteAsked(); setAsked(lastAsked()); }
       if (r.uploaded.length && !r.published) setUnpublished(true);
       if (r.blocked.length) setResult(r);
       else if (r.published) toast(`${r.uploaded.length}편을 올리고 게임 반영을 시작했습니다`);
@@ -132,10 +170,10 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
   else if (run?.status === 'completed') {
     pub = run.conclusion === 'success'
       ? `게임 반영 끝: 1.0.${run.number}, ${ago(run.created)}`
-      : `게임 반영 실패: 1.0.${run.number}, ${ago(run.created)}. 게임 검사를 통과하지 못한 대본이 있을 수 있습니다.`;
-  } else if (run) pub = '게임에 반영하는 중…';
+      : `게임 반영 실패: 1.0.${run.number}, ${ago(run.created)}. 게임이 읽지 못하는 대본이나, 지운 대본을 쓰는 장면이 있을 수 있습니다.`;
+  }
   const failed = !waiting && run?.status === 'completed' && run.conclusion !== 'success';
-  if (unpublished && !waiting) pub = '올린 대본이 아직 게임에 반영되지 않았습니다.';
+  if (unpublished && !waiting) pub = '서버에서 바뀐 대본이 아직 게임에 반영되지 않았습니다.';
 
   return (
     <section class="srv" aria-label="서버 대본">
@@ -158,17 +196,29 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
       {!remote && !error && <p class="srv-note">서버 목록을 받는 중…</p>}
       {remote && rows.length === 0 && <p class="srv-note">서버에 대본이 없습니다. 이 기기 대본을 열어 수정 완료를 누르면 올라갑니다.</p>}
       {rows.length > 0 && (
-        <ul class="doc-list" aria-label="서버 대본 목록">
+        <ul class="doc-list srv-list" aria-label="서버 대본 목록">
           {rows.map(r => (
             <li key={r.name}>
               <button class="doc-row" data-name={r.name} data-state={r.state} disabled={busy === r.name} onClick={() => void open(r.name, r.docId, r.state)}>
                 <span class="doc-name">{r.title || r.name}</span>
                 <span class="doc-meta"><code>{r.name}</code></span>
-                <span class={`sync s-${r.state}`}>{busy === r.name ? '받는 중…' : STATE[r.state]}</span>
+                <span class={`sync s-${r.state}`}>{busy === r.name ? (removing ? '지우는 중…' : '받는 중…') : STATE[r.state]}</span>
               </button>
+              {r.remote && <button class="ib" aria-label={`${r.title || r.name} 서버에서 지우기`} disabled={!!busy} onClick={() => setAsking(r)}><Icon name="trash" /></button>}
             </li>
           ))}
         </ul>
+      )}
+      {asking && (
+        <Sheet title="서버에서 지우기" sub={asking.title === asking.name.replace(/\.md$/, '') ? asking.name : `${asking.title} (${asking.name})`} onClose={() => setAsking(null)}>
+          <p class="help">서버와 게임에서 빠집니다. 글은 이 기기에 남고, 열어서 수정 완료를 누르면 다시 올라갑니다.</p>
+          {(asking.state === 'edited' || asking.state === 'both') && <p class="help">올리지 않은 고침은 그대로 두고, 서버에 있던 글은 그 대본의 판 기록에 남깁니다.</p>}
+          <p class="help">게임에 기본판이 들어 있는 대본은 기본판으로 돌아갑니다.</p>
+          <div class="acts">
+            <button class="btn quiet" onClick={() => setAsking(null)}>취소</button>
+            <button class="btn danger" onClick={() => { const r = asking; setAsking(null); void remove(r); }}>서버에서 지우기</button>
+          </div>
+        </Sheet>
       )}
       {result && (
         <Sheet title="올리지 못한 대본" sub={`${result.uploaded.length}편은 올렸습니다${result.uploaded.length ? (result.published ? '. 게임 반영을 시작했습니다' : '. 게임 반영은 시작하지 못했습니다') : ''}. 아래 대본을 열어 고친 뒤 수정 완료를 누르세요.`} onClose={() => setResult(null)}>

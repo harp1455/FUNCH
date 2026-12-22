@@ -2,11 +2,14 @@
 import type { Item, ItemKind, ScriptDoc } from './model';
 import { parse } from './parse';
 
+/** The script id a new doc starts with, until the user types its own. */
+export const PLACEHOLDER_ID = 'new_script';
+
 /** The md for "새 대본": a header in the drafts' style and an empty body. */
 export function newDocMarkdown(d: Date, title = '새 대본'): string {
   const p = (n: number) => String(n).padStart(2, '0');
   const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  return `# ${title}\n\n- 작성일: ${day} · 상태: 초안\n- 스크립트 ID(예정): \`new_script\`\n\n---\n\n`;
+  return `# ${title}\n\n- 작성일: ${day} · 상태: 초안\n- 스크립트 ID(예정): \`${PLACEHOLDER_ID}\`\n\n---\n\n`;
 }
 
 /** Replaces the file header (raw md lines) and re-reads the title and first script id from it. */

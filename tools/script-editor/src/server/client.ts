@@ -89,6 +89,11 @@ export function serverApi(conn: ServerConn, f: typeof fetch = (...a) => fetch(..
       const j = r.json as { etag: string; current: { etag: string; md: string } | null };
       return r.status === 200 ? { ok: true, etag: j.etag } : { ok: false, current: j.current };
     },
+    /** Deletes version `base` of a script. Not ok when the server holds another version; a file already gone is ok. */
+    async remove(name: string, base: string): Promise<{ ok: boolean }> {
+      const r = await call('DELETE', `${path(name)}?base=${encodeURIComponent(base)}`, undefined, [200, 404, 409]);
+      return { ok: r.status !== 409 };
+    },
     /** Starts publishing the pack (the content workflow on main). */
     async publish(): Promise<void> {
       await call('POST', '/publish', undefined, [200, 202]);

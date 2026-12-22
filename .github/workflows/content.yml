@@ -5,8 +5,8 @@
 # It copies the bucket's upload folder (funch/upload/: art/<key>.webp|png, pack.json), builds a
 # release with tools/content/publish.mjs, and uploads it to funch/live/: the pictures under
 # art/<sha>/ first, then pack.json, then manifest.json last, so a game never reads a manifest whose
-# files are not there yet. Installed games download it at their next launch and use it at the one
-# after.
+# files are not there yet. Installed games look for it at launch, every couple of minutes and on
+# coming back to the game, and take it on at the next title or lobby.
 # Nothing of the content passes through the repository, and this log is public: steps print
 # counts and HTTP codes, never file contents, file names from the bucket or the server's address.
 # Secrets (set by the user): R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (an R2 API token with object
@@ -70,6 +70,10 @@ jobs:
           bucket="$(printf '%s' "$R2_BUCKET" | tr -d '[:space:]' | sed -E 's#^/+|/+$##g')"
           public="$(printf '%s' "$R2_PUBLIC_URL" | tr -d '[:space:]' | sed -E 's#/+$##')"
           case "$public" in *://*) ;; *) public="https://$public" ;; esac
+          # The secrets themselves are hidden in the log; so are the addresses made from them.
+          echo "::add-mask::$endpoint"
+          echo "::add-mask::$bucket"
+          echo "::add-mask::$public"
           {
             echo "R2_ENDPOINT=$endpoint"
             echo "R2_DEST=s3://$bucket"

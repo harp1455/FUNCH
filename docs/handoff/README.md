@@ -14,6 +14,8 @@ Claude가 혼자 하기 어려운 일을 정리한 지침서 모음이다. 그�
 | [03-content-pack-format.md](03-content-pack-format.md) | 대본 JSON(`ScriptLine[]`), 장면 정의(`SceneDef`), 성인 팩(`pack.json` + `manifest.json`), 배포 서버에 올리기 | 사용자 직접. 수위 없는 대본은 GPT·Gemini | 수위 없음: `data/base/`(Claude가 넣음) / 성인 팩: 배포 서버 |
 | [04-gpt-code-review.md](04-gpt-code-review.md) | 게임과 대본 편집 앱의 교차 검수 보고서(버그, 대본 md, 보안·콘텐츠 규칙) | ChatGPT(GitHub 연결 또는 ZIP), Gemini도 가능 | 스레드에 보고서 파일 → Claude가 확인 후 수정 |
 | [04-review-2026-12-21-game.md](04-review-2026-12-21-game.md) | 04 검수 결과(2026-12-21, 1차·2차) 게임 쪽 지적별 판정과 조치, 전투 끊김 확인 방법 | (기록) | — |
+| [04-review-2026-12-22-game.md](04-review-2026-12-22-game.md) | 04 검수 결과(2026-12-22, 3차) 게임 쪽 판정과 조치 | (기록) | — |
+| [04-review-2026-12-22-opus56.md](04-review-2026-12-22-opus56.md) | Claude Opus 5.6 전체 검수(2026-12-22): 게임, 대본 편집 앱, 대본 서버, 배포 워크플로 | (기록) | — |
 | [05-app-update.md](05-app-update.md) | 앱(APK) 자동 업데이트: 최신판 올리기(요청할 때만), 첫 설치, 저장소 비공개 전환 시 옮길 것 | (운영 기록) | GitHub 릴리스 `game-latest` |
 | [06-distribution.md](06-distribution.md) | 배포 서버(Cloudflare R2): 그림·성인 팩을 올리는 폴더, 배포 작업, 게임이 받아 바로 보여 주는 때 | 사용자 직접(대시보드에 올리기), Claude(배포 실행) | R2 버킷 `funch/upload/` → `funch/live/` |
 

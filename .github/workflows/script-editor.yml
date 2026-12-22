@@ -13,7 +13,13 @@ name: script-editor
 
 on:
   push:
-    branches: [main, claude/project-thread-44ywed]
+    branches: [main]
+    paths:
+      - 'tools/script-editor/**'
+      - '.github/workflows/script-editor.yml'
+  # A pull request is tested before it reaches main (its APK is built with a throwaway key, and
+  # nothing is deployed or published).
+  pull_request:
     paths:
       - 'tools/script-editor/**'
       - '.github/workflows/script-editor.yml'
@@ -22,9 +28,11 @@ on:
 permissions:
   contents: read
 
+# A newer push takes over the run of the one before it. A run by hand publishes a release, so it
+# has its own group: a merge to main in the middle of it does not cancel it.
 concurrency:
-  group: script-editor-${{ github.ref }}
-  cancel-in-progress: true
+  group: script-editor-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 defaults:
   run:
@@ -53,6 +61,9 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

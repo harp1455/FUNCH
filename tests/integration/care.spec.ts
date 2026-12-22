@@ -76,6 +76,23 @@ test('@care the lobby menu opens: a speed setting holds after a reload, help ope
   expect(errors).toEqual([]);
 });
 
+// Review 2026-12-22 (Opus 5.6): the scene keeps its event listeners over a restart, so the lobby
+// opened a second time still renamed the band of the first, whose texts were gone: an error, and
+// the member never changed.
+test('@care back from the care room, a team chip still brings that member to the front', async ({ page }) => {
+  await seed(page, seedSave({ party: ['taeho', 'ijun'], seenScenes: ['prologue_world', 'ch1_intro'] }));
+  const errors = await open(page, 'scene=Lobby');
+  await tap(page, (await arrive(page, 'Lobby')).lobby!.buttons.care.rect);
+  await settle(page);
+  await tap(page, (await arrive(page, 'Care')).care!.back.rect);
+  await settle(page);
+  const lobby = (await arrive(page, 'Lobby')).lobby!;
+  const other = lobby.team.find(c => c.id !== lobby.featured.id)!;
+  await tap(page, other.rect);
+  await expect.poll(async () => (await state(page)).lobby?.featured.id).toBe(other.id);
+  expect(errors).toEqual([]);
+});
+
 test('@care with everyone overheated nobody can sortie; 과열 진정 calms him with his calm line when no new scene waits', async ({ page }) => {
   await seed(page, seedSave({
     party: ['taeho', 'ijun'], questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'],

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const FIX = new URL('../fixtures/', import.meta.url).pathname;
+const EVIDENCE = new URL('../../../../production/qa/evidence/script-editor/', import.meta.url).pathname;
 const URL_ = 'https://scripts.test';
 const KEY = 'k'.repeat(40);
 
@@ -14,11 +15,14 @@ class FakeServer {
   constructor(readonly url = URL_) {}
   files = new Map<string, File>();
   puts: { name: string; base: string | null; ok: boolean }[] = [];
+  deletes: { name: string; base: string | null; ok: boolean }[] = [];
   publishes = 0;
+  /** What GET /publish answers when set; else a run in progress once something was published. */
+  run: { status: string; conclusion: string | null; number: number; created: string } | null = null;
   private n = 0;
   seed(name: string, md: string): File { const f = { etag: `e${++this.n}`, md }; this.files.set(name, f); return f; }
   async attach(page: Page) {
-    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS' };
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS' };
     await page.route(`${this.url}/**`, async route => {
       const req = route.request();
       const json = (status: number, body: unknown) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -28,11 +32,19 @@ class FakeServer {
       if (path === '/scripts') return json(200, { scripts: [...this.files].map(([name, f]) => ({ name, etag: f.etag, size: f.md.length, uploaded: 1 })) });
       if (path === '/publish') {
         if (req.method() === 'POST') { this.publishes++; return json(202, { ok: true }); }
-        return json(200, { run: this.publishes ? { status: 'in_progress', conclusion: null, number: 7, created: new Date().toISOString() } : null });
+        return json(200, { run: this.run ?? (this.publishes ? { status: 'in_progress', conclusion: null, number: 7, created: new Date().toISOString() } : null) });
       }
       const name = decodeURIComponent(path.slice('/scripts/'.length));
       const cur = this.files.get(name);
       if (req.method() === 'GET') return cur ? json(200, { name, ...cur }) : json(404, { error: 'missing' });
+      if (req.method() === 'DELETE') {
+        const base = new URL(req.url()).searchParams.get('base');
+        if (!cur) return json(404, { error: 'missing' });
+        const ok = cur.etag === base;
+        this.deletes.push({ name, base, ok });
+        if (ok) this.files.delete(name);
+        return ok ? json(200, { name, deleted: true }) : json(409, { error: 'conflict', current: cur });
+      }
       const { md, base } = req.postDataJSON() as { md: string; base: string | null };
       const ok = base === null ? !cur : !!cur && cur.etag === base;
       this.puts.push({ name, base, ok });
@@ -234,4 +246,99 @@ test('a script of the same name on another server is another script (review E-11
   const links = await storedLinks(page);
   expect(links.map(l => [l.server, l.name]).sort()).toEqual([['https://other-scripts.test', 'ch1_intro.md'], ['https://scripts.test', 'ch1_intro.md']]);
   expect(new Set(links.map(l => l.key)).size).toBe(2);
+});
+
+test('after 수정 완료 the library follows that publish to its end, not the one before it', async ({ page }) => {
+  await page.clock.install();
+  const server = new FakeServer();
+  server.seed('ch1_intro.md', fixture('ch1-01'));
+  const run = (number: number, status: string) => ({ status, conclusion: status === 'completed' ? 'success' : null, number, created: new Date().toISOString() });
+  server.run = run(9, 'completed');
+  await server.attach(page);
+  await connect(page);
+  await expect(page.locator('.pub')).toContainText('게임 반영 끝: 1.0.9');
+  await row(page, 'ch1_intro.md').click();
+  await editRow(page, '앉을 데는 없으니까 서서 들어.', '반영을 지켜볼 고침.');
+  await page.getByRole('button', { name: /^수정 완료/ }).click();
+  await expect.poll(() => server.publishes).toBe(1);
+  await page.getByRole('button', { name: '내 대본으로' }).click();
+  // GitHub still lists only the publish before ours
+  await expect(page.locator('.pub')).toHaveText('게임에 반영하는 중…');
+  server.run = run(10, 'in_progress');
+  await page.clock.fastForward(15_000);
+  await expect(page.locator('.pub')).toHaveText('게임에 반영하는 중…');
+  server.run = run(10, 'completed');
+  await page.clock.fastForward(15_000);
+  await expect(page.locator('.pub')).toContainText('게임 반영 끝: 1.0.10');
+});
+
+test('a new script is asked for its id before it goes up, and one whose id another file holds stays here', async ({ page }) => {
+  const server = new FakeServer();
+  server.seed('ch1_all.md', `${fixture('ch1-01')}\n---\n\n## 뒷이야기 (\`ch1_after\`)\n\n지문.\n[장면 끝]\n`);
+  await server.attach(page);
+  await connect(page);
+  await page.getByRole('button', { name: '새 대본' }).click();
+  await page.getByRole('button', { name: '지문', exact: true }).click();
+  await page.locator('.rows textarea').fill('새 지문.');
+  await page.locator('.rows textarea').evaluate(e => (e as HTMLTextAreaElement).blur());
+  await page.getByRole('button', { name: /^수정 완료/ }).click();
+  await expect(page.locator('.toast')).toContainText('대본 ID');
+  const info = page.getByRole('dialog', { name: '대본 정보' });
+  const head = info.getByLabel('머리말');
+  await head.fill((await head.inputValue()).replace('new_script', 'ch1_after'));
+  await info.getByRole('button', { name: '머리말 저장' }).click();
+  await page.getByRole('button', { name: /^수정 완료/ }).click();
+  await expect(page.locator('.toast')).toContainText('대본 ID ch1_after이(가) 서버의 ch1_all.md에 이미 있어');
+  expect(server.puts).toEqual([]);
+});
+
+const bin = (page: Page, title: string | RegExp) => page.getByRole('list', { name: '서버 대본 목록' }).getByRole('button', { name: title }).and(page.locator('.ib'));
+
+test('deletes a script from the server; its text stays on the device and can go back up', async ({ page }) => {
+  const server = new FakeServer();
+  const first = server.seed('ch1_intro.md', fixture('ch1-01'));
+  server.seed('ch1_overheat.md', fixture('ch1-04'));
+  await server.attach(page);
+  await connect(page);
+
+  // tapping the bin only asks; 취소 leaves everything
+  await bin(page, 'ch1_intro 서버에서 지우기').tap();
+  const sheet = page.getByRole('dialog', { name: '서버에서 지우기' });
+  await expect(sheet).toContainText('글은 이 기기에 남고');
+  await page.screenshot({ path: `${EVIDENCE}2026-12-22-server-delete.jpg`, type: 'jpeg', quality: 80 });
+  await sheet.getByRole('button', { name: '취소' }).tap();
+  await expect(sheet).toHaveCount(0);
+  expect(server.deletes).toEqual([]);
+
+  await bin(page, 'ch1_intro 서버에서 지우기').tap();
+  await sheet.getByRole('button', { name: '서버에서 지우기' }).tap();
+  await expect(page.locator('.toast')).toContainText('서버에서 지웠습니다');
+  expect(server.deletes).toEqual([{ name: 'ch1_intro.md', base: first.etag, ok: true }]);
+  expect([...server.files.keys()]).toEqual(['ch1_overheat.md']);
+  expect(server.publishes).toBe(1);
+  await expect(row(page, 'ch1_intro.md')).toHaveCount(0);
+  await expect(page.locator('.pub')).toHaveText('게임에 반영하는 중…');
+  const own = page.getByRole('list', { name: '이 기기에만 있는 대본' });
+  await expect(own).toContainText('발령');
+  await page.screenshot({ path: `${EVIDENCE}2026-12-22-server-deleted.jpg`, type: 'jpeg', quality: 80 });
+
+  // 수정 완료 puts the same text back as a new file
+  await own.getByRole('link').tap();
+  await page.getByRole('button', { name: /^수정 완료/ }).click();
+  await expect(page.locator('.toast').filter({ hasText: '서버에 올리고' })).toBeVisible();
+  expect(server.puts).toEqual([{ name: 'ch1_intro.md', base: null, ok: true }]);
+  expect(server.files.get('ch1_intro.md')!.md).toBe(first.md);
+});
+
+test('does not delete a version uploaded from another device since the list was shown', async ({ page }) => {
+  const server = new FakeServer();
+  server.seed('ch1_intro.md', fixture('ch1-01'));
+  await server.attach(page);
+  await connect(page);
+  await bin(page, 'ch1_intro 서버에서 지우기').tap();
+  const theirs = server.seed('ch1_intro.md', fixture('ch1-01').replace('앉을 데는 없으니까 서서 들어.', '다른 기기의 고침.'));
+  await page.getByRole('dialog').getByRole('button', { name: '서버에서 지우기' }).tap();
+  await expect(page.locator('.toast')).toContainText('지우지 않았습니다');
+  expect(server.files.get('ch1_intro.md')).toEqual(theirs);
+  expect(server.publishes).toBe(0);
 });

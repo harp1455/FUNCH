@@ -43,6 +43,8 @@ export class UpdatePopup {
   private pct = 0;
   /** The install setting is off: the action opens it (then becomes 설치). */
   private needsSetting = false;
+  /** The phone did not open that setting for us: the popup says where the player finds it. */
+  private settingShut = false;
   private closed = false;
   /**
    * An install request is in flight (Android is asked whether FUNCH may install, or the installer
@@ -156,7 +158,13 @@ export class UpdatePopup {
     if (this.closed || this.busy) return;
     if (this.phase === 'failed') void this.download();
     else if (this.phase === 'ready' && this.needsSetting && this.actionLabel === '설정 열기') {
-      void this.updater.openInstallSettings().then(() => this.set('ready', 100, '설치'));
+      void this.updater.openInstallSettings().then(() => true, e => {
+        console.warn('app update: the install setting did not open', e);
+        return false;
+      }).then(opened => {
+        this.settingShut = !opened;
+        this.set('ready', 100, '설치');
+      });
     } else void this.install();
   }
 
@@ -174,7 +182,9 @@ export class UpdatePopup {
       switch (this.phase) {
         case 'downloading': return [`새 버전(빌드 ${b})을 받고 있습니다 · ${this.pct}%`, '받는 중', false];
         case 'ready': return this.needsSetting
-          ? ["설치하려면 설정에서 FUNCH의 '이 출처 허용'을 켜 주세요. 켠 뒤 돌아와서 '설치'를 누르면 됩니다.", label ?? '설정 열기', true]
+          ? [this.settingShut
+            ? "설정 화면이 열리지 않았습니다. 폰 설정의 '출처를 알 수 없는 앱 설치'에서 FUNCH를 허용한 뒤 '설치'를 눌러 주세요."
+            : "설치하려면 설정에서 FUNCH의 '이 출처 허용'을 켜 주세요. 켠 뒤 돌아와서 '설치'를 누르면 됩니다.", label ?? '설정 열기', true]
           : ['다 받았습니다. 설치 화면을 엽니다.', '설치', true];
         case 'installing': return ["설치 화면에서 '업데이트'를 누르세요. 설치가 끝나면 게임을 다시 열어 주세요.", '설치 화면 다시 열기', true];
         case 'failed': return ['새 버전을 받지 못했습니다. 연결을 확인하고 다시 받거나, 다음에 켤 때 다시 확인합니다.', '다시 받기', true];

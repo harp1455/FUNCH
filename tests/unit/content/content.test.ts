@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PACK_LIMITS, castOf, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
 import { runTitle, sceneTitle } from '../../../src/core/labels';
 import { loadTestPack } from '../fixtures/pack';
-import type { ContentPack } from '../../../src/core/types';
+import type { Condition, ContentPack } from '../../../src/core/types';
 
 /** Builds a test pack as a modified deep copy of the fixture pack. */
 function packWith(edit: (p: ContentPack) => void): ContentPack {
@@ -111,6 +111,71 @@ describe('validatePack', () => {
     }));
     expect(errs).toContain('scripts.ch1_intro.choice.goto: out of range 999');
     expect(errs).toContain("scripts.ch1_intro.choice.affection: unknown character 'ghost'");
+  });
+});
+
+// Review 2026-12-22 (Opus 5.6): the battle adds and multiplies these numbers. A pack with hp "100"
+// passed, and its fighter stood with "1000" hp (text joined, not added); a missing stat was NaN,
+// a fight lost before the first turn.
+describe('validatePack: numbers the battle counts with', () => {
+  const raw = (o: unknown) => o as Record<string, unknown>;
+
+  it('reports a base stat that is text, missing or below zero, on characters and enemies', () => {
+    const errs = validatePack(packWith((p) => {
+      const enemy = Object.values(p.enemies)[0];
+      raw(p.characters.kai.base).hp = '100';
+      delete raw(p.characters.ren.base).spd;
+      raw(enemy.base).hp = 0;
+      raw(enemy.base).atk = -1;
+    }));
+    const enemy = Object.keys(loadTestPack().enemies)[0];
+    expect(errs).toEqual(expect.arrayContaining([
+      'characters.kai.base.hp: not a number above 0', 'characters.ren.base.spd: not a number 0 or more',
+      `enemies.${enemy}.base.hp: not a number above 0`, `enemies.${enemy}.base.atk: not a number 0 or more`,
+    ]));
+    expect(errs).toHaveLength(4);
+  });
+
+  it('reports a skill whose power or cooldown the engine cannot count with', () => {
+    const errs = validatePack(packWith((p) => {
+      const [a, b] = Object.values(p.skills);
+      raw(a).power = '1.5';
+      raw(b).cooldown = 1.5;
+    }));
+    const [a, b] = Object.keys(loadTestPack().skills);
+    expect(errs).toEqual([`skills.${a}.power: not a number 0 or more`, `skills.${b}.cooldown: not a whole number 0 or more`]);
+  });
+
+  it('reports augment mods that are no stat numbers, tags that are no text and an unknown rarity', () => {
+    const errs = validatePack(packWith((p) => {
+      const [a, b, c] = Object.values(p.augments);
+      raw(a).mods = { attack: 3, hp: '5' };
+      raw(b).tags = 'body';
+      raw(c).rarity = 'legend';
+    }));
+    const [a, b, c] = Object.keys(loadTestPack().augments);
+    expect(errs).toEqual([
+      `augments.${a}.mods: unknown stat 'attack'`, `augments.${a}.mods: 'hp' is not a number`,
+      `augments.${b}.tags: not a list of strings`, `augments.${c}.rarity: unknown rarity 'legend'`,
+    ]);
+  });
+
+  it('reports a condition nobody could meet: an unknown kind or stat, a gte that is text', () => {
+    const errs = validatePack(packWith((p) => {
+      const add = (c: unknown) => p.scenes.kai_adult_2.requires.push(c as Condition);
+      add({ kind: 'quests', id: 'q' });
+      add({ kind: 'stat', char: 'kai', stat: 'attack', gte: 3 });
+      add({ kind: 'affection', char: 'kai', gte: '10' });
+    }));
+    expect(errs).toEqual([
+      "scenes.kai_adult_2.requires: unknown condition 'quests'", "scenes.kai_adult_2.requires: unknown stat 'attack'",
+      "scenes.kai_adult_2.requires: 'affection' gte is not a number",
+    ]);
+  });
+
+  it('reports a chapter node of an unknown type', () => {
+    const errs = validatePack(packWith((p) => { raw(p.chapters.ch1.nodes[0]).type = 'boss'; }));
+    expect(errs).toEqual(["chapters.ch1.nodes: unknown node type 'boss'"]);
   });
 });
 
