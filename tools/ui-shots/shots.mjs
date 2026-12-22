@@ -1,0 +1,251 @@
+// Screenshots of every screen and of the battle's big moments, the same frames every time: for
+// comparing the look before and after a change (docs/handoff/07-gpt-ui.md).
+//
+//   npm run build:single
+//   node tools/ui-shots/shots.mjs before                  # everything, into .scratch/ui-shots/before/
+//   node tools/ui-shots/shots.mjs after --only battle     # screens | battle | result
+//
+// Options: --size 2400x1080 (the phone's shape; 1920x1080 is the safe area alone), --build <file>
+// (dist-single/index.html), --browser <exe> (else the one the e2e checks use: PAGE_SHOT_BROWSER, what
+// .claude/scripts/page-shot.sh finds, or Playwright's own Chromium).
+//
+// The game runs with ?manual=1 on a clock of this script's own, so nothing depends on how fast the
+// computer is. It reads what the scenes publish in window.game.state, never the words on screen, so
+// a changed text or colour does not stop it; a changed state field does.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from '@playwright/test';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const read = (p) => JSON.parse(readFileSync(resolve(ROOT, p), 'utf8'));
+const args = process.argv.slice(2);
+const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
+const label = args[0] && !args[0].startsWith('--') ? args[0] : 'now';
+if (!/^[\w.-]+$/.test(label) || /^\.+$/.test(label)) throw new Error(`the label is a folder name (letters, digits, - _ .), not "${label}"`);
+const only = opt('only', 'screens,battle,result').split(',');
+const [width, height] = opt('size', '2400x1080').split('x').map(Number);
+const build = pathToFileURL(resolve(ROOT, opt('build', 'dist-single/index.html'))).href;
+const out = resolve(ROOT, '.scratch/ui-shots', label);
+const skills = read('data/base/skills.json'), enemies = read('data/base/enemies.json');
+
+/** A save past the first hunt: `party` stands ready with `exp` each. */
+const saveOf = (party, exp) => JSON.stringify({
+  version: 4, chapter: 'ch1', questsDone: ['q_ch1_hunt1'], flags: party.map(id => `join_${id}`), seenScenes: ['prologue_world', 'ch1_intro', 'ch1_mujin'],
+  affection: Object.fromEntries(party.map(id => [id, 10])), upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party, roster: party,
+  exp: Object.fromEntries(party.map(id => [id, exp])), currency: 240, playerName: '한결', fatigue: {}, careLeft: 3,
+});
+
+/** The browser playwright.config.ts would take; undefined: Playwright's own. */
+function findBrowser() {
+  const script = '.claude/scripts/page-shot.sh';
+  if (process.env.PAGE_SHOT_BROWSER || process.platform === 'win32' || !existsSync(resolve(ROOT, script))) return process.env.PAGE_SHOT_BROWSER || undefined;
+  const r = spawnSync('bash', [script, '--which'], { cwd: ROOT, encoding: 'utf8' });
+  return (r.status === 0 && r.stdout.trim()) || undefined;
+}
+
+const browser = await chromium.launch({
+  executablePath: opt('browser', findBrowser()),
+  args: ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader'],
+});
+
+/** Opens the build at `query` with a save, and returns the hands that play it. */
+async function play(query, party = ['taeho', 'ijun'], exp = 160) {
+  const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
+  page.on('pageerror', e => { console.error(`error in the page (${query}): ${e.message}`); process.exitCode = 1; });
+  await page.addInitScript(() => {
+    let at = 0;
+    Date.now = () => 1.7e12 + at;
+    performance.now = () => at + 1;
+    window.__steps = (n, ms) => { for (let i = 0; i < n; i++) { at += ms; window.game.step(1); } };
+    // Only a frame that is shot is drawn on the canvas (`shot` lifts the blindfold): without a GPU
+    // each costs a tenth of a second. Drawing into textures always runs.
+    window.__blind = true;
+    for (const { prototype: gl } of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      const { bindFramebuffer } = gl;
+      let onCanvas = true;
+      gl.bindFramebuffer = function (target, buffer) { onCanvas = !buffer; return bindFramebuffer.call(this, target, buffer); };
+      for (const name of ['drawArrays', 'drawElements']) {
+        const draw = gl[name];
+        gl[name] = function (...a) { if (!window.__blind || !onCanvas) draw.apply(this, a); };
+      }
+    }
+  });
+  await page.goto(pathToFileURL(resolve(ROOT, 'data/config.json')).href); // the build's origin (file://)
+  await page.evaluate(s => localStorage.setItem('funch.save', s), saveOf(party, exp));
+  await page.goto(`${build}?manual=1&seed=1&${query}`);
+  await page.waitForFunction(() => window.game?.step);
+  const h = {
+    state: () => page.evaluate(() => window.game.state),
+    step: (n, ms = 16) => page.evaluate(([n, ms]) => window.__steps(n, ms), [n, ms]),
+    /** Draws one frame more and saves it as <name>.png. */
+    shot: async name => { await page.evaluate(() => { window.__blind = false; window.__steps(1, 16); window.__blind = true; }); await page.screenshot({ path: `${out}/${name}.png` }); console.log(name); },
+    /** Steps until `test(state)` holds (it runs in the page); the state then, or null after `max` steps. */
+    within: (test, max, ms = 16) => page.evaluate(([src, max, ms]) => {
+      const f = (0, eval)(`(${src})`);
+      for (let i = 0; i < max; i++) { const s = window.game.state; if (s && f(s)) return s; window.__steps(1, ms); }
+      return null;
+    }, [test.toString(), max, ms]),
+    /** `within`, but it must come. */
+    until: async (test, what, max = 6000, ms = 16) => {
+      const s = await h.within(test, max, ms);
+      if (!s) throw new Error(`${what}: never came (${query}, on ${(await h.state())?.scene})`);
+      return s;
+    },
+    /**
+     * Waits until `scene` is ready, then `settle` frames more. Boot loads pictures and fonts in
+     * real time, so it gets real time between its steps.
+     */
+    arrive: async (scene, settle = 40) => {
+      for (let i = 0; i < 400; i++) {
+        if (await h.within(new Function('s', `return s.scene === '${scene}' && s.${scene.toLowerCase()}?.ready`), 8)) { await h.step(settle); return h.state(); }
+        await page.waitForTimeout(5);
+      }
+      throw new Error(`${scene}: never ready (${query})`);
+    },
+    tap: async r => {
+      const { view } = await h.state(), k = width / view.w;
+      await page.mouse.move((r.x + r.w / 2 - view.x) * k, (r.y + r.h / 2 - view.y) * k);
+      await page.mouse.down();
+      await h.step(2);
+      await page.mouse.up();
+      await h.step(1);
+    },
+    /** One shot after each of `steps` (frames at 60 a second): <name>-1, <name>-2, … */
+    burst: async (name, steps) => { for (const [i, n] of steps.entries()) { await h.step(n - 1); await h.shot(`${name}-${i + 1}`); } },
+    close: () => context.close(),
+  };
+  return h;
+}
+
+/** Title, greeting, lobby, party, care, gallery, story; the way into a hunt with its pick and hub. */
+async function screens() {
+  for (const [name, scene, query] of [
+    ['01-title', 'Title', 'scene=Title'], ['02-greeting', 'Greet', 'scene=Greet'], ['04-party-stats', 'Party', 'scene=Party'],
+    ['11-care', 'Care', 'scene=Care'], ['12-gallery', 'Gallery', 'scene=Gallery'], ['13-story', 'Story', 'scene=Story&script=ch1_mujin'],
+  ]) {
+    const h = await play(query);
+    const s = await h.arrive(scene);
+    if (scene === 'Greet' || scene === 'Story') await h.step(120);
+    await h.shot(name);
+    if (scene === 'Party') { await h.tap(s.party.detail.tabs.learn); await h.step(20); await h.shot('05-party-skills'); }
+    await h.close();
+  }
+  const h = await play('scene=Lobby');
+  await h.tap((await h.arrive('Lobby')).lobby.buttons.sortie.rect);
+  await h.shot('03-lobby');
+  let s = await h.arrive('Party');
+  await h.shot('06-party-sortie');
+  await h.tap(s.party.cta.rect);
+  s = await h.arrive('Augment');
+  await h.shot('07-augment');
+  await h.tap(s.augment.cards[1]);
+  await h.step(20);
+  await h.shot('08-augment-picked');
+  await h.tap((await h.state()).augment.cta.rect);
+  await h.arrive('Run');
+  await h.shot('09-hunt-hub');
+  await h.close();
+}
+
+/** The skill that takes the most posture off someone's weakness, else the first that can be used. */
+function choose(b) {
+  const foes = b.units.filter(u => u.side === 'enemy' && u.hp > 0 && !u.broken);
+  const weight = k => (foes.some(f => enemies[f.defId].weak?.includes(skills[k.id].type)) ? skills[k.id].breaks ?? 1 : 0);
+  return b.targets.skills.filter(k => k.enabled).sort((x, y) => weight(y) - weight(x))[0];
+}
+
+/** The next time the battle asks something of the player: his turn, or a 막기 ring closing; null once it is over. */
+async function nextAsk(h) {
+  const s = await h.until(s => s.scene !== 'Battle' || s.battle.awaiting || s.battle.block.ring || s.battle.result !== 'ongoing', 'the next turn');
+  return s.scene === 'Battle' && s.battle.result === 'ongoing' ? s.battle : null;
+}
+
+/** Meets the ring that is closing at the right moment (a tap anywhere counts). */
+async function meetRing(h) {
+  await h.until(s => !s.battle.block.ring || s.battle.block.ring.at >= s.battle.block.ring.closes - 10, 'the ring to close', 400, 8);
+  await h.tap(Object.values((await h.state()).battle.targets.enemies)[0]);
+}
+
+/** Says so when a moment never came: its shots are missing. */
+function report(seen, wanted) {
+  const missing = wanted.filter(k => !seen.has(k));
+  if (missing.length) { console.error(`never came in this battle: ${missing.join(', ')}`); process.exitCode = 1; }
+}
+
+/** A battle played well: the opening, a break, 전원 협공, the ultimate and the win. */
+async function battle() {
+  const h = await play('scene=Battle&run=ch1_mujin'), seen = new Set();
+  const once = async (name, shoot) => { if (!seen.has(name)) { seen.add(name); await shoot(); } };
+  await h.arrive('Battle', 14); // its opening band is up
+  await h.shot('20-battle-open');
+  for (let b = await nextAsk(h); b; b = await nextAsk(h)) {
+    if (b.block.ring) await meetRing(h);
+    else if (b.rally.ready) {
+      await once('rally button', async () => { await h.step(24); await h.shot('23-rally-button'); });
+      await h.tap(b.rally.rect);
+      await once('rally', () => h.burst('24-rally', [6, 8, 12, 14, 16, 10, 10]));
+    } else if (b.targets.ult?.enabled) {
+      if (b.armed !== b.targets.ult.id) await h.tap(b.targets.ult.rect);
+      await once('ultimate button', async () => { await h.step(16); await h.shot('27-ultimate-ready'); });
+      await h.tap(b.targets.ult.rect);
+      await once('ultimate', () => h.burst('28-ultimate', [8, 14, 30, 16, 10]));
+    } else {
+      await once('turn', async () => { await h.step(20); await h.shot('21-your-turn'); });
+      const k = choose(b);
+      if (b.armed !== k.id) await h.tap(k.rect);
+      await h.tap(k.rect);
+      if (await h.within(s => s.battle?.units.some(u => u.broken), 60)) await once('break', () => h.burst('22-break', [2, 6, 8, 14]));
+    }
+  }
+  if ((await h.state()).battle?.result === 'win') await once('win', async () => { await h.step(20); await h.shot('29-win'); });
+  report(seen, ['turn', 'break', 'rally', 'ultimate', 'win']);
+  await h.close();
+}
+
+/** The same battle on basic attacks alone, which lets the enemies gather for their big attack: the 막기 ring. */
+async function block() {
+  const h = await play('scene=Battle&run=ch1_mujin'), seen = new Set();
+  await h.arrive('Battle');
+  for (let b = await nextAsk(h); b; b = await nextAsk(h)) {
+    if (b.block.ring) {
+      await h.burst('25-block-ring', [10, 26]);
+      await meetRing(h);
+      await h.burst('26-block-perfect', [1, 4, 8, 14]);
+      seen.add('block');
+      break;
+    }
+    if (b.awaiting) await h.tap(b.targets.skills[0].rect); // it is armed as his turn opens
+  }
+  report(seen, ['block']);
+  await h.close();
+}
+
+/** The first hunt on AUTO by a trained party, for the result screen. */
+async function result() {
+  const h = await play('scene=Run&run=ch1_hunt1', ['taeho', 'ijun', 'doyun'], 2000);
+  await h.arrive('Augment'); // a hunt opens with a pick
+  for (let i = 0; i < 20; i++) {
+    const s = await h.until(s => s[s.scene.toLowerCase()]?.ready, 'the next screen');
+    if (s.scene === 'Result') {
+      await h.step(30);
+      await h.shot('30-result');
+      return h.close();
+    }
+    if (s.scene === 'Run') await h.tap(s.run.cta.rect);
+    if (s.scene === 'Augment') { await h.step(30); await h.tap(s.augment.cards[0]); await h.tap((await h.state()).augment.cta.rect); }
+    if (s.scene === 'Battle') { if (!s.battle.auto) await h.tap(s.battle.targets.auto.rect); await h.tap(s.battle.targets.fast.rect); }
+    await h.until(new Function('s', `return s.scene !== '${s.scene}'`), `leaving ${s.scene}`, 9000, 40);
+  }
+  throw new Error('the hunt never reached the result');
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+try {
+  await Promise.all([['screens', screens], ['battle', battle], ['battle', block], ['result', result]].filter(([name]) => only.includes(name)).map(([, run]) => run()));
+} finally {
+  await browser.close();
+}
+console.log(`in ${out}`);
