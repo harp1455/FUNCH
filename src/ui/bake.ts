@@ -23,6 +23,18 @@ export function pictureOf(scene: Phaser.Scene, key: string | null): Picture | nu
   return src instanceof HTMLCanvasElement ? { src, w: src.width, h: src.height } : null;
 }
 
+/** The share of a cut-out's height that is empty over the first thing it shows (0 when it reaches the top edge). */
+export function headroom(pic: Picture): number {
+  const w = 64, rows = 256, canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = rows;
+  const c = canvas.getContext('2d', { willReadFrequently: true })!;
+  c.drawImage(pic.src, 0, 0, w, rows);
+  const px = c.getImageData(0, 0, w, rows).data;
+  for (let i = 0; i < w * rows; i++) if (px[i * 4 + 3] > 24) return Math.floor(i / w) / rows;
+  return 0;
+}
+
 /**
  * Paints texture `key` once per game, `w` x `h` world px at `texels` each (`paint` works in world px),
  * and returns the key. Show it at scale 1 / `texels`.
@@ -62,7 +74,7 @@ export function paintFace(c: Ctx, theme: Theme, shape: readonly Pt[], r: { x: nu
 }
 
 /** Characters drawn with ears (the wolf) until their pictures arrive. */
-const EARED = new Set(['mujin']);
+export const EARED = new Set(['mujin']);
 
 /**
  * The stand-in for a character with no picture yet: a heavy, broad-shouldered figure from the chest

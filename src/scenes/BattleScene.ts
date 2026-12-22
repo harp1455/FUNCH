@@ -571,7 +571,7 @@ export class BattleScene extends Phaser.Scene {
       // Over the head that stands out of a full card, an arrow down to it; on the rail's small cards a line on the edge.
       const s = this.figures.get(to)!.slot, x = s.x + s.w / 2, over = cardFrame(s).h < s.h;
       this.aim.lineStyle(over ? 7 : 6, hexToInt(col.shock));
-      if (over) this.aim.strokePoints(vecs(chevronPoints(x, s.y - 18, 24, 'down')), false);
+      if (over) this.aim.strokePoints(vecs(chevronPoints(x, s.y - 28, 24, 'down')), false);
       else this.aim.lineBetween(x - 36, s.y - 6, x + 36, s.y - 6);
     }
     this.fadeIn(this.aim, moving, m.aimIn);
@@ -590,13 +590,16 @@ export class BattleScene extends Phaser.Scene {
     const key = `${this.sighted.join(',')}|${this.aimed}`;
     if (key === this.sightKey) return;
     this.sightKey = key;
-    const g = this.sightMarks.clear();
+    const g = this.sightMarks.clear(), marks = [g];
+    for (const f of this.figures.values()) if (f instanceof AllyFigure) f.sight(0);
     for (const u of to) {
       const f = this.figures.get(u.uid)!, s = f.slot, c = f.center, all = sk!.target !== 'enemy' && sk!.target !== 'ally';
       const on = all || u.uid === this.aimed;
-      if (u.side === 'ally') {
-        const b = cardFrame(s);
-        g.lineStyle(on ? 6 : 3, hexToInt(col.gold), on ? 1 : 0.6).strokeRoundedRect(b.x - 8, b.y - 8, b.w + 16, b.h + 16, 18);
+      if (f instanceof AllyFigure) {
+        // A full card's outline is its own, behind the head that stands out of it.
+        const own = f.sight(on ? 2 : 1);
+        if (own) marks.push(own);
+        else g.lineStyle(on ? 6 : 3, hexToInt(col.gold), on ? 1 : 0.6).strokeRoundedRect(s.x - 8, s.y - 8, s.w + 16, s.h + 16, 18);
         continue;
       }
       // Four corners round the enemy's middle; the aimed one's are closer and brighter.
@@ -607,7 +610,7 @@ export class BattleScene extends Phaser.Scene {
         g.strokePoints(vecs([{ x: x - dx * arm, y }, { x, y }, { x, y: y - dy * arm }]), false);
       }
     }
-    this.fadeIn(g, this.ready, t.motion.aimIn);
+    for (const m of marks) this.fadeIn(m, this.ready, t.motion.aimIn);
   }
 
   /** Shows `g` at once, or (with `moving`) from transparent over the motion `m` at the battle's speed. */
@@ -927,7 +930,7 @@ export class BattleScene extends Phaser.Scene {
   private flashHit(f: UnitFigure, turned: boolean): void {
     const m = this.theme.motion.hitFlash, col = this.theme.colors;
     if (f.side === 'enemy') this.fx.flash(f.face, this.fx.ms(m.ms), () => f.restTint());
-    else this.fx.wash(f.face, turned ? col.gold : col.danger, this.fx.ms(m.ms * 1.6));
+    else for (const o of f.washed) this.fx.wash(o, turned ? col.gold : col.danger, this.fx.ms(m.ms * 1.6));
   }
 
   /**

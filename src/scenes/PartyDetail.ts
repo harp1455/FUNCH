@@ -30,7 +30,7 @@ import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { LearnBoard } from './LearnBoard';
 
-/** §3.6: a stat's row inside the panel: its height, the first one's top, and the glyph's tile. */
+/** §3.6: a stat's row inside the panel: its height (less when the pack sells more than four), the first one's top, and the glyph's tile. */
 const ROW = { h: 98, top: 14, tile: 56, glyph: 30 } as const;
 /** The value ends here and the rise follows it; the lamps end where the value does (from the panel's left edge). */
 const VALUE_X = 372;
@@ -114,14 +114,15 @@ export class PartyDetail {
     this.board = new LearnBoard(scene, t, { x: BOARD_PAD, y: BOARD_PAD / 2, w: rect.w - 2 * BOARD_PAD, h: foot - BOARD_PAD });
     this.panel.add([this.statsBox, this.board.box]);
     const grown = stats.filter(x => sold.has(x)), fixed = stats.filter(x => !sold.has(x));
-    const rows = scene.add.graphics();
+    const rows = scene.add.graphics(), strip = fixed.length ? STRIP.h + 8 : 0;
+    const rowH = Math.min(ROW.h, (foot - ROW.top - strip) / Math.max(1, grown.length));
     this.statsBox.add(rows);
     grown.forEach((stat, i) => {
-      const y = ROW.top + i * ROW.h;
+      const y = ROW.top + i * rowH;
       if (i > 0) rows.fillStyle(hexToInt(col.panelEdge), 0.56).fillRect(pad, y, rect.w - 2 * pad, 1);
-      this.cells.set(stat, this.makeRow(stat, y + ROW.h / 2, rect.w, () => onUpgrade(stat)));
+      this.cells.set(stat, this.makeRow(stat, y + rowH / 2, rect.w, () => onUpgrade(stat)));
     });
-    const top = ROW.top + grown.length * ROW.h + (grown.length ? 4 : 0), w = (rect.w - 2 * pad - (fixed.length - 1) * STRIP.gap) / Math.max(1, fixed.length);
+    const top = ROW.top + grown.length * rowH + (grown.length ? 4 : 0), w = (rect.w - 2 * pad - (fixed.length - 1) * STRIP.gap) / Math.max(1, fixed.length);
     fixed.forEach((stat, i) => this.cells.set(stat, this.makeTile(stat, { x: pad + i * (w + STRIP.gap), y: top, w, h: STRIP.h }, rows)));
 
     this.name = addText(scene, t, 'heading', '', col.paper).setOrigin(0, 0.5).setPosition(0, 29);
@@ -218,10 +219,14 @@ export class PartyDetail {
     }
   }
 
-  /** The levels bought (`have` of `max`) as a row of lamps under the stat's name, ending where the count begins. */
+  /** The levels bought (`have` of `max`) as a row of lamps under the stat's name, ending where the count begins; one bar when there are too many to tell apart. */
   private paintLamps(cell: Cell, have: number, max: number): void {
     const col = this.theme.colors, x = this.theme.space[5] + ROW.tile + this.theme.space[4], w = VALUE_X - x - 64, gap = 4, each = (w - (max - 1) * gap) / Math.max(1, max);
     cell.lamps.clear();
+    if (each < 2 * gap) {
+      if (max > 0) drawBar(cell.lamps, this.theme, { x, y: cell.y + 20, w, h: 8 }, have / max, col.surge);
+      return;
+    }
     for (let i = 0; i < max; i++) cell.lamps.fillStyle(hexToInt(i < have ? col.surge : col.text), i < have ? 1 : 0.18).fillRoundedRect(x + i * (each + gap), cell.y + 20, each, 8, 2);
   }
 

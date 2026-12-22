@@ -89,7 +89,7 @@
 6. **장면은 다시 쓰인다.** `create()`가 여러 번 불리므로 상태를 처음에 되돌리고, `this.events.on`으로 붙인 것은 `shutdown`에서 뗀다.
 7. **값은 데이터에.** 색, 글꼴, 글자 크기, 움직임 시간은 `data/theme.json`에 둔다. 새 항목은 `src/ui/theme.ts`의 목록에도 넣어야 읽힌다. 연출 강도는 `data/config.json`의 `fx…`에 둔다.
 8. **글꼴.** 상업 이용과 앱 내장이 허용된 것만(OFL 등). 파일은 `assets/fonts/`, 라이선스 글은 `assets/fonts/LICENSES/`, 등록은 `src/ui/fonts.ts`, 출처는 `assets/provenance.yaml`. 한글은 11,172자가 모두 있어야 한다.
-9. **UI 그림을 새로 넣을 때.** 지금은 `assets/characters/`만 읽는다. UI 그림은 `assets/ui/`에 두고 `src/ui/artFiles.ts`와 같은 방식으로 불러온다. 출처를 `assets/provenance.yaml`에 적는다. 노출이 있는 그림은 넣지 않는다.
+9. **UI 그림을 새로 넣을 때.** `assets/ui/`에 `.webp`나 `.png`로 넣으면 확장자를 뺀 파일 이름이 그림 키가 되어 코드 수정 없이 불러온다(`src/ui/artFiles.ts`). 출처를 `assets/provenance.yaml`에 적는다. 성적으로 노골적인 그림은 넣지 않는다. 근육질의 벗은 상체는 된다([02](02-character-art-nai.md) 4.1).
 
 ## 6. 전후 화면 찍기
 
@@ -102,7 +102,7 @@ npm run build:single
 node tools/ui-shots/shots.mjs after       # 고친 뒤
 ```
 
-30초쯤 걸리고 화면 12장, 전투 27장, 결과 1장이 나온다. 같은 순간을 같은 프레임에서 찍어 `.scratch/ui-shots/<이름>/`에 둔다(git에 올라가지 않는다). 1단계에서 볼 것은 `22-break`, `23-rally-button`, `24-rally`, `25-block-ring`, `26-block-perfect`, `28-ultimate`다. `--only battle`을 붙이면 전투만 찍는다. 크기는 휴대폰과 같은 2400×1080이 기본이고 `--size 1920x1080`으로 바꾼다.
+30초쯤 걸리고 화면 12장, 전투 27장, 결과 1장이 나온다. 같은 순간을 같은 프레임에서 찍어 `.scratch/ui-shots/<이름>/`에 둔다(git에 올라가지 않는다). 1단계에서 볼 것은 `22-break`, `23-rally-button`, `24-rally`, `25-block-ring`, `26-block-perfect`, `28-ultimate`다. `--only battle`을 붙이면 전투만 찍는다. 그림을 새로 넣었을 때는 `--only traits`(다섯 명의 스킬 · 특성)와 `--only augments`(증강 카드 22장)로 본다. 크기는 휴대폰과 같은 2400×1080이 기본이고 `--size 1920x1080`으로 바꾼다.
 
 **찍은 그림을 직접 열어 보고 판단한다.** 테스트가 통과해도 보기 좋다는 뜻은 아니다. 연출은 한 장이 아니라 이어지는 장면(`24-rally-1`부터 `-7`)으로 본다.
 

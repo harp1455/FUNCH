@@ -88,6 +88,7 @@ export class Button extends Phaser.GameObjects.Container {
   private readonly sub?: Phaser.GameObjects.Text;
   private readonly caption?: Phaser.GameObjects.Text;
   private readonly price?: Phaser.GameObjects.Text;
+  private readonly coin?: Phaser.GameObjects.Graphics;
   private readonly icon?: PlateIcon;
   private readonly mark?: LineIcon;
   private readonly selectedColor: ColorToken;
@@ -124,14 +125,17 @@ export class Button extends Phaser.GameObjects.Container {
     if (opts.variant === 'primary' && opts.sub) this.sub = addText(scene, t, 'numberSmall', opts.sub, t.colors.bg);
     if (tile) this.mark = opts.mark;
     if (tile) this.caption = addText(scene, t, 'caption', opts.caption ?? '', t.colors.textDim);
-    if (opts.variant === 'secondary' && opts.price !== undefined) this.price = addText(scene, t, 'numberSmall', opts.price, t.colors.flare);
+    if (opts.variant === 'secondary' && opts.price !== undefined) {
+      this.price = addText(scene, t, 'numberSmall', opts.price, t.colors.flare);
+      this.coin = scene.add.graphics();
+    }
     if (opts.variant === 'ghost') this.label.setStroke(t.colors.bg, t.shape.edge * 2); // legible over art (§3.2)
     this.selectedColor = opts.selectedColor ?? 'accent2';
     if (opts.variant === 'plate') {
       this.icon = opts.icon;
       this.label.setVisible(this.icon === undefined);
     }
-    this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : []), ...(this.caption ? [this.caption] : []), ...(this.price ? [this.price] : [])]);
+    this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : []), ...(this.caption ? [this.caption] : []), ...(this.price ? [this.coin!, this.price] : [])]);
     this.placeLabel();
 
     // The touch target: the face, grown to at least touchMin each way (§3.1), centred on it.
@@ -163,9 +167,17 @@ export class Button extends Phaser.GameObjects.Container {
     this.isDisabled = on;
     if (on) this.cancelPress();
     this.hit.input!.enabled = !on;
-    this.setAlpha(on ? this.theme.shape.disabledAlpha : 1);
+    this.dim();
     this.draw();
     return this;
+  }
+
+  /** Fades the button while it is off; a price out of reach stays at full strength, since it says what is missing. */
+  private dim(): void {
+    const a = this.isDisabled ? this.theme.shape.disabledAlpha : 1, says = this.priceShort && this.price?.visible === true;
+    this.setAlpha(says ? 1 : a);
+    this.face.setAlpha(says ? a : 1);
+    this.label.setAlpha(says ? a : 1);
   }
 
   /** Shows the selected / toggled-on look (tabs, auto and skip toggles). */
@@ -209,6 +221,7 @@ export class Button extends Phaser.GameObjects.Container {
     this.label.setText(label);
     this.price?.setText(price ?? '').setVisible(price !== null);
     this.priceShort = short;
+    this.dim();
     this.placeLabel();
     this.draw();
     return this;
@@ -346,10 +359,11 @@ export class Button extends Phaser.GameObjects.Container {
         if (this.mark) drawIcon(g, t, this.mark, w / 2 - t.space[6] - TILE_MARK / 2, 0, TILE_MARK, this.c(focus ? col.surge : col.paper));
         setTextColor(this.label, this.c(focus ? col.flare : col.paper));
         if (this.caption) setTextColor(this.caption, this.c(col.textDim));
+        this.coin?.clear();
         if (this.price?.visible) {
           const color = this.priceShort ? col.danger : this.c(col.flare);
           setTextColor(this.price, color);
-          drawCoin(g, t, this.price.x - t.space[2] - COIN, 0, COIN, color);
+          drawCoin(this.coin!, t, this.price.x - t.space[2] - COIN, 0, COIN, color);
         }
         break;
       }
