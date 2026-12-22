@@ -12,11 +12,14 @@
 // makes no new game objects in the frame it starts (battle feel findings P3). Every wait runs on
 // the scene's tween clock (wait()), the same clock as the motion it waits for.
 import * as Phaser from 'phaser';
-import type { Popup, PopupStyle } from '../core/battleView';
+import type { Popup, PopupStyle, WordView } from '../core/battleView';
 import type { BattleTuning } from '../core/tuning';
+import type { AttackType } from '../core/types';
+import { bake } from '../ui/bake';
 import { hexToInt } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { viewArea } from '../ui/layout';
+import { fill, glow, light } from '../ui/paint';
 import { slantOffset } from '../ui/shapes';
 import { addText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -32,24 +35,68 @@ const SPARK = 'fx-spark';
 /** §3.8: the banner band's top and height in the safe area. */
 const BANNER = { y: 456, h: 120 } as const;
 /** Popups made up front per style (more are made if a hit ever needs them). */
-const POOL: Record<PopupStyle, number> = { normal: 3, crit: 2, heal: 2, reflect: 1 };
+const POOL: Record<Look, number> = { normal: 4, weak: 4, eased: 3, crit: 3, heal: 3, reflect: 1 };
 
 /**
  * What the effects have shown so far (published for the checks): popups by style, the popups on
- * screen now (`live`), shakes, spark bursts, and the text of every band shown, in order.
+ * screen now (`live`), shakes, spark bursts, and the text of every band and word shown, in order.
  */
-export type FxCounts = { popups: Record<PopupStyle, number>; live: number; shakes: number; bursts: number; banners: string[] };
+export type FxCounts = { popups: Record<PopupStyle, number>; live: number; shakes: number; bursts: number; banners: string[]; words: string[] };
 
-/** One pooled number popup: a tilted container with the number and, for crit / reflect, its tag. */
+/** How a popup is drawn: its style, or a weak hit's gold number, or the smaller one of a hit turned away. */
+type Look = PopupStyle | 'weak' | 'eased';
+
+/** One pooled number popup: a tilted container with the number and, for crit / reflect / weak, its tag. */
 type PopupView = { box: Phaser.GameObjects.Container; num: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text | null; busy: boolean };
 
 /** How a band plays: a turn band is quick (bandIn, bandHold); a result band (승리 / 패배) slower (bannerSlash, held as long). */
 export type BandKind = 'turn' | 'result';
 
+/** A blow's mark: an attack type's, or an enemy's claws. */
+export type MarkKind = AttackType | 'claw';
+
+/** Hit marks kept, and the size (world px) one is painted at. */
+const MARKS = 6, MARK_PX = 256;
+
+/** A word's pool key: the same word can be said in another tone or size. */
+const wordKey = (w: Pick<WordView, 'word' | 'tone' | 'big'>): string => `${w.word}|${w.tone}|${w.big}`;
+
+/** Paints a hit mark once per game, in white (each use tints it); returns its key. */
+function markTexture(scene: Phaser.Scene, kind: MarkKind): string {
+  return bake(scene, `fx-mark-${kind}`, MARK_PX, MARK_PX, c => {
+    const m = MARK_PX / 2, white = '#FFFFFF';
+    const blade = (x0: number, y0: number, x1: number, y1: number, w: number): void => {
+      const nx = -(y1 - y0), ny = x1 - x0, l = Math.hypot(nx, ny), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      glow(c, white, 10, () => fill(c, [{ x: x0, y: y0 }, { x: cx + (nx / l) * w, y: cy + (ny / l) * w }, { x: x1, y: y1 }, { x: cx - (nx / l) * w, y: cy - (ny / l) * w }], white));
+    };
+    if (kind === 'strike') {
+      light(c, m, m, m * 0.6, [[0, 'rgba(255,255,255,0.9)'], [1, 'rgba(255,255,255,0)']]);
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6 + 0.13, r = m * (i % 2 ? 0.62 : 0.95);
+        blade(m + Math.cos(a) * m * 0.16, m + Math.sin(a) * m * 0.16, m + Math.cos(a) * r, m + Math.sin(a) * r, i % 2 ? 4 : 8);
+      }
+    } else if (kind === 'rush') {
+      for (const [dy, w, s] of [[-52, 7, 0.86], [0, 11, 1], [52, 7, 0.86]] as const) blade(m - m * 0.9 * s, m + dy + 46, m + m * 0.9 * s, m + dy - 46, w);
+    } else if (kind === 'claw') {
+      for (const [dx, s] of [[-58, 0.8], [-20, 1], [20, 1], [58, 0.8]] as const) blade(m + dx + 34, m - m * 0.9 * s, m + dx - 34, m + m * 0.9 * s, 8);
+    } else {
+      // 제압: two hooks closing on the middle.
+      for (const s of [1, -1]) glow(c, white, 10, () => {
+        c.beginPath();
+        c.arc(m, m, m * 0.72, s > 0 ? -0.95 : Math.PI - 0.95, s > 0 ? 0.95 : Math.PI + 0.95);
+        c.lineWidth = 20;
+        c.strokeStyle = white;
+        c.stroke();
+      });
+      for (const s of [1, -1]) blade(m + s * m * 0.68, m, m + s * m * 0.16, m, 12);
+    }
+  }, 1);
+}
+
 /** The battle's effects, bound to one scene. */
 export class BattleFx {
   /** What has been shown; `live` is the number of popups on screen now. */
-  readonly counts: FxCounts = { popups: { normal: 0, crit: 0, heal: 0, reflect: 0 }, live: 0, shakes: 0, bursts: 0, banners: [] };
+  readonly counts: FxCounts = { popups: { normal: 0, crit: 0, heal: 0, reflect: 0 }, live: 0, shakes: 0, bursts: 0, banners: [], words: [] };
   /** The text of the band on screen now, or null. */
   band: string | null = null;
   /**
@@ -60,7 +107,12 @@ export class BattleFx {
   /** Over the HUD and shaken with the field: the number popups and the sparks. */
   private readonly over: Phaser.GameObjects.Container;
   private readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter;
-  private readonly popups: Record<PopupStyle, PopupView[]> = { normal: [], crit: [], heal: [], reflect: [] };
+  private readonly popups: Record<Look, PopupView[]> = { normal: [], weak: [], eased: [], crit: [], heal: [], reflect: [] };
+  /** The words over units (word()), by what they say and how; and the hit marks (mark()), taken in turn. */
+  private readonly words = new Map<string, { text: Phaser.GameObjects.Text; busy: boolean }[]>();
+  private readonly marks: Phaser.GameObjects.Image[] = [];
+  private markIndex = 0;
+  private readonly white: Phaser.GameObjects.Rectangle;
   private readonly bandBox: Phaser.GameObjects.Container;
   private readonly bandG: Phaser.GameObjects.Graphics;
   private readonly bandLabel: Phaser.GameObjects.Text;
@@ -99,8 +151,12 @@ export class BattleFx {
       alpha: { start: 1, end: 0 },
     });
     this.over.add(this.emitter);
-    for (const style of Object.keys(POOL) as PopupStyle[]) for (let i = 0; i < POOL[style]; i++) this.popups[style].push(this.makePopup(style));
+    for (const look of Object.keys(POOL) as Look[]) for (let i = 0; i < POOL[look]; i++) this.popups[look].push(this.makePopup(look));
     const t = theme, v = viewArea(scene);
+    for (let i = 0; i < MARKS; i++) this.marks.push(scene.add.image(0, 0, markTexture(scene, 'strike')).setVisible(false).setBlendMode(Phaser.BlendModes.ADD));
+    this.over.add(this.marks);
+    // Pure white is the flash itself, not a palette colour.
+    this.white = scene.add.rectangle(v.x, v.y, v.w, v.h, 0xffffff, 1).setOrigin(0).setAlpha(0).setDepth(POPUP_DEPTH - 1);
     this.bandG = scene.add.graphics();
     this.bandLabel = addText(scene, t, 'heading', '', t.colors.text).setOrigin(0.5).setPosition(v.x + v.w / 2, BANNER.y + BANNER.h / 2);
     this.bandBox = scene.add.container(0, 0, [this.bandG, this.bandLabel]).setDepth(BANNER_DEPTH).setVisible(false);
@@ -130,13 +186,14 @@ export class BattleFx {
    */
   popup(x: number, y: number, p: Popup, delayMs = 0, holdMs = 0, punch?: number): void {
     const t = this.theme, m = t.motion, crit = p.style === 'crit';
-    const view = this.popups[p.style].find(v => !v.busy) ?? this.grow(p.style);
+    const look: Look = p.style !== 'normal' ? p.style : p.weak ? 'weak' : p.eased ? 'eased' : 'normal';
+    const view = this.popups[look].find(v => !v.busy) ?? this.grow(look);
     const { box, num, tag } = view;
     view.busy = true;
     num.setText(`${p.style === 'heal' ? '+' : ''}${formatNumber(p.amount)}`);
     tag?.setX(num.width / 2 + t.space[1]);
     this.scene.tweens.killTweensOf(box);
-    box.setPosition(x, y).setScale(punch ?? (crit ? this.knobs.punchCritScale : this.knobs.punchScale)).setAlpha(1).setVisible(delayMs <= 0);
+    box.setPosition(x, y).setScale(punch ?? (crit || look === 'weak' ? this.knobs.punchCritScale : this.knobs.punchScale)).setAlpha(1).setVisible(delayMs <= 0);
     this.counts.popups[p.style] += 1;
     this.counts.live += 1;
     this.onChange();
@@ -258,26 +315,79 @@ export class BattleFx {
     });
   }
 
+  /** A light over the whole view that fades at once: an enemy breaks, a perfect 막기. */
+  flashView(alpha: number): void {
+    const m = this.theme.motion.slash;
+    this.scene.tweens.killTweensOf(this.white);
+    this.white.setAlpha(alpha);
+    this.scene.tweens.add({ targets: this.white, alpha: 0, duration: this.ms(m.ms), ease: m.ease });
+  }
+
+  /** The blow itself: a burst, slashes or closing hooks by the attack's type, in `color`, `size` px across. */
+  mark(kind: MarkKind, x: number, y: number, size: number, color: string): void {
+    const m = this.theme.motion.slash, img = this.marks[this.markIndex++ % this.marks.length], to = size / MARK_PX;
+    this.scene.tweens.killTweensOf(img);
+    // Each blow turns a little from the last; nothing here draws on randomness.
+    img.setTexture(markTexture(this.scene, kind)).setPosition(x, y).setTint(hexToInt(color)).setAngle(((this.markIndex * 47) % 60) - 30).setScale(to * 0.45).setAlpha(1).setVisible(true);
+    this.scene.tweens.add({ targets: img, scale: to, duration: this.ms(m.ms), ease: m.ease });
+    this.scene.tweens.add({ targets: img, alpha: 0, duration: this.ms(m.ms * 0.8), ease: 'Quad.easeIn', delay: this.ms(m.ms * 0.35), onComplete: () => img.setVisible(false) });
+  }
+
+  /** Makes the text of `w` ahead of time (battle feel findings P3), so saying it renders nothing. */
+  prepareWord(w: Pick<WordView, 'word' | 'tone' | 'big'>): void {
+    const key = wordKey(w);
+    if (!this.words.has(key)) this.words.set(key, [this.makeWord(w)]);
+  }
+
+  /** A word over (x, y): it lands, holds and rises away. `delayMs` staggers several. */
+  word(x: number, y: number, w: Pick<WordView, 'word' | 'tone' | 'big'>, delayMs = 0): void {
+    const m = this.theme.motion, key = wordKey(w);
+    const pool = this.words.get(key) ?? [];
+    this.words.set(key, pool);
+    let v = pool.find(p => !p.busy);
+    if (!v) pool.push(v = this.makeWord(w));
+    const { text } = v, view = v;
+    v.busy = true;
+    const half = text.width / 2 + this.theme.space[3], a = viewArea(this.scene);
+    this.scene.tweens.killTweensOf(text);
+    text.setPosition(Math.max(a.x + half, Math.min(a.x + a.w - half, x)), y).setScale(w.big ? this.knobs.wordPunch : 1).setAlpha(0);
+    this.counts.words.push(w.word);
+    const land = w.big ? m.breakSlam : m.badgeIn, delay = this.ms(delayMs), hold = delay + this.ms(land.ms + m.wordHold.ms * (w.big ? 1.4 : 1));
+    this.scene.tweens.add({ targets: text, alpha: 1, scale: 1, duration: this.ms(land.ms), ease: land.ease, delay, onStart: () => text.setVisible(true) });
+    this.scene.tweens.add({
+      targets: text, y: y - this.knobs.wordRise, alpha: 0, duration: this.ms(m.panelOut.ms * 1.6), ease: m.panelOut.ease, delay: hold,
+      onComplete: () => { text.setVisible(false); view.busy = false; },
+    });
+  }
+
+  private makeWord(w: Pick<WordView, 'word' | 'tone' | 'big'>): { text: Phaser.GameObjects.Text; busy: boolean } {
+    const t = this.theme, col = t.colors, color = w.tone === 'bad' ? col.danger : w.tone === 'good' ? col.gold : col.text;
+    const text = addText(this.scene, t, w.big ? 'heading' : 'label', w.word, w.tone === 'bad' ? col.text : color).setOrigin(0.5).setVisible(false);
+    text.setStroke(w.tone === 'bad' ? col.danger : col.bg, w.big ? 14 : 9);
+    this.over.add(text);
+    return { text, busy: false };
+  }
+
   // --- the pool ------------------------------------------------------------------------------
 
-  private makePopup(style: PopupStyle): PopupView {
+  private makePopup(style: Look): PopupView {
     const t = this.theme, col = t.colors, sp = t.space;
-    const color = { normal: col.text, crit: col.accent, heal: col.accent2, reflect: col.gold }[style];
-    const num = addText(this.scene, t, 'numberHero', '0', color).setOrigin(0.5);
-    num.setShadow(0, sp[1], col.bg, 0, false, true);
-    const word = style === 'crit' ? 'CRIT' : style === 'reflect' ? '반사' : '';
+    const color = { normal: col.text, weak: col.gold, eased: col.textDim, crit: col.accent, heal: col.accent2, reflect: col.gold }[style];
+    const num = addText(this.scene, t, style === 'eased' ? 'numberLarge' : 'numberHero', '0', color).setOrigin(0.5);
+    num.setStroke(col.bg, 8).setShadow(0, sp[1], col.bg, 0, true, true);
+    const word = style === 'crit' ? 'CRIT' : style === 'reflect' ? '반격' : style === 'weak' ? '약점' : '';
     let tag: Phaser.GameObjects.Text | null = null;
     if (word) {
-      tag = addText(this.scene, t, style === 'crit' ? 'numberStat' : 'caption', word, color).setOrigin(0, 1).setY(-num.height / 4);
-      tag.setShadow(0, sp[1] / 2, col.bg, 0, false, true);
+      tag = addText(this.scene, t, style === 'crit' ? 'numberStat' : style === 'weak' ? 'labelSmall' : 'caption', word, color).setOrigin(0, 1).setY(-num.height / 4);
+      tag.setStroke(col.bg, 6);
     }
     const box = this.scene.add.container(0, 0, tag ? [num, tag] : [num]).setAngle(this.knobs.popupTiltDeg).setVisible(false);
     this.over.add(box);
     return { box, num, tag, busy: false };
   }
 
-  /** One more popup of `style` when all of them are on screen (rare: many hits in one action). */
-  private grow(style: PopupStyle): PopupView {
+  /** One more popup of look `style` when all of them are on screen (rare: many hits in one action). */
+  private grow(style: Look): PopupView {
     const v = this.makePopup(style);
     this.popups[style].push(v);
     return v;

@@ -214,6 +214,24 @@ export type BattleTuning = {
   cutinShakePx: number;
   cutinPunchScale: number;
   cutinDim: number;
+  /** Ms between the numbers of a skill that strikes several times. */
+  splitMs: number;
+  /** The hold (ms) as an enemy breaks: longer than a hit's hitStop. */
+  breakHoldMs: number;
+  /** 전원 협공: how long its cut-in plays, and ms between the allies' hits after it. */
+  rallyCutMs: number;
+  rallyStepMs: number;
+  /** A word over a unit (약점, 막기, …): how far (world px) it rises, and the scale a big one lands from. */
+  wordRise: number;
+  wordPunch: number;
+  /** Embers drifting over a stage. */
+  embers: number;
+  /** A standing enemy breathes to this height (motion idleBreath). */
+  breathScale: number;
+  /** An enemy gathering strength swells to this scale. */
+  gatherScale: number;
+  /** 막기: the scale its ring closes from. */
+  ringScale: number;
 };
 
 type Entry = { value: number };
@@ -236,6 +254,7 @@ type ConfigLike = {
   fxReadyScale?: Entry; fxPunchScale?: Entry; fxPunchCritScale?: Entry; fxTweenMaxLagMs?: Entry; fxHpGhostHoldMs?: Entry; fxHpCountSteps?: Entry; fxFlinchPx?: Entry; fxFlinchSwings?: Entry;
   fxBoardOutPx?: Entry; fxBoardInPx?: Entry; fxTurnPulseScale?: Entry; fxBadgeInScale?: Entry; fxNumberPunchScale?: Entry; fxTweenLagSkipMs?: Entry;
   fxBuildBudgetMs?: Entry; fxCutinShakeMs?: Entry; fxCutinShakePx?: Entry; fxCutinPunchScale?: Entry; fxCutinDim?: Entry;
+  fxHitSplitMs?: Entry; fxBreakHoldMs?: Entry; fxRallyCutMs?: Entry; fxRallyStepMs?: Entry; fxWordRise?: Entry; fxWordPunch?: Entry; fxEmbers?: Entry; fxBreathScale?: Entry; fxGatherScale?: Entry; fxRingScale?: Entry;
 };
 
 /** Builds a `Tuning` from a config-shaped object (pure; omitted numeric entries fall back to the shipped config). */
@@ -348,6 +367,16 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       cutinShakePx: (cfg.fxCutinShakePx ?? config.fxCutinShakePx).value,
       cutinPunchScale: (cfg.fxCutinPunchScale ?? config.fxCutinPunchScale).value,
       cutinDim: (cfg.fxCutinDim ?? config.fxCutinDim).value,
+      splitMs: (cfg.fxHitSplitMs ?? config.fxHitSplitMs).value,
+      breakHoldMs: (cfg.fxBreakHoldMs ?? config.fxBreakHoldMs).value,
+      rallyCutMs: (cfg.fxRallyCutMs ?? config.fxRallyCutMs).value,
+      rallyStepMs: (cfg.fxRallyStepMs ?? config.fxRallyStepMs).value,
+      wordRise: (cfg.fxWordRise ?? config.fxWordRise).value,
+      wordPunch: (cfg.fxWordPunch ?? config.fxWordPunch).value,
+      embers: (cfg.fxEmbers ?? config.fxEmbers).value,
+      breathScale: (cfg.fxBreathScale ?? config.fxBreathScale).value,
+      gatherScale: (cfg.fxGatherScale ?? config.fxGatherScale).value,
+      ringScale: (cfg.fxRingScale ?? config.fxRingScale).value,
     },
   };
 }

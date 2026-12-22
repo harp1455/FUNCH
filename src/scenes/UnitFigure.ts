@@ -1,87 +1,57 @@
-// UnitFigure: one unit on the battle field (docs/ui/ui-direction.md §3.8). An ally is a card: its
-// picture (battle picture, else standing; else a placeholder bust) inside the panel frame with its
-// name on a dark band at the bottom, baked once per picture and size into one texture. An enemy is
-// its body (a hunched beast placeholder) over a shadow; it is named under its bar. Bodies are
-// textures shown as images (battle feel findings P4: a Graphics is re-triangulated every frame),
-// so a hit can flash the body white with a tint fill. Each has a tap zone over its body.
+// UnitFigure: one unit on the battle field (docs/ui/ui-direction.md §3.8) — AllyFigure, a card with
+// his picture, name, hp, ultimate gauge and stance, and FoeFigure, the enemy itself standing free.
+// Bodies are textures shown as images (battle feel findings P4: a Graphics is re-triangulated every
+// frame), so a hit can flash the body white with a tint fill. Each has a tap zone over its body.
 // The figure stands on its feet: its container sits at the middle of the slot's bottom edge, so
 // the "ready" pose grows it upward and a fallen unit sinks into the ground.
 // Reactions (§3.3, durations already at the battle's speed via `ms`): ready (motion ready, to
 // config fxReadyScale), knockback (knockback out, recover back), KO (koSink: sinks config
 // fxKoSinkPx and fades to frameLineAlpha).
 import * as Phaser from 'phaser';
-import { coverCrop } from '../ui/art';
-import { drawBust } from '../ui/backdrop';
+import type { Unit } from '../core/battle';
+import { bake, paintFace, pictureOf, BAKE } from '../ui/bake';
 import { hexToInt, mix, rgba } from '../ui/color';
 import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
-import { HAIRLINE, framePoints, insetPolygon } from '../ui/shapes';
+import { drawIcon, type LineIcon } from '../ui/marks';
+import { fill, light, line, vgrad, within } from '../ui/paint';
+import { HAIRLINE, framePoints, insetPolygon, platePoints } from '../ui/shapes';
+import { foeLook } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
-
-/** Baked textures are drawn at this many texels per world px, so they stay sharp on a 2400-wide screen. */
-const BAKE = 2;
-
-/** The dark band behind a card's name: this share of the card's height, at the bottom. */
-const NAME_BAND = 0.3;
+import { HpMeter, type MeterPace } from './HpMeter';
 
 /** A point in world px. */
 type Pt = { x: number; y: number };
 
-/** A picture a card can draw: its pixels and their size. */
-type Picture = { src: CanvasImageSource; w: number; h: number };
-
 /** One unit's figure on the field. */
-export class UnitFigure {
+export abstract class UnitFigure {
   /** The figure: moves (lunge, knockback), scales (ready) and fades (KO). Its origin is the feet. */
   readonly box: Phaser.GameObjects.Container;
-  /** The body: the picture or the silhouette (flashes white on a hit). */
-  readonly body: Phaser.GameObjects.Image;
-  /** The picture the body shows (an ally's card), or null for a placeholder. */
-  readonly art: string | null;
+  /** The body: the picture or its stand-in (flashes white on a hit). */
+  abstract readonly body: Phaser.GameObjects.Image;
+  /** The picture the body shows, or null for a drawn stand-in. */
+  abstract readonly art: string | null;
   /** True once the unit has fallen and its figure has sunk. */
   down = false;
 
-  /**
-   * Makes the figure in `parent` (the field) for the unit in `slot` (world px, top-left); taps
-   * on it call `onTap`. `art` is a loaded texture for an ally's card (null, or one a canvas cannot
-   * draw: the placeholder bust).
-   */
-  constructor(
-    private readonly scene: Phaser.Scene,
-    private readonly theme: Theme,
+  protected constructor(
+    protected readonly scene: Phaser.Scene,
+    protected readonly theme: Theme,
     readonly uid: string,
     readonly side: 'ally' | 'enemy',
     readonly slot: Rect,
-    name: string,
     parent: Phaser.GameObjects.Container,
-    onTap: () => void,
-    art: string | null = null,
   ) {
-    const t = theme, col = t.colors, sp = t.space, w = slot.w, h = slot.h;
-    this.box = scene.add.container(slot.x + w / 2, slot.y + h);
-    const parts: Phaser.GameObjects.GameObject[] = [];
-    const pic = side === 'ally' && art ? this.picture(art) : null;
-    this.art = pic ? art : null;
-    if (side === 'ally') {
-      const bust = mix(col.bg, col.panelEdge, 0.42);
-      this.body = scene.add.image(0, 0, this.card(w, h, this.art, pic, bust)).setOrigin(0.5, 1).setScale(1 / BAKE);
-      const label = addText(scene, t, 'caption', name, col.text).setOrigin(0.5, 1).setPosition(0, -sp[3]);
-      parts.push(this.body, label);
-    } else {
-      const color = mix(col.bg, col.danger, 0.3);
-      const shadow = scene.add.image(0, 0, this.bake(`battle-shadow-${w}`, w * 0.8, sp[5], g => {
-        g.fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillEllipse(w * 0.4 * BAKE, (sp[5] / 2) * BAKE, w * 0.8 * BAKE, sp[5] * BAKE);
-      })).setScale(1 / BAKE);
-      this.body = scene.add.image(0, 0, this.bake(`battle-enemy-${w}x${h}-${color.slice(1)}`, w, h, g => {
-        drawBeast(g, w * BAKE, h * BAKE, color);
-      })).setOrigin(0.5, 1).setScale(1 / BAKE);
-      parts.push(shadow, this.body);
-    }
-    const hit = scene.add.zone(0, -h / 2, w, h).setInteractive({ useHandCursor: true });
-    hit.on('pointerup', onTap);
-    this.box.add([...parts, hit]);
+    this.box = scene.add.container(slot.x + slot.w / 2, slot.y + slot.h);
     parent.add(this.box);
+  }
+
+  /** Adds the tap zone over the slot (last, so it is on top). */
+  protected addTap(onTap: () => void): void {
+    const hit = this.scene.add.zone(0, -this.slot.h / 2, this.slot.w, this.slot.h).setInteractive({ useHandCursor: true });
+    hit.on('pointerup', onTap);
+    this.box.add(hit);
   }
 
   /** Where the figure stands at rest: the middle of the slot's bottom edge (world px). */
@@ -114,7 +84,7 @@ export class UnitFigure {
       targets: this.box,
       tweens: [
         { x: home.x + dir * px, duration: ms(m.knockback.ms), ease: m.knockback.ease },
-        { x: home.x, y: home.y, duration: ms(m.recover.ms), ease: m.recover.ease },
+        { x: home.x, y: home.y, scale: 1, duration: ms(m.recover.ms), ease: m.recover.ease },
       ],
     });
   }
@@ -128,83 +98,207 @@ export class UnitFigure {
       targets: this.box, x: home.x, y: home.y + px, scale: 1, alpha: this.theme.shape.frameLineAlpha, duration: ms(m.ms), ease: m.ease,
     });
   }
+}
+
+/** What an ally's stance shows on his card. */
+export type Stance = 'guard' | 'cover' | 'counter' | null;
+
+/** A stance's mark: a shield; covering the others or striking back, the shield in the stance's colour. */
+const STANCE_ICON: Record<Exclude<Stance, null>, LineIcon> = { guard: 'shield', cover: 'shield', counter: 'sword' };
+
+/** The share of a card the dark band behind its name and bars takes, at the bottom. */
+const BAND = 0.36;
+
+/** An ally on the field: his card (2:3) with his name, hp, gauge and stance on it. */
+export class AllyFigure extends UnitFigure {
+  readonly body: Phaser.GameObjects.Image;
+  readonly art: string | null;
+  private readonly meter: HpMeter;
+  private readonly gauge: { fill: Phaser.GameObjects.Rectangle; glow: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container } | null = null;
+  private readonly edge: Phaser.GameObjects.Graphics;
+  private readonly stanceBox: Phaser.GameObjects.Container;
+  private readonly stanceMark: Phaser.GameObjects.Graphics;
+  private stance: Stance = null;
+  private ratio = -1;
+  private breathing: Phaser.Tweens.Tween | null = null;
+  private acting = false;
 
   /**
-   * Bakes an ally's card, w×h world px, once per game per picture and size; returns its texture
-   * key. The panel frame (§5.2: panelEdge rim, brass line inside) holds picture `art` (its pixels
-   * `pic`) covering the face from the top (null: a bust in `bust`), under a band fading to the
-   * night colour for the name. Drawn on a 2D canvas so the picture is clipped to the cut corners.
+   * Makes the card of `char` in `slot`; `art` is a loaded texture (null: the drawn stand-in). With
+   * `gauge` it carries the ultimate gauge under the hp bar.
    */
-  private card(w: number, h: number, art: string | null, pic: Picture | null, bust: string): string {
-    const key = `battle-card-${art ?? `bust-${bust.slice(1)}`}-${w}x${h}`;
-    const textures = this.scene.textures;
-    if (textures.exists(key)) return key;
-    const t = this.theme, sh = t.shape, col = t.colors;
-    const W = Math.ceil(w * BAKE), H = Math.ceil(h * BAKE), edge = sh.edge * BAKE;
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    const c = canvas.getContext('2d')!;
-    const trace = (pts: readonly Pt[]): void => {
-      c.beginPath();
-      pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
-      c.closePath();
+  constructor(
+    scene: Phaser.Scene, theme: Theme, uid: string, slot: Rect, char: string, name: string, art: string | null, gauge: boolean,
+    private readonly lowRatio: number, parent: Phaser.GameObjects.Container, onTap: () => void,
+  ) {
+    super(scene, theme, uid, 'ally', slot, parent);
+    const t = theme, col = t.colors, sp = t.space, w = slot.w, h = slot.h, large = w >= 280, pad = large ? sp[4] : sp[3];
+    const pic = pictureOf(scene, art);
+    this.art = pic ? art : null;
+    this.body = scene.add.image(0, 0, cardTexture(scene, t, w, h, char, this.art)).setOrigin(0.5, 1).setScale(1 / BAKE);
+    const glow = (color: string): Phaser.GameObjects.Graphics => {
+      const g = scene.add.graphics().setAlpha(0);
+      g.lineStyle(3 * t.shape.edge, hexToInt(color)).strokePoints(vecs(framePoints(w, h, t.shape.frameCut).map(p => ({ x: p.x - w / 2, y: p.y - h }))), true, true);
+      return g;
     };
-    const outer = framePoints(W, H, sh.frameCut * BAKE);
-    trace(outer);
-    c.fillStyle = col.panelEdge;
-    c.fill();
-    c.save();
-    trace(insetPolygon(outer, edge));
-    c.clip();
-    c.fillStyle = col.panel;
-    c.fillRect(0, 0, W, H);
-    const drawn = pic ?? this.picture(this.bake(`battle-ally-${w}x${h}-${bust.slice(1)}`, w, h, g => {
-      drawBust(g, { x: 0, y: 0, w: w * BAKE, h: h * BAKE }, bust);
-    }));
-    if (drawn) {
-      const face = { w: W - 2 * edge, h: H - 2 * edge }, cr = coverCrop(drawn.w, drawn.h, face, 0);
-      c.drawImage(drawn.src, cr.x, cr.y, cr.w, cr.h, edge, edge, face.w, face.h);
+    this.edge = glow(col.text);
+    // From the bottom: the gauge, the hp bar over it, then the name and the number on one line.
+    const barX = -w / 2 + pad, barW = w - 2 * pad, gaugeH = large ? sp[2] : 6, hpH = large ? sp[3] : 10;
+    const gaugeY = -pad - gaugeH, hpY = (gauge ? gaugeY - sp[1] : -pad) - hpH;
+    const label = addText(scene, t, large ? 'labelSmall' : 'caption', name, col.text).setOrigin(0, 1).setPosition(barX, hpY - (large ? sp[2] : 2));
+    const num = addText(scene, t, large ? 'numberStat' : 'numberSmall', '', col.text).setOrigin(1, 1).setPosition(barX + barW, hpY - (large ? sp[1] : 4));
+    this.meter = new HpMeter(scene, t, { x: barX, y: hpY, w: barW, h: hpH }, num, null, 0, false);
+    this.stanceMark = scene.add.graphics();
+    this.stanceBox = scene.add.container(-w / 2 + pad + 22, -h + pad + 22, [this.stanceMark]).setVisible(false);
+    const extra: Phaser.GameObjects.GameObject[] = [];
+    if (gauge) {
+      const bar = (color: string, alpha: number): Phaser.GameObjects.Rectangle =>
+        scene.add.rectangle(barX, gaugeY, barW, gaugeH, hexToInt(color), alpha).setOrigin(0, 0);
+      const track = bar(col.text, t.shape.frameLineAlpha), gfill = bar(col.gold, 1).setScale(0, 1);
+      const word = addText(scene, t, 'caption', '필살', col.bg).setOrigin(0.5), tw = word.width + 2 * sp[3], th = 34;
+      const tg = scene.add.graphics().fillStyle(hexToInt(col.gold)).fillPoints(vecs(platePoints(tw, th, 6).map(p => ({ x: p.x - tw / 2, y: p.y - th / 2 }))), true);
+      const tag = scene.add.container(w / 2 - pad - tw / 2 - sp[2], -h + pad + th / 2, [tg, word]).setVisible(false);
+      this.gauge = { fill: gfill, glow: glow(col.gold), tag };
+      extra.push(track, gfill, this.gauge.glow, tag);
     }
-    const top = H * (1 - NAME_BAND), band = c.createLinearGradient(0, top, 0, H);
-    band.addColorStop(0, rgba(col.bg, 0));
-    band.addColorStop(1, rgba(col.bg, sh.scrimAlpha));
-    c.fillStyle = band;
-    c.fillRect(0, top, W, H - top);
-    c.restore();
-    trace(insetPolygon(outer, (sh.frameInset + HAIRLINE / 2) * BAKE));
-    c.lineWidth = HAIRLINE * BAKE;
-    c.strokeStyle = rgba(col.gold, sh.frameLineAlpha);
-    c.stroke();
-    textures.addCanvas(key, canvas);
-    return key;
+    this.box.add([this.body, ...this.meter.parts, ...extra, this.edge, label, num, this.stanceBox]);
+    this.addTap(onTap);
   }
 
-  /** The pixels of loaded texture `key`, if a 2D canvas can draw them (an image or a canvas). */
-  private picture(key: string): Picture | null {
-    if (!this.scene.textures.exists(key)) return null;
-    const src = this.scene.textures.get(key).getSourceImage();
-    if (!(src instanceof HTMLImageElement || src instanceof HTMLCanvasElement)) return null;
-    return src instanceof HTMLImageElement ? { src, w: src.naturalWidth, h: src.naturalHeight } : { src, w: src.width, h: src.height };
+  /** Shows his hp (played with `how`), the gauge's `ratio` (0..1) and the stance he keeps. */
+  show(u: Pick<Unit, 'hp' | 'stats' | 'guard' | 'cover' | 'counter'>, ratio: number, how: MeterPace | null): void {
+    const col = this.theme.colors, m = this.theme.motion;
+    this.meter.set(u.hp, u.stats.hp, u.hp <= u.stats.hp * this.lowRatio ? col.danger : col.accent2, how);
+    this.setStance(u.hp <= 0 || !u.guard ? null : u.cover ? 'cover' : u.counter > 0 ? 'counter' : 'guard');
+    const g = this.gauge, k = Math.max(0, Math.min(1, ratio));
+    if (!g || k === this.ratio) return;
+    this.ratio = k;
+    this.scene.tweens.killTweensOf(g.fill);
+    if (how) this.scene.tweens.add({ targets: g.fill, scaleX: k, duration: how.pace(m.hpDrain.ms), ease: m.hpDrain.ease });
+    else g.fill.setScale(k, 1);
+    const full = k >= 1 && u.hp > 0;
+    g.tag.setVisible(full);
+    this.breathing?.remove();
+    this.breathing = null;
+    g.glow.setAlpha(0);
+    if (full) this.breathing = this.scene.tweens.add({ targets: g.glow, alpha: { from: 0.25, to: 1 }, duration: m.blink.ms / 2, ease: m.blink.ease, yoyo: true, repeat: -1 });
   }
 
-  /** Draws `paint` (at BAKE texels per px) into texture `key` once per game; returns the key. */
-  private bake(key: string, w: number, h: number, paint: (g: Phaser.GameObjects.Graphics) => void): string {
-    if (this.scene.textures.exists(key)) return key;
-    const g = this.scene.add.graphics();
-    paint(g);
-    g.generateTexture(key, Math.ceil(w * BAKE), Math.ceil(h * BAKE));
-    g.destroy();
-    return key;
+  /** His card is the one acting: a bright edge. */
+  setActing(on: boolean): void {
+    if (on === this.acting) return;
+    this.acting = on;
+    this.scene.tweens.killTweensOf(this.edge);
+    this.scene.tweens.add({ targets: this.edge, alpha: on ? 1 : 0, duration: this.theme.motion.dim.ms, ease: this.theme.motion.dim.ease });
+  }
+
+  private setStance(s: Stance): void {
+    if (s === this.stance) return;
+    this.stance = s;
+    this.stanceBox.setVisible(s !== null);
+    if (!s) return;
+    const t = this.theme, col = t.colors, g = this.stanceMark, color = s === 'guard' ? col.text : s === 'cover' ? col.gold : col.accent;
+    const pts = platePoints(44, 44, 9).map(p => ({ x: p.x - 22, y: p.y - 22 }));
+    g.clear().fillStyle(hexToInt(color)).fillPoints(vecs(pts), true).fillStyle(hexToInt(col.bg)).fillPoints(vecs(insetPolygon(pts, 2)), true);
+    drawIcon(g, t, STANCE_ICON[s], 0, 0, 24, color);
   }
 }
 
-/** A hunched beast silhouette filling w×h from (0, 0) (placeholder enemy art): a mound with two horns. */
-function drawBeast(g: Phaser.GameObjects.Graphics, w: number, h: number, color: string): void {
-  const X = (f: number): number => f * w, Y = (f: number): number => f * h;
-  g.fillStyle(hexToInt(color));
-  g.fillEllipse(X(0.5), Y(0.72), w * 0.9, h * 0.56);
-  g.fillEllipse(X(0.5), Y(0.4), w * 0.5, h * 0.3);
-  g.fillPoints(vecs([{ x: X(0.3), y: Y(0.36) }, { x: X(0.18), y: Y(0.16) }, { x: X(0.4), y: Y(0.3) }]), true);
-  g.fillPoints(vecs([{ x: X(0.7), y: Y(0.36) }, { x: X(0.82), y: Y(0.16) }, { x: X(0.6), y: Y(0.3) }]), true);
+/**
+ * An ally's card as a texture, `w` x `h` world px, once per game per picture and size: the panel
+ * frame (§5.2: panelEdge rim, brass line inside) holding his picture from the top, under a band
+ * fading to the night colour for his name and bars.
+ */
+function cardTexture(scene: Phaser.Scene, t: Theme, w: number, h: number, char: string, art: string | null): string {
+  const col = t.colors, sh = t.shape;
+  return bake(scene, `battle-card-${art ?? `figure-${char}`}-${w}x${h}`, w, h, c => {
+    const outer = framePoints(w, h, sh.frameCut);
+    fill(c, outer, vgrad(c, 0, h, [[0, col.gold], [0.35, col.panelEdge], [1, mix(col.panelEdge, col.accent, 0.35)]]));
+    const face = insetPolygon(outer, sh.edge);
+    paintFace(c, t, face, { x: 0, y: 0, w, h }, { char, pic: pictureOf(scene, art), focusY: 0 });
+    within(c, face, () => {
+      c.fillStyle = vgrad(c, h * (1 - BAND), h, [[0, rgba(col.bg, 0)], [0.5, rgba(col.bg, 0.72)], [1, rgba(col.bg, 0.94)]]);
+      c.fillRect(0, h * (1 - BAND), w, h * BAND);
+    });
+    line(c, insetPolygon(outer, sh.frameInset + HAIRLINE / 2), rgba(col.gold, sh.frameLineAlpha * 1.6), HAIRLINE, true);
+  });
 }
+
+/** An enemy on the field: its picture or drawing over a shadow, breathing; it swells as it gathers strength and slumps when broken. */
+export class FoeFigure extends UnitFigure {
+  readonly body: Phaser.GameObjects.Image;
+  readonly art: string | null;
+  /** The ember light behind it while it gathers strength (or has gone wild). */
+  private readonly aura: Phaser.GameObjects.Image;
+  private readonly rest: number;
+  private state: 'calm' | 'gathered' | 'broken' = 'calm';
+  private wild = false;
+  private idle: Phaser.Tweens.Tween[] = [];
+
+  /** Makes enemy `id` in `slot`; `swell` and `breath` are config fxGatherScale and fxBreathScale. */
+  constructor(
+    scene: Phaser.Scene, theme: Theme, uid: string, slot: Rect, id: string,
+    private readonly swell: number, private readonly breath: number, parent: Phaser.GameObjects.Container, onTap: () => void,
+  ) {
+    super(scene, theme, uid, 'enemy', slot, parent);
+    const col = theme.colors, look = foeLook(scene, id, slot), w = Math.min(slot.w, slot.h);
+    this.art = look.art ? look.key : null;
+    this.rest = look.scale;
+    const shadow = scene.add.image(0, 0, bake(scene, 'battle-shadow', 256, 64, c => {
+      c.scale(1, 0.25);
+      light(c, 128, 128, 128, [[0, 'rgba(8,5,4,0.8)'], [0.6, 'rgba(8,5,4,0.45)'], [1, 'rgba(8,5,4,0)']]);
+    })).setDisplaySize(w * 1.1, w * 0.2);
+    this.aura = scene.add.image(0, -slot.h * 0.46, bake(scene, 'battle-aura', 256, 256, c => {
+      light(c, 128, 128, 128, [[0, 'rgba(255,255,255,0.95)'], [0.4, 'rgba(255,255,255,0.4)'], [1, 'rgba(255,255,255,0)']]);
+    })).setDisplaySize(w * 1.5, w * 1.5).setTint(hexToInt(col.accent)).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD);
+    this.body = scene.add.image(0, 0, look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
+    this.box.add([shadow, this.aura, this.body]);
+    this.addTap(onTap);
+    this.breathe();
+  }
+
+  /** Shows the state the rules give it: gathering strength, broken, gone wild. */
+  show(u: Pick<Unit, 'hp' | 'gathered' | 'broken' | 'enraged'>): void {
+    const next = u.hp <= 0 ? 'calm' : u.broken ? 'broken' : u.gathered ? 'gathered' : 'calm';
+    if (next === this.state && u.enraged === this.wild) return;
+    this.state = next;
+    this.wild = u.enraged;
+    this.breathe();
+  }
+
+  setDown(): void {
+    super.setDown();
+    this.still();
+  }
+
+  fall(px: number, ms: (ms: number) => number): void {
+    this.still();
+    super.fall(px, ms);
+  }
+
+  private still(): void {
+    this.idle.forEach(tw => tw.remove());
+    this.idle = [];
+    this.scene.tweens.killTweensOf(this.aura);
+    this.aura.setAlpha(0);
+  }
+
+  /** The idle motion of its state: a slow breath; faster and larger while it gathers; none while broken, slumped to one side. */
+  private breathe(): void {
+    this.still();
+    const m = this.theme.motion, tw = this.scene.tweens, b = this.body, s = this.rest;
+    if (this.state === 'broken') {
+      b.setTint(0x8f8078);
+      tw.add({ targets: b, angle: 7, scaleX: s, scaleY: s * 0.93, duration: m.settle.ms, ease: m.settle.ease });
+      return;
+    }
+    b.clearTint();
+    const gathered = this.state === 'gathered', k = gathered ? this.swell : 1, ms = gathered ? m.turnPulse.ms / 2 : m.idleBreath.ms / 2;
+    tw.add({ targets: b, angle: 0, scaleX: s * k, scaleY: s * k, duration: m.settle.ms, ease: m.settle.ease });
+    this.idle.push(tw.add({ targets: b, scaleY: s * k * this.breath, duration: ms, ease: m.idleBreath.ease, yoyo: true, repeat: -1, delay: m.settle.ms }));
+    if (gathered || this.wild) {
+      this.idle.push(tw.add({ targets: this.aura, alpha: { from: gathered ? 0.35 : 0.15, to: gathered ? 0.9 : 0.4 }, duration: ms, ease: m.idleBreath.ease, yoyo: true, repeat: -1 }));
+    }
+  }
+}
+

@@ -33,6 +33,8 @@ export class HpMeter {
     private readonly text: Phaser.GameObjects.Text | null,
     parent: Phaser.GameObjects.Container | null,
     depth = 0,
+    /** Whether the number says "hp / max" or only the hp. */
+    private readonly ofMax = true,
   ) {
     const col = theme.colors;
     const bar = (color: string, alpha: number): Phaser.GameObjects.Rectangle =>
@@ -92,6 +94,6 @@ export class HpMeter {
   }
 
   private write(hp: number): void {
-    this.text?.setText(`${formatNumber(hp)} / ${formatNumber(this.max)}`);
+    this.text?.setText(this.ofMax ? `${formatNumber(hp)} / ${formatNumber(this.max)}` : formatNumber(hp));
   }
 }
