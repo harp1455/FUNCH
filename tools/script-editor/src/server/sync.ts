@@ -201,6 +201,34 @@ export async function takeServer(store: Store, docId: string, server: string, na
     { server, name, etag: current.etag, base: current.md }, d, await getLink(store, docId));
 }
 
+/** ok = deleted, its text is in doc `docId`; changed = the server holds another version; gone = it was not there any more. */
+export type DeleteResult = { kind: 'ok'; docId: string } | { kind: 'changed' } | { kind: 'gone' };
+
+/**
+ * Deletes version `etag` of server file `name` (the version the list showed; any other stays). The
+ * text is on this device before the server is asked: in the doc linked to the file (a new one if it
+ * was never opened here), or among that doc's versions when the doc has a temporary save. The doc is
+ * then a doc of this device only, so uploading it puts the script back. Throws when the device or the
+ * server fails; nothing is deleted then.
+ */
+export async function deleteRemote(store: Store, api: ServerApi, name: string, etag: string, now = Date.now()): Promise<DeleteResult> {
+  let cur: { etag: string; md: string };
+  try {
+    cur = await api.get(name);
+  } catch (e) {
+    if (e instanceof ServerError && e.status === 404) return { kind: 'gone' };
+    throw e;
+  }
+  if (cur.etag !== etag) return { kind: 'changed' };
+  const docId = await openRemote(store, api, name, now);
+  const d = await store.get(docId);
+  if (!d) throw new Error('그 사이 이 기기에서 지운 대본입니다. 다시 누르세요');
+  if (d.md !== cur.md) await store.addVersion({ docId, at: now, md: cur.md });
+  if (!(await api.remove(name, etag)).ok) return { kind: 'changed' };
+  for (const [id, l] of await allLinks(store, api.server)) if (l.name === name) await setLink(store, id, undefined);
+  return { kind: 'ok', docId };
+}
+
 export type BatchResult = { uploaded: string[]; blocked: { docId: string; title: string; why: Exclude<UploadResult['kind'], 'ok'> | 'error' }[]; published: boolean };
 
 /**

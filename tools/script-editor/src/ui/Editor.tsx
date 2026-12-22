@@ -446,7 +446,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
           onClose={() => setSheet(null)} onYes={() => { apply(ops.remove(doc, sheet.itemId)); setSelected(null); }} />
       )}
       {sheet?.t === 'info' && (
-        <InfoSheet doc={doc} si={si} store={store} id={id} onClose={() => setSheet(null)}
+        <InfoSheet doc={doc} si={si} store={store} id={id} onServer={!!api && !!link} onClose={() => setSheet(null)}
           onHeader={text => apply(si === 0 ? setHeader(doc, text) : setHeading(doc, si, text))}
           onRestore={(v: Version) => { setSheet(null); apply(parse(v.md)); toast('그 판으로 되돌렸습니다'); }}
           onDelete={async () => { dropSaver(id); await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
@@ -557,14 +557,14 @@ function EffectsSheet({ value, settings, canRemove, onSave, onRemove, onClose }:
   );
 }
 
-function InfoSheet({ doc, si, store, id, onHeader, onRestore, onDelete, onClose }: { doc: ScriptDoc; si: number; store: Store; id: string; onHeader: (t: string) => void; onRestore: (v: Version) => void; onDelete: () => void; onClose: () => void }) {
+function InfoSheet({ doc, si, store, id, onServer, onHeader, onRestore, onDelete, onClose }: { doc: ScriptDoc; si: number; store: Store; id: string; onServer: boolean; onHeader: (t: string) => void; onRestore: (v: Version) => void; onDelete: () => void; onClose: () => void }) {
   const initial = si === 0 ? doc.header.join('\n') : doc.scripts[si].heading ?? '';
   const [text, setText] = useState(initial);
   const [versions, setVersions] = useState<Version[]>([]);
   const [askDelete, setAskDelete] = useState(false);
   useEffect(() => { void store.versions(id).then(setVersions); }, [id]);
   const fmt = useMemo(() => new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }), []);
-  if (askDelete) return <Confirm title="대본 지우기" sub="이 기기에서 대본과 저장된 판이 모두 지워집니다. 되돌릴 수 없습니다." yes="지우기" danger onYes={onDelete} onClose={() => setAskDelete(false)} />;
+  if (askDelete) return <Confirm title="대본 지우기" sub={`이 기기에서 대본과 저장된 판이 모두 지워집니다. 되돌릴 수 없습니다.${onServer ? ' 서버 대본은 건드리지 않습니다. 서버에서 지우려면 목록의 휴지통을 누르세요.' : ''}`} yes="지우기" danger onYes={onDelete} onClose={() => setAskDelete(false)} />;
   return (
     <Sheet title={si === 0 ? '대본 정보' : '이 대본의 제목 줄'} sub={si === 0 ? '제목(#), 스크립트 ID 같은 머리말을 md 그대로 고칩니다.' : '## 이름 (`id`) 모양으로 씁니다.'} onClose={() => { if (text !== initial) onHeader(text); onClose(); }}>
       <textarea rows={si === 0 ? 6 : 2} value={text} onInput={e => setText(e.currentTarget.value)} aria-label="머리말" style="font-size:16px" />

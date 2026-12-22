@@ -27,6 +27,12 @@ class MemBucket implements Bucket {
     this.objects.set(key, o);
     return { key, etag: o.etag, size: value.length, uploaded: o.uploaded };
   }
+  /** Runs just before a delete, as another request could; throwing makes the delete fail. */
+  onDelete: (() => void | Promise<void>) | null = null;
+  async delete(key: string) {
+    await this.onDelete?.();
+    this.objects.delete(key);
+  }
   async list(opts: { prefix: string; cursor?: string }) {
     const keys = [...this.objects.keys()].filter(k => k.startsWith(opts.prefix)).sort();
     const from = opts.cursor ? Number(opts.cursor) : 0;
@@ -92,6 +98,7 @@ describe('access', () => {
     assert.equal(pre.headers.get('Access-Control-Allow-Origin'), ORIGIN);
     assert.match(pre.headers.get('Access-Control-Allow-Headers') ?? '', /Authorization/i);
     assert.match(pre.headers.get('Access-Control-Allow-Methods') ?? '', /PUT/);
+    assert.match(pre.headers.get('Access-Control-Allow-Methods') ?? '', /DELETE/);
     for (const o of ['https://localhost', 'capacitor://localhost', 'http://localhost:4317']) {
       assert.equal((await call('GET', '/scripts', { origin: o })).headers.get('Access-Control-Allow-Origin'), o);
     }
@@ -103,7 +110,8 @@ describe('access', () => {
 
   it('answers 404 for an unknown path', async () => {
     assert.equal((await call('GET', '/nope')).status, 404);
-    assert.equal((await call('DELETE', '/scripts/a.md')).status, 405);
+    assert.equal((await call('DELETE', '/scripts')).status, 405);
+    assert.equal((await call('PATCH', '/scripts/a.md')).status, 405);
   });
 });
 
@@ -165,6 +173,58 @@ describe('scripts', () => {
     assert.equal((await call('PUT', '/scripts/a.md', { body: { md: 'x', base: 3 } })).status, 400);
     assert.equal((await call('PUT', '/scripts/a.md', { body: { md: '가'.repeat(400_000), base: null } })).status, 413);
     assert.equal(bucket.objects.size, 0);
+  });
+});
+
+describe('deleting a script', () => {
+  const del = (name: string, base?: string, key?: string | null) =>
+    call('DELETE', `/scripts/${name}${base === undefined ? '' : `?base=${encodeURIComponent(base)}`}`, key === undefined ? {} : { key });
+
+  it('deletes the version the app saw, and only that file', async () => {
+    const a = await bucket.put(P + 'a.md', 'v1');
+    await bucket.put(P + 'b.md', 'other');
+    const r = await del('a.md', a!.etag);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { name: 'a.md', deleted: true });
+    assert.deepEqual([...bucket.objects.keys()], [P + 'b.md']);
+  });
+
+  it('keeps a version written meanwhile and sends it back', async () => {
+    const first = await bucket.put(P + 'a.md', 'v1');
+    const second = await bucket.put(P + 'a.md', 'v2');
+    const r = await del('a.md', first!.etag);
+    assert.equal(r.status, 409);
+    assert.deepEqual(r.body, { error: 'conflict', current: { etag: second!.etag, md: 'v2' } });
+    assert.equal(bucket.objects.get(P + 'a.md')!.body, 'v2');
+  });
+
+  it('lets no write based on the old version land between the check and the delete', async () => {
+    const first = await bucket.put(P + 'a.md', 'v1');
+    let late: { status: number } | null = null;
+    bucket.onDelete = async () => { late = await call('PUT', '/scripts/a.md', { body: { md: 'v2', base: first!.etag } }); };
+    assert.equal((await del('a.md', first!.etag)).status, 200);
+    assert.equal(late!.status, 409); // told, not lost without a word
+    assert.equal(bucket.objects.size, 0);
+  });
+
+  it('leaves a script the game can still read when the bucket fails to delete', async () => {
+    const first = await bucket.put(P + 'a.md', '# 제목\n지문.');
+    bucket.onDelete = () => { throw new Error('r2 down'); };
+    const r = await del('a.md', first!.etag);
+    assert.equal(r.status, 500);
+    assert.deepEqual(r.body, { error: 'delete' });
+    assert.equal(bucket.objects.get(P + 'a.md')!.body.trimEnd(), '# 제목\n지문.');
+  });
+
+  it('answers 404 for a file that is not there, and refuses a bad name, no version or no key', async () => {
+    assert.equal((await del('none.md', 'e1')).status, 404);
+    await bucket.put(P + 'a.md', 'v1');
+    await bucket.put('funch/upload/pack.json', '{}');
+    assert.equal((await del('a.md')).status, 400);
+    assert.equal((await del('a.md', '')).status, 400);
+    assert.equal((await del('..%2Fpack.json', 'e2')).status, 400);
+    assert.equal((await del('a.md', 'e1', null)).status, 401);
+    assert.equal(bucket.objects.size, 2);
   });
 });
 

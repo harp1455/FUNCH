@@ -10,6 +10,7 @@ export type BucketObject = { key: string; etag: string; size: number; uploaded: 
 export interface Bucket {
   get(key: string): Promise<(BucketObject & { text(): Promise<string> }) | null>;
   put(key: string, value: string, opts?: { onlyIf?: { etagMatches?: string } | Headers; httpMetadata?: { contentType?: string } }): Promise<BucketObject | null>;
+  delete(key: string): Promise<void>;
   list(opts: { prefix: string; cursor?: string }): Promise<{ objects: BucketObject[]; truncated: boolean; cursor?: string }>;
 }
 
@@ -36,6 +37,7 @@ export const NAME = /^[a-z0-9][a-z0-9_-]{0,63}\.md$/;
 /** Largest script text, in UTF-8 bytes. */
 export const MAX_BYTES = 1_000_000;
 const MIN_KEY = 20;
+const TYPE = 'text/markdown; charset=utf-8';
 
 function cors(origin: string | null): Record<string, string> {
   return origin && ORIGINS.has(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : { Vary: 'Origin' };
@@ -86,7 +88,7 @@ export function makeHandler(gh: Fetch) {
         headers: {
           ...cors(origin),
           ...(origin && ORIGINS.has(origin) ? {
-            'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+            'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS',
             'Access-Control-Allow-Headers': 'Authorization, Content-Type',
             'Access-Control-Max-Age': '86400',
           } : {}),
@@ -97,7 +99,8 @@ export function makeHandler(gh: Fetch) {
     const auth = req.headers.get('Authorization') ?? '';
     if (!auth.startsWith('Bearer ') || !(await keyMatches(auth.slice(7), env.EDITOR_TOKEN))) return json(401, { error: 'key' }, origin);
 
-    const path = new URL(req.url).pathname;
+    const url = new URL(req.url);
+    const path = url.pathname;
     if (path === '/scripts') {
       if (req.method !== 'GET') return json(405, { error: 'method' }, origin);
       const scripts: { name: string; etag: string; size: number; uploaded: number }[] = [];
@@ -117,9 +120,32 @@ export function makeHandler(gh: Fetch) {
       const name = path.slice('/scripts/'.length);
       if (!NAME.test(name)) return json(400, { error: 'name' }, origin);
       const key = env.PREFIX + name;
+      /** 409 with what the bucket holds now, so the app can show it. */
+      const conflict = async () => {
+        const cur = await env.BUCKET.get(key);
+        return json(409, { error: 'conflict', current: cur ? { etag: cur.etag, md: await cur.text() } : null }, origin);
+      };
       if (req.method === 'GET') {
         const o = await env.BUCKET.get(key);
         return o ? json(200, { name, etag: o.etag, md: await o.text() }, origin) : json(404, { error: 'missing' }, origin);
+      }
+      if (req.method === 'DELETE') {
+        const base = url.searchParams.get('base');
+        if (!base) return json(400, { error: 'base' }, origin);
+        const o = await env.BUCKET.get(key);
+        if (!o) return json(404, { error: 'missing' }, origin);
+        if (o.etag !== base) return conflict();
+        // R2 deletes without conditions, so this version is claimed first with a conditional write: from
+        // then on a write based on it is refused (409) instead of being deleted unseen. The claim is the
+        // same text and a line break, so if the delete fails the publish can still read the file.
+        const claim = await env.BUCKET.put(key, `${await o.text()}\n`, { onlyIf: { etagMatches: base }, httpMetadata: { contentType: TYPE } });
+        if (!claim) return conflict();
+        try {
+          await env.BUCKET.delete(key);
+        } catch {
+          return json(500, { error: 'delete' }, origin);
+        }
+        return json(200, { name, deleted: true }, origin);
       }
       if (req.method !== 'PUT') return json(405, { error: 'method' }, origin);
       let body: unknown;
@@ -132,10 +158,8 @@ export function makeHandler(gh: Fetch) {
       if (typeof md !== 'string' || !(base === null || typeof base === 'string')) return json(400, { error: 'body' }, origin);
       if (new TextEncoder().encode(md).length > MAX_BYTES) return json(413, { error: 'too-big' }, origin);
       const onlyIf = base === null ? new Headers({ 'If-None-Match': '*' }) : { etagMatches: base };
-      const put = await env.BUCKET.put(key, md, { onlyIf, httpMetadata: { contentType: 'text/markdown; charset=utf-8' } });
-      if (put) return json(200, { name, etag: put.etag }, origin);
-      const cur = await env.BUCKET.get(key);
-      return json(409, { error: 'conflict', current: cur ? { etag: cur.etag, md: await cur.text() } : null }, origin);
+      const put = await env.BUCKET.put(key, md, { onlyIf, httpMetadata: { contentType: TYPE } });
+      return put ? json(200, { name, etag: put.etag }, origin) : conflict();
     }
 
     if (path === '/publish') {
