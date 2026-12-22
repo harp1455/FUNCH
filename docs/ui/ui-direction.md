@@ -296,14 +296,14 @@
 
 | 키 | 형식 | 검증 (`parseTheme`) |
 |---|---|---|
-| `colors.<9개 토큰>` | `"#RRGGBB"` | 빠지면 오류, 형식이 다르면 오류 |
+| `colors.<16개 토큰>` | `"#RRGGBB"` | 빠지면 오류, 형식이 다르면 오류 |
 | `fonts.display` / `body` / `number` | CSS font-family 목록 문자열 | 빈 문자열이면 오류 |
 | `radius` | 숫자 ≥ 0 | |
 | `space` | 숫자 배열, 1개 이상, 오름차순 | |
 | `sizes.hudHeight` / `dialogueHeight` / `buttonH` / `touchMin` / `primaryW` / `secondaryW` / `secondaryH` / `ghostW` / `ghostH` / `dangerW` / `dangerH` | 숫자 ≥ 1 | |
-| `shape.<20개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`, `standingDim`)은 1 이하 |
-| `text.<13개 토큰>` | `{ font: "display"\|"body"\|"number", weight: 100–900, size: ≥1, lineHeight: ≥0.5 }` | |
-| `motion.<15개 토큰>` | `{ ms: ≥1, ease: Phaser ease 이름 }` | `Cubic.out` 같은 오타는 오류 |
+| `shape.<22개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`, `standingDim`)은 1 이하 |
+| `text.<18개 토큰>` | `{ font: "display"\|"body"\|"number", weight: 100–900, size: ≥1, lineHeight: ≥0.5 }` | |
+| `motion.<43개 토큰>` | `{ ms: ≥1, ease: Phaser ease 이름 }` | `Cubic.out` 같은 오타는 오류 |
 
 - 키 이름은 계획서의 `Theme` 형식을 그대로 따라 camelCase다(`data/config.json`과 같은 관례). 저장소 규칙 `.claude/rules/data-files.md`의 snake_case와 다르다는 점을 기록해 둔다.
 - `text`와 `motion`은 계획서의 `Theme`에 없던 **확장**이다. "색·여백·폰트·크기는 theme.json에서만 읽는다"는 전역 제약을 지키려면 글자 크기와 연출 시간도 여기 있어야 해서 넣었다(8절 확인 요청 5).
