@@ -311,6 +311,22 @@ function dorm(c: Ctx, w: number, h: number): void {
 
 const STAGES: Record<string, (c: Ctx, w: number, h: number) => void> = { gym, redevelopment, dorm };
 
+/** Words in a scene's background note, and the drawing that shows such a place (null: none does); the first match wins. */
+const PLACE_WORDS: readonly (readonly [RegExp, string | null])[] = [
+  [/재개발/, 'redevelopment'],
+  [/(건물|헬스장|숙소|지부) 앞/, null],
+  [/헬스장|머슬팩토리|훈련실|운동/, 'gym'],
+  [/숙소|공용실|복도|사무실|지부/, 'dorm'],
+];
+
+/**
+ * The drawing for a story background described in words ("숙소 공용실, 밤 11시"), or null when none fits.
+ * @example placeOf('헬스장 내부. 붉은 아지랑이') // 'gym'
+ */
+export function placeOf(text: string): string | null {
+  return PLACE_WORDS.find(([words]) => words.test(text))?.[1] ?? null;
+}
+
 /** The places there are drawings of. */
 export const STAGE_NAMES: readonly string[] = Object.keys(STAGES);
 

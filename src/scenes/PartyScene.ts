@@ -36,7 +36,7 @@ import type { AttackType, StatBlock } from '../core/types';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
-import { drawTypeMark, typeColor } from '../ui/battleMarks';
+import { drawTypePlate } from '../ui/battleMarks';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
@@ -294,7 +294,7 @@ export class PartyScene extends Phaser.Scene {
       const look = foeLook(this, f.id, { x: 0, y: 0, w: h, h });
       const pic = this.add.image(x + h / 2, OWNED.h - sp[2], look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
       const tx = x + h + sp[3], name = addText(this, t, 'caption', '', f.last ? col.gold : col.text).setOrigin(0, 1).setPosition(tx, 82);
-      fitText(name, f.count > 1 ? `${def.name} ${f.count}` : def.name, { w: w - h - sp[4], h: 44 });
+      fitText(name, f.count > 1 ? `${def.name} ×${f.count}` : def.name, { w: w - h - sp[4], h: 44 });
       const marks = this.add.graphics();
       box.add([pic, name, marks]);
       this.foeCells.push({ g: marks, weak: def.weak ?? [], x: tx, y: 108 });
@@ -351,10 +351,10 @@ export class PartyScene extends Phaser.Scene {
     // The attack types the party can strike with, and the run's weaknesses they reach.
     const has = this.covered(ctx), right = SUMMARY.w - sp[6];
     s.types.clear();
-    ATTACK_TYPES.forEach((type, i) => this.typePlate(s.types, type, right - (ATTACK_TYPES.length - i) * 56 + 28, s.power.y + s.power.height / 2, 44, has.has(type)));
+    ATTACK_TYPES.forEach((type, i) => drawTypePlate(s.types, t, type, right - (ATTACK_TYPES.length - i) * 56 + 28, s.power.y + s.power.height / 2, 44, has.has(type)));
     for (const f of this.foeCells) {
       f.g.clear();
-      f.weak.forEach((type, i) => this.typePlate(f.g, type, f.x + 17 + i * 42, f.y, 34, has.has(type)));
+      f.weak.forEach((type, i) => drawTypePlate(f.g, t, type, f.x + 17 + i * 42, f.y, 34, has.has(type)));
     }
     const empty = this.draft.length === 0;
     const note = empty ? '한 명 이상 편성하세요' : this.note;
@@ -378,14 +378,6 @@ export class PartyScene extends Phaser.Scene {
     return new Set(this.draft.flatMap(id => attackTypesOf(id, ctx.progress, ctx.pack, ctx.tuning)));
   }
 
-  /** An attack type's mark on its plate, `size` wide, centred at (x, y): in its colour when the party has it, unlit when not. */
-  private typePlate(g: Phaser.GameObjects.Graphics, type: AttackType, x: number, y: number, size: number, on: boolean): void {
-    const t = this.theme, col = t.colors, pts = tagPoints(size, size, size / 5).map(p => ({ x: p.x + x - size / 2, y: p.y + y - size / 2 }));
-    if (on) g.fillStyle(hexToInt(typeColor(t, type))).fillPoints(vecs(pts), true);
-    else g.fillStyle(hexToInt(col.bg), 0.7).fillPoints(vecs(pts), true).lineStyle(t.shape.edge, hexToInt(col.panelEdge)).strokePoints(vecs(insetPolygon(pts, 1)), true, true);
-    drawTypeMark(g, type, x, y, size * 0.64, on ? col.bg : mix(col.panelEdge, col.textDim, 0.35));
-  }
-
   /** Draws one slot: a member's picture with his number, level, name, power and attack types, or the unlit empty frame. */
   private paintSlot(v: SlotView, id: string | null, ctx: GameCtx): void {
     const t = this.theme, col = t.colors, sp = t.space, w = v.rect.w, h = v.rect.h, i = this.slotViews.indexOf(v);
@@ -406,7 +398,7 @@ export class PartyScene extends Phaser.Scene {
       const lv = addText(this, t, 'numberStat', `LV ${levelOf(ctx.progress, id, ctx.tuning)}`, col.gold).setOrigin(1, 0.5).setPosition(w - sp[5], foot - 62);
       fitText(name, characterName(ctx.pack, id), { w: lv.x - lv.width - sp[3] - name.x, h: 48 });
       const types = attackTypesOf(id, ctx.progress, ctx.pack, ctx.tuning);
-      types.forEach((type, k) => this.typePlate(marks, type, w - sp[5] - 17 - (types.length - 1 - k) * 42, foot - 14, 34, true));
+      types.forEach((type, k) => drawTypePlate(marks, t, type, w - sp[5] - 17 - (types.length - 1 - k) * 42, foot - 14, 34, true));
       v.content.add([face, no, name, lv, power, label, marks]);
     } else {
       const g = this.add.graphics(), outer = framePoints(w, h, t.shape.frameCut), cx = w / 2, cy = h / 2 - sp[5], a = CROSS.arm, k = CROSS.stroke;

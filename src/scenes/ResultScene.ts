@@ -1,66 +1,84 @@
-// Result — 결과 (docs/ui/ui-direction.md §3.10). Eye path: the banner → the reward board top to
-// bottom → the unlock card (largest, last) → 로비로.
+// Result — 결과 (docs/ui/ui-direction.md §3.10; spec 2026-12-22-battle-break §5, §7, §9), in the place
+// the hunt was in. Eye path: the banner → the reward board top to bottom → what was learned → the
+// unlock card (largest, last) → 로비로.
 //   settle    on arrival the finished run is settled once by core finishRun — a won run pays the
-//             run's exp to every member, its currency, and records its quest (completesQuest); a
-//             lost run (a lost battle or 토벌 포기) pays floor(exp × loseExpRatio) only, a run given
-//             up before its first battle nothing ("전투 전 포기 · 보상 없음" on the board) — and the
-//             new progress is committed (saved) at once; the run in progress is cleared, so
-//             nothing is paid twice. What it paid is read off the two progresses.
+//             run's exp to every member, its currency (more with medals), and records its quest
+//             (completesQuest); a lost run (a lost battle or 토벌 포기) pays floor(exp × loseExpRatio)
+//             only, a run given up before its first battle nothing ("전투 전 포기 · 보상 없음" on the
+//             board) — and the new progress is committed (saved) at once; the run in progress is
+//             cleared, so nothing is paid twice. What it paid is read off the two progresses.
 //   banner    "토벌 완료" (ember slash) or "토벌 실패" (blood slash).
-//   party     the members side by side, the one who dealt the most damage in the run in the
-//             middle and larger: each one's standing (head to knees) when it is loaded, the others
-//             a shade darker than the MVP; else placeholder busts.
-//   board     ① exp per member ("+60 EXP") with the 피로도 the run left on him ("피로 +36 · 64",
-//             blood "과열" once it reached overheatAt; spec 2026-12-21-lobby-care-overheat §2),
-//             ② currency, ③ the unlock card when the rewards just
-//             unlocked a scene (NEW + "새 장면 해금 — 카이 · 1단계"); no unlock step for a lost run.
+//   party     the members side by side in leaning panels, the one who dealt the most damage in the
+//             middle, larger, under an MVP slab with his damage; the others a shade darker.
+//   medals    under the party, the run's three medals (core/grade.ts): lit with the currency each
+//             added, or unlit with what it asks.
+//   board     ① a row per member: face, level (→ the new one), the exp bar filling, "+60 EXP", the
+//             피로도 the run left on him ("피로 64 (+36)", blood "과열" once it reached overheatAt; spec
+//             2026-12-21-lobby-care-overheat §2) and what the new level taught him; LearnCall then
+//             says so across the screen for the first of them, ② what the battles counted up (with
+//             room for it), ③ currency, ④ the unlock card when the rewards just unlocked a scene (NEW +
+//             "새 장면 해금 — 카이 · 1단계"); no unlock step for a lost run.
 //   buttons   다시 토벌 (Secondary: the same run again with the saved party) and 로비로 (Primary).
 //             When nobody in the saved party can go (every one overheated) the secondary is
 //             편성으로 (the party screen for this run) while another member can, else 케어로 (the
 //             care room); a note at the board's foot names who the overheat keeps out (review G-05).
-//   rhythm    bannerSlash → exp rows (stagger + countUp) → currency countUp → unlock card
-//             rewardReveal → the buttons wake. A tap after skipGuard jumps to the end state.
+//   rhythm    bannerSlash → exp rows (stagger + countUp) → LearnCall → medals and currency countUp →
+//             unlock card rewardReveal → the buttons wake. A tap after skipGuard jumps to the end
+//             of the part playing.
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
 import { fatigueOf, isOverheated, sortieParty } from '../core/care';
 import { galleryEntries, newlyUnlocked } from '../core/gallery';
-import { characterName } from '../core/labels';
+import type { RunTally, Medal } from '../core/grade';
+import { medalsOf } from '../core/grade';
+import { levelView, newlyLearned, type LearnView } from '../core/growth';
+import { characterName, runTitle } from '../core/labels';
 import type { Progress } from '../core/progress';
 import { finishRun } from '../core/run';
 import { effectiveStats } from '../core/stats';
-import { portraitKey, textureResolver } from '../ui/art';
-import { addCoverArt } from '../ui/artImage';
-import { addBackdrop, drawBust } from '../ui/backdrop';
+import { faceArt, portraitKey, textureResolver } from '../ui/art';
+import { BAKE, portraitTexture } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, slots, type Rect } from '../ui/layout';
-import { addNewTag } from '../ui/marks';
+import { addNewTag, drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
-import { HAIRLINE, slantOffset } from '../ui/shapes';
-import { addText, formatNumber } from '../ui/text';
+import { HAIRLINE, insetPolygon, slantOffset, tagPoints, type Pt } from '../ui/shapes';
+import { addEmbers, addVeiledStage } from '../ui/stage';
+import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, type GameCtx } from './ctx';
 import { publishState } from './hookState';
+import { callLearned } from './LearnCall';
 import { getRun, setRun } from './runSession';
 import { uiBounds } from './uiBounds';
 
 // §3.10 layout (world px).
-const BANNER = { x: 72, y: 72, w: 900, h: 120 } as const;
-const SLASH = { x: 72, y: 196, w: 560, h: 8 } as const;
-const ART = { x: 72, y: 240, w: 1000, h: 640 } as const;
-/** The other members stand at this fraction of the centre figure's height. */
-const SIDE_SCALE = 0.75;
+const BANNER = { x: 72, y: 60, h: 120 } as const;
+const SLASH = { x: 72, y: 184, w: 560, h: 8 } as const;
+/** The party's leaning panels stand on y + h; the others are this share of the MVP's height. */
+const ART = { x: 72, y: 232, w: 1000, h: 648, mvpBase: 330, sideBase: 214, gap: 14 } as const;
+const SIDE_SCALE = 0.8;
 /** The multiply tint on the members beside the MVP, so the MVP reads first. */
 const SIDE_TINT = 0xa8a8a8;
-const BOARD = { x: 1128, y: 144, w: 720, h: 752 } as const;
-const EXP_ROWS = { y: 220, h: 64 } as const;
-const COIN_ROW = { y: 572, h: 96 } as const;
-const UNLOCK = { x: 1152, y: 700, w: 672, h: 120 } as const;
-/** The overheat note's centre line, under the unlock card. */
-const HOT_NOTE_Y = 858;
+const MEDALS = { x: 72, y: 920, w: 312, h: 104, gap: 16 } as const;
+/** The board stands on `bottom` and grows up to `y` with what is on it: head, exp rows, tally, coin, unlock card, note. */
+const BOARD = { x: 1128, y: 104, w: 720, bottom: 904, head: 68, foot: 24, gap: 16 } as const;
+/** An exp row's height: as tall as the board allows, at most `max`; under `min` the tally makes way. */
+const EXP_ROWS = { min: 92, max: 160 } as const;
+/** What the battles counted up, when the rows leave the room. */
+const TALLY_H = 96;
+const COIN_H = 76;
+const UNLOCK_H = 112;
+/** The overheat note's line at the board's foot. */
+const HOT_NOTE_H = 36;
 const NEW_TAG = { w: 88, h: 34 } as const;
+/** How many learned things LearnCall says across the screen; the rows name them all. */
+const CALLS = 2;
+/** How dark the place behind the screen is. */
+const VEIL = 0.66;
 
 /** What the run paid, read off the progress before and after. */
 type Rewards = {
@@ -71,9 +89,20 @@ type Rewards = {
   story: string | null;
   /** True for a run given up before its first battle: it paid nothing (core finishRun). */
   forfeit: boolean;
+  /** Each member's exp before the run, and what the new exp taught him. */
+  expBefore: Record<string, number>;
+  learned: Record<string, LearnView[]>;
+  medals: Medal[];
+  /** The currency one medal added. */
+  medalPay: number;
+  tally: RunTally | null;
+  dealt: Record<string, number>;
   /** Where the secondary button goes, its label, and the note on who the overheat keeps out. */
   retry: RetryWay;
 };
+
+/** A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in. */
+type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained: number) => void };
 
 /** The secondary button: the same run again, or (nobody can go) the party screen or the care room. */
 type RetryWay = { to: 'Run' | 'Party' | 'Care'; label: string; note: string | null; char: string | null };
@@ -94,6 +123,9 @@ export class ResultScene extends Phaser.Scene {
   private finals: (() => void)[] = [];
   private revealTweens: Phaser.Tweens.Tween[] = [];
   private wakeTimer: Phaser.Time.TimerEvent | null = null;
+  /** What follows the part of the reveal playing now, and whether LearnCall is up (it takes the taps then). */
+  private after: (() => void) | null = null;
+  private calling = false;
 
   constructor() { super('Result'); }
 
@@ -105,6 +137,8 @@ export class ResultScene extends Phaser.Scene {
     this.finals = [];
     this.revealTweens = [];
     this.wakeTimer = null;
+    this.after = null;
+    this.calling = false;
     this.input.enabled = true;
     centerCamera(this);
     const rewards = this.settle(ctx);
@@ -114,7 +148,8 @@ export class ResultScene extends Phaser.Scene {
       return;
     }
     this.rewards = rewards;
-    addBackdrop(this, t);
+    addVeiledStage(this, t, ctx.pack.runs[rewards.runId].stage ?? 'gym', VEIL);
+    if (rewards.won) addEmbers(this, ctx.tuning.battle.embers, hexToInt(mix(col.accent, col.gold, 0.4)));
 
     // Banner and its slash.
     const title = rewards.won ? '토벌 완료' : '토벌 실패';
@@ -123,29 +158,29 @@ export class ResultScene extends Phaser.Scene {
     const slash = this.add.graphics().fillStyle(hexToInt(rewards.won ? col.accent : col.danger)).fillPoints(vecs([
       { x: SLASH.x, y: SLASH.y + SLASH.h }, { x: SLASH.x + lean, y: SLASH.y }, { x: SLASH.x + SLASH.w + lean, y: SLASH.y }, { x: SLASH.x + SLASH.w, y: SLASH.y + SLASH.h },
     ]), true);
+    addText(this, t, 'caption', runTitle(ctx.pack, rewards.runId), col.textDim).setOrigin(0, 1).setPosition(SLASH.x + SLASH.w + lean + sp[5], SLASH.y + SLASH.h);
     this.paintParty(ctx);
+    const medals = this.makeMedals();
 
     // The reward board.
-    const board = new Panel(this, BOARD.x, BOARD.y, BOARD.w, BOARD.h, { variant: 'default', theme: t });
+    const members = rewards.party.length, unlocks = rewards.won && rewards.unlocked.length > 0, room = BOARD.bottom - BOARD.y - BOARD.head - BOARD.foot;
+    const fixed = COIN_H + (unlocks ? UNLOCK_H + BOARD.gap : 0) + (rewards.retry.note ? HOT_NOTE_H + BOARD.gap : 0), tallyH = TALLY_H + BOARD.gap;
+    const tally = rewards.tally && (room - fixed - tallyH) / members >= EXP_ROWS.min ? rewards.tally : null;
+    const rowH = Math.min(EXP_ROWS.max, Math.floor((room - fixed - (tally ? tallyH : 0)) / members));
+    const boardH = BOARD.head + members * rowH + (tally ? tallyH : 0) + fixed + BOARD.foot;
+    const board = new Panel(this, BOARD.x, BOARD.bottom - boardH, BOARD.w, boardH, { variant: 'default', theme: t });
     const c = board.content();
-    board.add(addText(this, t, 'caption', '경험치', col.textDim).setPosition(c.x, EXP_ROWS.y - BOARD.y - t.text.caption.size - sp[2]));
-    if (rewards.forfeit) {
-      board.add(addText(this, t, 'caption', '전투 전 포기 · 보상 없음', col.textDim).setOrigin(1, 0).setPosition(c.x + c.w, EXP_ROWS.y - BOARD.y - t.text.caption.size - sp[2]));
+    const capY = BOARD.head - t.text.caption.size - sp[3];
+    board.add(addText(this, t, 'caption', '성장', col.textDim).setPosition(c.x, capY));
+    if (rewards.forfeit) board.add(addText(this, t, 'caption', '전투 전 포기 · 보상 없음', col.textDim).setOrigin(1, 0).setPosition(c.x + c.w, capY));
+    const expRows = rewards.party.map((id, i) => this.makeExpRow(ctx, board, id, { x: c.x, y: BOARD.head + i * rowH, w: c.w, h: rowH }));
+    let y = BOARD.head + members * rowH + BOARD.gap;
+    if (tally) {
+      board.add(this.makeTally(tally, { x: c.x, y, w: c.w, h: TALLY_H }));
+      y += tallyH;
     }
-    const expRows = rewards.party.map((id, i) => {
-      const y = EXP_ROWS.y - BOARD.y + i * EXP_ROWS.h + EXP_ROWS.h / 2;
-      const row = this.add.container(0, 0);
-      const name = addText(this, t, 'labelSmall', characterName(ctx.pack, id), col.text).setOrigin(0, 0.5).setPosition(c.x, y);
-      const num = addText(this, t, 'numberStat', '+0 EXP', col.accent2).setOrigin(1, 0.5).setPosition(c.x + c.w, y);
-      const rule = this.add.graphics().fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha * 2).fillRect(c.x, y + EXP_ROWS.h / 2, c.w, HAIRLINE);
-      const f = rewards.fatigue[id];
-      const tired = addText(this, t, 'caption', f ? (f.hot ? `과열 · 피로 +${f.gain}` : `피로 +${f.gain} · ${f.now}`) : '', f?.hot ? col.danger : col.textDim)
-        .setOrigin(0, 0.5).setPosition(c.x + 200, y);
-      row.add([name, tired, num, rule]);
-      board.add(row);
-      return { row, num, value: rewards.exp[id] ?? 0 };
-    });
-    const coinY = COIN_ROW.y - BOARD.y + COIN_ROW.h / 2;
+    const coinY = y - BOARD.gap / 2 + COIN_H / 2;
+    y += COIN_H;
     const coinRow = this.add.container(0, 0);
     const coinLabel = addText(this, t, 'caption', '재화', col.textDim).setOrigin(0, 0.5).setPosition(c.x, coinY);
     const r = sp[3], cx = c.x + c.w - r;
@@ -157,21 +192,22 @@ export class ResultScene extends Phaser.Scene {
     board.add(coinRow);
 
     let unlock: Phaser.GameObjects.Container | null = null;
-    if (rewards.won && rewards.unlocked.length > 0) {
-      unlock = this.add.container(UNLOCK.x, UNLOCK.y);
+    if (unlocks) {
+      unlock = this.add.container(BOARD.x + c.x, board.y + y);
+      y += UNLOCK_H + BOARD.gap;
       const ug = this.add.graphics();
-      ug.fillStyle(hexToInt(col.gold)).fillRect(0, 0, UNLOCK.w, UNLOCK.h);
-      ug.fillStyle(hexToInt(col.bg)).fillRect(t.shape.edge, t.shape.edge, UNLOCK.w - 2 * t.shape.edge, UNLOCK.h - 2 * t.shape.edge);
+      ug.fillStyle(hexToInt(col.gold)).fillRect(0, 0, c.w, UNLOCK_H);
+      ug.fillStyle(hexToInt(col.bg)).fillRect(t.shape.edge, t.shape.edge, c.w - 2 * t.shape.edge, UNLOCK_H - 2 * t.shape.edge);
       const tag = addNewTag(this, t, { x: sp[5], y: sp[5], w: NEW_TAG.w, h: NEW_TAG.h });
       const more = rewards.unlocked.length > 1 ? ` 외 ${rewards.unlocked.length - 1}개` : '';
       const text = addText(this, t, 'labelSmall', `새 장면 해금 — ${rewards.unlocked[0].title}${more}`, col.text)
-        .setOrigin(0, 0.5).setPosition(sp[5], UNLOCK.h - sp[5] - t.text.labelSmall.size / 2);
+        .setOrigin(0, 0.5).setPosition(sp[5], UNLOCK_H - sp[5] - t.text.labelSmall.size / 2);
       unlock.add([ug, tag, text]);
     }
 
     const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
     this.retry = new Button(this, sec.x, sec.y, { label: rewards.retry.label, variant: 'secondary', disabled: true, theme: t, onTap: () => this.again() }).setName('retry');
-    if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, col.danger).setOrigin(0, 0.5).setPosition(c.x, HOT_NOTE_Y - BOARD.y));
+    if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, col.danger).setOrigin(0, 0.5).setPosition(c.x, y + HOT_NOTE_H / 2));
     // A won run with a `next` scene goes on to that story (e.g. 무진's join after his rampage); else the lobby.
     const story = rewards.story;
     this.cta = new Button(this, ctaR.x, ctaR.y, {
@@ -179,7 +215,7 @@ export class ResultScene extends Phaser.Scene {
       onTap: () => (story ? this.go('Story', { sceneId: story, from: 'Lobby' }) : this.go('Lobby')),
     }).setName('cta');
 
-    this.reveal({ banner, slash, board, expRows, coinRow, coinNum, unlock });
+    this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, unlock });
     this.startedAt = this.time.now;
     this.input.on('pointerdown', () => {
       if (!this.revealed && this.time.now - this.startedAt >= t.motion.skipGuard.ms) this.skip();
@@ -213,6 +249,10 @@ export class ResultScene extends Phaser.Scene {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story,
       forfeit: rs.status === 'lost' && (rs.fought ?? 0) === 0,
+      expBefore: Object.fromEntries(rs.party.map(id => [id, before.exp[id] ?? 0])),
+      learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
+      medals: medalsOf(rs, ctx.pack, ctx.tuning), medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
+      tally: rs.tally ?? null, dealt: { ...dealt },
       retry: this.retryWay(ctx, after),
     };
   }
@@ -234,47 +274,115 @@ export class ResultScene extends Phaser.Scene {
     return { to: 'Care', label: '케어로', note: '전원 과열 — 케어에서 진정시키세요', char: hot[0] ?? null };
   }
 
-  /** The party art slot: the MVP in the middle at full height, the others smaller either side. */
+  /** A member's row on the board in `r`: face, name, level, exp bar, "+0 EXP", 피로도, and what he learned. */
+  private makeExpRow(ctx: GameCtx, board: Panel, id: string, r: Rect): ExpRow {
+    const t = this.theme, col = t.colors, sp = t.space, w = this.rewards, row = this.add.container(0, 0), cy = r.y + r.h / 2;
+    const f = Math.round(r.h - 24), pick = faceArt(textureResolver(this.textures), id);
+    const face = this.add.image(r.x, cy - f / 2, portraitTexture(this, t, 'result-face', f, f, { shape: (fw, fh) => tagPoints(fw, fh, 12), char: id, art: pick?.key ?? null, focusY: pick?.focusY ?? 0 })).setOrigin(0).setScale(1 / BAKE);
+    const x = r.x + f + sp[5], right = r.x + r.w, top = cy - r.h * 0.27, low = cy + r.h * 0.3, barW = right - x;
+    const name = addText(this, t, 'labelSmall', characterName(ctx.pack, id), col.text).setOrigin(0, 0.5).setPosition(x, top);
+    const level = addText(this, t, 'numberSmall', '', col.gold).setOrigin(0, 0.5).setPosition(x + name.width + sp[4], top);
+    const num = addText(this, t, 'numberStat', '+0 EXP', col.accent2).setOrigin(1, 0.5).setPosition(right, top);
+    const g = this.add.graphics();
+    const tired = w.fatigue[id], text = tired ? (tired.hot ? `과열 · 피로 ${tired.now} (+${tired.gain})` : `피로 ${tired.now} (+${tired.gain})`) : '';
+    const fatigue = addText(this, t, 'caption', text, tired?.hot ? col.danger : col.textDim).setOrigin(1, 0.5).setPosition(right, low);
+    const names = (w.learned[id] ?? []).map(l => l.name).join(' · ');
+    const learned = addText(this, t, 'caption', '', col.gold).setOrigin(0, 0.5).setPosition(x, low).setAlpha(0);
+    if (names) fitText(learned, `배움 · ${names}`, { w: barW - fatigue.width - sp[4], h: 34 });
+    const rule = this.add.graphics().fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha * 2).fillRect(r.x, r.y + r.h - HAIRLINE, r.w, HAIRLINE);
+    row.add([face, name, level, num, g, fatigue, learned, rule]);
+    board.add(row);
+    const before = w.expBefore[id] ?? 0, first = levelView(before, ctx.tuning).level;
+    // The bar and the level as `gained` of the exp has gone in: a level-up starts the bar over.
+    const show = (gained: number): void => {
+      const v = levelView(before + gained, ctx.tuning);
+      level.setText(v.level > first ? `LV ${first} → ${v.level}` : `LV ${v.level}`);
+      num.setText(`+${formatNumber(gained)} EXP`);
+      g.clear();
+      drawBar(g, t, { x, y: cy - 1, w: barW, h: 8 }, v.need ? v.have / v.need : 1, v.level > first ? col.gold : col.accent2);
+      learned.setAlpha(v.level > first && gained === (w.exp[id] ?? 0) ? 1 : 0);
+    };
+    show(0);
+    return { row, value: w.exp[id] ?? 0, show };
+  }
+
+  /** What the run's battles counted up: rounds, 협공, breaks and blocks, a cell each. */
+  private makeTally(y: RunTally, r: Rect): Phaser.GameObjects.Container {
+    const t = this.theme, col = t.colors, box = this.add.container(0, 0), g = this.add.graphics(), gap = t.space[3], w = (r.w - 3 * gap) / 4;
+    box.add(g);
+    ([['라운드', y.rounds], ['전원 협공', y.rallies], ['무너뜨림', y.breaks], ['막기', y.blocks]] as const).forEach(([label, n], i) => {
+      const x = r.x + i * (w + gap);
+      g.fillStyle(hexToInt(col.bg), 0.6).fillRect(x, r.y, w, r.h);
+      box.add([
+        addText(this, t, 'numberStat', formatNumber(n), n > 0 ? col.text : col.textDim).setOrigin(0.5).setPosition(x + w / 2, r.y + 34),
+        addText(this, t, 'caption', label, col.textDim).setOrigin(0.5).setPosition(x + w / 2, r.y + 72),
+      ]);
+    });
+    return box;
+  }
+
+  /** The run's medals under the party, lit when earned (none for a lost run). */
+  private makeMedals(): Phaser.GameObjects.Container[] {
+    const t = this.theme, col = t.colors, sp = t.space, w = this.rewards;
+    if (!w.won) return [];
+    return w.medals.map((m, i) => {
+      const g = this.add.graphics(), cy = MEDALS.h / 2, pts = tagPoints(MEDALS.w, MEDALS.h, t.shape.tagCut);
+      g.fillStyle(hexToInt(m.earned ? col.gold : col.panelEdge), m.earned ? 1 : 0.6).fillPoints(vecs(pts), true)
+        .fillStyle(hexToInt(m.earned ? mix(col.bg, col.gold, 0.16) : col.bg), 1).fillPoints(vecs(insetPolygon(pts, t.shape.edge)), true);
+      drawDiamond(g, t, 52, cy, 28, m.earned ? col.gold : col.panelEdge, m.earned);
+      drawDiamond(g, t, 52, cy, 14, m.earned ? col.bg : col.panelEdge, m.earned);
+      const x = 96, name = addText(this, t, 'labelSmall', m.name, m.earned ? col.text : col.textDim).setOrigin(0, 0.5).setPosition(x, cy - 20);
+      const parts: Phaser.GameObjects.GameObject[] = [g, name];
+      const note = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(x, cy + 20);
+      fitText(note, m.text, { w: MEDALS.w - x - sp[3], h: 34 }, 0.8);
+      parts.push(note);
+      if (m.earned && w.medalPay > 0) parts.push(addText(this, t, 'numberSmall', `+${w.medalPay}`, col.gold).setOrigin(1, 0.5).setPosition(MEDALS.w - sp[4], cy - 20));
+      return this.add.container(MEDALS.x + i * (MEDALS.w + MEDALS.gap), MEDALS.y, parts);
+    });
+  }
+
+  /** The party's panels, leaning like the blade: the MVP in the middle at full height, the others smaller either side. */
   private paintParty(ctx: GameCtx): void {
-    const t = this.theme, col = t.colors, sp = t.space, { party, mvp } = this.rewards;
+    const t = this.theme, col = t.colors, sp = t.space, { party, mvp, dealt, won } = this.rewards;
     const others = party.filter(id => id !== mvp);
     // Alternate the others left and right of the centre figure, nearest first.
     const lineup: string[] = [mvp];
     others.forEach((id, i) => (i % 2 === 0 ? lineup.unshift(id) : lineup.push(id)));
-    const fullW = ART.h * 0.56, sideW = fullW * SIDE_SCALE;
-    const totalW = fullW + (lineup.length - 1) * sideW;
-    const step = lineup.length > 1 ? Math.min(sideW, (ART.w - fullW) / (lineup.length - 1)) : 0;
-    let x = ART.x + (ART.w - Math.min(ART.w, totalW)) / 2;
-    const g = this.add.graphics();
-    const labels: Phaser.GameObjects.Text[] = [];
-    // Draw the side figures first, the MVP last (in front).
-    const placed = lineup.map(id => {
-      const big = id === mvp, w = big ? fullW : sideW, h = big ? ART.h : ART.h * SIDE_SCALE;
-      const r = { x, y: ART.y + ART.h - h, w, h };
-      x += big ? Math.min(fullW, step + (fullW - sideW)) : step;
-      return { id, big, r };
-    });
+    const lean = (h: number): number => slantOffset(h, t.shape.slantDeg);
+    const slab = (w: number, h: number): Pt[] => [{ x: lean(h), y: 0 }, { x: w, y: 0 }, { x: w - lean(h), y: h }, { x: 0, y: h }];
+    // Widths on the ground: every panel leans the same, so the gaps between them stay even.
+    const side = Math.min(ART.sideBase, (ART.w - lean(ART.h) - ART.mvpBase) / Math.max(1, others.length) - ART.gap);
+    const total = ART.mvpBase + others.length * (side + ART.gap) + lean(ART.h);
+    let x = ART.x + Math.max(0, (ART.w - total) / 2);
     const art = textureResolver(this.textures);
     this.partyArt = {};
-    for (const p of [...placed.filter(q => !q.big), ...placed.filter(q => q.big)]) {
-      const key = art(portraitKey(p.id));
-      this.partyArt[p.id] = key;
-      if (key) {
-        const img = addCoverArt(this, { key, focusY: 0 }, p.r);
-        if (!p.big) img.setTint(SIDE_TINT);
-      } else drawBust(g, p.r, mix(col.bg, col.panelEdge, p.big ? 0.45 : 0.28));
-    }
-    // The names over every figure.
-    for (const p of placed) {
-      labels.push(addText(this, t, p.big ? 'label' : 'caption', characterName(ctx.pack, p.id), p.big ? col.text : col.textDim)
-        .setOrigin(0.5, 1).setPosition(p.r.x + p.r.w / 2, ART.y + ART.h - sp[3]));
+    for (const id of lineup) {
+      const big = id === mvp, h = big ? ART.h : Math.round(ART.h * SIDE_SCALE), base = big ? ART.mvpBase : side, w = Math.round(base + lean(h)), y = ART.y + ART.h - h, key = art(portraitKey(id));
+      this.partyArt[id] = key;
+      const img = this.add.image(x, y, portraitTexture(this, t, big ? 'result-mvp' : 'result-side', w, h, { shape: slab, char: id, art: key, band: 0.3 })).setOrigin(0).setScale(1 / BAKE);
+      if (!big) img.setTint(SIDE_TINT);
+      const cx = x + base / 2 + lean(h) * 0.08, foot = ART.y + ART.h;
+      const name = addText(this, t, big ? 'label' : 'labelSmall', '', big ? col.text : col.textDim).setOrigin(0.5, 1).setPosition(cx, foot - (big ? 58 : 20));
+      fitText(name, characterName(ctx.pack, id), { w: base - sp[3], h: 60 });
+      if (big) {
+        if ((dealt[id] ?? 0) > 0) addText(this, t, 'numberSmall', `${formatNumber(dealt[id])} DMG`, col.gold).setOrigin(0.5, 1).setPosition(cx, foot - 20);
+        if (won) {
+          // The MVP slab on his panel's top edge.
+          const word = addText(this, t, 'numberStat', 'MVP', col.bg).setOrigin(0.5), sw = word.width + 2 * sp[5], sh = 48, sx = x + lean(h) - lean(sh) / 2, sy = y - sh / 2;
+          this.add.graphics().fillStyle(hexToInt(col.gold)).fillPoints(vecs(slab(sw + lean(sh), sh).map(q => ({ x: q.x + sx, y: q.y + sy }))), true);
+          this.children.bringToTop(word.setPosition(sx + (sw + lean(sh)) / 2, sy + sh / 2));
+        }
+      }
+      x += base + ART.gap;
     }
   }
 
-  /** The reveal sequence; each step also records its end state for a skip. */
+  /**
+   * The reveal in two parts, LearnCall between them: the banner and the exp rows, then the medals,
+   * the currency and the unlock card. Each step also records its end state for a skip.
+   */
   private reveal(o: {
-    banner: Phaser.GameObjects.Text; slash: Phaser.GameObjects.Graphics; board: Panel;
-    expRows: { row: Phaser.GameObjects.Container; num: Phaser.GameObjects.Text; value: number }[];
+    banner: Phaser.GameObjects.Text; slash: Phaser.GameObjects.Graphics; board: Panel; expRows: ExpRow[]; medals: Phaser.GameObjects.Container[];
     coinRow: Phaser.GameObjects.Container; coinNum: Phaser.GameObjects.Text; unlock: Phaser.GameObjects.Container | null;
   }): void {
     const t = this.theme, mo = t.motion, sp = t.space;
@@ -284,14 +392,16 @@ export class ResultScene extends Phaser.Scene {
       this.revealTweens.push(this.tweens.add({ targets, ...to, duration: m.ms, ease: m.ease, delay: at }));
       this.finals.push(end);
     };
-    const count = (text: Phaser.GameObjects.Text, value: number, fmt: (n: number) => string): void => {
+    const count = (value: number, show: (n: number) => void): void => {
       const c = { n: 0 };
       this.revealTweens.push(this.tweens.add({
-        targets: c, n: value, duration: mo.countUp.ms, ease: mo.countUp.ease, delay: at,
-        onUpdate: () => text.setText(fmt(Math.round(c.n))),
+        targets: c, n: value, duration: mo.countUp.ms, ease: mo.countUp.ease, delay: at, onUpdate: () => show(Math.round(c.n)), onComplete: () => show(value),
       }));
-      this.finals.push(() => text.setText(fmt(value)));
+      this.finals.push(() => show(value));
     };
+    // What the second part shows waits unseen.
+    const late: Phaser.GameObjects.Container[] = [...o.medals, o.coinRow, ...(o.unlock ? [o.unlock] : [])];
+    late.forEach(x => x.setAlpha(0));
     const bx = o.banner.x;
     step([o.banner, o.slash], () => { o.banner.setAlpha(0).setX(bx - sp[8]); o.slash.setAlpha(0); }, { alpha: 1 }, mo.bannerSlash,
       () => { o.banner.setAlpha(1).setX(bx); o.slash.setAlpha(1); });
@@ -301,27 +411,67 @@ export class ResultScene extends Phaser.Scene {
     at += mo.panelIn.ms;
     o.expRows.forEach(r => {
       step([r.row], () => r.row.setAlpha(0), { alpha: 1 }, mo.panelIn, () => r.row.setAlpha(1));
-      count(r.num, r.value, n => `+${formatNumber(n)} EXP`);
+      count(r.value, r.show);
       at += mo.stagger.ms;
     });
     at += mo.countUp.ms;
-    step([o.coinRow], () => o.coinRow.setAlpha(0), { alpha: 1 }, mo.panelIn, () => o.coinRow.setAlpha(1));
-    count(o.coinNum, this.rewards.currency, n => `+${formatNumber(n)}`);
-    at += mo.countUp.ms;
-    if (o.unlock) {
-      const u = o.unlock;
-      step([u], () => u.setAlpha(0).setScale(t.shape.pressScale), { alpha: 1, scale: 1 }, mo.rewardReveal, () => u.setAlpha(1).setScale(1));
-      at += mo.rewardReveal.ms;
-    }
-    this.wakeTimer = this.time.delayedCall(at, () => this.wake());
+
+    this.play(at, () => this.callLearned(() => {
+      at = 0;
+      o.medals.forEach(m => {
+        step([m], () => m.setAlpha(0), { alpha: 1 }, mo.rewardReveal, () => m.setAlpha(1));
+        at += mo.stagger.ms;
+      });
+      step([o.coinRow], () => o.coinRow.setAlpha(0), { alpha: 1 }, mo.panelIn, () => o.coinRow.setAlpha(1));
+      count(this.rewards.currency, n => o.coinNum.setText(`+${formatNumber(n)}`));
+      at += mo.countUp.ms;
+      if (o.unlock) {
+        const u = o.unlock;
+        step([u], () => u.setAlpha(0).setScale(t.shape.pressScale), { alpha: 1, scale: 1 }, mo.rewardReveal, () => u.setAlpha(1).setScale(1));
+        at += mo.rewardReveal.ms;
+      }
+      this.play(at, () => this.wake());
+    }));
   }
 
-  /** Jumps every reveal step to its end and wakes the buttons. */
-  private skip(): void {
-    for (const tw of this.revealTweens) tw.stop();
+  /** Runs `next` once the part of the reveal just queued has played (`ms`), or a skip has ended it. */
+  private play(ms: number, next: () => void): void {
+    this.after = next;
+    this.wakeTimer = this.time.delayedCall(ms, () => this.endPart());
+  }
+
+  /** The part playing is over: every step at its end state, then what follows. */
+  private endPart(): void {
     this.wakeTimer?.remove();
+    this.wakeTimer = null;
+    for (const tw of this.revealTweens) tw.stop();
     for (const f of this.finals) f();
-    this.wake();
+    this.revealTweens = [];
+    this.finals = [];
+    const next = this.after;
+    this.after = null;
+    next?.();
+  }
+
+  /** What the new levels taught, said across the screen: the first CALLS of them. */
+  private callLearned(done: () => void): void {
+    const { party, learned } = this.rewards, pack = getCtx(this).pack;
+    const list = party.flatMap(id => learned[id].map(l => ({ id, l }))).slice(0, CALLS);
+    this.calling = list.length > 0;
+    const next = (i: number): void => {
+      if (i >= list.length) {
+        this.calling = false;
+        done();
+        return;
+      }
+      callLearned(this, this.theme, pack, characterName(pack, list[i].id), [list[i].l], () => next(i + 1));
+    };
+    next(0);
+  }
+
+  /** Jumps to the end of the part playing (LearnCall takes its own taps). */
+  private skip(): void {
+    if (!this.calling && this.after) this.endPart();
   }
 
   private wake(): void {
@@ -364,6 +514,9 @@ export class ResultScene extends Phaser.Scene {
       runId: r.runId,
       exp: { ...r.exp },
       currency: r.currency,
+      levels: Object.fromEntries(r.party.map(id => { const at = (n: number): number => levelView(n, getCtx(this).tuning).level; return [id, [at(r.expBefore[id]), at(r.expBefore[id] + r.exp[id])]]; })),
+      learned: Object.fromEntries(r.party.map(id => [id, r.learned[id].map(l => l.id)])),
+      medals: r.medals.map(m => ({ id: m.id, earned: m.earned })),
       unlocked: r.unlocked.map(u => u.id),
       fatigue: structuredClone(r.fatigue),
       mvp: r.mvp,

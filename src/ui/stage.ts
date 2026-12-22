@@ -21,14 +21,18 @@ function painted(scene: Phaser.Scene, key: string, w: number, h: number, paint: 
   return key;
 }
 
+/** The texture of place `name`: the loaded picture `bg_<name>`, else its drawing, painted once per game. */
+export function stageTexture(scene: Phaser.Scene, name: string): string {
+  const art = `bg_${name}`;
+  return scene.textures.exists(art) ? art : painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
+}
+
 /**
  * Adds place `name` as a full-view backdrop at depth -2, kept covering the view on every resize.
  * @example addStage(this, 'gym')
  */
 export function addStage(scene: Phaser.Scene, name: string): Phaser.GameObjects.Image {
-  const art = `bg_${name}`;
-  const key = scene.textures.exists(art) ? art : painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
-  const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, key).setDepth(-2);
+  const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, stageTexture(scene, name)).setDepth(-2);
   const fit = (): void => { img.setScale(coverScale(img.width, img.height, viewArea(scene))); };
   fit();
   scene.scale.on('resize', fit);

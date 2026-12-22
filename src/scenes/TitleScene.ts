@@ -17,6 +17,7 @@ import { DIAG_REGISTRY_KEY, readDiag, type DiagRun } from '../platform/diag';
 import { openDiagPanel } from '../platform/diagPanel';
 import { textureResolver } from '../ui/art';
 import { addBackdrop, drawBust } from '../ui/backdrop';
+import { addEmbers, addStage } from '../ui/stage';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
@@ -36,10 +37,12 @@ import { UpdatePopup } from './updatePopup';
 
 // §3.4 layout (world px).
 const LOGO = { x: 120, y: 180, w: 840, h: 320 } as const;
-const SUBTITLE_Y = 516;
-const PROMPT = { x: 660, y: 872, w: 600, h: 56 } as const;
-const ADULT_NOTICE_Y = 1000;
-const VERSION = { x: 72, y: 1016 } as const;
+const SUBTITLE_Y = 446;
+/** The prompt, clear of the figure, under a rule that runs from the view's left edge. */
+const PROMPT = { x: 120, y: 748, w: 600, h: 56 } as const;
+const VERSION = { x: 120, y: 968 } as const;
+/** The street the title stands in, and how dark the night lies over it: the left for the words, then behind the slab. */
+const PLACE = { name: 'redevelopment', veil: 0.84, slab: 0.62 } as const;
 /** The key-art slot: from here to the view's right edge, its left edge leaning 12°. */
 const KEY_ART_X = 900;
 /** The title figure's picture key, and where the middle of its bottom edge stands (world px). */
@@ -111,16 +114,21 @@ export class TitleScene extends Phaser.Scene {
     }
 
     // Key art: a slab from KEY_ART_X to beyond the view's right edge, a bust standing in it.
-    const art = mix(col.bg, col.panelEdge, 0.16), figure = mix(col.bg, col.panelEdge, 0.3);
+    // Behind it the ruined street, darkest under the words; the slab burns from its foot.
+    const figure = mix(col.bg, col.panelEdge, 0.3), night = hexToInt(col.bg), glow = hexToInt(mix(col.bg, col.accent, 0.62)), dusk = hexToInt(mix(col.bg, col.panelEdge, 0.5));
     const keyArt = this.keyArt = textureResolver(this.textures)(KEY_ART.key);
+    addStage(this, PLACE.name);
     addBackdrop(this, t, (g, v) => {
-      const lean = slantOffset(v.h, t.shape.slantDeg);
-      g.fillStyle(hexToInt(art));
-      g.fillPoints(vecs([
-        { x: KEY_ART_X + lean, y: v.y }, { x: v.x + v.w, y: v.y }, { x: v.x + v.w, y: v.y + v.h }, { x: KEY_ART_X - lean, y: v.y + v.h },
-      ]), true);
+      const lean = slantOffset(v.h, t.shape.slantDeg), x = KEY_ART_X, r = v.x + v.w, b = v.y + v.h;
+      // The words' side: the night, thinning toward the slab.
+      g.clear().fillGradientStyle(night, night, night, night, PLACE.veil + 0.12, PLACE.veil - 0.2, PLACE.veil + 0.16, PLACE.veil - 0.08).fillRect(v.x, v.y, v.w, v.h);
+      // The slab: dusk above, embers' light below, and a hot edge along its lean.
+      g.fillGradientStyle(dusk, dusk, glow, glow, PLACE.slab)
+        .fillTriangle(x + lean, v.y, r, v.y, x - lean, b).fillTriangle(r, v.y, r, b, x - lean, b);
+      g.fillStyle(hexToInt(col.accent)).fillPoints(vecs([{ x: x + lean - 10, y: v.y }, { x: x + lean, y: v.y }, { x: x - lean, y: b }, { x: x - lean - 10, y: b }]), true);
       if (!keyArt) drawBust(g, { x: 1060, y: 60, w: 820, h: 1020 }, figure);
     });
+    addEmbers(this, ctx.tuning.battle.embers, hexToInt(mix(col.accent, col.gold, 0.4)), 0);
     if (keyArt) this.add.image(KEY_ART.x, KEY_ART.y, keyArt).setOrigin(0.5, 1);
     else addText(this, t, 'caption', '키 아트 자리 · 풀블리드', col.textDim).setOrigin(1, 1).setPosition(SAFE.w - sp[9], SAFE.h - sp[9]).setAlpha(0.6);
 
@@ -139,17 +147,16 @@ export class TitleScene extends Phaser.Scene {
     logo.add([word, bar, sub]);
 
     this.prompt = addText(this, t, 'labelSmall', '화면을 터치하세요', col.text)
-      .setOrigin(0.5).setPosition(PROMPT.x + PROMPT.w / 2, PROMPT.y + PROMPT.h / 2).setAlpha(0);
-    addText(this, t, 'caption', '성인 전용 · 18+', col.textDim).setOrigin(0.5, 0).setPosition(SAFE.w / 2, ADULT_NOTICE_Y);
+      .setOrigin(0, 0.5).setPosition(PROMPT.x, PROMPT.y + PROMPT.h / 2).setAlpha(0);
     // In an APK the build number follows (its versionCode, the one the app update compares).
     const build = __FUNCH_BUILD_NUMBER__ > 0 ? ` (${__FUNCH_BUILD_NUMBER__})` : '';
     const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}${build}`, col.textDim).setPosition(VERSION.x, VERSION.y);
+    addText(this, t, 'caption', '성인 전용 · 18+', col.gold).setOrigin(0, 0.5).setPosition(version.x + version.width + sp[5], version.y + version.height / 2);
     this.saveLine = !ctx.recovered ? null : ctx.saveLocked
       ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
       : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
     if (this.saveLine) {
-      addText(this, t, 'caption', this.saveLine, col.danger)
-        .setOrigin(0.5, 0).setPosition(SAFE.w / 2, PROMPT.y - sp[8]);
+      addText(this, t, 'caption', this.saveLine, col.danger, { wrapWidth: LOGO.w - sp[9] }).setPosition(PROMPT.x, PROMPT.y + PROMPT.h + sp[5]);
     }
 
     // Tap anywhere: a zone over the whole safe area, below everything that can be pressed.
@@ -300,7 +307,7 @@ export class TitleScene extends Phaser.Scene {
     publishState(this, 'title', {
       ready: this.ready && !this.leaving,
       modal: this.updatePopup ? 'update' : this.modal ? 'name' : null,
-      targets: { start: { x: SAFE.w / 2 - PROMPT.w / 2, y: PROMPT.y, w: PROMPT.w, h: PROMPT.h }, version: this.versionZone },
+      targets: { start: { ...PROMPT }, version: this.versionZone },
       diag: this.diagOpen,
       saveLine: this.saveLine,
       confirm: c ? { rect: c.bounds(), enabled: !c.disabled } : null,

@@ -104,11 +104,12 @@ export function drawBar(g: Phaser.GameObjects.Graphics, theme: Theme, r: Rect, r
 }
 
 /** The line icons of the run screens (§7.3 placeholders: square-ended strokes, one colour). */
-export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown';
+export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown' | 'squad' | 'film' | 'book' | 'care';
 
 /**
  * A line icon `size` px square centred at (cx, cy), stroked `chevronStroke` wide in `color`:
- * sword = attack, shield = guard, cross = heal, crown = the boss (doc §3.7, §3.8).
+ * sword = attack, shield = guard, cross = heal, crown = the boss (doc §3.7, §3.8); squad, film, book and
+ * care = the lobby's tiles (§3.5).
  * @example drawIcon(g, theme, 'sword', 1124, 252, 32, theme.colors.danger)
  */
 export function drawIcon(g: Phaser.GameObjects.Graphics, theme: Theme, icon: LineIcon, cx: number, cy: number, size: number, color: string): void {
@@ -140,6 +141,36 @@ export function drawIcon(g: Phaser.GameObjects.Graphics, theme: Theme, icon: Lin
     case 'crown':
       g.strokePoints(vecs([P(-0.85, 0.6), P(-0.85, -0.55), P(-0.4, -0.05), P(0, -0.8), P(0.4, -0.05), P(0.85, -0.55), P(0.85, 0.6)]), true, true);
       g.lineBetween(P(-0.85, 0.3).x, P(-0.85, 0.3).y, P(0.85, 0.3).x, P(0.85, 0.3).y);
+      break;
+    case 'squad':
+      // Two broad backs behind one.
+      for (const x of [-0.55, 0.55]) {
+        g.strokeCircle(P(x, -0.45).x, P(x, -0.45).y, 0.2 * h);
+        g.strokePoints(vecs([P(x - 0.4, 0.5), P(x - 0.36, 0), P(x + 0.36, 0), P(x + 0.4, 0.5)]), false);
+      }
+      g.fillCircle(P(0, -0.45).x, P(0, -0.45).y, 0.28 * h);
+      g.fillPoints(vecs([P(-0.55, 0.9), P(-0.5, 0.12), P(-0.2, -0.05), P(0.2, -0.05), P(0.5, 0.12), P(0.55, 0.9)]), true);
+      break;
+    case 'film':
+      // A strip of film: the frame, its holes and a play mark.
+      g.strokePoints(vecs([P(-0.9, -0.7), P(0.9, -0.7), P(0.9, 0.7), P(-0.9, 0.7)]), true, true);
+      for (const y of [-0.42, 0, 0.42]) for (const x of [-0.68, 0.68]) g.fillRect(P(x, y).x - k, P(x, y).y - k, 2 * k, 2 * k);
+      g.fillPoints(vecs([P(-0.24, -0.38), P(0.38, 0), P(-0.24, 0.38)]), true);
+      break;
+    case 'book':
+      // An open book.
+      for (const s of [-1, 1]) {
+        g.strokePoints(vecs([P(0, -0.45), P(0.45 * s, -0.7), P(0.95 * s, -0.55), P(0.95 * s, 0.6), P(0.45 * s, 0.45), P(0, 0.7)]), false);
+        g.lineBetween(P(0.28 * s, -0.18).x, P(0.28 * s, -0.18).y, P(0.7 * s, -0.24).x, P(0.7 * s, -0.24).y);
+        g.lineBetween(P(0.28 * s, 0.14).x, P(0.28 * s, 0.14).y, P(0.7 * s, 0.08).x, P(0.7 * s, 0.08).y);
+      }
+      g.lineBetween(P(0, -0.45).x, P(0, -0.45).y, P(0, 0.7).x, P(0, 0.7).y);
+      break;
+    case 'care':
+      // A heart with a sticking plaster's cross in it.
+      g.strokePoints(vecs([P(0, 0.85), P(-0.85, 0), P(-0.85, -0.45), P(-0.5, -0.75), P(-0.2, -0.7), P(0, -0.42), P(0.2, -0.7), P(0.5, -0.75), P(0.85, -0.45), P(0.85, 0)]), true, true);
+      g.fillRect(P(-0.1, 0).x, P(0, -0.3).y, 0.2 * h, 0.72 * h);
+      g.fillRect(P(-0.36, 0).x, P(0, -0.04).y, 0.72 * h, 0.2 * h);
       break;
   }
 }

@@ -166,7 +166,7 @@ export class AllyFigure extends UnitFigure {
   }
 
   /** Shows his hp (played with `how`), the gauge's `ratio` (0..1) and the stance he keeps. */
-  show(u: Pick<Unit, 'hp' | 'stats' | 'guard' | 'cover' | 'counter'>, ratio: number, how: MeterPace | null): void {
+  show(u: Pick<Unit, 'hp' | 'guard' | 'cover' | 'counter'> & { stats: { hp: number } }, ratio: number, how: MeterPace | null): void {
     const col = this.theme.colors, m = this.theme.motion;
     this.meter.set(u.hp, u.stats.hp, u.hp <= u.stats.hp * this.lowRatio ? col.danger : col.accent2, how);
     this.setStance(u.hp <= 0 || !u.guard ? null : u.cover ? 'cover' : u.counter > 0 ? 'counter' : 'guard');

@@ -17,13 +17,13 @@ import { characterName, formatCondition, type ConditionView } from '../core/labe
 import { isImplemented } from '../startup';
 import { faceArt, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
-import { addBackdrop } from '../ui/backdrop';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { addNewTag, drawBar, drawCheck, drawHatch, drawLock } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { ResourceBar } from '../ui/ResourceBar';
+import { addVeiledStage } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -80,7 +80,7 @@ export class GalleryScene extends Phaser.Scene {
     this.input.enabled = true;
     this.entries = galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)).filter(e => e.char === null || ctx.progress.roster.includes(e.char));
     centerCamera(this);
-    addBackdrop(this, t);
+    addVeiledStage(this, t, 'dorm', 0.82);
 
     // Covers over the scrolling grid: the header band and the strip under y 1040, both to the view edges.
     const cover = this.add.graphics().setDepth(DEPTH.cover);
@@ -88,6 +88,7 @@ export class GalleryScene extends Phaser.Scene {
       const v = viewArea(this);
       cover.clear().fillStyle(hexToInt(col.bg));
       cover.fillRect(v.x, v.y, v.w, this.gridTop() - v.y).fillRect(v.x, GRID.bottom, v.w, v.y + v.h - GRID.bottom);
+      cover.fillStyle(hexToInt(col.panelEdge)).fillRect(v.x, this.gridTop() - t.shape.edge, v.w, t.shape.edge).fillRect(v.x, GRID.bottom, v.w, t.shape.edge);
     };
     paintCover();
     this.scale.on('resize', paintCover);

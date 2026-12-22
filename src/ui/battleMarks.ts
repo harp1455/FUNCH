@@ -3,9 +3,9 @@
 // the colour. Flat shapes, centred at (cx, cy) in a `size` box.
 import type * as Phaser from 'phaser';
 import type { AttackType, Element } from '../core/types';
-import { hexToInt } from './color';
+import { hexToInt, mix } from './color';
 import { vecs } from './draw';
-import type { Pt } from './shapes';
+import { insetPolygon, tagPoints, type Pt } from './shapes';
 import type { Theme } from './theme';
 
 /** An attack type's colour: 강타 ember, 연타 brass, 제압 verdigris. */
@@ -43,6 +43,18 @@ export function drawTypeMark(g: Phaser.GameObjects.Graphics, type: AttackType, c
     }
     g.fillPoints(vecs([P(0, -0.3), P(0.3, 0), P(0, 0.3), P(-0.3, 0)]), true);
   }
+}
+
+/**
+ * An attack type's mark on its plate, `size` wide, centred at (x, y): in its colour when `on` (the
+ * party can strike with it), an unlit outline when not.
+ * @example drawTypePlate(g, theme, 'grip', 40, 40, 34, true)
+ */
+export function drawTypePlate(g: Phaser.GameObjects.Graphics, theme: Theme, type: AttackType, x: number, y: number, size: number, on: boolean): void {
+  const col = theme.colors, pts = tagPoints(size, size, size / 5).map(p => ({ x: p.x + x - size / 2, y: p.y + y - size / 2 }));
+  if (on) g.fillStyle(hexToInt(typeColor(theme, type))).fillPoints(vecs(pts), true);
+  else g.fillStyle(hexToInt(col.bg), 0.7).fillPoints(vecs(pts), true).lineStyle(theme.shape.edge, hexToInt(col.panelEdge)).strokePoints(vecs(insetPolygon(pts, 1)), true, true);
+  drawTypeMark(g, type, x, y, size * 0.64, on ? col.bg : mix(col.panelEdge, col.textDim, 0.35));
 }
 
 /** An element's mark: a flame, a block of iron, three claw cuts. */

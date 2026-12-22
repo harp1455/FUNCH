@@ -48,6 +48,22 @@ export function medalsOf(rs: RunState, pack: ContentPack, tuning: Pick<Tuning, '
   return out;
 }
 
+/** A medal while the run is on: how it stands in a few words, and whether it is already met or lost. */
+export type MedalGoal = { id: Medal['id']; name: string; note: string; state: 'open' | 'met' | 'missed' };
+
+/**
+ * The run's medals as goals, for the hub between battles: what is left of each.
+ * @example medalGoals(rs, pack, tuning)[1] // { id: 'swift', name: '속전속결', note: '3 / 8라운드', state: 'open' }
+ */
+export function medalGoals(rs: RunState, pack: ContentPack, tuning: Pick<Tuning, 'medalRallies'> = defaultTuning): MedalGoal[] {
+  const t = rs.tally ?? { rounds: 0, fallen: 0, rallies: 0 }, { par } = pack.runs[rs.runId];
+  return medalsOf(rs, pack, tuning).map(({ id, name }): MedalGoal => {
+    if (id === 'safe') return { id, name, note: t.fallen > 0 ? `${t.fallen}번 쓰러짐` : '모두 무사', state: t.fallen > 0 ? 'missed' : 'open' };
+    if (id === 'swift') return { id, name, note: `${t.rounds} / ${par}라운드`, state: t.rounds > (par ?? 0) ? 'missed' : 'open' };
+    return { id, name, note: `협공 ${t.rallies} / ${tuning.medalRallies}`, state: t.rallies >= tuning.medalRallies ? 'met' : 'open' };
+  });
+}
+
 /** The currency a won run pays with its medals: the reward plus `medalBonus` of it per medal. */
 export function currencyWithMedals(rs: RunState, pack: ContentPack, tuning: Pick<Tuning, 'medalRallies' | 'medalBonus'> = defaultTuning): number {
   const base = pack.runs[rs.runId].rewards.currency;

@@ -18,17 +18,21 @@
 import * as Phaser from 'phaser';
 import { vecs } from './draw';
 import { defaultTuning, type Tuning } from '../core/tuning';
-import { brighten, desaturate, hexToInt } from './color';
+import { brighten, desaturate, hexToInt, mix } from './color';
 import type { Rect } from './layout';
 import {
   bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, type Pt,
 } from './shapes';
+import { drawIcon, type LineIcon } from './marks';
 import { addText, setTextColor } from './text';
 import { holdProgress } from './timing';
 import { loadTheme, type ColorToken, type Theme } from './theme';
 
 /** The five button variants, each a different shape. */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plate';
+
+/** A tile's mark (world px square). */
+const TILE_MARK = 60;
 
 /** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
 export type PlateIcon = 'back' | 'menu' | 'pause';
@@ -51,6 +55,8 @@ export type ButtonOptions = {
   sub?: string;
   /** Secondary only: a caption line under the label; label and caption then sit left-aligned (menu tiles). */
   caption?: string;
+  /** Tiles only (a `caption`): a faint line icon on the tile's right side. */
+  mark?: LineIcon;
   /** Secondary only: `left` puts a single-line label at the left padding (story choices, §3.11). Default centred. */
   align?: 'center' | 'left';
   /** Plate only: the icon drawn on the face (the label is then not shown). Without one the plate shows its label. */
@@ -94,6 +100,7 @@ export class Button extends Phaser.GameObjects.Container {
   private readonly sub?: Phaser.GameObjects.Text;
   private readonly caption?: Phaser.GameObjects.Text;
   private readonly icon?: PlateIcon;
+  private readonly mark?: LineIcon;
   private readonly selectedColor: ColorToken;
   private readonly align: 'center' | 'left';
   private readonly hit: Phaser.GameObjects.Zone;
@@ -125,6 +132,7 @@ export class Button extends Phaser.GameObjects.Container {
     const token = opts.variant === 'primary' || tile ? 'label' : 'labelSmall';
     this.label = addText(scene, t, token, opts.label, t.colors.text);
     if (opts.variant === 'primary' && opts.sub) this.sub = addText(scene, t, 'numberSmall', opts.sub, t.colors.bg);
+    if (tile) this.mark = opts.mark;
     if (tile) this.caption = addText(scene, t, 'caption', opts.caption ?? '', t.colors.textDim);
     if (opts.variant === 'ghost') this.label.setStroke(t.colors.bg, t.shape.edge * 2); // legible over art (§3.2)
     this.selectedColor = opts.selectedColor ?? 'accent2';
@@ -319,6 +327,7 @@ export class Button extends Phaser.GameObjects.Container {
         g.fillPoints(vecs(at(outer)), true);
         g.fillStyle(hexToInt(this.c(col.panel)));
         g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
+        if (this.mark) drawIcon(g, t, this.mark, w / 2 - t.space[6] - TILE_MARK / 2, 0, TILE_MARK, this.c(this.pressed ? col.gold : mix(col.panel, col.gold, 0.42)));
         setTextColor(this.label, this.c(col.text));
         if (this.caption) setTextColor(this.caption, this.c(col.textDim));
         break;

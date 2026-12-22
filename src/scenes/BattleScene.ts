@@ -83,7 +83,7 @@ import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ActorPanel } from './ActorPanel';
-import { rarityColor } from './AllyCard';
+import { rarityColor } from './augmentLook';
 import type { AugmentScene } from './AugmentScene';
 import { BlockRing } from './BlockRing';
 import type { MeterPace } from './HpMeter';

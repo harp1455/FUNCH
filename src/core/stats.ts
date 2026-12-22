@@ -68,6 +68,12 @@ export function buyUpgrade(
   return out;
 }
 
+/** True when `charId` has an upgrade that `p`'s currency buys now. */
+export function canUpgrade(p: Progress, charId: string, pack: ContentPack): boolean {
+  const levels = p.upgradeLevels[charId] ?? {};
+  return pack.upgrades.some((u) => (levels[u.stat] ?? 0) < u.maxLevel && p.currency >= upgradeCost(u, levels[u.stat] ?? 0));
+}
+
 /** Outfit ids (data order) whose requirements are met, using stats without run mods. */
 export function unlockedOutfits(charId: string, p: Progress, pack: ContentPack): string[] {
   const def = pack.characters[charId];

@@ -1,21 +1,23 @@
-// Augment — 증강 선택 between battles (docs/ui/ui-direction.md §3.9; spec §5: pick 1 of 3).
-// Eye path: the middle card → compare left and right → 획득 bottom right. The cards come in the
-// data's order (core offerAugments), never sorted by rarity.
-//   title     "증강 선택" with the ember slash, "BATTLE n CLEAR" and what the pick does.
+// Augment — 증강 선택 before the first battle and between battles (docs/ui/ui-direction.md §3.9; spec
+// 2026-12-22-battle-break §4, §9: pick 1 of 3). Eye path: the middle card → compare left and right →
+// 획득 bottom right. The cards come in the data's order (core offerAugments), never sorted by rarity.
+//   title     "증강 선택" with the ember slash, which battle was just won (출격 준비 before the
+//             first) and what the pick does.
 //   보유 증강   a ghost top right opens the descriptions of the augments taken so far.
-//   over      the screen is drawn over the battle it follows (§3.9: the scrim over the battle):
+//   sets      bottom left, the body regions the run's augments add up to, a diamond per augment.
+//   다시 뽑기   left of 획득: deals other cards, as often as the run has rerolls (config augmentRerolls).
+//   over      after a won battle the screen is drawn over it (§3.9: the scrim over the battle):
 //             BattleScene launches it with { over: 'Battle' } as its 승리 band starts; the screen is
 //             built a frame's budget at a time while the band plays (config fxBuildBudgetMs; battle
 //             feel findings P5: built in one frame it froze the battle 100-200 ms on a slow phone),
 //             hidden and taking no taps, and the battle opens it (open()) when the band has passed
 //             and waits paused underneath; this screen stops that battle when it leaves. Opened
-//             alone (a dev address) it is built at once, with its own backdrop and wipe.
+//             alone (the opening pick, a dev address) it is built at once, over the run's place.
 //   cards     the run's offer, 480×640 each: three at 168 · 720 · 1272, two at 444 · 996, one at
-//             720 (rowXs). A card: the rarity band (common panelEdge / rare gold / epic ember) with
-//             its tag chips on the band's right (R32: a tag the run already holds shows
-//             "<tag> <count>" with a brass edge — no "/3" until synergy thresholds exist —, else
-//             the tag alone), the crest, the name, the description, a rule and one row per stat
-//             change, up to three rows inside the card (§3.9).
+//             720 (rowXs). A card: the picture of the body part it grows with the rarity's plate, the
+//             name, the description, one row per thing it changes with the amount (core effectRows,
+//             up to three), and one line per body region it belongs to: how many the run would hold,
+//             and the set step that switches on (gold) or comes next (dim).
 //             A tap selects a card (it lifts 24 with a gold edge; the others dim to 62%); a
 //             second tap on the selected card takes it, as 획득 does.
 //   rhythm    the scrim fades in (panelIn), the cards deal up from below one after another (cardDeal +
@@ -26,22 +28,23 @@
 // pick in progress (a dev address) it goes to the run hub.
 import * as Phaser from 'phaser';
 import { PACK_LIMITS } from '../core/content';
-import { STAT_NAMES, formatStat, tagName } from '../core/labels';
-import { pickAugment } from '../core/run';
-import type { AugmentDef, StatBlock } from '../core/types';
-import { addBackdrop } from '../ui/backdrop';
+import { effectRows } from '../core/labels';
+import { AUGMENT_SETS, setViews, tagCount } from '../core/perks';
+import { pickAugment, rerollOffer, rerollsLeft } from '../core/run';
+import { BAKE } from '../ui/bake';
 import { Button } from '../ui/Button';
-import { hexToInt } from '../ui/color';
+import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, rowXs, SAFE, slots, viewArea, type Rect } from '../ui/layout';
-import { drawCrest } from '../ui/marks';
+import { drawDiamond } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints } from '../ui/shapes';
-import { addText } from '../ui/text';
+import { addVeiledStage } from '../ui/stage';
+import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
-import { rarityColor } from './AllyCard';
 import { openAugmentInfo } from './augmentInfo';
+import { augmentPicture, RARITY_NAMES, rarityColor } from './augmentLook';
 import { BuildQueue } from './buildQueue';
 import { getCtx } from './ctx';
 import { publishState } from './hookState';
@@ -53,24 +56,24 @@ const TITLE = { x: 72, y: 52 } as const;
 const EMBER = { w: 56, h: 8 } as const;
 const OWNED = { x: 1576, y: 64, w: 272, h: 64 } as const;
 const CARD = { y: 216, w: 480, h: 640, gap: 72 } as const;
-/** Inside a card (from its top-left). */
-const BAND = { w: 456, h: 48 } as const;
-const CREST = { x: 160, y: 88, size: 160 } as const;
-const NAME = { x: 32, y: 280, w: 416, h: 56 } as const;
-const DESC = { x: 40, y: 352, w: 400, h: 112 } as const;
-const RULE_Y = 470;
-/** Stat rows the card makes room for (§3.9); validatePack rejects an augment with more. */
-const STAT_ROWS = PACK_LIMITS.augmentStats;
-/**
- * The stat rows (§3.9): from y 492, STAT_ROWS of them fit above the card's bottom with the same
- * gap below the last row as between the rule and the first (22): a row step of 42.
- */
-const STATS_Y = 492;
-const STATS = { x: 40, y: STATS_Y, w: 400, pitch: (CARD.h - STATS_Y - (STATS_Y - RULE_Y)) / STAT_ROWS } as const;
+/** The cards' cut corner. */
+const CUT = 28;
+/** Inside a card (from its top-left): the picture, then the words. */
+const PIC_H = 212;
+const NAME_Y = 254, DESC = { x: 32, y: 290, w: 416 } as const;
+const RULE_Y = 390;
+/** The rows of what it changes (§3.9): as many as validatePack lets an augment's stats have. */
+const EFFECT_ROWS = PACK_LIMITS.augmentStats;
+const EFFECTS = { x: 32, y: 398, w: 416, pitch: 42 } as const;
+/** The lines of the body regions it belongs to: a card has room for two under full rows. */
+const SET_LINES = { x: 14, y: 536, w: 452, h: 44, pitch: 48, max: 2 } as const;
+/** The run's sets along the screen's foot. */
+const SETS = { x: 72, y: 936, w: 240, h: 104, gap: 16 } as const;
+/** How dark the run's place is behind the opening pick. */
+const VEIL = 0.55;
 /** §3.9: the selected card lifts this far; the others drop to this opacity. */
 const LIFT = 24;
 const DIM = 0.62;
-const RARITY_LABEL: Record<AugmentDef['rarity'], string> = { common: 'COMMON', rare: 'RARE', epic: 'EPIC' };
 
 /**
  * One card on screen: `box` moves (deal, lift, fly-off) and holds an opaque card-shaped backing
@@ -90,6 +93,7 @@ export class AugmentScene extends Phaser.Scene {
   private cards: CardView[] = [];
   private cta!: Button;
   private owned!: Button;
+  private reroll: Button | null = null;
   private modal: Modal | null = null;
   /** The scene drawn underneath (the paused battle), stopped when this screen leaves; null alone. */
   private over: string | null = null;
@@ -118,6 +122,7 @@ export class AugmentScene extends Phaser.Scene {
     this.selected = null;
     this.cards = [];
     this.modal = null;
+    this.reroll = null;
     this.held = false;
     this.restFrame = false;
     this.queue = new BuildQueue(() => performance.now());
@@ -134,13 +139,12 @@ export class AugmentScene extends Phaser.Scene {
 
     // The scrim over the field (§3.9: the battle screen under 80% night). Opened alone, the
     // screen has no battle under it and draws the backdrop itself.
-    if (!this.over) addBackdrop(this, t);
+    if (!this.over) addVeiledStage(this, t, ctx.pack.runs[rs.runId].stage ?? 'gym', VEIL);
     const v = viewArea(this);
-    this.scrim = this.add.graphics().fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(v.x, v.y, v.w, v.h);
+    this.scrim = this.add.graphics().fillStyle(hexToInt(col.bg), this.over ? t.shape.scrimAlpha : 0.3).fillRect(v.x, v.y, v.w, v.h);
     this.titleBox = this.add.container(0, 0);
     this.queueTitle(rs.index);
-    const xs = rowXs(rs.offer.length, CARD.w, CARD.gap, SAFE.w / 2);
-    rs.offer.forEach((id, i) => this.cards.push(this.makeCard(id, xs[i])));
+    this.dealCards();
     if (this.over) {
       // Over the battle: the 승리 band is playing. Built step by step (update), hidden, until the
       // battle opens it (open()).
@@ -195,6 +199,18 @@ export class AugmentScene extends Phaser.Scene {
       o.setAlpha(0);
       this.tweens.add({ targets: o, alpha: 1, duration: mo.panelIn.ms, ease: mo.panelIn.ease });
     }
+    this.dealIn();
+  }
+
+  /** The cards of the run's offer, side by side, still to be built (the queue) and dealt in. */
+  private dealCards(): void {
+    const { offer } = this.session.rs, xs = rowXs(offer.length, CARD.w, CARD.gap, SAFE.w / 2);
+    this.cards = offer.map((id, i) => this.makeCard(id, xs[i]));
+  }
+
+  /** The cards deal up from below one after another; taps count once the last has landed. */
+  private dealIn(): void {
+    const mo = this.theme.motion, sp = this.theme.space;
     this.cards.forEach((c, i) => {
       c.box.setAlpha(0).setY(c.rect.y + c.rect.h / 2 + sp[8]);
       this.tweens.add({
@@ -214,11 +230,12 @@ export class AugmentScene extends Phaser.Scene {
   // --- building ------------------------------------------------------------------------------
 
   /**
-   * The parts outside the cards as build steps ('title'): "증강 선택" with the ember slash, "BATTLE n
-   * CLEAR" and the note (into titleBox, which fades in as one), then 보유 증강 보기 and 획득.
+   * The parts outside the cards as build steps ('title'): "증강 선택" with the ember slash, which
+   * battle was won and the note (into titleBox, which fades in as one), the run's sets, then
+   * 보유 증강 보기, 다시 뽑기 and 획득.
    */
   private queueTitle(battleIndex: number): void {
-    const t = this.theme, col = t.colors, sp = t.space, box = this.titleBox;
+    const t = this.theme, col = t.colors, sp = t.space, box = this.titleBox, ctx = getCtx(this);
     const lean = slantOffset(EMBER.h, t.shape.slantDeg);
     let barY = 0;
     this.queue.add(() => {
@@ -229,14 +246,32 @@ export class AugmentScene extends Phaser.Scene {
       ]), true);
       box.add([head, g]);
     }, 'title');
-    this.queue.add(() => box.add(addText(this, t, 'numberSmall', `BATTLE ${battleIndex} CLEAR`, col.gold).setOrigin(0, 0.5)
+    this.queue.add(() => box.add(addText(this, t, 'caption', battleIndex === 0 ? '출격 준비' : `${battleIndex}번째 전투 승리`, col.gold).setOrigin(0, 0.5)
       .setPosition(TITLE.x + EMBER.w + lean + sp[4], barY + EMBER.h / 2)), 'title');
-    this.queue.add(() => box.add(addText(this, t, 'caption', '하나를 고르면 이번 토벌이 끝날 때까지 능력치가 오릅니다', col.textDim)
+    this.queue.add(() => box.add(addText(this, t, 'caption', '하나를 고르면 이번 토벌이 끝날 때까지 이어집니다', col.textDim)
       .setPosition(TITLE.x, barY + EMBER.h + sp[3])), 'title');
+    this.queue.add(() => {
+      // The run's sets: the region's name over a diamond per augment its last step asks for.
+      const g = this.add.graphics(), views = setViews(this.session.rs.augments, ctx.pack);
+      box.add(g);
+      views.forEach((v, i) => {
+        const x = SETS.x + i * (SETS.w + SETS.gap), on = v.steps.filter(s => s.on), top = v.steps[v.steps.length - 1]?.at ?? 0;
+        g.fillStyle(hexToInt(col.bg), 0.7).fillRect(x, SETS.y, SETS.w, SETS.h).fillStyle(hexToInt(on.length ? col.gold : col.panelEdge)).fillRect(x, SETS.y, 4, SETS.h);
+        const name = addText(this, t, 'labelSmall', v.name, on.length ? col.text : col.textDim).setOrigin(0, 0.5).setPosition(x + sp[5], SETS.y + 32);
+        for (let k = 0; k < top; k++) drawDiamond(g, t, x + SETS.w - sp[5] - (top - 1 - k) * 28, SETS.y + 32, 10, k < v.have ? col.gold : col.panelEdge, k < v.have);
+        const step = on[on.length - 1] ?? v.steps[0], words = addText(this, t, 'caption', '', on.length ? col.gold : col.textDim).setOrigin(0, 0.5).setPosition(x + sp[5], SETS.y + 74);
+        fitText(words, step?.text ?? '', { w: SETS.w - 2 * sp[4], h: 50 }, 0.8);
+        box.add([name, words]);
+      });
+    }, 'title');
     this.queue.add(() => {
       this.owned = new Button(this, OWNED.x, OWNED.y, {
         label: '보유 증강 보기', variant: 'ghost', width: OWNED.w, height: OWNED.h, theme: t, onTap: () => this.showOwned(),
       }).setName('owned');
+    }, 'title');
+    if (rerollsLeft(this.session.rs, ctx.tuning) > 0) this.queue.add(() => {
+      const r = slots(t).ctaSecondary, left = rerollsLeft(this.session.rs, ctx.tuning);
+      this.reroll = new Button(this, r.x, r.y, { label: `다시 뽑기 ${left}`, variant: 'secondary', theme: t, onTap: () => this.dealAgain() }).setName('reroll');
     }, 'title');
     this.queue.add(() => {
       const r = slots(t).cta;
@@ -246,8 +281,8 @@ export class AugmentScene extends Phaser.Scene {
 
   /**
    * One card at x; a tap selects it. Its shell (backing, edge, the tap zone) is made now; what is
-   * on it — band + tags, crest, name, description, rule, stat rows — is queued as build steps of
-   * the card, one text each, added to its face in that order.
+   * on it — picture and rarity, name, description, the rows of what it changes, the regions — is
+   * queued as build steps of the card, added to its face in that order.
    */
   private makeCard(id: string, x: number): CardView {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, sh = t.shape;
@@ -257,7 +292,7 @@ export class AugmentScene extends Phaser.Scene {
     const box = this.add.container(x + CARD.w / 2, CARD.y + CARD.h / 2);
     const at = (px: number, py: number): { x: number; y: number } => ({ x: px - CARD.w / 2, y: py - CARD.h / 2 });
     const edge = this.add.graphics();
-    const outer = tagPoints(CARD.w, CARD.h, sh.tagCut).map(p => at(p.x, p.y));
+    const outer = tagPoints(CARD.w, CARD.h, CUT).map(p => at(p.x, p.y));
     const hit = this.add.zone(0, 0, CARD.w, CARD.h).setInteractive({ useHandCursor: true });
     hit.on('pointerup', () => this.tapCard(id));
     const backing = this.add.graphics().fillStyle(hexToInt(col.bg)).fillPoints(vecs(outer), true);
@@ -266,56 +301,56 @@ export class AugmentScene extends Phaser.Scene {
     const view: CardView = { id, box, face: front, edge, rect };
     this.paintEdge(view);
     const step = (run: () => void): void => this.queue.add(run, view);
+    const rc = rarityColor(t, a.rarity), e = sh.edge * 2, o = at(e, e), w = CARD.w - 2 * e;
 
-    // The rarity band, its right end leaning like the blade, and the rarity word on it.
-    const rc = rarityColor(t, a.rarity), lean = slantOffset(BAND.h, sh.slantDeg);
-    const o = at(sh.edge, sh.edge);
+    // The picture on the card's face, its cut corner and foot in the rarity's colour.
     step(() => {
-      const face = this.add.graphics();
-      face.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
-      face.fillStyle(hexToInt(rc)).fillPoints(vecs([
-        { x: o.x + sh.tagCut, y: o.y }, { x: o.x + BAND.w, y: o.y }, { x: o.x + BAND.w - lean, y: o.y + BAND.h }, { x: o.x, y: o.y + BAND.h }, { x: o.x, y: o.y + sh.tagCut },
-      ]), true);
-      const ink = a.rarity === 'common' ? col.text : col.bg;
-      front.add([face, addText(this, t, 'numberSmall', RARITY_LABEL[a.rarity], ink).setOrigin(0, 0.5).setPosition(o.x + sp[6], o.y + BAND.h / 2)]);
-    });
-    // Tag chips on the band, right-aligned; a tag the run holds shows its count with a brass edge.
-    let right = o.x + BAND.w - lean - sp[3];
-    for (const tag of [...a.tags].reverse()) step(() => {
-      const have = this.session.rs.augments.filter(h => ctx.pack.augments[h]?.tags.includes(tag)).length;
-      const label = addText(this, t, 'caption', have > 0 ? `${tagName(tag)} ${have}` : tagName(tag), have > 0 ? col.gold : col.text);
-      const cw = label.width + 2 * sp[3], chH = BAND.h - 2 * sp[2];
-      const cg = this.add.graphics();
-      cg.fillStyle(hexToInt(col.bg), sh.scrimAlpha).fillRect(right - cw, o.y + sp[2], cw, chH);
-      if (have > 0) cg.lineStyle(sh.edge, hexToInt(col.gold)).strokeRect(right - cw, o.y + sp[2], cw, chH);
-      label.setOrigin(0.5).setPosition(right - cw / 2, o.y + BAND.h / 2);
-      front.add([cg, label]);
-      right -= cw + sp[2];
+      const face = this.add.graphics().fillStyle(hexToInt(mix(col.panel, rc, 0.07))).fillPoints(vecs(insetPolygon(outer, e)), true);
+      front.add([face, this.add.image(o.x, o.y, augmentPicture(this, t, a, w, PIC_H - e)).setOrigin(0).setScale(1 / BAKE)]);
     });
     step(() => {
-      const crest = this.add.graphics();
-      const c0 = at(CREST.x, CREST.y), n0 = at(NAME.x, NAME.y);
-      drawCrest(crest, t, c0.x, c0.y, CREST.size, rc);
-      front.add([crest, addText(this, t, 'subheading', a.name, col.text).setOrigin(0.5, 0).setPosition(n0.x + NAME.w / 2, n0.y)]);
+      const word = addText(this, t, 'labelSmall', RARITY_NAMES[a.rarity], a.rarity === 'common' ? col.text : col.bg).setOrigin(0.5);
+      const pw = word.width + 2 * sp[5], ph = 44, lean = slantOffset(ph, sh.slantDeg), g = this.add.graphics(), c0 = at(0, 0), foot = at(0, PIC_H);
+      g.fillStyle(hexToInt(rc)).fillPoints(vecs([c0, { x: c0.x + CUT + 5, y: c0.y }, { x: c0.x, y: c0.y + CUT + 5 }]), true).fillRect(foot.x, foot.y - 2, CARD.w, 4)
+        .fillPoints(vecs([{ x: o.x + w - pw + lean, y: o.y }, { x: o.x + w, y: o.y }, { x: o.x + w, y: o.y + ph }, { x: o.x + w - pw, y: o.y + ph }]), true);
+      front.add([g, word.setPosition(o.x + w - pw / 2 + lean / 2, o.y + ph / 2)]);
+      this.paintEdge(view);
     });
     step(() => {
-      const d0 = at(DESC.x, DESC.y);
-      front.add(addText(this, t, 'body', a.text, col.textDim, { wrapWidth: DESC.w, align: 'center' }).setOrigin(0.5, 0).setPosition(d0.x + DESC.w / 2, d0.y));
-      front.add(this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(at(STATS.x, RULE_Y).x, at(0, RULE_Y).y, STATS.w, HAIRLINE));
+      const name = addText(this, t, 'subheading', '', col.text).setOrigin(0.5).setPosition(0, at(0, NAME_Y).y);
+      fitText(name, a.name, { w: DESC.w, h: 56 }, 0.7);
+      front.add(name);
     });
-    (Object.entries(a.mods) as [keyof StatBlock, number][]).forEach(([k, val], i) => {
-      const p = at(STATS.x, STATS.y + i * STATS.pitch + STATS.pitch / 2);
-      step(() => front.add(addText(this, t, 'body', STAT_NAMES[k], col.text).setOrigin(0, 0.5).setPosition(p.x, p.y)));
-      step(() => front.add(addText(this, t, 'numberStat', `${val >= 0 ? '+' : ''}${formatStat(k, val)}`, col.accent2).setOrigin(1, 0.5).setPosition(p.x + STATS.w, p.y)));
+    step(() => {
+      const text = addText(this, t, 'body', a.text, col.textDim, { wrapWidth: DESC.w, align: 'center' }).setOrigin(0.5, 0).setPosition(0, at(0, DESC.y).y);
+      front.add([text, this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(at(EFFECTS.x, 0).x, at(0, RULE_Y).y, EFFECTS.w, HAIRLINE)]);
     });
+    effectRows(a).slice(0, EFFECT_ROWS).forEach((r, i) => {
+      const p = at(EFFECTS.x, EFFECTS.y + i * EFFECTS.pitch + EFFECTS.pitch / 2);
+      step(() => front.add(addText(this, t, 'body', r.label, col.text).setOrigin(0, 0.5).setPosition(p.x, p.y)));
+      step(() => front.add(addText(this, t, 'numberStat', r.value, col.accent2).setOrigin(1, 0.5).setPosition(p.x + EFFECTS.w, p.y)));
+    });
+    // The regions it belongs to, at the card's foot.
+    const sets = AUGMENT_SETS.filter(s => a.tags.includes(s.tag)).slice(0, SET_LINES.max);
+    sets.forEach((s, i) => step(() => {
+      const have = tagCount(this.session.rs.augments, s.tag, ctx.pack) + 1, on = s.steps.find(x => x.at === have), next = on ?? s.steps.find(x => x.at > have);
+      const y = SET_LINES.y + (SET_LINES.max - sets.length + i) * SET_LINES.pitch, p = at(SET_LINES.x, y), g = this.add.graphics(), cy = p.y + SET_LINES.h / 2;
+      g.fillStyle(hexToInt(on ? col.gold : col.bg), on ? 1 : 0.55).fillPoints(vecs(tagPoints(SET_LINES.w, SET_LINES.h, 10).map(q => ({ x: q.x + p.x, y: q.y + p.y }))), true);
+      const ink = on ? col.bg : col.textDim, name = addText(this, t, 'caption', `${s.name} ${have}`, on ? col.bg : col.text).setOrigin(0, 0.5).setPosition(p.x + sp[4], cy);
+      const words = addText(this, t, 'caption', '', ink).setOrigin(1, 0.5).setPosition(p.x + SET_LINES.w - sp[4], cy);
+      fitText(words, !next ? '모두 켜짐' : on ? next.text : `${next.at}개면 ${next.text}`, { w: SET_LINES.w - 3 * sp[4] - name.width, h: 34 }, 0.7);
+      front.add([g, name, words]);
+    }));
     return view;
   }
 
-  /** A card's edge: gold when selected, else the plain edge. */
+  /** A card's edge: gold when selected, else its rarity's colour. */
   private paintEdge(c: CardView): void {
-    const t = this.theme;
-    const outer = tagPoints(CARD.w, CARD.h, t.shape.tagCut).map(p => ({ x: p.x - CARD.w / 2, y: p.y - CARD.h / 2 }));
-    c.edge.clear().fillStyle(hexToInt(this.selected === c.id ? t.colors.gold : t.colors.panelEdge)).fillPoints(vecs(outer), true);
+    const t = this.theme, on = this.selected === c.id, a = getCtx(this).pack.augments[c.id];
+    const outer = tagPoints(CARD.w, CARD.h, CUT).map(p => ({ x: p.x - CARD.w / 2, y: p.y - CARD.h / 2 }));
+    c.edge.clear();
+    if (on) c.edge.fillStyle(hexToInt(t.colors.gold), 0.3).fillPoints(vecs(insetPolygon(outer, -8)), true);
+    c.edge.fillStyle(hexToInt(on ? t.colors.gold : rarityColor(t, a.rarity))).fillPoints(vecs(outer), true);
   }
 
   // --- actions -------------------------------------------------------------------------------
@@ -334,6 +369,31 @@ export class AugmentScene extends Phaser.Scene {
       this.tweens.add({ targets: c.face, alpha: on ? 1 : DIM, duration: m.ms, ease: m.ease });
     }
     this.cta.setDisabled(false);
+    this.publish();
+  }
+
+  /** 다시 뽑기: the cards drop away and others are dealt (core rerollOffer), while the run has rerolls. */
+  private dealAgain(): void {
+    const ctx = getCtx(this);
+    if (!this.armed || this.leaving || this.modal || rerollsLeft(this.session.rs, ctx.tuning) === 0) return;
+    this.armed = false;
+    this.ready = false;
+    this.selected = null;
+    this.cta.setDisabled(true);
+    this.session = { ...this.session, rs: rerollOffer(this.session.rs, ctx.pack, ctx.rng, ctx.tuning) };
+    setRun(this, this.session);
+    this.reroll?.destroy();
+    this.reroll = null;
+    const left = rerollsLeft(this.session.rs, ctx.tuning), r = slots(this.theme).ctaSecondary;
+    if (left > 0) this.reroll = new Button(this, r.x, r.y, { label: `다시 뽑기 ${left}`, variant: 'secondary', theme: this.theme, onTap: () => this.dealAgain() }).setName('reroll');
+    const old = this.cards, m = this.theme.motion;
+    this.cards = [];
+    old.forEach((c, i) => {
+      this.tweens.killTweensOf([c.box, c.face]);
+      this.tweens.add({ targets: c.box, y: c.rect.y + c.rect.h, alpha: 0, angle: (i - (old.length - 1) / 2) * 6, duration: m.panelOut.ms, ease: m.panelOut.ease, delay: i * m.staggerTight.ms, onComplete: () => c.box.destroy() });
+    });
+    this.dealCards();
+    this.dealIn();
     this.publish();
   }
 
@@ -378,9 +438,10 @@ export class AugmentScene extends Phaser.Scene {
       owned: [...rs.augments],
       cards: this.cards.map(c => ({ ...c.rect })),
       statRows: this.cards.map(c => ({
-        x: c.rect.x + STATS.x, y: c.rect.y + STATS.y, w: STATS.w,
-        h: Object.keys(getCtx(this).pack.augments[c.id].mods).length * STATS.pitch,
+        x: c.rect.x + EFFECTS.x, y: c.rect.y + EFFECTS.y, w: EFFECTS.w,
+        h: Math.min(EFFECT_ROWS, effectRows(getCtx(this).pack.augments[c.id]).length) * EFFECTS.pitch,
       })),
+      reroll: this.reroll ? { ...btn(this.reroll), left: rerollsLeft(rs, getCtx(this).tuning) } : null,
       over: this.over,
       cta: btn(this.cta),
       ownedButton: btn(this.owned),

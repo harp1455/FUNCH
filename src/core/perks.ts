@@ -30,16 +30,17 @@ export function tagCount(augments: readonly string[], tag: string, pack: Pick<Co
 }
 
 /**
- * The sets a run holds at least one augment of, most first (menu order among equals).
+ * The sets a run holds at least one augment of, most first (menu order among equals); with `all`,
+ * the ones it holds none of too, last.
  * @example setViews(rs.augments, pack)[0] // { tag: 'upper', name: '상체', have: 2, steps: [{ at: 2, on: true, … }, …] }
  */
-export function setViews(augments: readonly string[], pack: Pick<ContentPack, 'augments'>): SetView[] {
+export function setViews(augments: readonly string[], pack: Pick<ContentPack, 'augments'>, all = false): SetView[] {
   return AUGMENT_SETS
     .map((s) => {
       const have = tagCount(augments, s.tag, pack);
       return { tag: s.tag, name: s.name, have, steps: s.steps.map(({ at, text }) => ({ at, text, on: have >= at })) };
     })
-    .filter((s) => s.have > 0)
+    .filter((s) => all || s.have > 0)
     .sort((a, b) => b.have - a.have);
 }
 

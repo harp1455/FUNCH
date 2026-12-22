@@ -100,6 +100,40 @@ export function drawFigure(c: Ctx, theme: Theme, r: { x: number; y: number; w: n
   c.restore();
 }
 
+/** Texels per world px of the stand-in figure: a full-height standing at BAKE would cost a phone 16 MB for soft shapes. */
+const FIGURE_TEXELS = 1.25;
+
+/**
+ * An image of the stand-in figure (drawFigure) for `char`, `w` x `h` world px with nothing behind it,
+ * for the places a standing or a face goes: its top-left at (x, y).
+ * @example container.add(addFigure(this, theme, 'mujin', -490, -1040, 980, 1040))
+ */
+export function addFigure(scene: Phaser.Scene, t: Theme, char: string, x: number, y: number, w: number, h: number): Phaser.GameObjects.Image {
+  const key = bake(scene, `figure-${char}-${w}x${h}`, w, h, c => drawFigure(c, t, { x: 0, y: 0, w, h }, char), FIGURE_TEXELS);
+  return scene.add.image(x, y, key).setOrigin(0).setScale(1 / FIGURE_TEXELS);
+}
+
+/**
+ * Place `stage` (a backdrop's texture key) as the face of a card `w` x `h` world px of any cut-corner
+ * shape (its edge left to the card's own frame), the night over its left side for the words. Returns the texture key: show it at scale 1 / BAKE.
+ * @example this.add.image(0, 0, placeTexture(this, theme, 'lobby-goal', stageTexture(this, 'gym'), 576, 216, shape)).setOrigin(0).setScale(1 / BAKE)
+ */
+export function placeTexture(scene: Phaser.Scene, t: Theme, name: string, stage: string, w: number, h: number, shape: (w: number, h: number) => Pt[]): string {
+  const col = t.colors;
+  return bake(scene, `${name}-${stage}-${w}x${h}`, w, h, c => {
+    const pic = pictureOf(scene, stage);
+    within(c, insetPolygon(shape(w, h), t.shape.edge), () => {
+      c.fillStyle = col.panel;
+      c.fillRect(0, 0, w, h);
+      if (pic) drawCover(c, pic, { x: 0, y: 0, w, h }, 0.55);
+      const veil = c.createLinearGradient(0, 0, w, 0);
+      for (const [at, a] of [[0, 0.94], [0.45, 0.8], [1, 0.3]] as const) veil.addColorStop(at, rgba(col.bg, a));
+      c.fillStyle = veil;
+      c.fillRect(0, 0, w, h);
+    });
+  });
+}
+
 /** How a portrait card is drawn: its outline, whose it is, and the dark band at its foot (a share of its height) for the words. */
 export type PortraitOptions = { shape: (w: number, h: number) => Pt[]; char: string; art: string | null; focusY?: number; band?: number; brass?: number };
 

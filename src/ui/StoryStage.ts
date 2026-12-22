@@ -15,13 +15,17 @@
 // Pictures come through an ArtResolver (src/ui/art.ts). Until the art arrives each one is a
 // placeholder in theme colours that names what goes there: the background key at the top left,
 // the CG as its 2560x1440 canvas with the 1920x1080 safe centre marked at the corners and its
-// key, and each standing as a bust silhouette with the character's name and pose on the chest.
+// key, and each standing as the drawn stand-in with the character's name and pose on the chest. A
+// background whose words name a kind of place there is a drawing of (stagePaint placeOf) shows that.
 import * as Phaser from 'phaser';
 import { coverScale, portraitKey, type ArtResolver } from './art';
-import { addBackdrop, drawBust } from './backdrop';
+import { addBackdrop } from './backdrop';
+import { addFigure } from './bake';
 import { hexToInt, mix } from './color';
 import { vecs } from './draw';
 import { SAFE, viewArea, type Rect } from './layout';
+import { stageTexture } from './stage';
+import { placeOf } from './stagePaint';
 import { addText } from './text';
 import type { Theme } from './theme';
 
@@ -60,11 +64,10 @@ const IDLE_BREATH_SCALE = 1.008;
 const CHEST = 0.55;
 /**
  * Placeholder tones, each `bg` mixed toward `panelEdge` by this much: the room, the CG canvas a
- * step lighter (it is the picture), and a standing's body lighter again so it reads in front.
+ * step lighter (it is the picture).
  */
 const BG_TONE = 0.12;
 const CG_TONE = 0.24;
-const BODY_TONE = 0.5;
 
 /** A full-view picture (background or CG): its root and how to repaint it for the current view. */
 type Piece = { root: Phaser.GameObjects.Container; paint: () => void };
@@ -230,10 +233,12 @@ export class StoryStage extends Phaser.GameObjects.Container {
     const scene = this.scene, t = this.theme, col = t.colors, sp = t.space;
     const root = scene.add.container(0, 0);
     let paint: () => void;
-    const tex = this.art(key);
+    // A background with no picture yet: a drawing of such a place, when there is one, under its name.
+    const place = kind === 'bg' ? placeOf(key) : null, own = this.art(key), tex = own ?? (place && stageTexture(scene, place));
     if (tex) {
       const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, tex);
       root.add(img);
+      if (!own) root.add(addText(scene, t, 'caption', key, col.textDim).setPosition(sp[9], sp[6]));
       paint = () => { img.setScale(coverScale(img.width, img.height, viewArea(scene))); };
     } else {
       const g = scene.add.graphics();
@@ -307,19 +312,14 @@ export class StoryStage extends Phaser.GameObjects.Container {
       // palette colour) toward bg.
       return dim => { img.setTint(hexToInt(mix('#FFFFFF', col.bg, dim * sh.standingDim))); };
     }
-    const g = scene.add.graphics();
-    const body = mix(col.bg, col.panelEdge, BODY_TONE);
-    const halo = sh.edge * 2;
+    const g = addFigure(scene, t, v.char, -SLOT.w / 2, -SLOT.h, SLOT.w, SLOT.h);
     const cy = -SLOT.h + CHEST * SLOT.h;
     const name = addText(scene, t, 'labelSmall', v.name, col.text).setOrigin(0.5, 1).setPosition(0, cy);
     const pose = addText(scene, t, 'caption', v.pose ?? '', col.textDim).setOrigin(0.5, 0).setPosition(0, cy + t.space[1]);
     root.add([g, name, pose]);
     return dim => {
       const k = dim * sh.standingDim;
-      g.clear();
-      // A bg-coloured halo keeps two overlapping silhouettes apart, as the art's edges will.
-      drawBust(g, { x: -SLOT.w / 2 - halo, y: -SLOT.h - halo, w: SLOT.w + 2 * halo, h: SLOT.h + halo }, col.bg);
-      drawBust(g, { x: -SLOT.w / 2, y: -SLOT.h, w: SLOT.w, h: SLOT.h }, mix(body, col.bg, k));
+      g.setTint(hexToInt(mix('#FFFFFF', col.bg, k)));
       name.setColor(mix(col.text, col.bg, k));
       pose.setColor(mix(col.textDim, col.bg, k));
     };
