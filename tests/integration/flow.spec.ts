@@ -182,6 +182,10 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   await tap(page, lobby.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
   await page.waitForTimeout(400);
+  // The popup keeps 32 clear of the screen's top edge (nine full rows used to fill the height). Its
+  // close button starts 15 below the panel's top; measured while the panel slides in from 24 below,
+  // it reads lower, which with full rows was still only 43.
+  expect((await state(page)).bounds!.find(r => r.name === 'button:chapter-close')!.rect.y).toBeGreaterThanOrEqual(32 + 15);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t12-lobby-chapter.png` });
   expect(errors).toEqual([]);

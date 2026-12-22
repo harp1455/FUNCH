@@ -5,10 +5,12 @@
 // Links are kept per server (review E-11), and a doc is written together with its link, over what
 // was read before the server answered (E-09).
 import { checkForGame, type GameCheck } from '../core/gameCheck';
+import { PLACEHOLDER_ID } from '../core/docs';
 import { parse } from '../core/parse';
 import type { Settings } from '../core/settings';
+import { scriptIdsOf } from '../vendor/game/scriptMd';
 import { linkKey, type Link, type Store, type StoredDoc } from '../store/store';
-import { SCRIPT_NAME, type RemoteScript, type ServerApi } from './client';
+import { SCRIPT_NAME, ServerError, type RemoteScript, type ServerApi } from './client';
 
 export type { Link };
 
@@ -83,9 +85,14 @@ export function syncRows(remote: RemoteScript[], docs: Pick<StoredDoc, 'id' | 'm
   return rows;
 }
 
-/** The server file name a doc gets on its first upload: its first script id + `.md`, or null. */
+/**
+ * The server file name a doc gets on its first upload: its first script id + `.md`, or null. The id
+ * a new doc starts with (PLACEHOLDER_ID) is no name: every new doc has it, so the second one
+ * uploaded would meet the first one's file and offer to write over it.
+ */
 export function nameFor(md: string): string | null {
   const id = parse(md).scripts[0]?.scriptId;
+  if (id === PLACEHOLDER_ID) return null;
   const name = id ? `${id}.md` : null;
   return name && SCRIPT_NAME.test(name) ? name : null;
 }
@@ -124,6 +131,7 @@ export async function openRemote(store: Store, api: ServerApi, name: string, now
 
 /**
  * ok = written; check = the game would not read it; noName = no script id to name the file by;
+ * dupId = another file of the server already holds one of its script ids;
  * changed = the store no longer holds the copy given to send; conflict = the server holds another version.
  */
 export type UploadResult =
@@ -131,12 +139,35 @@ export type UploadResult =
   | { kind: 'changed' }
   | { kind: 'check'; check: Extract<GameCheck, { ok: false }> }
   | { kind: 'noName' }
+  | { kind: 'dupId'; id: string; other: string }
   | { kind: 'conflict'; name: string; current: { etag: string; md: string } | null; linked: boolean };
+
+/**
+ * The first of `ids` that another file of the server (not `name`) holds, with that file's name; null
+ * when none does. The publish stops on two files with one script id (src/core/uploadScripts.ts in the
+ * game), and then no content at all reaches the game.
+ */
+async function heldElsewhere(api: ServerApi, name: string, ids: string[]): Promise<{ id: string; other: string } | null> {
+  if (ids.length === 0) return null;
+  const others = (await api.list()).filter(r => r.name !== name);
+  const found = await Promise.all(others.map(async r => {
+    try {
+      const held = new Set(scriptIdsOf((await api.get(r.name)).md));
+      const id = ids.find(x => held.has(x));
+      return id === undefined ? null : { id, other: r.name };
+    } catch (e) {
+      if (e instanceof ServerError && e.status === 404) return null; // deleted meanwhile
+      throw e;
+    }
+  }));
+  return found.find(x => x !== null) ?? null;
+}
 
 /**
  * Uploads a doc's text as the store holds it, over the version of this server it is linked to (a
  * doc with no link here: only when no file has its name). Nothing is sent when the game would not
- * read it. `over` writes over that version instead (the user chose to keep theirs after a conflict).
+ * read it, or when an id it brings in (one the linked version did not have) is in another file of the
+ * server. `over` writes over that version instead (the user chose to keep theirs after a conflict).
  * `sent` is the exact copy an editor saved: it is sent only while the store still holds it, never a
  * newer text another tab wrote meanwhile (review E-10).
  */
@@ -149,6 +180,9 @@ export async function uploadDoc(store: Store, api: ServerApi, docId: string, set
   const link = await getLink(store, docId, api.server);
   const name = link?.name ?? nameFor(d.md);
   if (!name) return { kind: 'noName' };
+  const had = new Set(link ? scriptIdsOf(link.base) : []);
+  const clash = await heldElsewhere(api, name, check.scripts.map(s => s.id).filter(id => !had.has(id)));
+  if (clash) return { kind: 'dupId', ...clash };
   const r = await api.put(name, d.md, over ? over.etag : link?.etag ?? null);
   if (!r.ok) return { kind: 'conflict', name, current: r.current, linked: !!link };
   await setLink(store, docId, { server: api.server, name, etag: r.etag, base: d.md });

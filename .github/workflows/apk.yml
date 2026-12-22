@@ -82,6 +82,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: debug-apk
     runs-on: ubuntu-latest
+    # One release at a time: two runs must not remove each other's APK.
+    concurrency:
+      group: game-latest
+      cancel-in-progress: false
     permissions:
       contents: write   # to update the game-latest release
       actions: read     # to fetch this run's APK artifact

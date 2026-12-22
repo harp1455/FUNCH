@@ -66,9 +66,14 @@
   - E-09: 서버 대본을 열 때 서버 글과 연결을 한 트랜잭션(`Store.putLinked`)으로, 서버에 묻기 전에 읽은 문서·연결이 그대로일 때만 쓴다. 그 사이 저장한 글은 남고(임시 저장이 됨), 그 사이 지운 문서는 되살리지 않는다. 같은 파일을 동시에 열어도 문서는 하나다.
   - E-10: "수정 완료"는 이 편집 화면의 저장이 실제로 들어갔을 때만, 그 저장본 그대로를, 저장소가 아직 그 판일 때만 올린다. 다른 탭이 쓴 글은 올리지 않는다.
 
+- Opus 5.6 검수(2026-12-22) 반영:
+  - 새로 들어온 스크립트 id를 서버의 다른 파일이 쓰고 있으면 올리지 않는다(`dupId`). 두 파일에 같은 id가 있으면 4절의 해석이 멈춰 모든 대본의 배포가 실패한다. 연결 기록의 `base`에 이미 있던 id는 다시 묻지 않는다.
+  - 새 대본의 자리 id `new_script`는 파일 이름이 되지 않는다. id를 정하라고 알린다.
+  - 반영 상태는 이 앱이 시작한 배포(그때 본 실행 번호보다 뒤의 것)를 끝까지 따라간다. 편집 화면의 "수정 완료" 뒤에도, 상태 요청이 한 번 실패한 뒤에도 계속 묻는다.
+
 ## 8. Worker 배포 (`.github/workflows/script-server.yml`)
 
-- main에 `tools/script-server/**`가 바뀌거나 손으로 실행하면: 시험 → (비밀값이 다 있으면) `wrangler deploy` → `wrangler secret bulk`로 두 비밀값 → 열쇠 없이 401, 열쇠로 200인지 확인. 로그에서 주소는 가린다.
+- PR이 `tools/script-server/**`를 바꾸면 시험만 돈다. main에 그 폴더가 바뀌거나 손으로 실행하면: 시험 → (비밀값이 다 있으면) `wrangler deploy` → `wrangler secret bulk`로 두 비밀값 → 열쇠 없이 401, 열쇠로 200인지 확인. 로그에서 주소는 가린다.
 - 손으로 실행할 때 `seed`를 켜면: 저장소의 보류가 아닌 대본 md(지금 2편: `prologue_world`, `ch1_intro`)를 R2에 없을 때만 `<첫 id>.md`로 올리고 content.yml을 실행한다.
 - 필요한 비밀값: `CLOUDFLARE_API_TOKEN`, `SCRIPT_SERVER_GH_TOKEN`, `SCRIPT_SERVER_TOKEN`, 그리고 기존 `R2_ACCOUNT_ID`, `R2_BUCKET`(시드엔 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).
 

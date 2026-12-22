@@ -87,6 +87,12 @@ export class LobbyScene extends Phaser.Scene {
   private newTag!: Phaser.GameObjects.Container;
   private affection!: { value: Phaser.GameObjects.Text; goal: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics };
   private fatigue!: { value: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container };
+  /**
+   * Writes the featured member's name and moves the 과열 tag to its end. A field, not a scene event:
+   * the scene keeps its emitter from visit to visit, so an earlier visit's listener would write to
+   * its destroyed Text and throw.
+   */
+  private setName!: (name: string) => void;
   /** The team row's chips by member id (published for the checks). */
   private teamChips = new Map<string, { rect: Rect; content: Phaser.GameObjects.Container }>();
   private teamTitle!: Phaser.GameObjects.Text;
@@ -225,7 +231,7 @@ export class LobbyScene extends Phaser.Scene {
     const tag = addStateTag(this, t, { x: name.x + name.width + sp[5], y: name.y + (name.height - HEAT_TAG.h) / 2, w: HEAT_TAG.w, h: HEAT_TAG.h }, '과열', col.danger);
     this.fatigue = { value: fvalue, bar: fbar, tag };
     // the name and the tag change with the featured member (feature())
-    this.events.on('lobby-name', (n: string) => { name.setText(n); tag.setX(name.x + name.width + sp[5]); });
+    this.setName = (n) => { name.setText(n); tag.setX(name.x + name.width + sp[5]); };
   }
 
   /** The player plate (honorific, name, place), the wallet and the menu plate. */
@@ -446,7 +452,7 @@ export class LobbyScene extends Phaser.Scene {
     const ctx = getCtx(this), t = this.theme;
     this.featured = id;
     this.registry.set(LOBBY_CHAR_KEY, id);
-    this.events.emit('lobby-name', characterName(ctx.pack, id));
+    this.setName(characterName(ctx.pack, id));
     this.talkTimer?.remove();
     this.talk.panel.setVisible(false);
     this.talkText = '';

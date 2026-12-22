@@ -9,6 +9,7 @@ import { positionOf } from '../core/play';
 import { serialize, type Owner } from '../core/serialize';
 import type { Settings } from '../core/settings';
 import { serverApi, type ServerConn } from '../server/client';
+import { noteAsked } from '../server/publishWatch';
 import { getLink, setLink, uploadDoc, type Link } from '../server/sync';
 import { dropSaver, makeSaver, saverFor, type Saver, type SaveState } from '../store/saver';
 import type { Store, StoredDoc, Version } from '../store/store';
@@ -293,6 +294,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         setLinkState((await getLink(store, id, api.server)) ?? null);
         try {
           await api.publish();
+          noteAsked();
           toast('서버에 올리고 게임 반영을 시작했습니다');
         } catch {
           toast('서버에 올렸지만 게임 반영을 시작하지 못했습니다. 목록에서 다시 반영하세요');
@@ -301,8 +303,10 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         toast('게임이 읽지 못하는 줄이 있어 올리지 않았습니다');
         setSheet({ t: 'export' });
       } else if (r.kind === 'noName') {
-        toast('대본 ID(영문 소문자·숫자·_)가 있어야 서버에 올릴 수 있습니다');
+        toast('대본 ID(영문 소문자·숫자·_)를 정해야 서버에 올릴 수 있습니다');
         setSheet({ t: 'info' });
+      } else if (r.kind === 'dupId') {
+        toast(`대본 ID ${r.id}이(가) 서버의 ${r.other}에 이미 있어 올리지 않았습니다. 둘 중 하나의 ID를 바꾸세요`);
       } else {
         setSheet({ t: 'conflict', name: r.name, current: r.current, linked: r.linked });
       }
@@ -420,7 +424,11 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         const c = loc?.list[loc.index] as Choice | undefined;
         if (!c) return null;
         return <ChoiceSheet c={c} onClose={() => setSheet(null)}
-          onTitle={title => apply(ops.updateChoice(doc, c.id, { title: title.startsWith('선택지') ? title : `선택지 ${title}` }))}
+          onTitle={typed => {
+            // a * would close the head line's bold early, and the choice would not be read as one again
+            const title = typed.replace(/\*/g, '').trim();
+            if (title) apply(ops.updateChoice(doc, c.id, { title: title.startsWith('선택지') ? title : `선택지 ${title}` }));
+          }}
           onJoin={join => apply(ops.updateChoice(doc, c.id, { join }))}
           onAdd={() => apply(ops.addOption(doc, c.id))}
           onDelete={() => { setSheet({ t: 'delete', itemId: c.id }); }} />;
@@ -483,7 +491,7 @@ function SpeakerSheet({ doc, settings, isNew, onPick, onClose }: { doc: ScriptDo
       <label for="new-speaker">다른 이름</label>
       <div style="display:flex;gap:8px">
         <input id="new-speaker" value={name} onInput={e => setName(e.currentTarget.value)} placeholder="예: 오 지부장" />
-        <button class="btn primary" disabled={!name.trim()} onClick={() => onPick('speech', name.trim())}>적용</button>
+        <button class="btn primary" disabled={!name.trim() || name.includes('*')} onClick={() => onPick('speech', name.trim())}>적용</button>
       </div>
     </Sheet>
   );
