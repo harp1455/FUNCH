@@ -27,7 +27,7 @@ export type SkillCellView = { skill: SkillDef; cooldown: number; enabled: boolea
  */
 export type BoardMotion = { pace: (ms: number) => number; outPx: number; inPx: number; pulseScale: number; rested?: () => void };
 
-const ICON_OF: Record<SkillDef['kind'], LineIcon> = { damage: 'sword', heal: 'cross', guard: 'shield' };
+const ICON_OF: Record<SkillDef['kind'], LineIcon> = { damage: 'sword', heal: 'cross', guard: 'shield', charge: 'sword' };
 
 type Cell = {
   box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; name: Phaser.GameObjects.Text;

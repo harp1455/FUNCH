@@ -4,7 +4,7 @@
 // extra text fields. Pure: no Phaser.
 import { conditionMet } from './conditions';
 import type { Progress } from './progress';
-import type { AugmentDef, Condition, ContentPack, RunDef, SkillDef, StatBlock } from './types';
+import type { AttackType, AugmentDef, Condition, ContentPack, Element, RunDef, SkillDef, StatBlock } from './types';
 
 /** Korean stat names as the conditions print them. */
 export const STAT_NAMES: Record<keyof StatBlock, string> = {
@@ -16,7 +16,7 @@ export const STAT_NAMES: Record<keyof StatBlock, string> = {
  * an unknown tag shows as its id).
  */
 const TAG_NAMES: Record<string, string> = {
-  body: '신체', weapon: '무기', armor: '방어구', agility: '민첩', luck: '행운',
+  upper: '상체', lower: '하체', core: '코어', heat: '열기', body: '신체', weapon: '무기', armor: '방어구', agility: '민첩', luck: '행운',
 };
 
 /** An augment tag's display name, e.g. "신체"; the tag itself when unnamed. */
@@ -24,15 +24,22 @@ export function tagName(tag: string): string {
   return TAG_NAMES[tag] ?? tag;
 }
 
-const TARGET_NAMES: Record<SkillDef['target'], string> = { enemy: '적 1명', allEnemies: '적 전체', ally: '아군 1명', self: '자신' };
-const KIND_NAMES: Record<SkillDef['kind'], string> = { damage: '피해', heal: '회복', guard: '방어' };
+const TARGET_NAMES: Record<SkillDef['target'], string> = { enemy: '적 1명', allEnemies: '적 전체', ally: '아군 1명', allAllies: '아군 전체', self: '자신' };
+const KIND_NAMES: Record<SkillDef['kind'], string> = { damage: '피해', heal: '회복', guard: '방어', charge: '힘 모으기' };
+
+/** The attack types' names (spec 2026-12-22-battle-break §1). */
+export const TYPE_NAMES: Record<AttackType, string> = { strike: '강타', rush: '연타', grip: '제압' };
+
+/** What an enemy's attack is made of, as its badge and the resistances say it. */
+export const ELEMENT_NAMES: Record<Element, string> = { fire: '불', metal: '쇳덩이', claw: '발톱' };
 
 /**
- * A skill's one-line effect for the battle's skill board (§3.8): whom it reaches and what it does.
+ * A skill's one-line effect for the battle's skill board (§3.8): its own `text`, else whom it
+ * reaches and what it does.
  * @example skillEffect(pack.skills.ren_heal) // '아군 1명 · 회복'
  */
 export function skillEffect(skill: SkillDef): string {
-  return `${TARGET_NAMES[skill.target]} · ${KIND_NAMES[skill.kind]}`;
+  return skill.text ?? `${TARGET_NAMES[skill.target]} · ${KIND_NAMES[skill.kind]}`;
 }
 
 /** Stats stored as a 0..1 fraction and shown as a percentage. */

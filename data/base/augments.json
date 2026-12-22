@@ -1,154 +1,301 @@
 {
-  "glute_up": {
-    "id": "glute_up",
-    "name": "둔부가 커진다",
-    "text": "둔부가 커진다. 방어와 체력이 오른다.",
-    "mods": {
-      "hp": 5,
-      "def": 3
-    },
-    "tags": [
-      "body"
-    ],
-    "rarity": "common"
-  },
   "chest_up": {
     "id": "chest_up",
     "name": "흉부가 커진다",
-    "text": "흉부가 커진다. 받은 피해의 일부를 되돌린다.",
+    "text": "흉부가 두껍게 부푼다. 방어 중에 맞으면 가슴으로 되받아친다.",
     "mods": {
-      "reflect": 0.15
+      "def": 2
+    },
+    "perks": {
+      "counter": 0.6
     },
     "tags": [
-      "body"
+      "upper"
     ],
     "rarity": "rare"
   },
-  "sharp_edge": {
-    "id": "sharp_edge",
-    "name": "날카로운 날",
-    "text": "공격력이 오른다.",
+  "shoulder_up": {
+    "id": "shoulder_up",
+    "name": "어깨가 벌어진다",
+    "text": "어깨가 한 뼘 더 벌어진다. 강타가 무거워진다.",
+    "mods": {},
+    "perks": {
+      "strikeDmg": 0.25
+    },
+    "tags": [
+      "upper"
+    ],
+    "rarity": "common"
+  },
+  "arm_up": {
+    "id": "arm_up",
+    "name": "팔뚝에 핏줄이 선다",
+    "text": "팔뚝이 굵어지고 핏줄이 선다. 공격력이 오른다.",
     "mods": {
       "atk": 4
     },
     "tags": [
-      "weapon"
+      "upper"
     ],
     "rarity": "common"
   },
-  "thick_hide": {
-    "id": "thick_hide",
-    "name": "두꺼운 가죽",
-    "text": "방어력이 오른다.",
+  "back_up": {
+    "id": "back_up",
+    "name": "등판이 펼쳐진다",
+    "text": "광배가 날개처럼 펼쳐진다. 모두의 체력과 방어력이 오른다.",
     "mods": {
-      "def": 4
-    },
-    "tags": [
-      "armor"
-    ],
-    "rarity": "common"
-  },
-  "swift_step": {
-    "id": "swift_step",
-    "name": "가벼운 걸음",
-    "text": "속도가 오른다.",
-    "mods": {
-      "spd": 3
-    },
-    "tags": [
-      "agility"
-    ],
-    "rarity": "common"
-  },
-  "lucky_eye": {
-    "id": "lucky_eye",
-    "name": "행운의 눈",
-    "text": "치명타 확률이 오른다.",
-    "mods": {
-      "crit": 0.08
-    },
-    "tags": [
-      "luck"
-    ],
-    "rarity": "common"
-  },
-  "vital_root": {
-    "id": "vital_root",
-    "name": "생명의 뿌리",
-    "text": "체력이 오른다.",
-    "mods": {
-      "hp": 20
-    },
-    "tags": [
-      "body"
-    ],
-    "rarity": "common"
-  },
-  "war_cry": {
-    "id": "war_cry",
-    "name": "전의의 함성",
-    "text": "공격력과 속도가 오른다.",
-    "mods": {
-      "atk": 3,
-      "spd": 2
-    },
-    "tags": [
-      "weapon",
-      "agility"
-    ],
-    "rarity": "rare"
-  },
-  "iron_will": {
-    "id": "iron_will",
-    "name": "강철의 의지",
-    "text": "체력과 방어력이 크게 오른다.",
-    "mods": {
-      "hp": 25,
-      "def": 5
-    },
-    "tags": [
-      "armor"
-    ],
-    "rarity": "rare"
-  },
-  "thorn_coat": {
-    "id": "thorn_coat",
-    "name": "가시 외투",
-    "text": "반사와 방어력이 오른다.",
-    "mods": {
-      "reflect": 0.1,
+      "hp": 14,
       "def": 2
     },
     "tags": [
-      "armor"
+      "upper"
+    ],
+    "rarity": "common"
+  },
+  "neck_up": {
+    "id": "neck_up",
+    "name": "목덜미가 굵어진다",
+    "text": "승모가 솟아 머리를 받친다. 전투마다 처음 맞는 공격이 약해진다.",
+    "mods": {},
+    "perks": {
+      "firstHit": 0.5
+    },
+    "tags": [
+      "upper",
+      "core"
     ],
     "rarity": "rare"
   },
-  "hunters_mark": {
-    "id": "hunters_mark",
-    "name": "사냥꾼의 낙인",
-    "text": "공격력과 치명타가 크게 오른다.",
+  "glute_up": {
+    "id": "glute_up",
+    "name": "둔부가 커진다",
+    "text": "둔부가 묵직하게 오른다. 붙들고 짓누르는 힘이 세진다.",
     "mods": {
-      "atk": 6,
+      "hp": 8
+    },
+    "perks": {
+      "gripDmg": 0.25
+    },
+    "tags": [
+      "lower"
+    ],
+    "rarity": "common"
+  },
+  "thigh_up": {
+    "id": "thigh_up",
+    "name": "허벅지가 터질 듯 부푼다",
+    "text": "허벅지가 바지를 밀어낸다. 연타가 빨라진다.",
+    "mods": {},
+    "perks": {
+      "rushDmg": 0.25
+    },
+    "tags": [
+      "lower"
+    ],
+    "rarity": "common"
+  },
+  "calf_up": {
+    "id": "calf_up",
+    "name": "종아리가 단단해진다",
+    "text": "종아리가 돌처럼 뭉친다. 속도가 오른다.",
+    "mods": {
+      "spd": 3,
+      "atk": 2
+    },
+    "tags": [
+      "lower"
+    ],
+    "rarity": "common"
+  },
+  "pelvis_up": {
+    "id": "pelvis_up",
+    "name": "골반이 버틴다",
+    "text": "골반이 낮게 자리 잡는다. 협공 때 온몸을 싣는다.",
+    "mods": {},
+    "perks": {
+      "rallyDmg": 0.4
+    },
+    "tags": [
+      "lower",
+      "core"
+    ],
+    "rarity": "rare"
+  },
+  "stride_up": {
+    "id": "stride_up",
+    "name": "보폭이 넓어진다",
+    "text": "한 걸음에 품으로 파고든다. 쓰러진 적을 더 세게 친다.",
+    "mods": {},
+    "perks": {
+      "downDmg": 0.25
+    },
+    "tags": [
+      "lower"
+    ],
+    "rarity": "rare"
+  },
+  "abs_up": {
+    "id": "abs_up",
+    "name": "복근이 갈라진다",
+    "text": "복근이 깊게 갈라진다. 방어한 채로 전투를 시작한다.",
+    "mods": {
+      "def": 2
+    },
+    "perks": {
+      "openGuard": 1
+    },
+    "tags": [
+      "core"
+    ],
+    "rarity": "common"
+  },
+  "waist_up": {
+    "id": "waist_up",
+    "name": "허리가 조여든다",
+    "text": "허리가 조여 힘이 새지 않는다. 치명타가 오른다.",
+    "mods": {
       "crit": 0.1
     },
     "tags": [
-      "weapon",
-      "luck"
+      "core"
+    ],
+    "rarity": "common"
+  },
+  "spine_up": {
+    "id": "spine_up",
+    "name": "척추 기립근이 솟는다",
+    "text": "등줄기를 따라 근육이 솟는다. 모든 공격이 자세를 1 더 깎는다.",
+    "mods": {},
+    "perks": {
+      "breaks": 1
+    },
+    "tags": [
+      "core",
+      "upper"
     ],
     "rarity": "epic"
   },
-  "second_wind": {
-    "id": "second_wind",
-    "name": "되살아난 숨",
-    "text": "체력, 공격력, 방어력이 모두 오른다.",
-    "mods": {
-      "hp": 30,
-      "atk": 4,
-      "def": 4
+  "breath_up": {
+    "id": "breath_up",
+    "name": "숨이 깊어진다",
+    "text": "가슴 아래까지 숨이 찬다. 판과 판 사이에 체력을 더 되찾는다.",
+    "mods": {},
+    "perks": {
+      "rest": 0.1
     },
     "tags": [
-      "body"
+      "core"
+    ],
+    "rarity": "common"
+  },
+  "grit_up": {
+    "id": "grit_up",
+    "name": "이를 악문다",
+    "text": "턱이 굳고 눈빛이 바뀐다. 체력이 절반 이하일 때 더 세게 친다.",
+    "mods": {},
+    "perks": {
+      "grit": 0.4
+    },
+    "tags": [
+      "core",
+      "heat"
+    ],
+    "rarity": "rare"
+  },
+  "sweat_up": {
+    "id": "sweat_up",
+    "name": "땀이 식지 않는다",
+    "text": "온몸이 땀으로 번들거린다. 열기를 1 더 갖고 시작한다.",
+    "mods": {},
+    "perks": {
+      "heatStart": 1
+    },
+    "tags": [
+      "heat"
+    ],
+    "rarity": "common"
+  },
+  "blood_up": {
+    "id": "blood_up",
+    "name": "피가 뜨거워진다",
+    "text": "심장이 빨리 뛴다. 필살기 게이지가 더 빨리 찬다.",
+    "mods": {},
+    "perks": {
+      "ultGain": 15
+    },
+    "tags": [
+      "heat"
+    ],
+    "rarity": "common"
+  },
+  "steam_up": {
+    "id": "steam_up",
+    "name": "김이 피어오른다",
+    "text": "살갗에서 김이 오른다. 열기를 2 더 담는다.",
+    "mods": {},
+    "perks": {
+      "heatMax": 2,
+      "heatStart": 1
+    },
+    "tags": [
+      "heat"
+    ],
+    "rarity": "common"
+  },
+  "flush_up": {
+    "id": "flush_up",
+    "name": "온몸이 달아오른다",
+    "text": "목덜미까지 붉게 달아오른다. 적이 무너질 때 열기를 1 더 얻는다.",
+    "mods": {},
+    "perks": {
+      "heatOnBreak": 1,
+      "downDmg": 0.1
+    },
+    "tags": [
+      "heat"
+    ],
+    "rarity": "rare"
+  },
+  "mark_up": {
+    "id": "mark_up",
+    "name": "각인이 빛난다",
+    "text": "각인이 살 위로 타오른다. 필살기가 훨씬 강해진다.",
+    "mods": {},
+    "perks": {
+      "ultDmg": 0.5,
+      "ultStart": 30
+    },
+    "tags": [
+      "heat",
+      "upper"
+    ],
+    "rarity": "epic"
+  },
+  "fever_up": {
+    "id": "fever_up",
+    "name": "열이 옮겨붙는다",
+    "text": "맞닿은 살에서 열을 빼앗는다. 쓰러진 적에게 준 피해의 일부를 회복한다.",
+    "mods": {},
+    "perks": {
+      "leech": 0.3
+    },
+    "tags": [
+      "heat",
+      "lower"
+    ],
+    "rarity": "epic"
+  },
+  "last_up": {
+    "id": "last_up",
+    "name": "끝까지 버틴다",
+    "text": "무릎이 꺾여도 다시 선다. 전투마다 한 번, 쓰러질 공격을 버틴다.",
+    "mods": {},
+    "perks": {
+      "endure": 1
+    },
+    "tags": [
+      "core",
+      "lower"
     ],
     "rarity": "epic"
   }

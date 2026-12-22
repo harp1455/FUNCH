@@ -3,23 +3,28 @@
     "id": "dumbbell",
     "name": "폭주 덤벨",
     "base": {
-      "hp": 40,
-      "atk": 8,
+      "hp": 80,
+      "atk": 17,
       "def": 2,
-      "spd": 6,
+      "spd": 9,
       "crit": 0,
       "reflect": 0
     },
     "pattern": [
+      "e_roll",
       "e_bite"
-    ]
+    ],
+    "weak": [
+      "strike"
+    ],
+    "posture": 2
   },
   "treadmill": {
     "id": "treadmill",
     "name": "폭주 러닝머신",
     "base": {
-      "hp": 55,
-      "atk": 10,
+      "hp": 120,
+      "atk": 18,
       "def": 3,
       "spd": 12,
       "crit": 0.05,
@@ -27,58 +32,97 @@
     },
     "pattern": [
       "e_bite",
-      "e_bite",
+      "e_rev",
       "e_smash"
-    ]
+    ],
+    "weak": [
+      "grip"
+    ],
+    "posture": 4
   },
   "smith": {
     "id": "smith",
     "name": "스미스 머신",
     "base": {
-      "hp": 110,
-      "atk": 13,
-      "def": 6,
-      "spd": 7,
+      "hp": 360,
+      "atk": 22,
+      "def": 5,
+      "spd": 10,
       "crit": 0.05,
       "reflect": 0
     },
     "pattern": [
       "e_bite",
-      "e_smash",
+      "e_load",
+      "e_press",
       "e_brace"
-    ]
+    ],
+    "weak": [
+      "rush",
+      "grip"
+    ],
+    "posture": 5,
+    "rage": {
+      "at": 0.4,
+      "pattern": [
+        "e_load",
+        "e_press",
+        "e_bite"
+      ]
+    }
   },
   "heat_lump": {
     "id": "heat_lump",
     "name": "염 덩어리",
     "base": {
-      "hp": 34,
-      "atk": 8,
+      "hp": 90,
+      "atk": 22,
       "def": 1,
-      "spd": 9,
+      "spd": 11,
       "crit": 0,
       "reflect": 0
     },
     "pattern": [
-      "e_bite"
-    ]
+      "e_scorch",
+      "e_swell",
+      "e_burst"
+    ],
+    "weak": [
+      "rush"
+    ],
+    "posture": 3
   },
   "mujin_rampage": {
     "id": "mujin_rampage",
     "name": "폭주한 무진",
     "base": {
-      "hp": 240,
-      "atk": 16,
+      "hp": 760,
+      "atk": 29,
       "def": 5,
-      "spd": 11,
+      "spd": 13,
       "crit": 0.08,
-      "reflect": 0.1
+      "reflect": 0
     },
     "pattern": [
       "e_claw",
-      "e_bite",
       "e_howl",
-      "e_rend"
-    ]
+      "e_rend",
+      "e_sweep"
+    ],
+    "weak": [
+      "grip",
+      "strike"
+    ],
+    "posture": 7,
+    "rage": {
+      "at": 0.5,
+      "pattern": [
+        "e_howl",
+        "e_blaze",
+        "e_claw",
+        "e_howl",
+        "e_rend"
+      ]
+    }
   }
 }

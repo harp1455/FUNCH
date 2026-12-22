@@ -1,0 +1,36 @@
+{
+  "sets": [
+    {
+      "tag": "upper",
+      "name": "상체",
+      "steps": [
+        { "at": 2, "text": "강타 피해 +30%", "perks": { "strikeDmg": 0.3 } },
+        { "at": 3, "text": "모든 공격이 자세를 1 더 깎는다", "perks": { "breaks": 1 } }
+      ]
+    },
+    {
+      "tag": "lower",
+      "name": "하체",
+      "steps": [
+        { "at": 2, "text": "연타 피해 +30%", "perks": { "rushDmg": 0.3 } },
+        { "at": 3, "text": "전원 협공 피해 +60%", "perks": { "rallyDmg": 0.6 } }
+      ]
+    },
+    {
+      "tag": "core",
+      "name": "코어",
+      "steps": [
+        { "at": 2, "text": "제압 피해 +30%, 방어한 채로 시작", "perks": { "gripDmg": 0.3, "openGuard": 1 } },
+        { "at": 3, "text": "전투마다 한 번, 쓰러질 공격을 버틴다", "perks": { "endure": 1 } }
+      ]
+    },
+    {
+      "tag": "heat",
+      "name": "열기",
+      "steps": [
+        { "at": 2, "text": "열기 1 더 갖고 시작", "perks": { "heatStart": 1 } },
+        { "at": 3, "text": "필살기 게이지 40 채우고 시작", "perks": { "ultStart": 40 } }
+      ]
+    }
+  ]
+}

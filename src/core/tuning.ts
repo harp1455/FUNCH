@@ -27,6 +27,56 @@ export type Tuning = {
   ultGainAct: number;
   ultGainHit: number;
   ultAuto: boolean;
+  /**
+   * The team's 열기 (spec 2026-12-22-battle-break §1): its cap, what a battle starts with, and what
+   * breaking an enemy gives. Basic attacks add to it, stronger skills spend it.
+   */
+  heatMax: number;
+  heatStart: number;
+  heatOnBreak: number;
+  /** More damage on a weakness, and to a broken enemy (0.25 = +25%); both add up. */
+  weakBonus: number;
+  brokenBonus: number;
+  /** 자세 an enemy gains each time it stands up again after a break. */
+  breakToughen: number;
+  /** 전원 협공: each ally's hit, times his attack. */
+  rallyPower: number;
+  /** Turns a broken enemy loses before it stands up again. */
+  brokenTurns: number;
+  /**
+   * 막기 (§2): the big attack an enemy gathered for is met with a tap as its ring closes. A block
+   * within blockGoodMs of the hit cuts its damage by blockGood; within blockPerfectMs by
+   * blockPerfect, and it also takes blockBreaks 자세 from the attacker and gives blockHeat 열기.
+   * blockWindupMs is how long the ring takes to close.
+   */
+  blockGood: number;
+  blockPerfect: number;
+  blockBreaks: number;
+  blockHeat: number;
+  blockGoodMs: number;
+  blockPerfectMs: number;
+  blockWindupMs: number;
+  /**
+   * Levels (core/growth.ts): the first level-up takes levelExpBase 토벌 experience and each further
+   * one levelExpStep more, up to levelMax. Each level adds levelGrowth of the base hp, atk and def.
+   */
+  levelMax: number;
+  levelExpBase: number;
+  levelExpStep: number;
+  levelGrowth: number;
+  /** Between a run's battles each member gets this share of max hp back; one who fell stands up with reviveRatio. */
+  restRatio: number;
+  reviveRatio: number;
+  /** Times a run may deal its augment cards again. */
+  augmentRerolls: number;
+  /** How often each augment rarity is dealt, relative to the others. */
+  rarityWeights: { common: number; rare: number; epic: number };
+  /** An augment sharing a tag with one already held is dealt this many times as often (sets come together). */
+  tagPull: number;
+  /** 전원 협공 the 총공세 medal asks (core/grade.ts). */
+  medalRallies: number;
+  /** More currency per medal a won run earns (core/grade.ts). */
+  medalBonus: number;
   /** Dialogue typewriter speed in characters (UTF-16 code units) per second. */
   textSpeed: number;
   /** Auto mode: base wait in ms after a line finishes, before the next line. */
@@ -171,6 +221,10 @@ type ConfigLike = {
   meta: { startChapter: string; openingScene?: string };
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
+  heatMax?: Entry; heatStart?: Entry; heatOnBreak?: Entry; weakBonus?: Entry; brokenBonus?: Entry; breakToughen?: Entry; rallyPower?: Entry;
+  brokenTurns?: Entry; blockGood?: Entry; blockPerfect?: Entry; blockBreaks?: Entry; blockHeat?: Entry;
+  blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry;
+  levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; careMax?: Entry; overheatAffection?: Entry;
@@ -198,6 +252,36 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     ultGainAct: (cfg.ultGainAct ?? config.ultGainAct).value,
     ultGainHit: (cfg.ultGainHit ?? config.ultGainHit).value,
     ultAuto: (cfg.ultAuto ?? config.ultAuto).value === 1,
+    heatMax: (cfg.heatMax ?? config.heatMax).value,
+    heatStart: (cfg.heatStart ?? config.heatStart).value,
+    heatOnBreak: (cfg.heatOnBreak ?? config.heatOnBreak).value,
+    weakBonus: (cfg.weakBonus ?? config.weakBonus).value,
+    brokenBonus: (cfg.brokenBonus ?? config.brokenBonus).value,
+    breakToughen: (cfg.breakToughen ?? config.breakToughen).value,
+    rallyPower: (cfg.rallyPower ?? config.rallyPower).value,
+    brokenTurns: (cfg.brokenTurns ?? config.brokenTurns).value,
+    blockGood: (cfg.blockGood ?? config.blockGood).value,
+    blockPerfect: (cfg.blockPerfect ?? config.blockPerfect).value,
+    blockBreaks: (cfg.blockBreaks ?? config.blockBreaks).value,
+    blockHeat: (cfg.blockHeat ?? config.blockHeat).value,
+    blockGoodMs: (cfg.blockGoodMs ?? config.blockGoodMs).value,
+    blockPerfectMs: (cfg.blockPerfectMs ?? config.blockPerfectMs).value,
+    blockWindupMs: (cfg.blockWindupMs ?? config.blockWindupMs).value,
+    levelMax: (cfg.levelMax ?? config.levelMax).value,
+    levelExpBase: (cfg.levelExpBase ?? config.levelExpBase).value,
+    levelExpStep: (cfg.levelExpStep ?? config.levelExpStep).value,
+    levelGrowth: (cfg.levelGrowth ?? config.levelGrowth).value,
+    restRatio: (cfg.restRatio ?? config.restRatio).value,
+    reviveRatio: (cfg.reviveRatio ?? config.reviveRatio).value,
+    augmentRerolls: (cfg.augmentRerolls ?? config.augmentRerolls).value,
+    rarityWeights: {
+      common: (cfg.rarityCommon ?? config.rarityCommon).value,
+      rare: (cfg.rarityRare ?? config.rarityRare).value,
+      epic: (cfg.rarityEpic ?? config.rarityEpic).value,
+    },
+    tagPull: (cfg.tagPull ?? config.tagPull).value,
+    medalRallies: (cfg.medalRallies ?? config.medalRallies).value,
+    medalBonus: (cfg.medalBonus ?? config.medalBonus).value,
     textSpeed: (cfg.textSpeed ?? config.textSpeed).value,
     autoWaitBaseMs: (cfg.autoWaitBaseMs ?? config.autoWaitBaseMs).value,
     autoWaitPerCharMs: (cfg.autoWaitPerCharMs ?? config.autoWaitPerCharMs).value,

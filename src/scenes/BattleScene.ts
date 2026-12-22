@@ -52,7 +52,8 @@
 //             the screen never freezes.
 // Started without a run in progress (?scene=Battle) it begins the default run's first battle.
 import * as Phaser from 'phaser';
-import { act, autoAct, canUltimate, startBattle, type BattleState, type Unit } from '../core/battle';
+import { act, canUltimate, startBattle, type BattleState, type Unit } from '../core/battle';
+import { autoAct } from '../core/battleAuto';
 import { damageBySource, intentView, popupsOf, type IntentView } from '../core/battleView';
 import { characterName } from '../core/labels';
 import { battleFatigue } from '../core/care';

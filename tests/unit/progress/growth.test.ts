@@ -1,0 +1,51 @@
+// Vitest: levels, learned skills and traits (spec 2026-12-22-battle-break §5).
+import { describe, expect, it } from 'vitest';
+import { loadBasePack } from '../../../src/core/content';
+import { battleKit, learnList, learnText, learnedSkills, levelOf, levelView, newlyLearned, trainedOf } from '../../../src/core/growth';
+import { newProgress } from '../../../src/core/progress';
+import { effectiveStats } from '../../../src/core/stats';
+import { defaultTuning } from '../../../src/core/tuning';
+
+const pack = loadBasePack();
+const tuning = { ...defaultTuning, levelMax: 5, levelExpBase: 60, levelExpStep: 30, levelGrowth: 0.1 };
+const save = (exp: number, trained = 0) => {
+  const p = newProgress(pack);
+  p.exp.taeho = exp;
+  if (trained) p.upgradeLevels.taeho = { hp: trained };
+  return p;
+};
+
+describe('levels', () => {
+  it('take levelExpBase, then levelExpStep more each, up to levelMax', () => {
+    expect(levelView(0, tuning)).toEqual({ level: 1, have: 0, need: 60 });
+    expect(levelView(60, tuning)).toEqual({ level: 2, have: 0, need: 90 });
+    expect(levelView(149, tuning)).toEqual({ level: 2, have: 89, need: 90 });
+    expect(levelView(99999, tuning)).toEqual({ level: 5, have: 0, need: 0 });
+    expect(levelOf(save(60), 'ijun', tuning)).toBe(1);
+  });
+
+  it('grow the base hp, atk and def, not the rest', () => {
+    const base = pack.characters.taeho.base;
+    const s = effectiveStats('taeho', save(150), pack, {}, tuning); // level 3
+    expect(s).toEqual({ ...base, hp: base.hp + 26, atk: base.atk + 3, def: base.def + 2 });
+    expect(effectiveStats('taeho', save(0), pack, {}, tuning)).toEqual(base);
+  });
+});
+
+describe('learning', () => {
+  it('태호 learns 내화 at level 2, his fourth skill at level 3, and 구조 본능 from 강화', () => {
+    expect(battleKit('taeho', save(0), pack, tuning)).toEqual({ skills: pack.characters.taeho.skills, perks: {}, resist: {} });
+    expect(battleKit('taeho', save(60), pack, tuning).resist).toEqual({ fire: 0.6 });
+    expect(learnedSkills('taeho', save(150), pack, tuning)).toEqual([...pack.characters.taeho.skills, 'taeho_backdraft']);
+    expect(trainedOf(save(0, 5), 'taeho')).toBe(5);
+    expect(battleKit('taeho', save(0, 5), pack, tuning).perks).toEqual({ coverHeal: 0.06 });
+  });
+
+  it('lists what is ahead, and says what a hunt or a 강화 just taught', () => {
+    const list = learnList('taeho', save(60), pack, tuning);
+    expect(list.map((l) => [l.name, l.learned])).toEqual([['구조 본능', false], ['내화', true], ['맞불', false], ['마지막까지', false]]);
+    expect(list.map((l) => learnText(l.at))).toEqual(['강화 5단계', '레벨 2', '레벨 3', '레벨 6']);
+    expect(newlyLearned('taeho', save(0), save(60), pack, tuning).map((l) => l.name)).toEqual(['내화']);
+    expect(newlyLearned('taeho', save(60), save(60), pack, tuning)).toEqual([]);
+  });
+});

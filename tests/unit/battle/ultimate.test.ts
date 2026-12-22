@@ -4,7 +4,8 @@
 // own turn; AUTO uses it first when ultAuto is on. Enemies have no gauge. The test pack (the frozen
 // fixture pack) gets an ultimate for kai and ren (the shipped pack's own ultimates are checked in content.test.ts).
 import { describe, expect, it } from 'vitest';
-import { act, autoAct, canUltimate, startBattle, type BattleState } from '../../../src/core/battle';
+import { act, canUltimate, startBattle, type BattleState } from '../../../src/core/battle';
+import { autoAct } from '../../../src/core/battleAuto';
 import { loadTestPack } from '../fixtures/pack';
 import { makeRng } from '../../../src/core/rng';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';

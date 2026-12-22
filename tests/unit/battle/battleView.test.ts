@@ -2,7 +2,8 @@
 // enemy intent badge with its predicted damage, the number popups per event, and who dealt the
 // most damage (the result screen's centre figure).
 import { describe, expect, it } from 'vitest';
-import { autoAct, previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
+import { autoAct } from '../../../src/core/battleAuto';
+import { previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
 import { damageBySource, intentView, popupsOf } from '../../../src/core/battleView';
 import { loadTestPack } from '../fixtures/pack';
 import { makeRng } from '../../../src/core/rng';

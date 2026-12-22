@@ -1,0 +1,55 @@
+// The three medals of a won run (spec 2026-12-22-battle-break §7): 무사 귀환 (nobody fell),
+// 속전속결 (won within the run's par rounds) and 총공세 (전원 협공 called often enough). They pay a
+// little more currency and say what to try next time; nothing about them is saved. Pure: no Phaser.
+import type { BattleState } from './battle';
+import type { RunState } from './run';
+import { defaultTuning, type Tuning } from './tuning';
+import type { ContentPack } from './types';
+
+/** What a run's battles counted up. */
+export type RunTally = { rounds: number; fallen: number; rallies: number; breaks: number; blocks: number };
+
+/** One battle's tally (addTally sums a run's). */
+export function battleTally(s: Pick<BattleState, 'round' | 'log' | 'units'>): RunTally {
+  const count = (t: BattleState['log'][number]['t']): number => s.log.filter((e) => e.t === t).length;
+  const allies = new Set(s.units.filter((u) => u.side === 'ally').map((u) => u.uid));
+  return {
+    rounds: s.round,
+    fallen: s.log.filter((e) => e.t === 'defeat' && allies.has(e.src)).length,
+    rallies: count('rally'),
+    breaks: count('break'),
+    blocks: count('block'),
+  };
+}
+
+/** Two tallies summed; a missing one counts as nothing. */
+export function addTally(a: RunTally | undefined, b: RunTally): RunTally {
+  if (!a) return { ...b };
+  return {
+    rounds: a.rounds + b.rounds, fallen: a.fallen + b.fallen, rallies: a.rallies + b.rallies,
+    breaks: a.breaks + b.breaks, blocks: a.blocks + b.blocks,
+  };
+}
+
+/** A medal: whether the run earned it, and what it asks. */
+export type Medal = { id: 'safe' | 'swift' | 'rally'; name: string; text: string; earned: boolean };
+
+/**
+ * The run's medals. A run that was not won earns none; one whose data has no par has no 속전속결.
+ * @example medalsOf(rs, pack, tuning).filter((m) => m.earned).length
+ */
+export function medalsOf(rs: RunState, pack: ContentPack, tuning: Pick<Tuning, 'medalRallies'> = defaultTuning): Medal[] {
+  const { par } = pack.runs[rs.runId];
+  const t = rs.tally;
+  const won = rs.status === 'won' && t !== undefined;
+  const out: Medal[] = [{ id: 'safe', name: '무사 귀환', text: '아무도 쓰러지지 않고 승리', earned: won && t.fallen === 0 }];
+  if (par !== undefined) out.push({ id: 'swift', name: '속전속결', text: `모두 합쳐 ${par}라운드 안에 승리`, earned: won && t.rounds <= par });
+  out.push({ id: 'rally', name: '총공세', text: `전원 협공 ${tuning.medalRallies}번 이상`, earned: won && t.rallies >= tuning.medalRallies });
+  return out;
+}
+
+/** The currency a won run pays with its medals: the reward plus `medalBonus` of it per medal. */
+export function currencyWithMedals(rs: RunState, pack: ContentPack, tuning: Pick<Tuning, 'medalRallies' | 'medalBonus'> = defaultTuning): number {
+  const base = pack.runs[rs.runId].rewards.currency;
+  return base + Math.floor(base * tuning.medalBonus * medalsOf(rs, pack, tuning).filter((m) => m.earned).length);
+}

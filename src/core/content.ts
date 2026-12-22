@@ -1,5 +1,6 @@
 import { scriptSources } from './baseScripts';
 import { poolIds } from './lines';
+import { PERK_KEYS } from './perks';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
 import { STAT_KEYS } from './stats';
 import type { Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
@@ -94,21 +95,26 @@ export function mergePacks(packs: ContentPack[]): ContentPack {
 
 /**
  * What the screens can lay out, which validatePack enforces: the story screen's choice rows
- * (StoryScene, docs/ui/ui-direction.md §3.11), an augment card's stat rows and the augment cards
- * dealt per pick (AugmentScene §3.9: one to three cards; a run offering 0 skips the pick).
+ * (StoryScene, docs/ui/ui-direction.md §3.11), an augment card's stat rows, the augment cards
+ * dealt per pick (AugmentScene §3.9: one to three cards; a run offering 0 skips the pick) and the
+ * battle's skill cells (SkillBoard: a character's starting and learned skills together).
  */
-export const PACK_LIMITS = { choices: 3, augmentStats: 3, augmentChoices: 3 } as const;
+export const PACK_LIMITS = { choices: 3, augmentStats: 3, augmentChoices: 3, skills: 4 } as const;
 
 /**
  * The targets each skill kind can be aimed at, as the battle engine (battle.ts) plays them: a
  * damage skill hits the other side (one foe or all of them); a heal or a guard goes to the
- * actor's own side (the weakest ally, or the actor itself).
+ * actor's own side (one ally, all of them, or the actor itself); an enemy gathers strength itself.
  */
 const TARGETS: Record<SkillDef['kind'], readonly SkillDef['target'][]> = {
   damage: ['enemy', 'allEnemies'],
-  heal: ['ally', 'self'],
-  guard: ['ally', 'self'],
+  heal: ['ally', 'allAllies', 'self'],
+  guard: ['ally', 'allAllies', 'self'],
+  charge: ['self'],
 };
+
+const ATTACK_TYPES: readonly unknown[] = ['strike', 'rush', 'grip'];
+const ELEMENTS: readonly unknown[] = ['fire', 'metal', 'claw'];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -204,12 +210,26 @@ export function validatePack(p: ContentPack): string[] {
     }
   };
 
+  const checkPerks = (where: string, perks: unknown) => {
+    for (const [k, v] of Object.entries(perks ?? {})) {
+      if (!(PERK_KEYS as readonly string[]).includes(k)) errs.push(`${where}: unknown perk '${k}'`);
+      else if (!isNum(v)) errs.push(`${where}: '${k}' is not a number`);
+    }
+  };
   for (const sk of Object.values(p.skills)) {
-    if (!TARGETS[sk.kind]?.includes(sk.target)) errs.push(`skills.${sk.id}.target: a ${sk.kind} skill cannot target '${sk.target}'`);
+    const w = `skills.${sk.id}`;
+    if (!TARGETS[sk.kind]?.includes(sk.target)) errs.push(`${w}.target: a ${sk.kind} skill cannot target '${sk.target}'`);
+    if (sk.type !== undefined && !ATTACK_TYPES.includes(sk.type)) errs.push(`${w}.type: unknown attack type '${sk.type}'`);
+    if (sk.element !== undefined && !ELEMENTS.includes(sk.element)) errs.push(`${w}.element: unknown element '${sk.element}'`);
+    if (sk.heat !== undefined && !Number.isInteger(sk.heat)) errs.push(`${w}.heat: not a whole number`);
+    for (const k of ['breaks', 'hits', 'counter', 'drain'] as const) {
+      if (sk[k] !== undefined && !isCount(sk[k])) errs.push(`${w}.${k}: not a number 0 or more`);
+    }
   }
   for (const a of Object.values(p.augments)) {
     const n = Object.keys(a.mods).length;
     if (n > PACK_LIMITS.augmentStats) errs.push(`augments.${a.id}.mods: ${n} stats, at most ${PACK_LIMITS.augmentStats}`);
+    checkPerks(`augments.${a.id}.perks`, a.perks);
   }
   for (const ch of Object.values(p.characters)) {
     if (ch.aka !== undefined && !(Array.isArray(ch.aka) && ch.aka.every((a) => typeof a === 'string'))) {
@@ -222,11 +242,31 @@ export function validatePack(p: ContentPack): string[] {
       need(`characters.${ch.id}.ultimate`, 'skill', ch.ultimate, p.skills);
       if (ch.skills.includes(ch.ultimate)) errs.push(`characters.${ch.id}.ultimate: '${ch.ultimate}' is also in skills`);
     }
+    for (const l of ch.learns ?? []) {
+      need(`characters.${ch.id}.learns`, 'skill', l.skill, p.skills);
+      if (ch.skills.includes(l.skill) || l.skill === ch.ultimate) errs.push(`characters.${ch.id}.learns: '${l.skill}' is already his`);
+    }
+    const known = ch.skills.length + (ch.learns ?? []).length;
+    if (known > PACK_LIMITS.skills) errs.push(`characters.${ch.id}.skills: ${known} skills, at most ${PACK_LIMITS.skills}`);
+    for (const t of ch.traits ?? []) {
+      checkPerks(`characters.${ch.id}.traits.${t.id}.perks`, t.perks);
+      for (const [k, v] of Object.entries(t.resist ?? {})) {
+        if (!ELEMENTS.includes(k)) errs.push(`characters.${ch.id}.traits.${t.id}.resist: unknown element '${k}'`);
+        else if (!isNum(v)) errs.push(`characters.${ch.id}.traits.${t.id}.resist: '${k}' is not a number`);
+      }
+    }
     for (const o of ch.outfits) checkConds(`characters.${ch.id}.outfits`, o.requires);
   }
   for (const e of Object.values(p.enemies)) {
     if (e.pattern.length === 0) errs.push(`enemies.${e.id}.pattern: empty`);
     for (const s of e.pattern) need(`enemies.${e.id}.pattern`, 'skill', s, p.skills);
+    for (const t of e.weak ?? []) if (!ATTACK_TYPES.includes(t)) errs.push(`enemies.${e.id}.weak: unknown attack type '${t}'`);
+    if (e.posture !== undefined && !(Number.isInteger(e.posture) && e.posture >= 0)) errs.push(`enemies.${e.id}.posture: not a whole number 0 or more`);
+    if (e.rage) {
+      if (!isNum(e.rage.at) || e.rage.at <= 0 || e.rage.at >= 1) errs.push(`enemies.${e.id}.rage.at: not between 0 and 1`);
+      if (e.rage.pattern.length === 0) errs.push(`enemies.${e.id}.rage.pattern: empty`);
+      for (const s of e.rage.pattern) need(`enemies.${e.id}.rage.pattern`, 'skill', s, p.skills);
+    }
   }
   for (const r of Object.values(p.runs)) {
     if (r.battles.length === 0) errs.push(`runs.${r.id}.battles: empty`);

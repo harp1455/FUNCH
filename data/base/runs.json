@@ -2,6 +2,7 @@
   "ch1_hunt1": {
     "id": "ch1_hunt1",
     "name": "머슬팩토리",
+    "stage": "gym",
     "battles": [
       [
         "dumbbell"
@@ -15,6 +16,8 @@
       ]
     ],
     "augmentChoices": 3,
+    "openingPick": true,
+    "par": 8,
     "rewards": {
       "exp": 60,
       "currency": 100
@@ -24,6 +27,7 @@
   "ch1_mujin": {
     "id": "ch1_mujin",
     "name": "재개발 구역",
+    "stage": "redevelopment",
     "battles": [
       [
         "heat_lump",
@@ -39,6 +43,8 @@
       ]
     ],
     "augmentChoices": 3,
+    "openingPick": true,
+    "par": 14,
     "rewards": {
       "exp": 80,
       "currency": 120

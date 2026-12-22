@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { makeRng } from '../../../src/core/rng';
 import { loadTestPack } from '../fixtures/pack';
 import { defaultTuning } from '../../../src/core/tuning';
-import { startBattle, act, autoAct, intentOf } from '../../../src/core/battle';
+import { startBattle, act, intentOf } from '../../../src/core/battle';
+import { autoAct } from '../../../src/core/battleAuto';
 import type { BattleState } from '../../../src/core/battle';
 import type { StatBlock } from '../../../src/core/types';
 
