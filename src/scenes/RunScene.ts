@@ -26,7 +26,7 @@ import { setViews } from '../core/perks';
 import { onBattleEnd } from '../core/run';
 import { effectiveStats } from '../core/stats';
 import { battleArt, textureResolver } from '../ui/art';
-import { bake, BAKE } from '../ui/bake';
+import { bake, BAKE, pictureOf, drawCover } from '../ui/bake';
 import { drawTypePlate } from '../ui/battleMarks';
 import { Button } from '../ui/Button';
 import { hexToInt, mix, rgba } from '../ui/color';
@@ -37,7 +37,7 @@ import type { Modal } from '../ui/Modal';
 import { fill, light, vgrad, within } from '../ui/paint';
 import { Panel } from '../ui/Panel';
 import { insetPolygon, tagPoints } from '../ui/shapes';
-import { addEmbers, addVeiledStage, foeLook } from '../ui/stage';
+import { addEmbers, addVeiledStage, foeLook, stageTexture } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -64,7 +64,7 @@ const AUG_ROW = { x: 72, y: 472, w: 1240, h: 172, cardW: 236, gap: 15 } as const
 const PARTY_ROW = { x: 72, y: 692, w: 232, h: 348, gap: 20 } as const;
 const SETS = { x: 1368, y: 436, w: 480, h: 468 } as const;
 /** How dark the place behind the hub is. */
-const VEIL = 0.62;
+const VEIL = 0.42;
 
 /** The run hub. */
 export class RunScene extends Phaser.Scene {
@@ -173,14 +173,21 @@ export class RunScene extends Phaser.Scene {
   private makeNode(i: number, last: boolean, x: number, w: number): Phaser.GameObjects.Container {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, sh = t.shape, rs = this.session.rs, h = NODE.h;
     const done = i < rs.index, now = i === rs.index, foes = ctx.pack.runs[rs.runId].battles[i];
-    const node = this.add.container(x, NODE.y), outer = tagPoints(w, h, 28), state = done ? 'done' : now ? 'now' : 'ahead';
-    const face = this.add.image(0, 0, bake(this, `run-node-${state}-${last}-${w}`, w, h, c => {
+    const node = this.add.container(x, NODE.y), outer = tagPoints(w, h, 5), state = done ? 'done' : now ? 'now' : 'ahead';
+    const place = stageTexture(this, ctx.pack.runs[rs.runId].stage ?? 'gym');
+    const face = this.add.image(0, 0, bake(this, `run-node-${place}-${i}-${state}-${last}-${w}`, w, h, c => {
       fill(c, outer, done ? mix(col.panelEdge, col.gold, 0.45) : now ? col.accent : last ? mix(col.panelEdge, col.danger, 0.7) : col.panelEdge);
       const inner = insetPolygon(outer, now ? 2 * sh.edge : sh.edge);
       within(c, inner, () => {
         const heat = last ? col.danger : col.accent;
         c.fillStyle = vgrad(c, 0, h, [[0, mix(col.bg, col.panel, 0.8)], [1, mix(col.bg, heat, done ? 0.06 : 0.2)]]);
         c.fillRect(0, 0, w, h);
+        const pic = pictureOf(this, place);
+        if (pic) {
+          drawCover(c, pic, { x: -i * w, y: 0, w: w * ctx.pack.runs[rs.runId].battles.length, h }, 0.6);
+          c.fillStyle = rgba(col.ink, now ? 0.28 : done ? 0.85 : 0.65);
+          c.fillRect(0, 0, w, h);
+        }
         if (!done) light(c, w / 2, h * 0.72, w * 0.42, [[0, rgba(heat, now ? 0.5 : 0.3)], [1, rgba(heat, 0)]]);
         c.fillStyle = rgba(col.bg, 0.72);
         c.fillRect(0, h - NODE.foot, w, NODE.foot);
@@ -193,7 +200,7 @@ export class RunScene extends Phaser.Scene {
     foes.forEach((id, k) => {
       const look = foeLook(this, id, { x: 0, y: 0, w: size, h: size });
       const pic = this.add.image(w * (last ? 0.46 : 0.5) + (k - (foes.length - 1) / 2) * span, floor - (k % 2 ? sp[4] : 0), look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
-      if (done) pic.setTint(0x4a423a);
+      if (done) pic.setTint(hexToInt(col.panelEdge));
       node.add(pic);
       if (now) this.tweens.add({ targets: pic, scaleY: look.scale * ctx.tuning.battle.breathScale, duration: t.motion.idleBreath.ms / 2, delay: k * 260, ease: t.motion.idleBreath.ease, yoyo: true, repeat: -1 });
     });

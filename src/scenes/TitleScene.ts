@@ -115,27 +115,25 @@ export class TitleScene extends Phaser.Scene {
 
     // Key art: a slab from KEY_ART_X to beyond the view's right edge, a bust standing in it.
     // Behind it the ruined street, darkest under the words; the slab burns from its foot.
-    const figure = mix(col.bg, col.panelEdge, 0.3), night = hexToInt(col.bg), glow = hexToInt(mix(col.bg, col.accent, 0.62)), dusk = hexToInt(mix(col.bg, col.panelEdge, 0.5));
-    const keyArt = this.keyArt = textureResolver(this.textures)(KEY_ART.key);
-    addStage(this, PLACE.name);
+    const night = hexToInt(col.ink);
+    const art = textureResolver(this.textures);
+    const keyArt = this.keyArt = art(KEY_ART.key) ?? art('taeho_default_neutral') ?? art('ijun_default_neutral');
+    addStage(this, art('bg_title') ? 'title' : PLACE.name);
     addBackdrop(this, t, (g, v) => {
-      const lean = slantOffset(v.h, t.shape.slantDeg), x = KEY_ART_X, r = v.x + v.w, b = v.y + v.h;
-      // The words' side: the night, thinning toward the slab.
-      g.clear().fillGradientStyle(night, night, night, night, PLACE.veil + 0.12, PLACE.veil - 0.2, PLACE.veil + 0.16, PLACE.veil - 0.08).fillRect(v.x, v.y, v.w, v.h);
-      // The slab: dusk above, embers' light below, and a hot edge along its lean.
-      g.fillGradientStyle(dusk, dusk, glow, glow, PLACE.slab)
-        .fillTriangle(x + lean, v.y, r, v.y, x - lean, b).fillTriangle(r, v.y, r, b, x - lean, b);
-      g.fillStyle(hexToInt(col.accent)).fillPoints(vecs([{ x: x + lean - 10, y: v.y }, { x: x + lean, y: v.y }, { x: x - lean, y: b }, { x: x - lean - 10, y: b }]), true);
-      if (!keyArt) drawBust(g, { x: 1060, y: 60, w: 820, h: 1020 }, figure);
+      g.clear().fillGradientStyle(night, night, night, night, 0.94, 0.03, 0.98, 0.26).fillRect(v.x, v.y, v.w, v.h);
+      if (!keyArt) drawBust(g, { x: 1060, y: 60, w: 820, h: 1020 }, t.colors.ink);
     });
     addEmbers(this, ctx.tuning.battle.embers, hexToInt(mix(col.accent, col.gold, 0.4)), 0);
-    if (keyArt) this.add.image(KEY_ART.x, KEY_ART.y, keyArt).setOrigin(0.5, 1);
-    else addText(this, t, 'caption', '키 아트 자리 · 풀블리드', col.textDim).setOrigin(1, 1).setPosition(SAFE.w - sp[9], SAFE.h - sp[9]).setAlpha(0.6);
+    if (keyArt) {
+      const hero = this.add.image(KEY_ART.x, 0, keyArt).setOrigin(0.5, 0);
+      hero.setScale(Math.min(1480 / hero.width, 2460 / hero.height));
+      this.tweens.add({ targets: hero, x: { from: KEY_ART.x + 88, to: KEY_ART.x }, duration: t.motion.cutin.ms, ease: t.motion.cutin.ease });
+    }
 
     // Logo block: the wordmark (placeholder until the logo art, §7) scaled into the logo slot,
     // the ember 12° bar under it, then the subtitle.
     const logo = this.add.container(0, 0);
-    const word = addText(this, t, 'title', 'FUNCH', col.text);
+    const word = addText(this, t, 'title', 'FUNCH', col.paper).setLetterSpacing(-4);
     const k = Math.min(LOGO.w / word.width, (LOGO.h - sp[7]) / word.height);
     word.setScale(k).setResolution(Math.ceil(k)).setPosition(LOGO.x - sp[2], LOGO.y);
     const barY = LOGO.y + word.height * k + sp[2], barH = sp[2], barW = sp[11];

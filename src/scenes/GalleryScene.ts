@@ -1,3 +1,4 @@
+import { openRoster } from './RosterPicker';
 // Gallery — 회상 (docs/ui/ui-direction.md §3.12, R11). Every adult scene, grouped by character
 // (filter tabs: 전체 + each character), as 408x300 cards in a four-column grid in one of three
 // states: seen (thumbnail + gold check: replay), unlocked but unseen (NEW tag, gold frame that
@@ -80,7 +81,7 @@ export class GalleryScene extends Phaser.Scene {
     this.input.enabled = true;
     this.entries = galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)).filter(e => e.char === null || ctx.progress.roster.includes(e.char));
     centerCamera(this);
-    addVeiledStage(this, t, 'dorm', 0.82);
+    addVeiledStage(this, t, this.textures.exists('bg_gallery') ? 'gallery' : 'dorm', 0.68);
 
     // Covers over the scrolling grid: the header band and the strip under y 1040, both to the view edges.
     const cover = this.add.graphics().setDepth(DEPTH.cover);
@@ -106,7 +107,16 @@ export class GalleryScene extends Phaser.Scene {
 
     // Filter tabs: 전체 and every member who has joined, the selected one framed in gold.
     const ids = ['all', ...Object.keys(ctx.pack.characters).filter(id => ctx.progress.roster.includes(id))];
-    ids.forEach((id, i) => {
+    if (ids.length > 8) {
+      const picker = new Button(this, TABS.x + 7 * TABS.pitch, TABS.y, {
+        label: '전체 명단', variant: 'secondary', width: 240, height: TABS.h, theme: t,
+        onTap: () => openRoster(this, ids.slice(1), this.filter, id => {
+          picker.setLabel(characterName(ctx.pack, id));
+          this.setFilter(id);
+        }),
+      }).setDepth(DEPTH.header);
+    }
+    ids.slice(0, ids.length > 8 ? 7 : 8).forEach((id, i) => {
       const b = new Button(this, TABS.x + i * TABS.pitch, TABS.y, {
         label: id === 'all' ? '전체' : characterName(ctx.pack, id), variant: 'secondary', width: TABS.w, height: TABS.h, theme: t,
         onTap: () => this.setFilter(id),
@@ -170,7 +180,9 @@ export class GalleryScene extends Phaser.Scene {
     if (playable) {
       g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.3))).fillRect(0, 0, CARD.w, CARD.thumbH);
       // His bust stands in for the scene's thumbnail until scene art exists; the placeholder label without one.
-      const face = e.char ? faceArt(textureResolver(this.textures), e.char) : null;
+      const resolve = textureResolver(this.textures);
+      const thumb = resolve('thumb_' + e.id);
+      const face = thumb ? { key: thumb, focusY: 0.38 } : e.char ? faceArt(resolve, e.char) : null;
       if (face) {
         card.add(addCoverArt(this, face, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }));
         const fade = this.add.graphics();
@@ -178,9 +190,7 @@ export class GalleryScene extends Phaser.Scene {
           .fillRect(0, CARD.thumbH / 2, CARD.w, CARD.thumbH / 2);
         card.add(fade);
       } else {
-        const label = addText(this, t, 'body', '장면 썸네일', col.textDim).setPosition(sp[5], CARD.thumbH - sp[5] - 2 * t.text.numberSmall.size).setAlpha(0.7);
-        const ratio = addText(this, t, 'numberSmall', '16:9', col.textDim).setPosition(sp[5], label.y + label.height).setAlpha(0.7);
-        card.add([label, ratio]);
+        card.add(addCoverArt(this, { key: 'city_lounge', focusY: 0.45 }, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }));
       }
       if (!isImplemented('Story')) {
         card.add(addText(this, t, 'caption', '재생 준비 중', col.textDim).setOrigin(1, 0).setPosition(CARD.w - sp[5], sp[5]));

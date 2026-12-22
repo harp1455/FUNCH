@@ -59,7 +59,7 @@ import { uiBounds } from './uiBounds';
 const BANNER = { x: 72, y: 60, h: 120 } as const;
 const SLASH = { x: 72, y: 184, w: 560, h: 8 } as const;
 /** The party's leaning panels stand on y + h; the others are this share of the MVP's height. */
-const ART = { x: 72, y: 232, w: 1000, h: 648, mvpBase: 330, sideBase: 214, gap: 14 } as const;
+const ART = { x: 72, y: 232, w: 1000, h: 648, mvpBase: 406, sideBase: 240, gap: 14 } as const;
 const SIDE_SCALE = 0.8;
 /** The multiply tint on the members beside the MVP, so the MVP reads first. */
 const SIDE_TINT = 0xa8a8a8;
@@ -78,7 +78,7 @@ const NEW_TAG = { w: 88, h: 34 } as const;
 /** How many learned things LearnCall says across the screen; the rows name them all. */
 const CALLS = 2;
 /** How dark the place behind the screen is. */
-const VEIL = 0.66;
+const VEIL = 0.46;
 
 /** What the run paid, read off the progress before and after. */
 type Rewards = {
@@ -348,7 +348,7 @@ export class ResultScene extends Phaser.Scene {
     // Alternate the others left and right of the centre figure, nearest first.
     const lineup: string[] = [mvp];
     others.forEach((id, i) => (i % 2 === 0 ? lineup.unshift(id) : lineup.push(id)));
-    const lean = (h: number): number => slantOffset(h, t.shape.slantDeg);
+    const lean = (h: number): number => h * 0.035;
     const slab = (w: number, h: number): Pt[] => [{ x: lean(h), y: 0 }, { x: w, y: 0 }, { x: w - lean(h), y: h }, { x: 0, y: h }];
     // Widths on the ground: every panel leans the same, so the gaps between them stay even.
     const side = Math.min(ART.sideBase, (ART.w - lean(ART.h) - ART.mvpBase) / Math.max(1, others.length) - ART.gap);
@@ -357,9 +357,9 @@ export class ResultScene extends Phaser.Scene {
     const art = textureResolver(this.textures);
     this.partyArt = {};
     for (const id of lineup) {
-      const big = id === mvp, h = big ? ART.h : Math.round(ART.h * SIDE_SCALE), base = big ? ART.mvpBase : side, w = Math.round(base + lean(h)), y = ART.y + ART.h - h, key = art(portraitKey(id));
+      const big = id === mvp, h = big ? ART.h : Math.round(ART.h * SIDE_SCALE), base = big ? ART.mvpBase : side, w = Math.round(base + lean(h)), y = ART.y + ART.h - h, key = art('result_' + id) ?? art(portraitKey(id));
       this.partyArt[id] = key;
-      const img = this.add.image(x, y, portraitTexture(this, t, big ? 'result-mvp' : 'result-side', w, h, { shape: slab, char: id, art: key, band: 0.3 })).setOrigin(0).setScale(1 / BAKE);
+      const img = this.add.image(x, y, portraitTexture(this, t, big ? 'result-mvp' : 'result-side', w, h, { shape: slab, char: id, art: key, band: 0.44 })).setOrigin(0).setScale(1 / BAKE);
       if (!big) img.setTint(SIDE_TINT);
       const cx = x + base / 2 + lean(h) * 0.08, foot = ART.y + ART.h;
       const name = addText(this, t, big ? 'label' : 'labelSmall', '', big ? col.text : col.textDim).setOrigin(0.5, 1).setPosition(cx, foot - (big ? 58 : 20));
@@ -368,7 +368,7 @@ export class ResultScene extends Phaser.Scene {
         if ((dealt[id] ?? 0) > 0) addText(this, t, 'numberSmall', `${formatNumber(dealt[id])} DMG`, col.gold).setOrigin(0.5, 1).setPosition(cx, foot - 20);
         if (won) {
           // The MVP slab on his panel's top edge.
-          const word = addText(this, t, 'numberStat', 'MVP', col.bg).setOrigin(0.5), sw = word.width + 2 * sp[5], sh = 48, sx = x + lean(h) - lean(sh) / 2, sy = y - sh / 2;
+          const word = addText(this, t, 'cue', 'MVP', col.ink).setOrigin(0.5), sw = word.width + 2 * sp[5], sh = 48, sx = x + lean(h) - lean(sh) / 2, sy = y - sh / 2;
           this.add.graphics().fillStyle(hexToInt(col.gold)).fillPoints(vecs(slab(sw + lean(sh), sh).map(q => ({ x: q.x + sx, y: q.y + sy }))), true);
           this.children.bringToTop(word.setPosition(sx + (sw + lean(sh)) / 2, sy + sh / 2));
         }

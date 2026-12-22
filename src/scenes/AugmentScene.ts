@@ -57,10 +57,10 @@ const EMBER = { w: 56, h: 8 } as const;
 const OWNED = { x: 1576, y: 64, w: 272, h: 64 } as const;
 const CARD = { y: 216, w: 480, h: 640, gap: 72 } as const;
 /** The cards' cut corner. */
-const CUT = 28;
+const CUT = 6;
 /** Inside a card (from its top-left): the picture, then the words. */
 const PIC_H = 212;
-const NAME_Y = 254, DESC = { x: 32, y: 290, w: 416 } as const;
+const NAME_Y = 252, DESC = { x: 32, y: 290, w: 416 } as const;
 const RULE_Y = 390;
 /** The rows of what it changes (§3.9): as many as validatePack lets an augment's stats have. */
 const EFFECT_ROWS = PACK_LIMITS.augmentStats;
@@ -70,7 +70,7 @@ const SET_LINES = { x: 14, y: 536, w: 452, h: 44, pitch: 48, max: 2 } as const;
 /** The run's sets along the screen's foot. */
 const SETS = { x: 72, y: 936, w: 240, h: 104, gap: 16 } as const;
 /** How dark the run's place is behind the opening pick. */
-const VEIL = 0.55;
+const VEIL = 0.75;
 /** §3.9: the selected card lifts this far; the others drop to this opacity. */
 const LIFT = 24;
 const DIM = 0.62;
@@ -317,18 +317,19 @@ export class AugmentScene extends Phaser.Scene {
       this.paintEdge(view);
     });
     step(() => {
-      const name = addText(this, t, 'subheading', '', col.text).setOrigin(0.5).setPosition(0, at(0, NAME_Y).y);
+      const name = addText(this, t, 'subheading', '', col.paper).setOrigin(0, 0.5).setPosition(at(DESC.x, 0).x, at(0, NAME_Y).y);
       fitText(name, a.name, { w: DESC.w, h: 56 }, 0.7);
       front.add(name);
     });
     step(() => {
-      const text = addText(this, t, 'body', a.text, col.textDim, { wrapWidth: DESC.w, align: 'center' }).setOrigin(0.5, 0).setPosition(0, at(0, DESC.y).y);
+      const text = addText(this, t, 'body', a.text, col.textDim, { wrapWidth: DESC.w, align: 'left' }).setOrigin(0, 0).setPosition(at(DESC.x, 0).x, at(0, DESC.y).y);
       front.add([text, this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(at(EFFECTS.x, 0).x, at(0, RULE_Y).y, EFFECTS.w, HAIRLINE)]);
     });
     effectRows(a).slice(0, EFFECT_ROWS).forEach((r, i) => {
       const p = at(EFFECTS.x, EFFECTS.y + i * EFFECTS.pitch + EFFECTS.pitch / 2);
+      step(() => front.add(this.add.graphics().fillStyle(hexToInt(col.ice), 0.1).fillRoundedRect(p.x - 10, p.y - 19, EFFECTS.w + 20, 38, 4)));
       step(() => front.add(addText(this, t, 'body', r.label, col.text).setOrigin(0, 0.5).setPosition(p.x, p.y)));
-      step(() => front.add(addText(this, t, 'numberStat', r.value, col.accent2).setOrigin(1, 0.5).setPosition(p.x + EFFECTS.w, p.y)));
+      step(() => front.add(addText(this, t, 'cue', r.value, col.ice).setOrigin(1, 0.5).setPosition(p.x + EFFECTS.w, p.y)));
     });
     // The regions it belongs to, at the card's foot.
     const sets = AUGMENT_SETS.filter(s => a.tags.includes(s.tag)).slice(0, SET_LINES.max);

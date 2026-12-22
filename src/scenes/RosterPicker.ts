@@ -1,0 +1,87 @@
+import type * as Phaser from 'phaser';
+import type { ContentPack } from '../core/types';
+import { characterName } from '../core/labels';
+import { faceArt, textureResolver } from '../ui/art';
+import { BAKE, portraitTexture } from '../ui/bake';
+import { Button } from '../ui/Button';
+import { hexToInt } from '../ui/color';
+import { viewArea } from '../ui/layout';
+import { addText, fitText } from '../ui/text';
+import { TextField } from '../ui/TextField';
+import { getCtx } from './ctx';
+
+const roles = ['전체', '공격', '방어', '지원'] as const;
+const pageSize = 12;
+
+/** Presentation categories, independent of the combat rules. */
+export function roleOf(id: string, pack: ContentPack): string {
+  if (id === 'taeho' || id === 'giseok') return '방어';
+  if (id === 'ijun' || id === 'mujin') return '공격';
+  const skills = pack.characters[id]?.skills.map(skill => pack.skills[skill]?.kind) ?? [];
+  if (id === 'doyun' || skills.includes('heal')) return '지원';
+  return skills.includes('guard') ? '방어' : '공격';
+}
+
+/** Party and care share a searchable picker. Only the visible page creates portrait cards. */
+export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected: string,
+  pick: (id: string) => void, party?: readonly string[]): void {
+  const { theme: t, pack } = getCtx(scene), col = t.colors, v = viewArea(scene);
+  const box = scene.add.container(0, 0).setDepth(800);
+  const content = scene.add.container(0, 0);
+  const block = scene.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(col.bg), 0.98).setOrigin(0).setInteractive();
+  const title = addText(scene, t, 'subheading', party ? '편성할 대원' : '대원 선택', col.paper).setPosition(92, 70);
+  const search = scene.add.rectangle(410, 54, 460, 88, hexToInt(col.blue)).setOrigin(0);
+  box.add([block, title, search, content]);
+  const art = textureResolver(scene.textures);
+  let filter = 0, page = Math.max(0, Math.floor(ids.indexOf(selected) / pageSize));
+  const close = () => {
+    input.destroy();
+    box.destroy();
+  };
+
+  const btn = (x: number, y: number, width: number, label: string, onTap: () => void) => {
+    const b = new Button(scene, x, y, { width, height: 88, theme: t, label, variant: 'secondary', onTap });
+    box.add(b);
+    return b;
+  };
+  const tabs = roles.map((label, i) => btn(904 + i * 174, 54, 156, label, () => { filter = i; page = 0; paint(); }));
+  btn(1640, 54, 184, '닫기', close);
+  const prev = btn(604, 922, 180, '이전', () => { page--; paint(); });
+  const next = btn(1136, 922, 180, '다음', () => { page++; paint(); });
+  const count = addText(scene, t, 'cue', '', col.paper).setOrigin(0.5).setPosition(960, 966);
+  box.add(count);
+  const input = new TextField(scene, { x: 432, y: 54, w: 420, h: 88 }, {
+    id: 'roster-search', theme: t, token: 'labelSmall', maxLength: 40,
+    onInput: () => { page = 0; paint(); }, onSubmit: () => input.el.blur(),
+  });
+  input.el.placeholder = '이름 검색';
+  input.el.setAttribute('aria-label', '대원 이름 검색');
+  function paint(): void {
+    content.removeAll(true);
+    const q = input.value.normalize().trim().toLowerCase();
+    const matches = ids.filter(id => (!filter || roleOf(id, pack) === roles[filter]) && characterName(pack, id).normalize().toLowerCase().includes(q));
+    const n = Math.max(1, Math.ceil(matches.length / pageSize));
+    tabs.forEach((b, i) => b.setSelected(i === filter));
+    prev.setDisabled(page <= 0);
+    next.setDisabled(page + 1 >= n);
+    count.setText((page + 1) + ' / ' + n);
+    if (!matches.length) content.add(addText(scene, t, 'label', '조건에 맞는 대원이 없습니다', col.textDim).setPosition(960, 520).setOrigin(0.5));
+    matches.slice(page * pageSize, (page + 1) * pageSize).forEach((id, i) => {
+      const x = 92 + i % 6 * 292, y = 194 + Math.floor(i / 6) * 352;
+      const face = faceArt(art, id);
+      const key = portraitTexture(scene, t, 'picker', 268, 324, {
+        char: id, art: face?.key ?? null, focusY: face?.focusY ?? 0, band: 0.56,
+        shape: (w, h) => [{x: 0, y: 0}, {x: w, y: 0}, {x: w, y: h}, {x: 0, y: h}],
+      });
+      const image = scene.add.image(x, y, key).setOrigin(0).setScale(1 / BAKE).setInteractive({ useHandCursor: true });
+      image.on('pointerup', () => { close(); pick(id); });
+      const name = addText(scene, t, 'cue', '', col.paper).setPosition(x + 16, y + 222);
+      fitText(name, characterName(pack, id), { w: 232, h: 44 });
+      const status = party ? party.includes(id) ? '편성 해제' : '편성 추가' : id === selected ? '선택 중' : '선택';
+      const tag = addText(scene, t, 'caption', roleOf(id, pack) + '   /   ' + status, col.flare).setPosition(x + 16, y + 274);
+      content.add([image, name, tag]);
+      if (id === selected) content.add(scene.add.graphics().lineStyle(4, hexToInt(col.surge)).strokeRoundedRect(x, y, 268, 324, 6));
+    });
+  }
+  paint();
+}

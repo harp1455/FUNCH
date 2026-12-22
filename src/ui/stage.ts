@@ -24,7 +24,10 @@ function painted(scene: Phaser.Scene, key: string, w: number, h: number, paint: 
 /** The texture of place `name`: the loaded picture `bg_<name>`, else its drawing, painted once per game. */
 export function stageTexture(scene: Phaser.Scene, name: string): string {
   const art = `bg_${name}`;
-  return scene.textures.exists(art) ? art : name === 'gym' ? 'city_gym' : name === 'redevelopment' ? 'city_run' : painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
+  const places: Record<string, string> = { garage: 'city_bay', dorm: 'city_lounge', gym: 'city_gym', redevelopment: 'city_run' };
+  if (scene.textures.exists(art)) return art;
+  if (places[name] && scene.textures.exists(places[name])) return places[name];
+  return painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
 }
 
 /**

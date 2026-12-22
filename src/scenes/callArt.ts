@@ -7,7 +7,9 @@ import type { Theme } from '../ui/theme';
 /** Match the perspective on the battlefield. Cropping from the centre keeps the rail level. */
 export function backdrop(scene: Phaser.Scene, t: Theme, group: boolean): Phaser.GameObjects.Image {
   const v = viewArea(scene);
-  const img = scene.add.image(960, 540, 'city_run');
+  const special = group ? 'bg_rally' : 'bg_ultimate';
+  const key = scene.textures.exists(special) ? special : scene.textures.exists('bg_redevelopment') ? 'bg_redevelopment' : 'city_run';
+  const img = scene.add.image(960, 540, key);
   return img.setScale(Math.max(v.w / img.width, v.h / img.height) * (group ? 1.32 : 1.08));
 }
 

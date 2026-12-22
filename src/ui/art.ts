@@ -96,7 +96,7 @@ export type ArtPick = { key: string; focusY: number };
 export function faceArt(art: ArtResolver, char: string): ArtPick | null {
   const bust = art(bustKey(char));
   if (bust) return { key: bust, focusY: BUST_FOCUS };
-  const standing = art(portraitKey(char));
+  const standing = art(portraitKey(char)) ?? art(battleKey(char));
   return standing ? { key: standing, focusY: 0 } : null;
 }
 
