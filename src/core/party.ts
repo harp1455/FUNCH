@@ -2,9 +2,11 @@
 // Node: how a tap on a character chip changes the draft party, when a party may be saved
 // (1..partyMax, R26), 전투력 (combat power: a display rating from config weights; battles never
 // read it) and the detail panel's six stat rows with the upgrade each one offers.
+import { learnedSkills } from './growth';
 import { effectiveStats, STAT_KEYS, upgradeCost } from './stats';
 import type { Progress } from './progress';
-import type { ContentPack, StatBlock } from './types';
+import { defaultTuning, type Tuning } from './tuning';
+import type { AttackType, ContentPack, StatBlock } from './types';
 
 /** What a chip tap did: the new draft party and the change made. */
 export type ChipResult = {
@@ -87,4 +89,34 @@ export function statRows(charId: string, p: Progress, pack: ContentPack): StatRo
       gain: effectiveStats(charId, next, pack)[stat] - now[stat], affordable: p.currency >= cost,
     };
   });
+}
+
+/** The attack types, in the order every screen lists them. */
+export const ATTACK_TYPES: readonly AttackType[] = ['strike', 'rush', 'grip'];
+
+/**
+ * The attack types a character can strike with now: his learned skills', in ATTACK_TYPES order. A
+ * weakness only counts against these, so the party screen shows them.
+ * @example attackTypesOf('taeho', progress, pack, tuning) // ['strike', 'grip']
+ */
+export function attackTypesOf(char: string, p: Progress, pack: ContentPack, tuning: Pick<Tuning, 'levelMax' | 'levelExpBase' | 'levelExpStep'> = defaultTuning): AttackType[] {
+  const has = new Set(learnedSkills(char, p, pack, tuning).map(id => pack.skills[id]?.type));
+  return ATTACK_TYPES.filter(t => has.has(t));
+}
+
+/** One kind of enemy a run holds: how many of it, and whether it stands in the last battle. */
+export type RunFoe = { id: string; count: number; last: boolean };
+
+/**
+ * The enemies of a run, each kind once, in the order they are met.
+ * @example runFoes(pack, 'ch1_hunt1') // dumbbell x2, treadmill x1, smith x1 (last)
+ */
+export function runFoes(pack: Pick<ContentPack, 'runs'>, runId: string): RunFoe[] {
+  const battles = pack.runs[runId]?.battles ?? [];
+  const out = new Map<string, RunFoe>();
+  battles.forEach((foes, i) => foes.forEach(id => {
+    const f = out.get(id) ?? { id, count: 0, last: false };
+    out.set(id, { id, count: f.count + 1, last: f.last || i === battles.length - 1 });
+  }));
+  return [...out.values()];
 }

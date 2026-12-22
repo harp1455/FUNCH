@@ -4,9 +4,9 @@
 // order chips, acting panel, ultimate button and 협공 cut-in, and by the party and result screens.
 import type * as Phaser from 'phaser';
 import { coverCrop } from './art';
-import { mix } from './color';
-import { trace, vgrad, within, type Ctx } from './paint';
-import type { Pt } from './shapes';
+import { mix, rgba } from './color';
+import { fill, line, trace, vgrad, within, type Ctx } from './paint';
+import { HAIRLINE, insetPolygon, type Pt } from './shapes';
 import type { Theme } from './theme';
 
 /** Baked textures are drawn at this many texels per world px, so they stay sharp on a 2400-wide screen. */
@@ -98,4 +98,29 @@ export function drawFigure(c: Ctx, theme: Theme, r: { x: number; y: number; w: n
     c.stroke();
   }
   c.restore();
+}
+
+/** How a portrait card is drawn: its outline, whose it is, and the dark band at its foot (a share of its height) for the words. */
+export type PortraitOptions = { shape: (w: number, h: number) => Pt[]; char: string; art: string | null; focusY?: number; band?: number; brass?: number };
+
+/**
+ * A character's picture in a brass-edged card of any cut-corner shape, `w` x `h` world px, baked
+ * once per game per `name`, picture and size. `brass` draws the frame's inner line that far inside.
+ * Returns the texture key: show it at scale 1 / BAKE.
+ * @example this.add.image(0, 0, portraitTexture(this, theme, 'party-slot', 336, 384, { shape, char, art })).setOrigin(0).setScale(1 / BAKE)
+ */
+export function portraitTexture(scene: Phaser.Scene, t: Theme, name: string, w: number, h: number, o: PortraitOptions): string {
+  const col = t.colors, sh = t.shape, band = o.band ?? 0;
+  return bake(scene, `${name}-${o.art ?? `figure-${o.char}`}-${w}x${h}`, w, h, c => {
+    const outer = o.shape(w, h), face = insetPolygon(outer, sh.edge);
+    fill(c, outer, vgrad(c, 0, h, [[0, col.gold], [0.35, col.panelEdge], [1, mix(col.panelEdge, col.accent, 0.35)]]));
+    paintFace(c, t, face, { x: 0, y: 0, w, h }, { char: o.char, pic: pictureOf(scene, o.art), focusY: o.focusY ?? 0 });
+    if (band > 0) {
+      within(c, face, () => {
+        c.fillStyle = vgrad(c, h * (1 - band), h, [[0, rgba(col.bg, 0)], [0.5, rgba(col.bg, 0.72)], [1, rgba(col.bg, 0.94)]]);
+        c.fillRect(0, h * (1 - band), w, h * band);
+      });
+    }
+    if (o.brass) line(c, insetPolygon(outer, o.brass + HAIRLINE / 2), rgba(col.gold, sh.frameLineAlpha * 1.6), HAIRLINE, true);
+  });
 }

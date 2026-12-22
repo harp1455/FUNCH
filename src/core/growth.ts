@@ -105,3 +105,22 @@ export function newlyLearned(char: string, before: Progress, after: Progress, pa
   const had = new Set(learnList(char, before, pack, tuning).filter((l) => l.learned).map((l) => l.id));
   return learnList(char, after, pack, tuning).filter((l) => l.learned && !had.has(l.id));
 }
+
+/**
+ * The line a small cell shows of a learned thing's text: its last sentence, which says what it does
+ * (the ones before it tell the story).
+ * @example effectLine('구조대 시절부터 불에는 이골이 났다. 불 공격을 60% 덜 받는다.') // '불 공격을 60% 덜 받는다.'
+ */
+export function effectLine(text: string): string {
+  const parts = text.split(/(?<=\.)\s+/).filter(Boolean);
+  return parts[parts.length - 1] ?? '';
+}
+
+/** What he learns next by levels alone, and next by 강화 steps alone (null when nothing is left). */
+export type NextLearns = { level: LearnView | null; trained: LearnView | null };
+
+/** The nearest thing a character still learns from levels and from 강화, for the growth bars. */
+export function nextLearns(char: string, p: Progress, pack: ContentPack, tuning: LevelTuning = defaultTuning): NextLearns {
+  const left = learnList(char, p, pack, tuning).filter((l) => !l.learned);
+  return { level: left.find((l) => !l.at.trained) ?? null, trained: left.find((l) => l.at.trained && !l.at.level) ?? null };
+}

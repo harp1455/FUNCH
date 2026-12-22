@@ -2,9 +2,11 @@
 // are loaded, else the drawings of ui/stagePaint.ts and ui/foePaint.ts, each painted once per game.
 import * as Phaser from 'phaser';
 import { coverScale } from './art';
+import { hexToInt } from './color';
 import { FOE_MARGIN, foeSize, paintFoe } from './foePaint';
 import { SAFE, viewArea, type Rect } from './layout';
 import { paintStage } from './stagePaint';
+import type { Theme } from './theme';
 
 /** The painted backdrop's size: a 20:9 phone's view, the safe area in its middle. */
 const STAGE = { w: 2400, h: 1080 } as const;
@@ -31,6 +33,23 @@ export function addStage(scene: Phaser.Scene, name: string): Phaser.GameObjects.
   fit();
   scene.scale.on('resize', fit);
   scene.events.once('shutdown', () => scene.scale.off('resize', fit));
+  return img;
+}
+
+/**
+ * Place `name` behind a menu screen: the backdrop under a veil of the night colour, `dim` strong at
+ * the bottom where the panels lie and lighter at the top, so the place still shows between them.
+ * @example addVeiledStage(this, theme, 'gym', 0.8)
+ */
+export function addVeiledStage(scene: Phaser.Scene, theme: Theme, name: string, dim: number): Phaser.GameObjects.Image {
+  const img = addStage(scene, name), veil = scene.add.graphics().setDepth(-1.5), night = hexToInt(theme.colors.bg);
+  const draw = (): void => {
+    const v = viewArea(scene);
+    veil.clear().fillGradientStyle(night, night, night, night, dim * 0.72, dim * 0.72, dim, dim).fillRect(v.x, v.y, v.w, v.h);
+  };
+  draw();
+  scene.scale.on('resize', draw);
+  scene.events.once('shutdown', () => scene.scale.off('resize', draw));
   return img;
 }
 

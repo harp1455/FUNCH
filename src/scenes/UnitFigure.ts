@@ -9,13 +9,13 @@
 // fxKoSinkPx and fades to frameLineAlpha).
 import * as Phaser from 'phaser';
 import type { Unit } from '../core/battle';
-import { bake, paintFace, pictureOf, BAKE } from '../ui/bake';
-import { hexToInt, mix, rgba } from '../ui/color';
+import { bake, pictureOf, portraitTexture, BAKE } from '../ui/bake';
+import { hexToInt } from '../ui/color';
 import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
 import { drawIcon, type LineIcon } from '../ui/marks';
-import { fill, light, line, vgrad, within } from '../ui/paint';
-import { HAIRLINE, framePoints, insetPolygon, platePoints } from '../ui/shapes';
+import { light } from '../ui/paint';
+import { framePoints, insetPolygon, platePoints } from '../ui/shapes';
 import { foeLook } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -135,7 +135,7 @@ export class AllyFigure extends UnitFigure {
     const t = theme, col = t.colors, sp = t.space, w = slot.w, h = slot.h, large = w >= 280, pad = large ? sp[4] : sp[3];
     const pic = pictureOf(scene, art);
     this.art = pic ? art : null;
-    this.body = scene.add.image(0, 0, cardTexture(scene, t, w, h, char, this.art)).setOrigin(0.5, 1).setScale(1 / BAKE);
+    this.body = scene.add.image(0, 0, portraitTexture(scene, t, 'battle-card', w, h, { shape: (cw, ch) => framePoints(cw, ch, t.shape.frameCut), char, art: this.art, band: BAND, brass: t.shape.frameInset })).setOrigin(0.5, 1).setScale(1 / BAKE);
     const glow = (color: string): Phaser.GameObjects.Graphics => {
       const g = scene.add.graphics().setAlpha(0);
       g.lineStyle(3 * t.shape.edge, hexToInt(color)).strokePoints(vecs(framePoints(w, h, t.shape.frameCut).map(p => ({ x: p.x - w / 2, y: p.y - h }))), true, true);
@@ -202,26 +202,6 @@ export class AllyFigure extends UnitFigure {
     g.clear().fillStyle(hexToInt(color)).fillPoints(vecs(pts), true).fillStyle(hexToInt(col.bg)).fillPoints(vecs(insetPolygon(pts, 2)), true);
     drawIcon(g, t, STANCE_ICON[s], 0, 0, 24, color);
   }
-}
-
-/**
- * An ally's card as a texture, `w` x `h` world px, once per game per picture and size: the panel
- * frame (§5.2: panelEdge rim, brass line inside) holding his picture from the top, under a band
- * fading to the night colour for his name and bars.
- */
-function cardTexture(scene: Phaser.Scene, t: Theme, w: number, h: number, char: string, art: string | null): string {
-  const col = t.colors, sh = t.shape;
-  return bake(scene, `battle-card-${art ?? `figure-${char}`}-${w}x${h}`, w, h, c => {
-    const outer = framePoints(w, h, sh.frameCut);
-    fill(c, outer, vgrad(c, 0, h, [[0, col.gold], [0.35, col.panelEdge], [1, mix(col.panelEdge, col.accent, 0.35)]]));
-    const face = insetPolygon(outer, sh.edge);
-    paintFace(c, t, face, { x: 0, y: 0, w, h }, { char, pic: pictureOf(scene, art), focusY: 0 });
-    within(c, face, () => {
-      c.fillStyle = vgrad(c, h * (1 - BAND), h, [[0, rgba(col.bg, 0)], [0.5, rgba(col.bg, 0.72)], [1, rgba(col.bg, 0.94)]]);
-      c.fillRect(0, h * (1 - BAND), w, h * BAND);
-    });
-    line(c, insetPolygon(outer, sh.frameInset + HAIRLINE / 2), rgba(col.gold, sh.frameLineAlpha * 1.6), HAIRLINE, true);
-  });
 }
 
 /** An enemy on the field: its picture or drawing over a shadow, breathing; it swells as it gathers strength and slumps when broken. */
