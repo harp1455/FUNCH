@@ -33,11 +33,11 @@ export function chipTexture(
 ): string {
   const col = t.colors, foe = 'foe' in who;
   return bake(scene, `chip-${key}-${w}x${h}-${big}`, w, h, c => {
-    const outer = tagPoints(w, h, t.shape.tagCut / 2), face = insetPolygon(outer, t.shape.edge);
-    fill(c, outer, big ? col.text : col.panelEdge);
+    const outer = tagPoints(w, h, 3), face = insetPolygon(outer, t.shape.edge);
+    fill(c, outer, big ? col.surge : col.blue);
     if (foe) {
       within(c, face, () => {
-        c.fillStyle = vgrad(c, 0, h, [[0, '#4A2A20'], [1, '#1E1512']]);
+        c.fillStyle = vgrad(c, 0, h, [[0, col.blue], [1, col.ink]]);
         c.fillRect(0, 0, w, h);
         // The drawing's head: its middle, a little above the centre.
         if (who.foe) {
@@ -49,8 +49,8 @@ export function chipTexture(
     within(c, face, () => {
       c.fillStyle = vgrad(c, h * 0.45, h, [[0, rgba(col.bg, 0)], [1, rgba(col.bg, 0.85)]]);
       c.fillRect(0, h * 0.45, w, h * 0.55);
-      c.fillStyle = big ? col.accent : foe ? col.danger : col.accent2;
-      c.fillRect(0, 0, w, bandH);
+      c.fillStyle = big ? col.surge : foe ? col.shock : col.ice;
+      c.fillRect(0, h - bandH / 2, w, bandH / 2);
     });
   });
 }
@@ -95,7 +95,7 @@ export class OrderStrip {
     this.slots = Math.floor((geo.w - geo.nowW - sp[8] - sp[8]) / (geo.chipW + sp[2])) + 1;
     // Two spare chips cover the moment the leaving chips are still on their way out.
     for (let i = 0; i < this.slots + 2; i++) this.pool.push(this.makeChip(depth));
-    this.next = addText(scene, theme, 'numberSmall', 'NEXT ›', theme.colors.textDim).setOrigin(0, 0.5)
+    this.next = addText(scene, theme, 'caption', '다음', theme.colors.textDim).setOrigin(0, 0.5)
       .setPosition(geo.x, geo.y + geo.h - geo.chipH / 2).setDepth(depth).setVisible(false);
   }
 

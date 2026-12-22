@@ -10,7 +10,7 @@ import { drawTypeMark, typeColor } from '../ui/battleMarks';
 import { hexToInt } from '../ui/color';
 import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
-import { insetPolygon, platePoints, slantOffset } from '../ui/shapes';
+import { insetPolygon, platePoints } from '../ui/shapes';
 import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { HpMeter, type MeterPace } from './HpMeter';
@@ -43,17 +43,15 @@ export class EnemyPlate {
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, readonly rect: Rect, name: string, weak: readonly AttackType[], depth: number) {
     const t = theme, col = t.colors, sp = t.space, w = rect.w;
     const back = scene.add.graphics();
-    const lean = slantOffset(rect.h, t.shape.slantDeg);
-    back.fillStyle(hexToInt(col.bg), 0.62).fillPoints(vecs([{ x: -sp[3], y: 0 }, { x: w + sp[3], y: 0 }, { x: w + sp[3] - lean / 2, y: rect.h }, { x: -sp[3] + lean / 2, y: rect.h }]), true);
-    back.fillStyle(hexToInt(col.danger), 0.9).fillRect(-sp[3], 0, w + 2 * sp[3], t.shape.edge);
-    const label = addText(scene, t, 'caption', '', col.text).setOrigin(0, 0.5).setPosition(0, 22);
-    fitText(label, name, { w: w - weak.length * (MARK + sp[1]) - sp[2], h: 34 });
-    this.hpText = addText(scene, t, 'numberSmall', '', col.text).setOrigin(1, 0.5).setPosition(w, PIP.y);
+    back.fillStyle(hexToInt(col.ink), 0.82).fillRoundedRect(-sp[3], 0, w + 2 * sp[3], rect.h, 8);
+    const label = addText(scene, t, 'caption', '', col.paper).setOrigin(0, 0.5).setPosition(0, 22);
+    fitText(label, name, { w: w - 68 - weak.length * (MARK + sp[1]) - sp[2], h: 34 });
+    this.hpText = addText(scene, t, 'numberSmall', '', col.paper).setOrigin(1, 0.5).setPosition(w - weak.length * (MARK + sp[1]) - 8, 21);
     this.meter = new HpMeter(scene, t, { x: 0, y: BAR.y, w, h: BAR.h }, this.hpText, null, 0, false);
     this.pips = scene.add.graphics();
     this.loss = scene.add.graphics();
-    this.lossText = addText(scene, t, 'numberStat', '', col.gold).setOrigin(1, 0.5).setPosition(w, PIP.y).setVisible(false);
-    this.lossText.setStroke(col.bg, 6);
+    this.lossText = addText(scene, t, 'numberStat', '', col.flare).setOrigin(1, 0.5).setPosition(w, PIP.y).setVisible(false);
+    this.lossText.setShadow(1, 1, col.ink);
     this.downWord = addText(scene, t, 'caption', '무너짐', col.bg).setOrigin(0, 0.5).setPosition(sp[3], PIP.y).setVisible(false);
     this.box = scene.add.container(rect.x, rect.y, [back, label, ...this.meter.parts, this.pips, this.loss, this.downWord, this.hpText, this.lossText]).setDepth(depth);
     weak.forEach((type, i) => {
@@ -71,7 +69,7 @@ export class EnemyPlate {
   show(u: Unit, how: MeterPace | null): void {
     const t = this.theme, col = t.colors;
     this.unit = u;
-    this.meter.set(u.hp, u.stats.hp, col.danger, how);
+    this.meter.set(u.hp, u.stats.hp, col.shock, how);
     const gone = u.hp <= 0;
     if (gone !== (this.box.alpha < 1)) this.scene.tweens.add({ targets: this.box, alpha: gone ? t.shape.frameLineAlpha : 1, duration: t.motion.dim.ms, ease: t.motion.dim.ease });
     this.drawPips();
@@ -87,7 +85,7 @@ export class EnemyPlate {
     this.blink = null;
     this.loss.clear().setAlpha(1);
     this.lossText.setVisible(p !== null);
-    this.hpText.setVisible(p === null);
+    this.hpText.setVisible(true);
     this.marks.forEach((g, k) => {
       this.scene.tweens.killTweensOf(g);
       g.setScale(1);
@@ -96,7 +94,7 @@ export class EnemyPlate {
     if (!p || !u) return;
     this.lossText.setText(p.kills ? '처치' : `-${formatNumber(p.damage)}`);
     const w = this.rect.w, from = Math.max(0, u.hp - p.damage) / u.stats.hp, to = u.hp / u.stats.hp;
-    this.loss.fillStyle(hexToInt(col.text)).fillRect(from * w, BAR.y, (to - from) * w, BAR.h);
+    this.loss.fillStyle(hexToInt(col.paper)).fillRect(from * w, BAR.y, (to - from) * w, BAR.h);
     if (p.pips > 0) {
       const { r, x } = this.pipAt(u.postureMax);
       for (let i = u.posture - p.pips; i < u.posture; i++) this.loss.fillPoints(vecs(diamond(x(i), PIP.y, r)), true);
@@ -125,19 +123,19 @@ export class EnemyPlate {
     this.downWord.setVisible(down);
     if (down) {
       const w = this.downWord.width + 2 * t.space[3] + 10, h = 30;
-      g.fillStyle(hexToInt(col.gold)).fillPoints(vecs([{ x: 0, y: PIP.y - h / 2 }, { x: w, y: PIP.y - h / 2 }, { x: w - 8, y: PIP.y + h / 2 }, { x: 0, y: PIP.y + h / 2 }]), true);
+      g.fillStyle(hexToInt(col.flare)).fillPoints(vecs([{ x: 0, y: PIP.y - h / 2 }, { x: w, y: PIP.y - h / 2 }, { x: w - 8, y: PIP.y + h / 2 }, { x: 0, y: PIP.y + h / 2 }]), true);
       return;
     }
     const { r, x } = this.pipAt(u.postureMax);
     for (let i = 0; i < u.postureMax; i++) {
       const pts = vecs(diamond(x(i), PIP.y, r));
-      if (i < u.posture) g.fillStyle(hexToInt(col.gold)).fillPoints(pts, true);
+      if (i < u.posture) g.fillStyle(hexToInt(col.flare)).fillPoints(pts, true);
       else g.lineStyle(2, hexToInt(col.panelEdge)).strokePoints(pts, true, true);
     }
   }
 }
 
-/** A diamond of half width `r` at (x, y). */
+/** Broken posture segments follow the hit preview. */
 function diamond(x: number, y: number, r: number): { x: number; y: number }[] {
-  return [{ x, y: y - r }, { x: x + r, y }, { x, y: y + r }, { x: x - r, y }];
+  return [{ x: x - r, y: y - 5 }, { x: x + r, y: y - 5 }, { x: x + r, y: y + 5 }, { x: x - r, y: y + 5 }];
 }

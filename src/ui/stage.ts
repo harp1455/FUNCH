@@ -24,7 +24,7 @@ function painted(scene: Phaser.Scene, key: string, w: number, h: number, paint: 
 /** The texture of place `name`: the loaded picture `bg_<name>`, else its drawing, painted once per game. */
 export function stageTexture(scene: Phaser.Scene, name: string): string {
   const art = `bg_${name}`;
-  return scene.textures.exists(art) ? art : painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
+  return scene.textures.exists(art) ? art : name === 'gym' ? 'city_gym' : name === 'redevelopment' ? 'city_run' : painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
 }
 
 /**
@@ -69,6 +69,15 @@ export function foeLook(scene: Phaser.Scene, id: string, slot: Rect): FoeLook {
   if (scene.textures.exists(art)) {
     const src = scene.textures.get(art).getSourceImage();
     return { key: art, art: true, scale: Math.min(slot.w / src.width, slot.h / src.height), originX: 0.5, originY: 1 };
+  }
+  const enemy = ['dumbbell', 'treadmill', 'smith', 'heat_lump'].indexOf(id);
+  if (enemy >= 0) {
+    const key = painted(scene, 'city-foe-' + id, 600, 600, c => {
+      const src = scene.textures.get('city_foes').getSourceImage() as HTMLImageElement;
+      const w = src.width / 2, h = src.height / 2;
+      c.drawImage(src, (enemy % 2) * w, enemy < 2 ? 0 : h - 16, w, h - 16, 0, 0, 600, 600);
+    });
+    return { key, art: false, scale: Math.min(slot.w, slot.h) / 600, originX: 0.5, originY: id === 'heat_lump' ? 0.88 : 0.98 };
   }
   const side = Math.min(slot.w, slot.h) * foeSize(id), px = slot.h > 400 ? 1024 : 720, whole = 100 + 2 * FOE_MARGIN;
   const key = painted(scene, `foe-${id}-${px}`, px, px, c => paintFoe(c, id, px));

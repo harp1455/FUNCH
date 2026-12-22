@@ -6,36 +6,25 @@ import type { Rect } from '../ui/layout';
 /** The line the allies' cards stand on; the HUD starts below it. */
 export const GROUND = 748;
 
-/**
- * A1..A5 for a party of four or five, each ally's card (2:3, the picture inside a frame). Front
- * row A1-A3 (A1 nearest the enemies) on the ground line; back row A4-A5 smaller, behind the gaps
- * between the front cards and clear of them, so every card's name and bars show. (A smaller party
- * stands in ALLY_CARDS_ONE_ROW; allyCards picks.)
- */
+/** Two full figures and a rail with room for three more targets. */
 export const ALLY_CARDS: readonly Rect[] = [
-  { x: 640, y: 448, w: 200, h: 300 }, { x: 388, y: 448, w: 200, h: 300 }, { x: 136, y: 448, w: 200, h: 300 },
-  { x: 528, y: 176, w: 172, h: 258 }, { x: 276, y: 176, w: 172, h: 258 },
+  { x: 648, y: 178, w: 380, h: 570 }, { x: 252, y: 178, w: 380, h: 570 },
+  ...[0, 1, 2].map(i => ({ x: 36, y: 178 + i * 195, w: 200, h: 180 })),
 ];
 
-/**
- * A party of up to three stands in one row of larger cards, A1 nearest the enemies, on the ground
- * line: with no back row there is room for them.
- */
-export const ALLY_CARDS_ONE_ROW: readonly Rect[] = [
-  { x: 728, y: 316, w: 288, h: 432 }, { x: 416, y: 316, w: 288, h: 432 }, { x: 104, y: 316, w: 288, h: 432 },
-];
+/** Return independent slots, since the cast changes places at the turn boundary. */
+export function allyCards(count: number): Rect[] {
+  return ALLY_CARDS.slice(0, Math.max(0, count)).map(r => ({ ...r, x: count <= 2 ? r.x - 110 : r.x }));
+}
 
-/**
- * The cards for a party of `count`, A1 first: one row of larger cards for up to three
- * (ALLY_CARDS_ONE_ROW), else the two rows (ALLY_CARDS). A party larger than five shares slots,
- * as the battle warns.
- * @example allyCards(2) // [A1, A2] of ALLY_CARDS_ONE_ROW
- */
-export function allyCards(count: number): readonly Rect[] {
-  if (count <= 0) return [];
-  // One or two stand further from the enemies: room for the strikes and the numbers between them.
-  if (count < ALLY_CARDS_ONE_ROW.length) return ALLY_CARDS_ONE_ROW.slice(0, count).map(r => ({ ...r, x: r.x - 116 }));
-  return count <= ALLY_CARDS_ONE_ROW.length ? ALLY_CARDS_ONE_ROW.slice(0, count) : ALLY_CARDS.slice(0, count);
+/** Promote the next two living actors. Everyone else keeps their slot whenever possible. */
+export function formation(previous: string[], live: string[]): string[] {
+  const ids = previous.slice();
+  live.slice(0, 2).forEach((id, i) => {
+    const j = ids.indexOf(id);
+    if (j !== -1) [ids[i], ids[j]] = [id, ids[i]];
+  });
+  return ids;
 }
 
 /** Where one, two or three enemies stand (their feet on each slot's bottom edge): one alone takes the whole side. */
@@ -62,20 +51,19 @@ export function enemyPlate(slot: Rect): Rect {
 
 /** An enemy's intent badge over its head. */
 export function intentBadge(slot: Rect): Rect {
-  const w = 196, h = 60;
+  const w = 218, h = 60;
   return { x: slot.x + (slot.w - w) / 2, y: Math.max(104, slot.y - h - 12), w, h };
 }
 
 /** The augment row's icons, under the turn-order strip. */
-export const AUG_ROW = { x: 72, y: 112, icon: 48 } as const;
+export const AUG_ROW = { x: 36, y: 106, icon: 48 } as const;
 
 /** The bottom HUD: who acts, the 열기 strip and the 협공 button over the skill cells, the ultimate. */
 export const HUD = {
-  actor: { x: 72, y: 776, w: 300, h: 280 },
-  heat: { x: 396, y: 776, w: 388, h: 68 },
-  /** The hint line, and in its place the 전원 협공 button while it can be called. */
-  rally: { x: 800, y: 766, w: 668, h: 88 },
-  skills: { x: 396, y: 860, w: 1072, h: 196 },
+  actor: { x: 54, y: 854, w: 240, h: 76 },
+  heat: { x: 54, y: 930, w: 240, h: 90 },
+  rally: { x: 674, y: 761, w: 668, h: 88 },
+  skills: { x: 316, y: 866, w: 1352, h: 188 },
   cells: 4,
-  ult: { x: 1492, y: 776, w: 356, h: 280 },
+  ult: { x: 1684, y: 854, w: 202, h: 210 },
 } as const;

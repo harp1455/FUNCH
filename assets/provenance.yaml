@@ -63,3 +63,24 @@
   model: "ChatGPT Image (version unspecified)"
   date: 2026-12-22
   ships: true
+
+- path: assets/ui/city_foes.webp
+  origin: ai
+  tool: "OpenAI image generation, WebP via sharp"
+  model: "ChatGPT Image (version unspecified)"
+  date: 2026-12-22
+  ships: true
+
+- path: assets/ui/skill_ink.webp
+  origin: ai
+  tool: "OpenAI image generation, WebP via sharp"
+  model: "ChatGPT Image (version unspecified)"
+  date: 2026-12-22
+  ships: true
+
+- path: assets/ui/city_gym.webp
+  origin: ai
+  tool: "OpenAI image generation, WebP via sharp"
+  model: "ChatGPT Image (version unspecified)"
+  date: 2026-12-22
+  ships: true

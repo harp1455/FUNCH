@@ -1,12 +1,6 @@
-// HeatMeter: the team's 열기 (spec 2026-12-22-battle-break §1, §9) as a row of flames in the HUD's
-// strip. The armed skill's cost blinks on the flames it would burn, its gain on the ones it would
-// light.
 import * as Phaser from 'phaser';
-import { drawFlame } from '../ui/battleMarks';
 import { hexToInt, mix } from '../ui/color';
-import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
-import { slantOffset } from '../ui/shapes';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 
@@ -19,29 +13,26 @@ export class HeatMeter {
   private shown = -1;
   private key = '';
 
-  /** Makes the row for `max` flames. */
+  /** Makes the row for `max` segments. */
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, readonly rect: Rect, max: number, depth: number) {
-    const t = theme, col = t.colors, sp = t.space, lean = slantOffset(rect.h, t.shape.slantDeg);
-    const back = scene.add.graphics().fillStyle(hexToInt(col.bg), 0.72).fillPoints(vecs([{ x: lean, y: 0 }, { x: rect.w, y: 0 }, { x: rect.w - lean, y: rect.h }, { x: 0, y: rect.h }]), true);
-    back.fillStyle(hexToInt(col.accent)).fillPoints(vecs([{ x: lean, y: 0 }, { x: lean + 6, y: 0 }, { x: 6, y: rect.h }, { x: 0, y: rect.h }]), true);
-    const word = addText(scene, t, 'labelSmall', '열기', col.text).setOrigin(0, 0.5).setPosition(lean + sp[4], rect.h / 2);
-    this.box = scene.add.container(rect.x, rect.y, [back, word]).setDepth(depth);
-    const x0 = word.x + word.width + sp[4] + 18, pitch = Math.min(46, (rect.w - lean - sp[3] - x0) / Math.max(1, max));
+    const t = theme, col = t.colors, sp = t.space;
+    const word = addText(scene, t, 'labelSmall', '열기', col.text).setOrigin(0, 0.5).setPosition(0, rect.h / 2);
+    this.box = scene.add.container(rect.x, rect.y, [word]).setDepth(depth);
+    const x0 = word.x + word.width + sp[4] + 18, pitch = Math.min(46, (rect.w - sp[3] - x0) / Math.max(1, max));
     for (let i = 0; i < max; i++) {
       const flame = (color: string): Phaser.GameObjects.Graphics => {
         const g = scene.add.graphics().setPosition(x0 + i * pitch, rect.h / 2);
-        drawFlame(g, 0, 0, Math.min(44, pitch * 1.05), color);
+        g.fillStyle(hexToInt(color)).fillRoundedRect(-pitch / 2, -11, pitch - 4, 22, 3);
         this.box.add(g);
         return g;
       };
-      this.out.push(flame(mix(col.bg, col.panelEdge, 0.7)));
-      const on = flame(col.accent);
-      drawFlame(on, 0, 7, Math.min(22, pitch * 0.5), col.gold);
+      this.out.push(flame(mix(col.ink, col.paper, 0.24)));
+      const on = flame(col.surge);
       this.lit.push(on.setVisible(false));
     }
   }
 
-  /** Shows `heat` flames; `change` is what the armed skill would do to them (blinking), 0 for none. */
+  /** Shows `heat` segments; `change` is what the armed skill would do to them (blinking), 0 for none. */
   show(heat: number, change: number, animate: boolean): void {
     const key = `${heat}|${change}`;
     if (key === this.key) return;

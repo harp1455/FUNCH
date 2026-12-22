@@ -743,7 +743,7 @@ test('@run a party of two stands in one row of large cards, and every name in th
   expect(errors).toEqual([]);
 });
 
-test('@run a party of five keeps two rows of cards, and every name in the full turn order fits its chip', async ({ page }) => {
+test('@run a party of five keeps two full cards and three reserve targets, and every name in the full turn order fits its chip', async ({ page }) => {
   const everyone = Object.keys(characters);
   const five = everyone.slice(0, MAX);
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: five, roster: everyone }));
@@ -751,7 +751,15 @@ test('@run a party of five keeps two rows of cards, and every name in the full t
   const b = (await arrive(page, 'Battle')).battle!;
   const cards = Object.values(b.targets.allies);
   expect(cards).toHaveLength(5);
-  expect(new Set(cards.map(c => Math.round(c.y))).size).toBe(2);
+  const reserves = cards.filter(c => c.w > c.h).sort((a, b) => a.y - b.y);
+  expect(reserves).toHaveLength(3);
+  expect(cards.filter(c => c.h * 2 === c.w * 3)).toHaveLength(2);
+  expect(new Set(reserves.map(c => c.x)).size).toBe(1);
+  for (const [i, c] of reserves.entries()) {
+    expect(c.h).toBeGreaterThanOrEqual(88);
+    expect(c.w).toBeGreaterThanOrEqual(88);
+    if (i) expect(c.y).toBeGreaterThan(reserves[i - 1].y + reserves[i - 1].h);
+  }
   expect(b.order.overflow).toBe(0);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/battle-five-allies.png` });

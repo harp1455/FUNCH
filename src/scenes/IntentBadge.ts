@@ -6,10 +6,8 @@ import * as Phaser from 'phaser';
 import type { IntentView } from '../core/battleView';
 import { drawElement, drawFlame } from '../ui/battleMarks';
 import { hexToInt } from '../ui/color';
-import { vecs } from '../ui/draw';
 import type { Rect } from '../ui/layout';
 import { drawIcon } from '../ui/marks';
-import { insetPolygon, platePoints } from '../ui/shapes';
 import { addText, setTextColor } from '../ui/text';
 import type { Theme } from '../ui/theme';
 
@@ -42,27 +40,28 @@ export class IntentBadge {
   }
 
   /** Shows the next action, or hides (null). With `moving` it comes, goes and changes in motion. */
-  show(iv: IntentView | null, moving: boolean): void {
+  show(iv: IntentView | null, moving: boolean, target: string): void {
     this.toggle(iv !== null, moving);
     if (!iv) return;
     const t = this.theme, col = t.colors, sp = t.space, { w, h } = this.rect;
     const word = iv.kind === 'attack' ? String(iv.damage ?? '') : iv.kind === 'heal' ? '회복' : iv.kind === 'charge' ? '힘 모으기' : '방어';
-    const key = `${iv.kind}|${iv.element ?? ''}|${iv.all}|${iv.big}`;
+    const recipient = iv.all ? '전체' : target;
+    const key = recipient + `${iv.kind}|${iv.element ?? ''}|${iv.all}|${iv.big}`;
     if (key !== this.drawn) {
       this.drawn = key;
-      const edge = iv.kind === 'attack' ? col.danger : iv.kind === 'charge' ? col.accent : iv.kind === 'heal' ? col.accent2 : col.panelEdge;
-      const outer = platePoints(w, h, t.shape.plateCut).map(p => ({ x: p.x - w / 2, y: p.y - h / 2 }));
-      const g = this.g.clear(), ink = iv.big ? col.text : iv.kind === 'guard' ? col.text : edge;
-      g.fillStyle(hexToInt(edge)).fillPoints(vecs(outer), true);
-      g.fillStyle(hexToInt(iv.big ? col.danger : col.panel)).fillPoints(vecs(insetPolygon(outer, iv.big ? 3 : t.shape.edge)), true);
-      if (iv.big) g.lineStyle(2, hexToInt(col.text), 0.7).strokePoints(vecs(insetPolygon(outer, 5)), true, true);
+      const edge = iv.kind === 'attack' ? col.shock : iv.kind === 'charge' ? col.flare : iv.kind === 'heal' ? col.ice : col.panelEdge;
+
+      const g = this.g.clear(), ink = iv.big ? col.paper : iv.kind === 'guard' ? col.paper : edge;
+      g.fillStyle(hexToInt(iv.big ? col.shock : col.ink)).fillRoundedRect(-w / 2, -h / 2, w, h, 6);
+      g.fillStyle(hexToInt(edge)).fillRect(-w / 2, -h / 2, 5, h);
       const ix = -w / 2 + sp[4] + 14;
       if (iv.kind === 'attack' && iv.element) drawElement(g, iv.element, ix, 0, 30, ink);
       else if (iv.kind === 'charge') drawFlame(g, ix, 0, 30, ink);
       else drawIcon(g, t, iv.kind === 'attack' ? 'sword' : iv.kind === 'heal' ? 'cross' : 'shield', ix, 0, 28, ink);
-      this.all.setVisible(iv.all && iv.kind === 'attack');
+      this.all.setText(recipient).setVisible(iv.kind === 'attack').setScale(1);
+      this.all.setScale(Math.min(1, 89 / this.all.width));
       setTextColor(this.text, ink);
-      this.text.setX(iv.all && iv.kind === 'attack' ? 0 : sp[4]);
+      this.text.setX(iv.kind === 'attack' ? -28 : sp[4]);
       this.beat?.remove();
       this.beat = null;
       this.face.setScale(1);
@@ -71,7 +70,7 @@ export class IntentBadge {
     if (this.text.text === word) return;
     const changed = moving && this.text.text !== '', m = t.motion.numberPunch;
     this.text.setText(word).setScale(1);
-    const room = w - 2 * sp[4] - 34 - (this.all.visible ? 2 * this.all.width : 0);
+    const room = w - 2 * sp[4] - 34 - (this.all.visible ? this.all.displayWidth : 0);
     const fit = Math.min(1, room / this.text.width);
     this.scene.tweens.killTweensOf(this.text);
     this.text.setScale(changed ? fit * this.punch : fit);

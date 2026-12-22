@@ -80,8 +80,13 @@ test('@art the run hub and the battle show the members\' battle figures; the res
   const b = s.battle!;
   expect(b.art.figures).toEqual(Object.fromEntries(b.units.map(u => [u.uid, u.side === 'ally' ? figure(u.defId) : null])));
   for (const [id, art] of Object.entries(b.art.faces)) expect(art, id).toBe(figure(id));
-  // Each ally stands on the field as a 2:3 card (the picture inside a frame).
-  for (const r of Object.values(b.targets.allies)) expect(r.h * 2).toBe(r.w * 3);
+  const figures = Object.values(b.targets.allies);
+  expect(figures).toHaveLength(PARTY.length);
+  expect(figures.filter(r => r.h * 2 === r.w * 3)).toHaveLength(Math.min(2, PARTY.length));
+  for (const small of figures.filter(r => r.w > r.h)) {
+    expect(small.w).toBe(200);
+    expect(small.h).toBe(180);
+  }
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/art-battle.png` });
 
