@@ -115,7 +115,7 @@ const PAUSE = { x: 1784, y: 16, w: 64, h: 64 } as const;
 /** §3.8 targeting line: 3px, 14 on / 8 off, and the sight diamond's radius over the target's head. */
 const AIM = { width: 3, dash: 14, gap: 8, sight: 12 } as const;
 /** The numbers of a skill of several blows fan out over the target: this far apart, at most this wide, one up one down. */
-const BLOWS = { dx: 130, w: 460, dy: 44 } as const;
+const BLOWS = { dx: 134, w: 490, dy: 50 } as const;
 /** Draw order: the field, then the HUD, the cut-ins (over the effects), the pause veil, the controls above the veil. */
 const DEPTH = { hud: 10, ring: 70, cutin: 80, veil: 900, controls: 950 } as const;
 /** The place a run with no `stage` of its own is fought in. */
@@ -303,7 +303,7 @@ export class BattleScene extends Phaser.Scene {
       this.ready = true;
       this.publish();
       // A tap meanwhile (AUTO, the pause, the augment list) is taken, but the first action waits for the band.
-      this.fx.banner('전투 개시', t.colors.accent, () => {
+      this.fx.banner('전투 개시', () => {
         this.opening = false;
         this.next();
       });
@@ -386,7 +386,7 @@ export class BattleScene extends Phaser.Scene {
     const back = this.add.graphics().fillStyle(hexToInt(col.bg), 0.6).fillPoints(vecs([{ x: lean, y: 0 }, { x: r.w, y: 0 }, { x: r.w - lean, y: HUD.heat.h }, { x: 0, y: HUD.heat.h }]), true);
     this.hintText = addText(this, t, 'caption', '', col.text).setOrigin(0, 0.5).setPosition(lean + sp[4], HUD.heat.h / 2);
     this.hint = this.add.container(r.x, HUD.heat.y, [back, this.hintText]).setDepth(DEPTH.hud).setVisible(false);
-    this.rallyBtn = new RallyButton(this, t, r, DEPTH.hud + 1, () => this.callRally());
+    this.rallyBtn = new RallyButton(this, t, r, DEPTH.hud + 1, () => this.callRally(), allies, art, ms => this.fx.ms(ms));
     const motion = { pace: (ms: number) => this.fx.ms(ms), outPx: knobs.boardOutPx, inPx: knobs.boardInPx, pulseScale: knobs.turnPulseScale, rested: () => this.publish() };
     this.board = new SkillBoard(this, t, HUD.skills, HUD.cells, id => this.tapSkill(id), motion, DEPTH.hud);
     // The ultimate arms and acts through the same tap rules as a skill cell.
@@ -395,7 +395,7 @@ export class BattleScene extends Phaser.Scene {
 
   /**
    * The cut-ins (the ultimate's and 협공's), the ultimate button's faces and the words the rules can
-   * say, queued to be built over the first frames (update()); and the 막기 rings.
+   * say. Cast pictures are queued for the first frames (update), before the first action.
    */
   private makeCutIns(): void {
     const ctx = getCtx(this), art = textureResolver(this.textures), knobs = ctx.tuning.battle;
@@ -409,8 +409,16 @@ export class BattleScene extends Phaser.Scene {
       return { uid: u.uid, char: u.defId, skill, art: battleArt(art, u.defId) ?? null, focusY: 0.02 };
     }));
     this.cutIn.prepare(ults.map(({ u, skill }) => ({ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId), skillName: skill.name })));
-    this.rallyCut = new RallyCut(this, this.theme, DEPTH.cutin, art);
-    this.rallyCut.prepare(allies.map(u => ({ uid: u.uid, char: u.defId })));
+    this.rallyCut = new RallyCut(this, this.theme, DEPTH.cutin, art, () => !this.paused);
+    this.rallyCut.prepare(allies);
+    // Resolve the same words as live events. Trait names come from the active pack.
+    const kinds = ['cover', 'counter', 'charge', 'recover', 'rage', 'endure', 'break', 'block', 'resist'] as const;
+    const events = kinds.map(t => ({ t, src: '', dst: '' }));
+    const words = wordsOf([...events, { t: 'block', src: '', dst: '', amount: 2 }], [], ctx.pack);
+    for (const w of words) this.fx.prepareWord(w, w.big ? 2 : allies.length);
+    for (const u of allies) for (const trait of ctx.pack.characters[u.defId].traits ?? []) {
+      this.fx.prepareWord({ uid: u.uid, word: trait.name, tone: 'good', big: false }, allies.length);
+    }
     this.ring = new BlockRing(this, this.theme, allies.length, DEPTH.ring, knobs.ringScale);
   }
 
@@ -606,7 +614,7 @@ export class BattleScene extends Phaser.Scene {
     this.boardAlly = shown?.uid ?? null;
     const mine = shown !== null && shown === actor && this.awaiting && !this.paused;
     this.panel.show(this.boardAlly, shown !== null && shown === actor, ms => this.fx.ms(ms), this.ready);
-    this.rallyBtn.show(this.awaiting && !this.paused && canRally(s));
+    this.rallyBtn.show(this.awaiting && !this.paused && canRally(s), s.units.filter(u => u.side === 'ally' && u.hp > 0).map(u => u.uid));
     this.paintHint(mine);
     if (!shown) {
       this.ultBtn.show(null, this.ready);
@@ -638,12 +646,12 @@ export class BattleScene extends Phaser.Scene {
       const sk = ctx.pack.skills[this.armed], foes = s.units.filter(u => u.side === 'enemy' && u.hp > 0);
       const hits = sk.kind === 'damage' ? this.validTargets(sk).map(u => previewHit(s, actor.uid, u.uid, sk.id, ctx.pack, ctx.tuning)) : [];
       const teach = ctx.progress.questsDone.length === 0;
-      if (hits.some(h => h.breaks)) text = '이 공격이면 자세가 무너진다. 전원 협공을 부를 수 있다';
-      else if (foes.some(u => u.gathered)) text = '적이 힘을 모았다. 무너뜨리거나 막기를 준비하자';
+      if (hits.some(h => h.breaks)) text = '자세 붕괴 → 전원 협공';
+      else if (foes.some(u => u.gathered)) text = '강공 예고';
       else if (sk.kind === 'guard') text = '스킬을 한 번 더 누르면 자세를 잡는다';
       else if (sk.target === 'ally') text = '회복할 동료의 카드를 누르기';
       else if (sk.kind === 'heal') text = '스킬을 한 번 더 누르면 모두를 회복한다';
-      else if (hits.some(h => h.weak && h.pips > 0)) text = '약점이다. 때리면 적의 자세가 깎인다';
+      else if (hits.some(h => h.weak && h.pips > 0)) text = '약점 적중 · 자세 감소';
       else if (teach) text = '적 이름 옆 표시가 약점. 같은 표시의 스킬을 쓰자';
       else text = '적을 누르거나 스킬을 한 번 더 누르면 공격';
     }
@@ -722,9 +730,8 @@ export class BattleScene extends Phaser.Scene {
     // The enemy rears back as the ring closes, and comes in as it meets.
     this.tweens.add({ targets: fig.box, x: home.x + 2 * tu.battle.windUpPx, scale: tu.battle.readyScale * tu.battle.gatherScale, duration: tu.blockWindupMs * 0.7, ease: 'Quad.easeOut' });
     const hit = targets.map(uid => this.figures.get(uid)!);
-    const label = { x: hit.reduce((sum, f) => sum + f.center.x, 0) / hit.length, y: Math.min(...hit.map(f => f.slot.y)) - 44 };
     this.reared = true;
-    this.ring.play(hit.map(f => f.center), label, { windupMs: tu.blockWindupMs, goodMs: tu.blockGoodMs, perfectMs: tu.blockPerfectMs }, ctx.settings.block === 'auto', block => {
+    this.ring.play(hit.map(f => f.center), { windupMs: tu.blockWindupMs, goodMs: tu.blockGoodMs, perfectMs: tu.blockPerfectMs }, ctx.settings.block === 'auto', block => {
       if (this.leaving) return;
       this.blocks.push(block);
       this.resolve(() => act(this.state, actor.uid, skill, enemyTarget(this.state, this.unit(actor.uid), ctx.pack.skills[skill]), ctx.pack, ctx.rng, ctx.tuning, block));
@@ -737,13 +744,13 @@ export class BattleScene extends Phaser.Scene {
    * leave: the next actor moves under it, with no gap (C3 of the battle feel findings).
    */
   private turnBand(side: Unit['side']): void {
-    const col = this.theme.colors, enemy = side === 'enemy';
+    const enemy = side === 'enemy';
     this.side = side;
     this.busy = true;
     this.awaiting = false;
     this.arm(null);
     this.refresh();
-    this.fx.banner(enemy ? '적의 차례' : '아군의 차례', enemy ? col.danger : col.accent, () => this.publish(), 'turn', () => {
+    this.fx.banner(enemy ? '적의 차례' : '아군의 차례', () => this.publish(), 'turn', () => {
       this.busy = false;
       this.afterBand = true;
       this.next();
@@ -854,7 +861,7 @@ export class BattleScene extends Phaser.Scene {
       if (f !== fig) struck.add(f);
     });
     this.sayWords(events);
-    if (breaks || perfect) this.fx.flashView(breaks ? 0.45 : 0.22);
+    if (breaks || perfect) this.fx.flashView(perfect ? 0.08 : 0.16);
     if (popups.some(p => p.style !== 'heal')) this.fx.shake(ultimate || breaks ? 'ultimate' : popups.some(p => p.style === 'crit') ? 'crit' : 'hit');
     if (ultimate) this.ultHits += 1;
     // The hit beat of the HUD comes on the scene clock's next frame, inside the hold (P3: the hit's
@@ -921,7 +928,8 @@ export class BattleScene extends Phaser.Scene {
       if (same.length > 1) shared.add(w.word);
       const over = same.length > 1 ? same : [f];
       const x = over.reduce((sum, o) => sum + o.center.x, 0) / over.length, y = Math.min(...over.map(o => o.slot.y + o.slot.h * 0.06));
-      this.fx.word(x, y - n * 62, w, delay(i));
+      const gap = w.word === '완벽한 막기!' ? 112 : w.word === '자세 붕괴!' ? 66 : 48;
+      this.fx.word(x, y - n * 62 - gap, w, delay(i));
     });
   }
 
@@ -940,7 +948,9 @@ export class BattleScene extends Phaser.Scene {
       blows.forEach((e, i) => this.fx.wait(ms(1 + i * knobs.rallyStepMs), () => {
         const by = this.figures.get(e.src)!, f = this.figures.get(e.dst!)!, home = by.home, last = i === blows.length - 1;
         this.fx.field.bringToTop(by.box);
-        const x = f.center.x + ((i % 3) - 1) * 84, y = f.center.y + ((i % 2) * 2 - 1) * 48;
+        const lane = standing.indexOf(e.src);
+        const x = f.center.x + (lane - (standing.length - 1) / 2) * Math.min(112, f.slot.w / standing.length);
+        const y = f.center.y + (lane % 2 ? 48 : -48);
         this.tweens.chain({ targets: by.box, tweens: [
           { x: home.x + knobs.lungePx * 1.6, duration: ms(m.strike.ms), ease: m.strike.ease },
           { x: home.x, duration: ms(m.settle.ms), ease: m.settle.ease },
@@ -991,7 +1001,7 @@ export class BattleScene extends Phaser.Scene {
     this.publish();
     // The augment pick is built while the band plays, a little each frame, hidden (P5).
     if (this.nextScene === 'Augment') this.scene.launch('Augment', { over: this.scene.key });
-    this.fx.banner(won ? '승리' : '패배', won ? t.colors.gold : t.colors.danger, () => {
+    this.fx.banner(won ? '승리' : '패배', () => {
       this.leaving = true;
       this.publish();
       if (this.nextScene === 'Augment') this.openAugment();

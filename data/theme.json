@@ -8,7 +8,14 @@
     "text": "#F0E8D8",
     "textDim": "#A39580",
     "danger": "#C42537",
-    "gold": "#CFA54E"
+    "gold": "#CFA54E",
+    "ink": "#0A1124",
+    "ice": "#83FFDA",
+    "paper": "#FAFCFF",
+    "shock": "#FF6450",
+    "surge": "#FF873D",
+    "blue": "#223452",
+    "flare": "#FFB462"
   },
   "fonts": {
     "display": "Hahmlet, 'Asta Sans', serif",
@@ -33,6 +40,8 @@
     "plateH": 64
   },
   "shape": {
+    "taehoFocus": 0.22,
+    "ijunFocus": 0.67,
     "edge": 2,
     "slantDeg": 12,
     "tagCut": 16,
@@ -55,6 +64,11 @@
     "standingDim": 0.5
   },
   "text": {
+    "call": { "font": "body", "weight": 800, "size": 46, "lineHeight": 1.18 },
+    "cue": { "font": "body", "weight": 800, "size": 32, "lineHeight": 1.18 },
+    "impact": { "font": "body", "weight": 800, "size": 66, "lineHeight": 1.18 },
+    "headline": { "font": "body", "weight": 800, "size": 136, "lineHeight": 1.18 },
+    "solo": { "font": "body", "weight": 800, "size": 156, "lineHeight": 1.18 },
     "title": { "font": "display", "weight": 900, "size": 96, "lineHeight": 1.1 },
     "heading": { "font": "display", "weight": 800, "size": 64, "lineHeight": 1.15 },
     "subheading": { "font": "display", "weight": 800, "size": 44, "lineHeight": 1.2 },
