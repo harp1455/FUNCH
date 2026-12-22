@@ -1,20 +1,23 @@
-// Party — 편성 (docs/ui/ui-direction.md §3.6, R13, R26). Eye path: the party row on top (the team
-// now) → the owned row under it (who could swap in) → the detail panel → the primary button.
-//   slots     tuning.partyMax slots across the safe width (five 336x400 with the shipped config):
-//             a member's standing-art slot (the standing's head to hips when it is loaded, else a
-//             bust placeholder), "01".."05",
-//             name and 전투력; an empty slot shows an engraved cross and "비어 있음". The member
-//             shown in the detail panel has the gold edge. A slot tap shows that member there.
-//   owned     one 136x152 chip per roster character, its face from the bust (src/ui/art.ts
-//             faceArt; drag scrolls when the row overflows). A tap
-//             puts the character into the first empty slot, or takes a member out (the slots
-//             after it close up); either way the detail panel shows that character. A full party
-//             takes no one and says so. Members carry the verdigris "편성" tag.
+// Party — 편성 (docs/ui/ui-direction.md §3.6, R13, R26; spec 2026-12-22-battle-break §9), over the
+// place the hunt is in. Eye path: the party row on top (the team now) → the owned row under it (who
+// could swap in) → the detail panel → the primary button.
+//   slots     tuning.partyMax slots across the safe width (five 336x384 with the shipped config):
+//             a member's picture fills the whole card, his number and level on top and, on a dark
+//             band at its foot, his name, 전투력 and the attack types he can strike with; an empty
+//             slot is an unlit frame with a cross and "비어 있음". The member shown in the detail
+//             panel has the gold edge. A slot tap shows that member there.
+//   owned     one 136x144 chip per roster character, his face over his name, his level in the
+//             corner (drag scrolls when the row overflows); a dark figure for each character who has
+//             not joined yet. A tap puts the character into the first empty slot, or takes a member
+//             out (the slots after it close up); either way the detail panel shows that character. A
+//             full party takes no one and says so. Members carry the verdigris "편성" tag.
+//   foes      headed for a run: its enemies beside the owned row, with their weaknesses — a mark is
+//             lit when someone in the party can strike it, so what to bring is a real choice.
 //   detail    PartyDetail: six stats, each upgrade bought through a confirm popup (buyUpgrade),
-//             saved at once (commitProgress) and counted off the wallet.
-//   summary   total 전투력 (core combatPower, weights from config), "편성 n / partyMax", the
-//             relation bonus slot (inactive) and a note line: why 편성 완료 is off, or that the
-//             party is full.
+//             saved at once (commitProgress) and counted off the wallet; or his skills and traits.
+//             When a 강화 teaches him something, LearnCall says so across the screen.
+//   summary   total 전투력 (core combatPower, weights from config), "편성 n / partyMax", the attack
+//             types the party covers and a note line: why 편성 완료 is off, or that the party is full.
 //   primary   the draft party is saved as progress.party only here, never with 0 members
 //             (disabled, and the note says why). Opened from the lobby's 출격 the screen carries
 //             { runId }: then the primary reads 출격 and saves and starts the Run scene with
@@ -26,13 +29,14 @@
 import * as Phaser from 'phaser';
 import { isOverheated } from '../core/care';
 import { characterName, formatStat, runTitle } from '../core/labels';
-import { isPartyValid, partyPower, combatPower, statRows, toggleMember } from '../core/party';
+import { levelOf, newlyLearned } from '../core/growth';
+import { ATTACK_TYPES, attackTypesOf, combatPower, isPartyValid, partyPower, runFoes, statRows, toggleMember } from '../core/party';
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
-import type { StatBlock } from '../core/types';
+import type { AttackType, StatBlock } from '../core/types';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
-import { addCoverArt } from '../ui/artImage';
-import { addBackdrop, drawBust } from '../ui/backdrop';
+import { BAKE, portraitTexture } from '../ui/bake';
+import { drawTypePlate } from '../ui/battleMarks';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
@@ -40,14 +44,16 @@ import { centerCamera, slots, type Rect } from '../ui/layout';
 import type { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
+import { addStateTag, drawLock } from '../ui/marks';
 import { HAIRLINE, framePoints, insetPolygon, tagPoints } from '../ui/shapes';
-import { addStateTag } from '../ui/marks';
-import { addText, formatNumber } from '../ui/text';
+import { addVeiledStage, foeLook } from '../ui/stage';
+import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
+import { callLearned } from './LearnCall';
 import { PartyDetail, openUpgrade } from './PartyDetail';
 import { uiBounds } from './uiBounds';
 
@@ -58,18 +64,24 @@ export type PartyData = { runId?: string };
 const BACK = { x: 72, y: 16 } as const;
 const TITLE = { x: 184, cy: 48 } as const;
 /** The party row: partyMax slots share this width, gutters of space[5] between them. */
-const SLOTS = { x: 72, y: 120, w: 1776, h: 400, artH: 320 } as const;
-const OWNED = { x: 72, y: 552, w: 1776, h: 152 } as const;
-const CHIP = { w: 136, h: 152, portraitH: 104, tagW: 60, tagH: 30 } as const;
+const SLOTS = { x: 72, y: 104, w: 1776, h: 384 } as const;
+const OWNED = { x: 72, y: 512, w: 1776, h: 144 } as const;
+const CHIP = { w: 136, h: 144, tagW: 60, tagH: 30 } as const;
+/** Headed for a run the owned row gives its right side to the run's enemies. */
+const FOES = { x: 872, w: 976, cellW: 300, pic: 108 } as const;
 const DETAIL = { x: 72, y: 736, w: 1264, h: 304 } as const;
 const SUMMARY = { x: 1368, y: 736, w: 480, h: 176 } as const;
-/** The engraved cross of an empty slot: arm length and stroke. */
-const CROSS = { arm: 36, stroke: 4 } as const;
+/** The cross of an empty slot: arm length and stroke. */
+const CROSS = { arm: 34, stroke: 4 } as const;
+/** How dark the place behind the screen is. */
+const VEIL = 0.8;
 
-/** One party slot: its frame (gold when it holds the detail panel's member) and what it shows. */
-type SlotView = { panel: Panel; content: Phaser.GameObjects.Container; art: string | null };
-/** One owned-row chip; `art` is the picture its face shows (null: the placeholder). */
-type ChipView = { body: Phaser.GameObjects.Container; face: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container; rect: Rect; art: string | null };
+/** One party slot: its face (the member's picture), what is written on it, and the gold edge of the detail panel's member. */
+type SlotView = { box: Phaser.GameObjects.Container; content: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect; art: string | null };
+/** One owned-row chip; `art` is the picture its face shows (null: the drawn stand-in). */
+type ChipView = { body: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container; rect: Rect; art: string | null };
+/** One enemy of the run on the foes strip: its weaknesses' marks. */
+type FoeCell = { g: Phaser.GameObjects.Graphics; weak: readonly AttackType[]; x: number; y: number };
 
 /** The party screen. */
 export class PartyScene extends Phaser.Scene {
@@ -85,10 +97,12 @@ export class PartyScene extends Phaser.Scene {
   private note = '';
   private slotViews: SlotView[] = [];
   private chips = new Map<string, ChipView>();
+  private foeCells: FoeCell[] = [];
+  private ownedW = 0;
   private row!: Phaser.GameObjects.Container;
   private detail!: PartyDetail;
   private summary!: {
-    power: Phaser.GameObjects.Text; count: Phaser.GameObjects.Text; countLabel: Phaser.GameObjects.Text;
+    power: Phaser.GameObjects.Text; count: Phaser.GameObjects.Text; countLabel: Phaser.GameObjects.Text; types: Phaser.GameObjects.Graphics;
     note: Phaser.GameObjects.Text; dot: Phaser.GameObjects.Graphics;
   };
   private cta!: Button;
@@ -112,6 +126,7 @@ export class PartyScene extends Phaser.Scene {
     this.confirm = null;
     this.slotViews = [];
     this.chips = new Map();
+    this.foeCells = [];
     this.input.enabled = true;
     this.max = ctx.tuning.partyMax;
     this.runId = data?.runId && ctx.pack.runs[data.runId] ? data.runId : null;
@@ -123,7 +138,7 @@ export class PartyScene extends Phaser.Scene {
     this.selected = this.draft[0] ?? roster[0] ?? '';
     this.note = '';
     centerCamera(this);
-    addBackdrop(this, t);
+    addVeiledStage(this, t, (this.runId && ctx.pack.runs[this.runId].stage) || 'gym', VEIL);
 
     // Top band (§3.1): back plate, title, wallet, menu plate (GameMenu: settings and help).
     this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.go('Lobby') }).setName('back');
@@ -140,11 +155,14 @@ export class PartyScene extends Phaser.Scene {
 
     const entering: Phaser.GameObjects.Container[] = [];
     this.makeSlots().forEach(p => entering.push(p));
+    this.ownedW = this.runId ? FOES.x - OWNED.x - t.space[5] : OWNED.w;
     entering.push(this.makeOwnedRow(roster));
+    if (this.runId) entering.push(this.makeFoes(this.runId));
     this.detail = new PartyDetail(this, DETAIL, {
       theme: t, stats: STAT_KEYS, sold: new Set(ctx.pack.upgrades.map(u => u.stat)), onUpgrade: stat => this.openUpgrade(stat),
+      onTab: () => this.publish(),
     });
-    entering.push(this.detail.panel, this.detail.tab);
+    entering.push(this.detail.panel, this.detail.head);
     entering.push(this.makeSummary());
     entering.push(this.makeCta());
     this.refresh();
@@ -170,49 +188,52 @@ export class PartyScene extends Phaser.Scene {
     return ctx.progress.roster.filter(id => ctx.pack.characters[id]);
   }
 
-  /** partyMax slot frames across the party row, each with a tap zone; refresh() fills them. */
-  private makeSlots(): Panel[] {
+  /** partyMax slots across the party row, each with a tap zone; refresh() fills them. */
+  private makeSlots(): Phaser.GameObjects.Container[] {
     const t = this.theme, gap = t.space[5];
     const w = (SLOTS.w - (this.max - 1) * gap) / this.max;
     return Array.from({ length: this.max }, (_, i) => {
-      const panel = new Panel(this, SLOTS.x + i * (w + gap), SLOTS.y, w, SLOTS.h, { variant: 'default', theme: t });
-      const content = this.add.container(0, 0);
+      const rect = { x: SLOTS.x + i * (w + gap), y: SLOTS.y, w, h: SLOTS.h };
+      const box = this.add.container(rect.x, rect.y), content = this.add.container(0, 0);
+      const outer = framePoints(w, SLOTS.h, t.shape.frameCut);
+      const edge = this.add.graphics().lineStyle(6, hexToInt(t.colors.gold), 0.28).strokePoints(vecs(insetPolygon(outer, -2)), true, true)
+        .lineStyle(3, hexToInt(t.colors.gold)).strokePoints(vecs(insetPolygon(outer, 1)), true, true).setVisible(false);
       const hit = this.add.zone(0, 0, w, SLOTS.h).setOrigin(0).setInteractive({ useHandCursor: true });
       hit.on('pointerup', () => this.tapSlot(i));
-      panel.add([content, hit]);
-      this.slotViews.push({ panel, content, art: null });
-      return panel;
+      box.add([content, edge, hit]);
+      this.slotViews.push({ box, content, edge, rect, art: null });
+      return box;
     });
   }
 
-  /** The owned row: a chip per roster character; drag scrolls it when it is wider than the row. */
+  /** The owned row: a chip per roster character, then a dark one per character still to join; drag scrolls it when it overflows. */
   private makeOwnedRow(roster: readonly string[]): Phaser.GameObjects.Container {
     const t = this.theme, col = t.colors, sp = t.space, pitch = CHIP.w + sp[4];
     const holder = this.add.container(0, 0);
     this.row = this.add.container(0, 0);
     holder.add(this.row);
-    const ctx = getCtx(this);
+    const ctx = getCtx(this), left = -CHIP.w / 2, top = -CHIP.h / 2;
+    const outline = tagPoints(CHIP.w, CHIP.h, t.shape.tagCut).map(p => ({ x: p.x + left, y: p.y + top }));
     roster.forEach((id, i) => {
       const x = OWNED.x + i * pitch, y = OWNED.y;
       const body = this.add.container(x + CHIP.w / 2, y + CHIP.h / 2);
-      const face = this.add.graphics();
-      const art = this.add.graphics();
-      const left = -CHIP.w / 2, top = -CHIP.h / 2, e = t.shape.edge;
-      const well = { x: left + e, y: top + t.shape.tagCut, w: CHIP.w - 2 * e, h: CHIP.portraitH - t.shape.tagCut };
-      art.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(well.x, well.y, well.w, well.h);
       const pick = faceArt(textureResolver(this.textures), id);
-      const picture = pick ? addCoverArt(this, pick, well) : null;
-      if (!pick) drawBust(art, { x: left + sp[4], y: top + sp[3], w: CHIP.w - 2 * sp[4], h: CHIP.portraitH - sp[3] }, mix(col.bg, col.panelEdge, 0.3));
-      const name = addText(this, t, 'labelSmall', characterName(ctx.pack, id), col.text).setOrigin(0.5)
-        .setPosition(0, top + CHIP.portraitH + (CHIP.h - CHIP.portraitH) / 2);
+      const face = this.add.image(0, 0, portraitTexture(this, t, 'party-chip', CHIP.w, CHIP.h, {
+        shape: (w, h) => tagPoints(w, h, t.shape.tagCut), char: id, art: pick?.key ?? null, focusY: pick?.focusY ?? 0, band: 0.36,
+      })).setScale(1 / BAKE);
+      const edge = this.add.graphics().lineStyle(3, hexToInt(col.gold)).strokePoints(vecs(insetPolygon(outline, 1)), true, true);
+      const name = addText(this, t, 'caption', '', col.text).setOrigin(0.5).setPosition(0, -top - 19);
+      fitText(name, characterName(ctx.pack, id), { w: CHIP.w - 2 * sp[2], h: 34 });
+      const level = addText(this, t, 'numberSmall', `LV ${levelOf(ctx.progress, id, ctx.tuning)}`, col.gold).setOrigin(0, 0.5).setPosition(left + sp[3], top + 32);
+      const lv = this.add.container(0, 0, [this.add.graphics().fillStyle(hexToInt(col.bg), 0.78).fillRect(left + 2, top + 18, level.width + 2 * sp[3] - 4, 28), level]);
       const tagFace = this.add.graphics().fillStyle(hexToInt(col.accent2)).fillRect(0, 0, CHIP.tagW, CHIP.tagH);
       const tagText = addText(this, t, 'caption', '편성', col.bg).setOrigin(0.5).setPosition(CHIP.tagW / 2, CHIP.tagH / 2);
       const tag = this.add.container(CHIP.w / 2 - CHIP.tagW, top, [tagFace, tagText]);
       const hit = this.add.zone(0, 0, CHIP.w, CHIP.h).setInteractive({ useHandCursor: true });
-      const heat = this.hot(id, ctx) ? [addStateTag(this, t, { x: left, y: top + CHIP.portraitH - 30, w: 72, h: 30 }, '과열', col.danger)] : [];
-      body.add([face, art, ...(picture ? [picture] : []), name, tag, ...heat, hit]);
+      const heat = this.hot(id, ctx) ? [addStateTag(this, t, { x: left, y: top + 50, w: 72, h: 30 }, '과열', col.danger)] : [];
+      body.add([face, lv, name, tag, ...heat, edge, hit]);
       this.row.add(body);
-      this.chips.set(id, { body, face, tag, rect: { x, y, w: CHIP.w, h: CHIP.h }, art: pick?.key ?? null });
+      this.chips.set(id, { body, edge, tag, rect: { x, y, w: CHIP.w, h: CHIP.h }, art: pick?.key ?? null });
       // Press: tapDown / tapUp from the chip's centre; a tap (not a drag) toggles membership.
       const press = (scale: number, m: { ms: number; ease: string }): void => {
         this.tweens.killTweensOf(body);
@@ -225,12 +246,20 @@ export class PartyScene extends Phaser.Scene {
         if (p.getDistance() <= sp[4]) this.tapChip(id);
       });
     });
+    // Who is still to come: unlit frames, as many as fit the row (no name, no face: the story tells).
+    const room = Math.floor((this.ownedW + sp[4]) / pitch), away = Object.keys(ctx.pack.characters).length - roster.length;
+    for (let i = roster.length; i < Math.min(room, roster.length + away); i++) {
+      const g = this.add.graphics({ x: OWNED.x + i * pitch + CHIP.w / 2, y: OWNED.y + CHIP.h / 2 });
+      g.fillStyle(hexToInt(col.bg), 0.55).fillPoints(vecs(outline), true).lineStyle(t.shape.edge, hexToInt(col.panelEdge), 0.7).strokePoints(vecs(insetPolygon(outline, 1)), true, true);
+      drawLock(g, t, -15, -17, 30, mix(col.panelEdge, col.textDim, 0.4));
+      holder.add(g);
+    }
 
     // Drag scrolls the row between its first and last chip; chips outside the row are hidden.
-    const scrollMax = Math.max(0, roster.length * pitch - sp[4] - OWNED.w);
+    const scrollMax = Math.max(0, roster.length * pitch - sp[4] - this.ownedW);
     let from: number | null = null;
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (p.worldY >= OWNED.y && p.worldY < OWNED.y + OWNED.h) from = this.row.x;
+      if (p.worldY >= OWNED.y && p.worldY < OWNED.y + OWNED.h && p.worldX < OWNED.x + this.ownedW) from = this.row.x;
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (from === null || !p.isDown || scrollMax === 0) return;
@@ -246,25 +275,47 @@ export class PartyScene extends Phaser.Scene {
   private clipRow(): void {
     for (const c of this.chips.values()) {
       const x = c.rect.x + this.row.x;
-      c.body.setVisible(x >= OWNED.x && x + CHIP.w <= OWNED.x + OWNED.w);
+      c.body.setVisible(x >= OWNED.x && x + CHIP.w <= OWNED.x + this.ownedW);
     }
   }
 
-  /** The summary plate: total power, member count, the relation bonus slot (inactive) and the note line. */
+  /** The run's enemies beside the owned row: each kind's picture, name and weaknesses; refresh() lights the ones the party covers. */
+  private makeFoes(runId: string): Phaser.GameObjects.Container {
+    const t = this.theme, col = t.colors, sp = t.space, ctx = getCtx(this), foes = runFoes(ctx.pack, runId);
+    const box = this.add.container(FOES.x, OWNED.y), g = this.add.graphics();
+    const outer = tagPoints(FOES.w, OWNED.h, t.shape.tagCut);
+    g.fillStyle(hexToInt(col.bg), 0.62).fillPoints(vecs(outer), true)
+      .lineStyle(HAIRLINE, hexToInt(col.panelEdge)).strokePoints(vecs(insetPolygon(outer, HAIRLINE / 2)), true, true)
+      .fillStyle(hexToInt(col.danger)).fillRect(0, t.shape.tagCut, 4, OWNED.h - t.shape.tagCut);
+    box.add([g, addText(this, t, 'caption', '토벌 대상', col.textDim).setPosition(sp[5], sp[3])]);
+    const w = Math.min(FOES.cellW, (FOES.w - 2 * sp[4]) / foes.length);
+    foes.forEach((f, i) => {
+      const def = ctx.pack.enemies[f.id], x = sp[5] + i * w, h = Math.min(FOES.pic, w * 0.45);
+      const look = foeLook(this, f.id, { x: 0, y: 0, w: h, h });
+      const pic = this.add.image(x + h / 2, OWNED.h - sp[2], look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
+      const tx = x + h + sp[3], name = addText(this, t, 'caption', '', f.last ? col.gold : col.text).setOrigin(0, 1).setPosition(tx, 82);
+      fitText(name, f.count > 1 ? `${def.name} ×${f.count}` : def.name, { w: w - h - sp[4], h: 44 });
+      const marks = this.add.graphics();
+      box.add([pic, name, marks]);
+      this.foeCells.push({ g: marks, weak: def.weak ?? [], x: tx, y: 108 });
+    });
+    return box;
+  }
+
+  /** The summary plate: total power, member count, the attack types the party covers and the note line. */
   private makeSummary(): Panel {
     const t = this.theme, col = t.colors, sp = t.space;
     const panel = new Panel(this, SUMMARY.x, SUMMARY.y, SUMMARY.w, SUMMARY.h, { variant: 'default', theme: t });
     const c = panel.content(), right = c.x + c.w, top = sp[5];
     const powerLabel = addText(this, t, 'caption', '총 전투력', col.textDim).setPosition(c.x, top);
-    const bonus = addText(this, t, 'caption', '관계 보너스 —', col.textDim).setOrigin(1, 0).setPosition(right, top).setAlpha(t.shape.disabledAlpha);
+    const types = this.add.graphics();
     const power = addText(this, t, 'numberLarge', '0', col.text).setPosition(c.x, powerLabel.y + powerLabel.height);
-    const midY = power.y + power.height / 2;
-    const count = addText(this, t, 'numberStat', '', col.text).setOrigin(1, 0.5).setPosition(right, midY);
+    const count = addText(this, t, 'numberStat', '', col.text).setOrigin(1, 0.5).setPosition(right, powerLabel.y + powerLabel.height / 2);
     const countLabel = addText(this, t, 'caption', '편성', col.textDim).setOrigin(1, 0.5);
     const dot = this.add.graphics();
     const note = addText(this, t, 'caption', '', col.text).setPosition(c.x + sp[3] + sp[3], power.y + power.height + sp[2]);
-    panel.add([powerLabel, bonus, power, count, countLabel, dot, note]);
-    this.summary = { power, count, countLabel, note, dot };
+    panel.add([powerLabel, types, power, count, countLabel, dot, note]);
+    this.summary = { power, count, countLabel, types, note, dot };
     return panel;
   }
 
@@ -288,15 +339,23 @@ export class PartyScene extends Phaser.Scene {
     const stats = statsOf(ctx), weights = ctx.tuning.powerWeights;
     this.slotViews.forEach((v, i) => this.paintSlot(v, this.draft[i] ?? null, ctx));
     for (const [id, c] of this.chips) {
-      this.paintChip(c, id === this.selected);
+      c.edge.setVisible(id === this.selected);
       c.tag.setVisible(this.draft.includes(id));
     }
-    if (this.selected) this.detail.show(characterName(ctx.pack, this.selected), statRows(this.selected, ctx.progress, ctx.pack));
+    if (this.selected) this.detail.show(this.selected, ctx.progress, ctx.pack, ctx.tuning);
 
     const s = this.summary;
     s.power.setText(formatNumber(partyPower(this.draft, stats, weights)));
     s.count.setText(`${this.draft.length} / ${this.max}`);
     s.countLabel.setPosition(s.count.x - s.count.width - sp[3], s.count.y);
+    // The attack types the party can strike with, and the run's weaknesses they reach.
+    const has = this.covered(ctx), right = SUMMARY.w - sp[6];
+    s.types.clear();
+    ATTACK_TYPES.forEach((type, i) => drawTypePlate(s.types, t, type, right - (ATTACK_TYPES.length - i) * 56 + 28, s.power.y + s.power.height / 2, 44, has.has(type)));
+    for (const f of this.foeCells) {
+      f.g.clear();
+      f.weak.forEach((type, i) => drawTypePlate(f.g, t, type, f.x + 17 + i * 42, f.y, 34, has.has(type)));
+    }
     const empty = this.draft.length === 0;
     const note = empty ? '한 명 이상 편성하세요' : this.note;
     s.note.setText(note).setColor(empty ? col.text : col.textDim);
@@ -314,54 +373,40 @@ export class PartyScene extends Phaser.Scene {
     return isOverheated(ctx.progress, id, ctx.tuning);
   }
 
-  /** Draws one slot: a member's art slot, number, name and power, or the empty engraving. */
+  /** The attack types the draft party can strike with. */
+  private covered(ctx: GameCtx = getCtx(this)): Set<AttackType> {
+    return new Set(this.draft.flatMap(id => attackTypesOf(id, ctx.progress, ctx.pack, ctx.tuning)));
+  }
+
+  /** Draws one slot: a member's picture with his number, level, name, power and attack types, or the unlit empty frame. */
   private paintSlot(v: SlotView, id: string | null, ctx: GameCtx): void {
-    const t = this.theme, col = t.colors, sp = t.space, e = t.shape.edge;
-    const w = v.panel.faceW, i = this.slotViews.indexOf(v);
+    const t = this.theme, col = t.colors, sp = t.space, w = v.rect.w, h = v.rect.h, i = this.slotViews.indexOf(v);
     v.content.removeAll(true);
-    v.panel.setSelected(id !== null && id === this.selected);
-    const g = this.add.graphics();
-    v.content.add(g);
+    v.edge.setVisible(id !== null && id === this.selected);
     v.art = null;
     const no = addText(this, t, 'numberSmall', String(i + 1).padStart(2, '0'), id ? col.gold : col.textDim).setPosition(sp[4], sp[3]);
     if (id) {
-      // The art slot: the frame's inner face down to the name row, the bust standing in it.
-      const inner = insetPolygon(framePoints(w, SLOTS.h, t.shape.frameCut), e);
-      g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12)))
-        .fillPoints(vecs([inner[0], inner[1], inner[2], { x: inner[3].x, y: SLOTS.artH }, { x: inner[0].x, y: SLOTS.artH }]), true);
-      const standing = textureResolver(this.textures)(portraitKey(id));
-      if (standing) {
-        v.content.add(addCoverArt(this, { key: standing, focusY: 0 }, { x: e, y: e, w: w - 2 * e, h: SLOTS.artH - e }));
-        v.art = standing;
-      } else drawBust(g, { x: sp[5], y: sp[6], w: w - 2 * sp[5], h: SLOTS.artH - sp[6] }, mix(col.bg, col.panelEdge, 0.3));
-      const line = this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(e, SLOTS.artH, w - 2 * e, HAIRLINE);
-      v.content.add(line);
-      const cy = SLOTS.artH + (SLOTS.h - SLOTS.artH) / 2;
+      v.art = textureResolver(this.textures)(portraitKey(id));
+      const face = this.add.image(0, 0, portraitTexture(this, t, 'party-slot', w, h, {
+        shape: (cw, ch) => framePoints(cw, ch, t.shape.frameCut), char: id, art: v.art, band: 0.42, brass: t.shape.frameInset,
+      })).setOrigin(0).setScale(1 / BAKE);
+      const foot = h - sp[5], marks = this.add.graphics();
       const power = addText(this, t, 'numberStat', formatNumber(combatPower(effectiveStats(id, ctx.progress, ctx.pack), ctx.tuning.powerWeights)), col.text)
-        .setOrigin(1, 0.5).setPosition(w - sp[5], cy);
-      const label = addText(this, t, 'caption', '전투력', col.textDim).setOrigin(1, 0.5).setPosition(power.x - power.width - sp[2], cy);
-      const name = addText(this, t, 'label', characterName(ctx.pack, id), col.text).setOrigin(0, 0.5).setPosition(sp[5], cy);
-      v.content.add([no, name, label, power]);
+        .setOrigin(0, 0.5).setPosition(sp[5], foot - 14);
+      const label = addText(this, t, 'caption', '전투력', col.textDim).setOrigin(0, 0.5).setPosition(power.x + power.width + sp[2], foot - 13);
+      const name = addText(this, t, 'label', '', col.text).setOrigin(0, 0.5).setPosition(sp[5], foot - 62);
+      const lv = addText(this, t, 'numberStat', `LV ${levelOf(ctx.progress, id, ctx.tuning)}`, col.gold).setOrigin(1, 0.5).setPosition(w - sp[5], foot - 62);
+      fitText(name, characterName(ctx.pack, id), { w: lv.x - lv.width - sp[3] - name.x, h: 48 });
+      const types = attackTypesOf(id, ctx.progress, ctx.pack, ctx.tuning);
+      types.forEach((type, k) => drawTypePlate(marks, t, type, w - sp[5] - 17 - (types.length - 1 - k) * 42, foot - 14, 34, true));
+      v.content.add([face, no, name, lv, power, label, marks]);
     } else {
-      // An engraved cross: a dark cut with a lighter lip under it, and the words under that.
-      const cx = w / 2, cy = SLOTS.artH / 2, a = CROSS.arm, k = CROSS.stroke;
-      const cross = (dx: number, dy: number, color: string): void => {
-        g.fillStyle(hexToInt(color)).fillRect(cx - a + dx, cy - k / 2 + dy, 2 * a, k).fillRect(cx - k / 2 + dx, cy - a + dy, k, 2 * a);
-      };
-      cross(0, HAIRLINE, col.panelEdge);
-      cross(0, 0, col.bg);
-      const empty = addText(this, t, 'caption', '비어 있음', col.textDim).setOrigin(0.5, 0).setPosition(cx, cy + a + sp[4]);
-      v.content.add([no, empty]);
+      const g = this.add.graphics(), outer = framePoints(w, h, t.shape.frameCut), cx = w / 2, cy = h / 2 - sp[5], a = CROSS.arm, k = CROSS.stroke;
+      g.fillStyle(hexToInt(col.bg), 0.74).fillPoints(vecs(outer), true)
+        .lineStyle(t.shape.edge, hexToInt(col.panelEdge), 0.8).strokePoints(vecs(insetPolygon(outer, 1)), true, true)
+        .fillStyle(hexToInt(mix(col.panelEdge, col.textDim, 0.3))).fillRect(cx - a, cy - k / 2, 2 * a, k).fillRect(cx - k / 2, cy - a, k, 2 * a);
+      v.content.add([g, no, addText(this, t, 'caption', '비어 있음', col.textDim).setOrigin(0.5, 0).setPosition(cx, cy + a + sp[4])]);
     }
-  }
-
-  /** A chip's face: the tag shape with a gold edge for the detail panel's character. */
-  private paintChip(c: ChipView, selected: boolean): void {
-    const t = this.theme, col = t.colors;
-    const outer = tagPoints(CHIP.w, CHIP.h, t.shape.tagCut).map(p => ({ x: p.x - CHIP.w / 2, y: p.y - CHIP.h / 2 }));
-    c.face.clear()
-      .fillStyle(hexToInt(selected ? col.gold : col.panelEdge)).fillPoints(vecs(outer), true)
-      .fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, t.shape.edge)), true);
   }
 
   // --- actions -------------------------------------------------------------------------------
@@ -418,8 +463,10 @@ export class PartyScene extends Phaser.Scene {
     this.confirm?.setDisabled(true);
     this.modal.close();
     if ('error' in next) return;
+    const id = this.selected, learned = newlyLearned(id, ctx.progress, next, ctx.pack, ctx.tuning);
     void commitProgress(this, next);
     this.refresh();
+    if (learned.length > 0) callLearned(this, this.theme, ctx.pack, characterName(ctx.pack, id), learned, () => this.publish());
     const value = this.detail.valueText(stat), t = this.theme;
     if (value && before?.gain != null) {
       const m = t.motion.damagePop, at = value.getWorldTransformMatrix();
@@ -471,6 +518,10 @@ export class PartyScene extends Phaser.Scene {
       slots: Array.from({ length: this.max }, (_, i) => this.draft[i] ?? null),
       art: { slots: this.slotViews.map(v => v.art), chips: Object.fromEntries([...this.chips].map(([id, c]) => [id, c.art])) },
       selected: this.selected,
+      level: this.selected ? levelOf(ctx.progress, this.selected, ctx.tuning) : 0,
+      detail: this.detail.view(),
+      types: ATTACK_TYPES.filter(t => this.covered(ctx).has(t)),
+      foes: this.runId ? runFoes(ctx.pack, this.runId).map(f => f.id) : [],
       stats: Object.fromEntries(rows.map(r => {
         const b = buttons.get(r.stat);
         return [r.stat, {
@@ -490,7 +541,7 @@ export class PartyScene extends Phaser.Scene {
         back: this.back.bounds(),
         menu: btn(this.menu),
         wallet: this.wallet.bounds(),
-        slots: this.slotViews.map(v => v.panel.bounds()),
+        slots: this.slotViews.map(v => ({ ...v.rect })),
         chips: Object.fromEntries([...this.chips].map(([id, c]) => [id, { ...c.rect, x: c.rect.x + this.row.x }])),
       },
     });

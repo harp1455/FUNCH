@@ -1,7 +1,7 @@
 // Lobby (docs/ui/ui-direction.md §3.5; spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md
 // §3-§4) — the association dormitory, 협회 숙소. The featured character (this launch's greeter or
 // the member picked in the team row, scenes/lobbyChar.ts) stands large on the left (his reference
-// standing when it is loaded, cut by the screen's bottom edge; else a labelled placeholder); a tap
+// standing when it is loaded, cut by the screen's bottom edge; else the drawn stand-in, labelled); a tap
 // on him brings a line of his (greet_<char>, heat_<char> while overheated) in a speech panel. Under
 // him the name band: name, 호감도 with the bar to the next scene's threshold, 피로도 with its bar
 // and a blood 과열 tag when he is overheated. The right column holds the chapter goal card, four
@@ -18,21 +18,25 @@ import type { UpdateOffer } from '../core/appUpdate';
 import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
+import { levelOf } from '../core/growth';
 import { characterName, formatCondition, runSummary } from '../core/labels';
 import { wordOf } from '../core/lines';
+import { runFoes } from '../core/party';
+import { canUpgrade } from '../core/stats';
 import { personalizeLine } from '../core/text';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
-import { addBackdrop, drawBust } from '../ui/backdrop';
+import { BAKE, addFigure, placeTexture } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
-import { addNewTag, addStateTag, drawBar, drawDiamond } from '../ui/marks';
+import { addNewTag, addStateTag, drawBar, drawDiamond, type LineIcon } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
-import { slantOffset } from '../ui/shapes';
+import { framePoints, slantOffset } from '../ui/shapes';
+import { addVeiledStage, foeLook, stageTexture } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -57,6 +61,10 @@ const AFFECTION_BAR_W = 260;
 /** The 과열 tag beside the name. */
 const HEAT_TAG = { w: 96, h: 38 } as const;
 const GOAL_CARD = { x: 1272, y: 144, w: 576, h: 216 } as const;
+/** Where the next hunt's boss stands on the goal card (its feet on the card's bottom edge). */
+const GOAL_BOSS = { x: 372, y: 14, w: 190, h: 198 } as const;
+/** The branch's dormitory behind the lobby, and how dark the night lies over it. */
+const PLACE = { name: 'dorm', veil: 0.42 } as const;
 const TILE = { w: 276, h: 120, xs: [1272, 1572], ys: [392, 528] } as const;
 const NEW_TAG = { w: 88, h: 34, inset: 12 } as const;
 /** The team row: a panel under the tiles, one chip a member. */
@@ -88,11 +96,11 @@ export class LobbyScene extends Phaser.Scene {
   private affection!: { value: Phaser.GameObjects.Text; goal: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics };
   private fatigue!: { value: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container };
   /**
-   * Writes the featured member's name and moves the 과열 tag to its end. A field, not a scene event:
+   * Writes the featured member's name and level and moves the 과열 tag to their end. A field, not a scene event:
    * the scene keeps its emitter from visit to visit, so an earlier visit's listener would write to
    * its destroyed Text and throw.
    */
-  private setName!: (name: string) => void;
+  private setName!: (id: string) => void;
   /** The team row's chips by member id (published for the checks). */
   private teamChips = new Map<string, { rect: Rect; content: Phaser.GameObjects.Container }>();
   private teamTitle!: Phaser.GameObjects.Text;
@@ -103,7 +111,7 @@ export class LobbyScene extends Phaser.Scene {
   private talkTimer: Phaser.Time.TimerEvent | null = null;
   /** The menu popup, while it is open. */
   private gameMenu: GameMenu | null = null;
-  private goal!: { next: Phaser.GameObjects.Text; marks: Phaser.GameObjects.Graphics; panel: Panel };
+  private goal!: { next: Phaser.GameObjects.Text; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container };
   private list: ChapterList | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
@@ -128,10 +136,8 @@ export class LobbyScene extends Phaser.Scene {
     const free = (): boolean => this.ready && !this.leaving && this.list === null && this.updatePopup === null && this.gameMenu === null;
     applyContentWhenSafe(this, free);
     offerAppUpdateWhenSafe(this, free, (offer, up) => this.openUpdate(offer, up));
-    // The room's background art slot (협회 숙소), full bleed: a shade lighter than the night, so
-    // the name band's scrim reads over it as it will over the art.
-    const room = mix(col.bg, col.panelEdge, 0.08);
-    addBackdrop(this, t, (g, v) => { g.fillStyle(hexToInt(room), 1 - t.shape.frameLineAlpha).fillRect(v.x, v.y, v.w, v.h); });
+    // The room (협회 숙소), full bleed.
+    addVeiledStage(this, t, PLACE.name, PLACE.veil);
 
     // The featured character's standing art slot, breathing from its bottom centre; a tap talks.
     const standing = this.standing = this.add.container(STANDING.x + STANDING.w / 2, STANDING.y + STANDING.h);
@@ -147,15 +153,15 @@ export class LobbyScene extends Phaser.Scene {
     const column: Phaser.GameObjects.Container[] = [];
     const wrap = (...items: Phaser.GameObjects.GameObject[]): void => { column.push(this.add.container(0, 0, items)); };
     wrap(this.makeGoalCard(ctx));
-    const tile = (key: TileKey, i: number, label: string, onTap: () => void): Button =>
+    const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: () => void): Button =>
       new Button(this, TILE.xs[i % 2], TILE.ys[Math.floor(i / 2)], {
-        label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', theme: t, onTap,
+        label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', mark, theme: t, onTap,
       }).setName(key);
     this.tiles = {
-      party: tile('party', 0, '편성', () => this.go('Party')),
-      gallery: tile('gallery', 1, '회상', () => this.go('Gallery')),
-      story: tile('story', 2, '이야기', () => this.openChapter()),
-      care: tile('care', 3, '케어', () => this.go('Care', { char: this.featured })),
+      party: tile('party', 0, '편성', 'squad', () => this.go('Party')),
+      gallery: tile('gallery', 1, '회상', 'film', () => this.go('Gallery')),
+      story: tile('story', 2, '이야기', 'book', () => this.openChapter()),
+      care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.featured })),
     };
     this.newTag = addNewTag(this, t, {
       x: TILE.xs[1] + TILE.w - NEW_TAG.inset - NEW_TAG.w, y: TILE.ys[0] - NEW_TAG.inset, w: NEW_TAG.w, h: NEW_TAG.h,
@@ -218,6 +224,7 @@ export class LobbyScene extends Phaser.Scene {
       { x: EMBER_BAR.x + EMBER_BAR.w - lean, y: EMBER_BAR.y + EMBER_BAR.h }, { x: EMBER_BAR.x, y: EMBER_BAR.y + EMBER_BAR.h },
     ]), true);
     const name = addText(this, t, 'heading', characterName(ctx.pack, this.featured), col.text).setPosition(NAMEPLATE.x, NAMEPLATE.y);
+    const level = addText(this, t, 'numberStat', '', col.gold).setOrigin(0, 1).setPosition(0, name.y + name.height - sp[2]);
     const rowY = name.y + name.height + sp[4] + t.text.numberStat.size / 2;
     const label = addText(this, t, 'caption', '호감도', col.gold).setOrigin(0, 0.5).setPosition(NAMEPLATE.x, rowY);
     const value = addText(this, t, 'numberStat', '0', col.text).setOrigin(0, 0.5).setPosition(label.x + label.width + sp[4], rowY);
@@ -228,10 +235,16 @@ export class LobbyScene extends Phaser.Scene {
     const flabel = addText(this, t, 'caption', '피로도', col.textDim).setOrigin(0, 0.5).setPosition(NAMEPLATE.x, fy);
     const fvalue = addText(this, t, 'numberStat', '0', col.text).setOrigin(0, 0.5).setPosition(flabel.x + flabel.width + sp[4], fy);
     const fbar = this.add.graphics();
-    const tag = addStateTag(this, t, { x: name.x + name.width + sp[5], y: name.y + (name.height - HEAT_TAG.h) / 2, w: HEAT_TAG.w, h: HEAT_TAG.h }, '과열', col.danger);
+    const tag = addStateTag(this, t, { x: 0, y: name.y + (name.height - HEAT_TAG.h) / 2, w: HEAT_TAG.w, h: HEAT_TAG.h }, '과열', col.danger);
     this.fatigue = { value: fvalue, bar: fbar, tag };
-    // the name and the tag change with the featured member (feature())
-    this.setName = (n) => { name.setText(n); tag.setX(name.x + name.width + sp[5]); };
+    // the name, the level and the tag change with the featured member (feature())
+    this.setName = (id) => {
+      const { pack, progress, tuning } = getCtx(this);
+      name.setText(characterName(pack, id));
+      level.setText(`LV ${levelOf(progress, id, tuning)}`).setX(name.x + name.width + sp[4]);
+      tag.setX(level.x + level.width + sp[4]);
+    };
+    this.setName(this.featured);
   }
 
   /** The player plate (honorific, name, place), the wallet and the menu plate. */
@@ -251,7 +264,10 @@ export class LobbyScene extends Phaser.Scene {
     }).setName('menu');
   }
 
-  /** The goal card: chapter number, title, the next node and a diamond per main-path node. Tapping it opens the list. */
+  /**
+   * The goal card: chapter number with a diamond per main-path node, title and the next node, over the
+   * place of the next hunt and its boss (refresh()). Tapping it opens the list.
+   */
   private makeGoalCard(ctx: GameCtx): Panel {
     const t = this.theme, col = t.colors, sp = t.space, r = GOAL_CARD;
     const chapterId = chapterIdOf(ctx.pack, ctx.progress), chapter = ctx.pack.chapters[chapterId];
@@ -260,14 +276,14 @@ export class LobbyScene extends Phaser.Scene {
     const no = addText(this, t, 'numberSmall', `CHAPTER ${String(chapterNumber(ctx.pack, chapterId)).padStart(2, '0')}`, col.gold).setPosition(c.x, c.y);
     const title = addText(this, t, 'subheading', chapter?.title ?? chapterId, col.text).setPosition(c.x, no.y + no.height + sp[3]);
     const next = addText(this, t, 'body', '', col.textDim).setPosition(c.x, title.y + title.height + sp[2]);
-    const marks = this.add.graphics();
-    panel.add([no, title, next, marks]);
+    const marks = this.add.graphics(), picture = this.add.container(0, 0);
+    panel.add([picture, no, title, next, marks]);
     const hit = this.add.zone(0, 0, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true });
     hit.on('pointerdown', () => panel.setSelected(true));
     hit.on('pointerout', () => panel.setSelected(false));
     hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
     panel.add(hit);
-    this.goal = { next, marks, panel };
+    this.goal = { next, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture };
     return panel;
   }
 
@@ -305,19 +321,19 @@ export class LobbyScene extends Phaser.Scene {
     // Goal card: what comes next, and one diamond per scene/run node (done filled, next outlined in gold).
     const nodes = this.nodes(ctx), next = nextNode(nodes), main = nodes.filter(n => n.type === 'scene' || n.type === 'run');
     this.goal.next.setText(next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다');
-    const g = this.goal.marks.clear(), c = this.goal.panel.content(), r = sp[2];
-    const cy = this.goal.next.y + this.goal.next.height / 2;
-    const x0 = c.x + c.w - main.length * 2 * r - (main.length - 1) * sp[2];
+    const g = this.goal.marks.clear(), r = sp[2], at = this.goal.marksAt;
     main.forEach((n, i) => {
       const done = n.state === 'done', isNext = n === next;
-      drawDiamond(g, t, x0 + r + i * (2 * r + sp[2]), cy, r, done || isNext ? col.gold : col.panelEdge, done);
+      drawDiamond(g, t, at.x + r + i * (2 * r + sp[2]), at.y, r, done || isNext ? col.gold : col.panelEdge, done);
     });
+
+    this.paintGoal(ctx);
 
     // Tiles.
     const entries = galleryEntries(ctx.pack, p, statsOf(ctx));
     const fresh = entries.filter(e => e.state === 'new').length, unlocked = entries.filter(e => e.state !== 'locked').length;
     const partyReady = isImplemented('Party');
-    this.tiles.party.setCaption(partyReady ? `${p.party.length} / ${ctx.tuning.partyMax} 편성` : '준비 중').setDisabled(!partyReady);
+    this.tiles.party.setCaption(!partyReady ? '준비 중' : this.canGrow(ctx) ? '강화 가능' : `${p.party.length} / ${ctx.tuning.partyMax} 편성`).setDisabled(!partyReady);
     this.tiles.gallery.setCaption(fresh > 0 ? `새 장면 ${fresh}` : `해금 ${unlocked} / ${entries.length}`);
     this.newTag.setVisible(galleryHasNew(entries));
     const chapterId = chapterIdOf(ctx.pack, p), chapter = ctx.pack.chapters[chapterId];
@@ -337,7 +353,26 @@ export class LobbyScene extends Phaser.Scene {
     this.list?.refresh();
   }
 
+  /** The goal card's picture: the place of the hunt 출격 heads for, and its boss (a shadow while it is locked). */
+  private paintGoal(ctx: GameCtx): void {
+    const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), node = this.sortieNode(ctx)?.node, run = node?.ref, def = run ? ctx.pack.runs[run] : undefined;
+    const key = placeTexture(this, t, 'lobby-goal', stageTexture(this, def?.stage ?? PLACE.name), r.w, r.h, (w, h) => framePoints(w, h, t.shape.frameCut));
+    box.add(this.add.image(0, 0, key).setOrigin(0).setScale(1 / BAKE));
+    const boss = run ? runFoes(ctx.pack, run).filter(f => f.last).at(-1) : undefined;
+    if (!boss) return;
+    const look = foeLook(this, boss.id, GOAL_BOSS);
+    const img = this.add.image(GOAL_BOSS.x + GOAL_BOSS.w / 2, GOAL_BOSS.y + GOAL_BOSS.h, look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
+    // A hunt still locked keeps its boss a shadow: the story has not shown him yet.
+    if (node?.state === 'locked') img.setTint(hexToInt(mix(t.colors.bg, t.colors.accent, 0.12)));
+    box.add(img);
+  }
+
   // --- actions -------------------------------------------------------------------------------
+
+  /** Whether the wallet buys any member of the roster an upgrade. */
+  private canGrow(ctx: GameCtx): boolean {
+    return ctx.progress.roster.some(id => id in ctx.pack.characters && canUpgrade(ctx.progress, id, ctx.pack));
+  }
 
   /** Roster members who are not overheated (who could sortie). */
   private ableCount(ctx: GameCtx = getCtx(this)): number {
@@ -353,9 +388,7 @@ export class LobbyScene extends Phaser.Scene {
       const img = this.add.image(0, -STANDING.h, this.featuredArt).setOrigin(0.5, 0);
       this.standing.add(img.setScale(STANDING_ART_W / img.width));
     } else {
-      const art = this.add.graphics();
-      art.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(-STANDING.w / 2, -STANDING.h, STANDING.w, STANDING.h);
-      drawBust(art, { x: -STANDING.w / 2, y: -STANDING.h, w: STANDING.w, h: STANDING.h }, mix(col.bg, col.panelEdge, 0.3));
+      const art = addFigure(this, t, this.featured, -STANDING.w / 2, -STANDING.h, STANDING.w, STANDING.h);
       const artLabel = addText(this, t, 'caption', `${characterName(ctx.pack, this.featured)} · 스탠딩 일러스트 자리`, col.textDim)
         .setOrigin(1, 1).setPosition(STANDING.w / 2 - sp[5], -sp[5] - (STANDING.y + STANDING.h - NAME_BAND.y)).setAlpha(0.6);
       this.standing.add([art, artLabel]);
@@ -432,12 +465,17 @@ export class LobbyScene extends Phaser.Scene {
       chip.content.add(g);
       const face = faceArt(art, id);
       if (face) chip.content.add(addCoverArt(this, face, well));
-      else drawBust(g, well, mix(col.bg, col.panelEdge, 0.3));
+      else chip.content.add(addFigure(this, t, id, well.x, well.y, well.w, well.h));
       const name = addText(this, t, 'caption', characterName(ctx.pack, id), id === this.featured ? col.text : col.textDim)
         .setOrigin(0.5, 0).setPosition(TEAM.chipW / 2, well.h + sp[2]);
       const bar = this.add.graphics();
       drawBar(bar, t, { x: well.x, y: name.y + name.height + sp[2], w: well.w, h: sp[1] + 2 }, fat / max, hot ? col.danger : col.accent);
       chip.content.add([name, bar]);
+      // His level in the face's lower corner.
+      if (!hot) {
+        const lv = addText(this, t, 'numberSmall', `LV ${levelOf(p, id, ctx.tuning)}`, col.gold).setOrigin(1, 1).setPosition(well.x + well.w - sp[1], well.y + well.h);
+        chip.content.add([this.add.graphics().fillStyle(hexToInt(col.bg), 0.72).fillRect(well.x + well.w - lv.width - sp[3], well.y + well.h - 28, lv.width + sp[3], 28), lv]);
+      }
       if (hot) {
         // Blood over the face and a 과열 strip along its bottom, clear of his eyes.
         chip.content.add(this.add.graphics().fillStyle(hexToInt(col.danger), 0.22).fillRect(well.x, well.y, well.w, well.h));
@@ -452,7 +490,7 @@ export class LobbyScene extends Phaser.Scene {
     const ctx = getCtx(this), t = this.theme;
     this.featured = id;
     this.registry.set(LOBBY_CHAR_KEY, id);
-    this.setName(characterName(ctx.pack, id));
+    this.setName(id);
     this.talkTimer?.remove();
     this.talk.panel.setVisible(false);
     this.talkText = '';

@@ -16,19 +16,19 @@ import { resolve } from 'node:path';
 import {
   EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, shippedArt, state as stateOf, tap, tapsAtOnce,
 } from './game';
-import { anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, playToResult } from './play';
+import { anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, paid, picksOf, playToResult, takeFirst } from './play';
 import type { BattleView, Screen, Screens } from './screens';
 import type { Rect } from './game';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
-  'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale' | 'careMax' | 'overheatAt', { value: number }>;
+  'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale' | 'careMax' | 'overheatAt' | 'levelExpBase' | 'levelExpStep', { value: number }>;
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
-  battles: string[][]; augmentChoices: number; rewards: { exp: number; currency: number }; completesQuest?: string;
+  battles: string[][]; augmentChoices: number; openingPick?: boolean; rewards: { exp: number; currency: number }; completesQuest?: string;
 }>;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string; base: Record<string, number>; skills: string[]; ultimate: string; joins?: unknown[] }>;
 const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string; power: number }>;
 const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number }[];
-const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number> }>;
+const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number>; perks?: Record<string, number> }>;
 /** The roster a new game starts with: characters with no `joins` condition. */
 const roster = Object.keys(characters).filter(id => !characters[id].joins?.length);
 const MAX = config.partyMax.value;
@@ -192,7 +192,9 @@ test('@party the lobby 출격 opens the screen for its run, and 출격 saves the
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/t14-party-sortie.png` });
   await tapChip(page, roster[1]); // a second member, saved by 출격
+  expect((await party(page)).foes).toEqual([...new Set(runs.ch1_hunt1.battles.flat())]); // whom he goes to meet
   await tap(page, (await party(page)).cta.rect);
+  await takeFirst(page); // the hunt opens on an augment pick
   s = await arrive(page, 'Run');
   expect(s.run).toMatchObject({ runId: 'ch1_hunt1', index: 0, status: 'battle' });
   expect(s.run!.party.map(m => m.id)).toEqual([roster[0], roster[1]]);
@@ -216,6 +218,9 @@ const RUN = 'ch1_hunt1';
 const HUNT = runs[RUN];
 const FAST = config.battleFastScale.value;
 const loseExp = (exp: number): number => Math.floor(exp * config.loseExpRatio.value);
+/** The exp that is one hunt short of level `n` (config levelExpBase, levelExpStep). */
+const expShortOf = (n: number): number =>
+  Array.from({ length: n - 1 }, (_, i) => config.levelExpBase.value + i * config.levelExpStep.value).reduce((x, y) => x + y, 0) - HUNT.rewards.exp;
 
 /**
  * A test-only pack (seedPack): a wall no party beats, a dummy any party beats in one hit, and runs
@@ -325,31 +330,40 @@ test('@run a one-ally run: depart, AUTO battles, an augment after each win, the 
   test.setTimeout(240_000);
   const id = roster[0];
   // Affection 10 for the first character: winning the run's quest then unlocks his first scene.
-  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], affection: { [id]: 10 }, currency: 0 }));
+  // The hunt is made for two, so the one who goes alone is a trained one: level 8, the hunt short of 9.
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], affection: { [id]: 10 }, exp: { [id]: expShortOf(9) }, currency: 0 }));
   const errors = await open(page, 'scene=Lobby&seed=1');
-  let s = await depart(page);
-  expect(s.run).toMatchObject({ runId: RUN, index: 0, battles: HUNT.battles.length, status: 'battle', augments: [] });
-  expect(s.run!.party).toEqual([{ id, hp: characters[id].base.hp, max: characters[id].base.hp }]);
-  expect(s.run!.cta).toMatchObject({ label: '다음 전투', enabled: true });
+  let s: State = await depart(page);
+  // The hunt opens on an augment pick, and the hub follows it.
+  const first = s.augment!.candidates[0];
+  await takeFirst(page);
+  s = await arrive(page, 'Run');
+  expect(s.run).toMatchObject({ runId: RUN, index: 0, battles: HUNT.battles.length, status: 'battle', augments: [first] });
+  expect(s.run!.party.map(m => m.id)).toEqual([id]);
+  expect(s.run!.party[0].hp).toBe(s.run!.party[0].max);
+  expect(s.run!.cta).toMatchObject({ label: '전투 시작', enabled: true });
+  expect(s.run!.goals.map(g => g.state)).toEqual(['open', 'open', 'open']);
   expect(s.run!.abandon.enabled).toBe(true);
   expect(s.run!.targets.nodes).toHaveLength(HUNT.battles.length);
 
-  const seen = await playToResult(page, HUNT, 't14-run');
+  const seen = await playToResult(page, { ...HUNT, openingPick: false }, 't14-run');
   expect(seen.filter(x => x === 'Battle')).toHaveLength(HUNT.battles.length);
-  expect(seen.filter(x => x === 'Augment')).toHaveLength(HUNT.battles.length - 1);
+  expect(seen.filter(x => x === 'Augment')).toHaveLength(picksOf(HUNT) - 1);
 
   s = await state(page);
   expect(s.result).toMatchObject({
-    outcome: 'won', title: '토벌 완료', exp: { [id]: HUNT.rewards.exp }, currency: HUNT.rewards.currency,
+    outcome: 'won', title: '토벌 완료', exp: { [id]: HUNT.rewards.exp }, currency: paid(HUNT, s.result!),
   });
+  expect(s.result!.levels[id]).toEqual([8, 9]);
+  const purse = s.result!.currency;
   expect(s.result!.unlocked).toEqual(['taeho_adult_1']); // quest done + affection 10 (data/base/scenes.json)
   expect(s.result!.retry.enabled).toBe(true);
-  expect(s.progress?.currency).toBe(HUNT.rewards.currency); // saved on arrival
+  expect(s.progress?.currency).toBe(purse); // saved on arrival
   await page.screenshot({ path: `${EVIDENCE}/t14-run-result-win.png` });
 
   await tap(page, s.result!.cta.rect);
   s = await arrive(page, 'Lobby');
-  expect(s.progress?.currency).toBe(HUNT.rewards.currency);
+  expect(s.progress?.currency).toBe(purse);
   expect(s.progress?.questsDone).toEqual([HUNT.completesQuest]);
   expect(errors).toEqual([]);
 });
@@ -359,17 +373,16 @@ test('@run a full party run wins all battles and pays exp to every member', asyn
   const team = roster.slice(0, MAX);
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: team, currency: 25 }));
   const errors = await open(page, 'scene=Lobby&seed=1');
-  let s = await depart(page);
-  expect(s.run!.party.map(m => m.id)).toEqual(team);
-
+  await depart(page);
   await playToResult(page, HUNT);
-  s = await state(page);
-  expect(s.result).toMatchObject({ outcome: 'won', currency: HUNT.rewards.currency });
+  let s = await state(page);
+  const purse = paid(HUNT, s.result!);
+  expect(s.result).toMatchObject({ outcome: 'won', currency: purse });
   expect(s.result!.exp).toEqual(Object.fromEntries(team.map(c => [c, HUNT.rewards.exp])));
 
   await tap(page, s.result!.cta.rect);
   s = await arrive(page, 'Lobby');
-  expect(s.progress?.currency).toBe(25 + HUNT.rewards.currency);
+  expect(s.progress?.currency).toBe(25 + purse);
   expect(errors).toEqual([]);
 });
 
@@ -406,9 +419,11 @@ test('@run the battle shows every enemy next action, toggles 1x/2x and AUTO, and
   expect(actor.side).toBe('ally');
   const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
   expect(characters[actor.defId].skills).toContain(strike.id);
+  // His basic attack is armed and aimed as the turn opens: the enemy's tap is enough.
+  expect(b.armed).toBe(strike.id);
+  expect(enemies.map(u => u.uid)).toContain(b.aimed);
   const foe = enemies[0];
   const hp0 = b.units.find(u => u.uid === foe.uid)!.hp;
-  await tap(page, strike.rect);
   await tap(page, b.targets.enemies[foe.uid]);
   await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(hp0);
   await expect.poll(async () => {
@@ -436,8 +451,7 @@ test('@run while paused, skill and enemy taps do nothing; after resuming the arm
   const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
   const other = b.targets.skills.find(k => k.enabled && k.id !== strike.id)!;
   const foe = b.units.find(u => u.side === 'enemy')!;
-  await tap(page, strike.rect);
-  await expect.poll(async () => (await battle(page)).armed).toBe(strike.id);
+  expect(b.armed).toBe(strike.id); // his basic attack, from the turn's start
   await tap(page, b.targets.pause.rect);
   await expect.poll(async () => (await battle(page)).paused).toBe(true);
   b = await battle(page);
@@ -530,6 +544,7 @@ test('@run 토벌 포기 needs a hold: a tap does nothing, a hold ends the run a
   const id = roster[0];
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], careLeft: 0 }));
   const errors = await open(page, 'scene=Run&seed=1');
+  await takeFirst(page);
   let s = await arrive(page, 'Run');
   expect(s.run!.runId).toBe(RUN);
   await tap(page, s.run!.abandon.rect);
@@ -550,6 +565,7 @@ test('@run 토벌 포기 after a battle: the reduced exp, and the care chances r
   const team = roster.slice(0, 2);
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: team, careLeft: 0 }));
   const errors = await open(page, 'scene=Run&seed=1');
+  await takeFirst(page);
   let s = await arrive(page, 'Run');
   await tap(page, s.run!.cta.rect);
   await arrive(page, 'Battle');
@@ -658,7 +674,7 @@ test('@run the augment pick is built while the 승리 band plays and opens whole
   s = await state(page);
   expect(s.scene).toBe('Battle');
   expect(s.augment).toBeUndefined();
-  // Once it opens every card is whole: rarity word, tag chips, name, description, each stat row's name and value.
+  // Once it opens every card is whole: rarity word, name, description, each effect's name and amount, each set it counts for.
   s = await arrive(page, 'Augment');
   expectAugmentOverBattle(s);
   const a = s.augment!;
@@ -666,7 +682,8 @@ test('@run the augment pick is built while the 승리 band plays and opens whole
     const def = augmentDefs[id], c = a.cards[i];
     const inCard = s.bounds!.filter(b => b.name.startsWith('text:') && b.rect.x + b.rect.w / 2 > c.x && b.rect.x + b.rect.w / 2 < c.x + c.w);
     expect(inCard.map(b => b.name), id).toContain(`text:${def.name.slice(0, 16)}`);
-    expect(inCard, id).toHaveLength(1 + def.tags.length + 2 + 2 * Object.keys(def.mods).length);
+    // the rarity word, name and text; a label and an amount per effect; a name and words per set
+    expect(inCard, id).toHaveLength(3 + 2 * (Object.keys(def.mods).length + Object.keys(def.perks ?? {}).length) + 2 * def.tags.length);
   });
   expect(errors).toEqual([]);
 });
@@ -793,10 +810,8 @@ test('@run a hit shows its number on the frame it lands and clears it after; an 
   await arrive(page, 'Battle');
   await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
   let b = await battle(page);
-  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
   const foe = b.units.find(u => u.side === 'enemy')!;
   const ally = b.units.find(u => u.side === 'ally')!;
-  await tap(page, strike.rect);
   await tap(page, b.targets.enemies[foe.uid]);
   // Mid-hit: the number is up in the same published frame as the foe's lower hp (one summary read for both).
   b = await battleWhen(page, x => x.fx.live > 0);
@@ -814,7 +829,7 @@ test('@run a hit shows its number on the frame it lands and clears it after; an 
   expect(errors).toEqual([]);
 });
 
-test('@run arming a skill, disarming it and the actions that follow leave the unchanged enemy targeting lines steady', async ({ page }) => {
+test('@run arming another skill, the first again and the actions that follow leave the unchanged enemy targeting lines steady', async ({ page }) => {
   test.setTimeout(60_000);
   // One ally against the dumbbell: its line always runs to that ally, so it never changes.
   const id = roster[0];
@@ -825,21 +840,22 @@ test('@run arming a skill, disarming it and the actions that follow leave the un
   let b = await battle(page);
   const me = b.turn;
   const drawn = b.aim.drawn;
-  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [] });
   const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
+  const other = b.targets.skills.find(k => k.enabled && k.id !== strike.id && skills[k.id].target === 'enemy')!;
   const foe = b.units.find(u => u.side === 'enemy')!;
-  // Armed: the gold sight comes up on the foe; the red line stays as it was.
-  await tap(page, strike.rect);
-  await expect.poll(async () => (await battle(page)).armed).toBe(strike.id);
+  // The basic attack is armed as the turn opens: the gold sight is on the foe it would hit.
+  expect(b.armed).toBe(strike.id);
+  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [foe.uid] });
+  // Another skill armed, then the first again: the sight stays on the foe, the red line as it was.
+  await tap(page, other.rect);
+  await expect.poll(async () => (await battle(page)).armed).toBe(other.id);
   expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [foe.uid] });
   await page.waitForTimeout(400); // the sight's aimIn has ended
   await page.screenshot({ path: `${EVIDENCE}/t16-feel-armed.png` });
-  // Disarmed: the sight goes; the line stays.
   await tap(page, strike.rect);
-  await expect.poll(async () => (await battle(page)).armed).toBeNull();
-  expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [] });
+  await expect.poll(async () => (await battle(page)).armed).toBe(strike.id);
+  expect((await battle(page)).aim).toEqual({ drawn, alpha: 1, sights: [foe.uid] });
   // The strike, the dumbbell's answer, and the player's next turn: the line is never drawn again.
-  await tap(page, strike.rect);
   await tap(page, b.targets.enemies[foe.uid]);
   await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
   expect((await battle(page)).aim.drawn).toBe(drawn);
@@ -849,7 +865,7 @@ test('@run arming a skill, disarming it and the actions that follow leave the un
   }, { timeout: 30_000 }).toBe(true);
   b = await battle(page);
   expect(b.units.find(u => u.uid === me)!.hp).toBeLessThan(b.units.find(u => u.uid === me)!.max); // the dumbbell did strike
-  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [] });
+  expect(b.aim).toEqual({ drawn, alpha: 1, sights: [foe.uid] });
   expect(errors).toEqual([]);
 });
 
@@ -864,9 +880,7 @@ test('@run when one ally hands the turn straight to the next, the skill cells sw
   await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
   let b = await battle(page);
   const first = b.turn;
-  const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
   const foe = b.units.find(u => u.side === 'enemy')!;
-  await tap(page, strike.rect);
   await tap(page, b.targets.enemies[foe.uid]);
   await expect.poll(async () => {
     const x = await battle(page);
@@ -932,10 +946,8 @@ async function strikeUntilCharged(page: Page): Promise<BattleView> {
     const me = b.units.find(u => u.uid === b.turn)!;
     if (me.ult >= b.ultimate.max) return b;
     expect(b.targets.ult, `turn ${turn}: gauge ${me.ult}`).toBeNull();
-    const strike = b.targets.skills.find(k => k.enabled && skills[k.id].target === 'enemy')!;
     const foe = b.units.find(u => u.side === 'enemy' && u.hp > 0)!;
-    await tap(page, strike.rect);
-    await tap(page, b.targets.enemies[foe.uid]);
+    await tap(page, b.targets.enemies[foe.uid]); // the basic attack is armed as the turn opens
     await expect.poll(async () => (await battle(page)).units.find(u => u.uid === foe.uid)!.hp).toBeLessThan(foe.hp);
   }
   throw new Error('the gauge never filled');
@@ -952,7 +964,7 @@ test('@run the gauge fills over a few turns; at full the ultimate button shows; 
   const me = b.turn!, ult = characters[TAEHO].ultimate;
   expect(b.units.find(u => u.uid === me)!.ult).toBe(b.ultimate.max);
   expect(b.targets.ult).toMatchObject({ id: ult, enabled: true, armed: false });
-  expect((await state(page)).bounds!.some(x => x.name === 'text:필살')).toBe(true); // the full card's tag
+  expect((await state(page)).bounds!.some(x => x.name === 'text:필살기')).toBe(true); // the button's word
   await page.waitForTimeout(400); // the button's entrance has ended
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t16-ult-ready.png` });
@@ -1057,7 +1069,7 @@ test('@run while paused the ultimate button takes no taps; resumed, it arms', as
   await tapsAtOnce(page, [b.targets.ult!.rect]);
   await page.waitForTimeout(600);
   b = await battle(page);
-  expect(b.armed).toBeNull();
+  expect(b.armed).toBe('taeho_strike'); // still the basic attack his turn opened with
   expect(b.ultimate.played).toBe(0);
   await tap(page, b.targets.pause.rect);
   await expect.poll(async () => (await battle(page)).targets.ult?.enabled).toBe(true);
@@ -1109,7 +1121,7 @@ test('@run on the enemy turn the board keeps the last ally skills, dimmed and at
   expect(errors).toEqual([]);
 });
 
-test('@run with the ultimate armed the skill cells stop their turn pulse, and with a skill armed the 필살기 button stops its own', async ({ page }) => {
+test('@run a full gauge makes the 필살기 button pulse until it is armed; arming a skill lets it pulse again', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
   await seed(page, seedSave({ party: [TAEHO] }));
@@ -1118,27 +1130,18 @@ test('@run with the ultimate armed the skill cells stop their turn pulse, and wi
   await tap(page, b.targets.fast.rect);
   b = await strikeUntilCharged(page);
   const ult = characters[TAEHO].ultimate;
-  const usable = (x: BattleView): BattleView['targets']['skills'] => x.targets.skills.filter(k => k.enabled);
-  const still = (x: BattleView): boolean[] => x.targets.skills.map(() => false);
-  // The turn waits with nothing armed: the usable cells and the button pulse.
-  expect(usable(b).length).toBeGreaterThan(0);
-  expect(usable(b).map(k => k.pulsing)).toEqual(usable(b).map(() => true));
+  // The turn waits with the basic attack armed: the full button pulses.
+  const strike = b.armed!;
+  expect(skills[strike].target).toBe('enemy');
   expect(b.targets.ult).toMatchObject({ id: ult, enabled: true, armed: false, pulsing: true });
-  // The ultimate armed: it waits for its target and nothing pulses.
+  // The ultimate armed: it waits for its target and stops.
   await tap(page, b.targets.ult!.rect);
   let x = await battleWhen(page, y => y.armed === ult);
-  expect(x.targets.skills.map(k => k.pulsing)).toEqual(still(x));
   expect(x.targets.ult).toMatchObject({ armed: true, pulsing: false });
-  // Disarmed: the cells and the button pulse again.
-  await tap(page, x.targets.ult!.rect);
-  x = await battleWhen(page, y => y.armed === null);
-  expect(usable(x).map(k => k.pulsing)).toEqual(usable(x).map(() => true));
-  expect(x.targets.ult).toMatchObject({ armed: false, pulsing: true });
-  // A skill armed: nothing pulses, the button neither (it still takes a tap).
-  const strike = usable(x).find(k => skills[k.id].target === 'enemy')!;
-  await tap(page, strike.rect);
-  x = await battleWhen(page, y => y.armed === strike.id);
-  expect(x.targets.skills.map(k => k.pulsing)).toEqual(still(x));
-  expect(x.targets.ult).toMatchObject({ enabled: true, armed: false, pulsing: false });
+  // A skill armed instead: the button is free again and says so. The armed cell itself never pulses.
+  await tap(page, x.targets.skills.find(k => k.id === strike)!.rect);
+  x = await battleWhen(page, y => y.armed === strike);
+  expect(x.targets.ult).toMatchObject({ enabled: true, armed: false, pulsing: true });
+  expect(x.targets.skills.find(k => k.id === strike)!.pulsing).toBe(false);
   expect(errors).toEqual([]);
 });

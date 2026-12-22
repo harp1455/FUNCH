@@ -4,7 +4,7 @@
 // extra text fields. Pure: no Phaser.
 import { conditionMet } from './conditions';
 import type { Progress } from './progress';
-import type { AugmentDef, Condition, ContentPack, RunDef, SkillDef, StatBlock } from './types';
+import type { AttackType, AugmentDef, Condition, ContentPack, Element, PerkKey, RunDef, SkillDef, StatBlock } from './types';
 
 /** Korean stat names as the conditions print them. */
 export const STAT_NAMES: Record<keyof StatBlock, string> = {
@@ -16,7 +16,7 @@ export const STAT_NAMES: Record<keyof StatBlock, string> = {
  * an unknown tag shows as its id).
  */
 const TAG_NAMES: Record<string, string> = {
-  body: '신체', weapon: '무기', armor: '방어구', agility: '민첩', luck: '행운',
+  upper: '상체', lower: '하체', core: '코어', heat: '열기', body: '신체', weapon: '무기', armor: '방어구', agility: '민첩', luck: '행운',
 };
 
 /** An augment tag's display name, e.g. "신체"; the tag itself when unnamed. */
@@ -24,15 +24,22 @@ export function tagName(tag: string): string {
   return TAG_NAMES[tag] ?? tag;
 }
 
-const TARGET_NAMES: Record<SkillDef['target'], string> = { enemy: '적 1명', allEnemies: '적 전체', ally: '아군 1명', self: '자신' };
-const KIND_NAMES: Record<SkillDef['kind'], string> = { damage: '피해', heal: '회복', guard: '방어' };
+const TARGET_NAMES: Record<SkillDef['target'], string> = { enemy: '적 1명', allEnemies: '적 전체', ally: '아군 1명', allAllies: '아군 전체', self: '자신' };
+const KIND_NAMES: Record<SkillDef['kind'], string> = { damage: '피해', heal: '회복', guard: '방어', charge: '힘 모으기' };
+
+/** The attack types' names (spec 2026-12-22-battle-break §1). */
+export const TYPE_NAMES: Record<AttackType, string> = { strike: '강타', rush: '연타', grip: '제압' };
+
+/** What an enemy's attack is made of, as its badge and the resistances say it. */
+export const ELEMENT_NAMES: Record<Element, string> = { fire: '불', metal: '쇳덩이', claw: '발톱' };
 
 /**
- * A skill's one-line effect for the battle's skill board (§3.8): whom it reaches and what it does.
+ * A skill's one-line effect for the battle's skill board (§3.8): its own `text`, else whom it
+ * reaches and what it does.
  * @example skillEffect(pack.skills.ren_heal) // '아군 1명 · 회복'
  */
 export function skillEffect(skill: SkillDef): string {
-  return `${TARGET_NAMES[skill.target]} · ${KIND_NAMES[skill.kind]}`;
+  return skill.text ?? `${TARGET_NAMES[skill.target]} · ${KIND_NAMES[skill.kind]}`;
 }
 
 /** Stats stored as a 0..1 fraction and shown as a percentage. */
@@ -189,4 +196,33 @@ export function formatCondition(v: ConditionView): string {
 export function modsLine(a: Pick<AugmentDef, 'mods'>): string {
   return (Object.entries(a.mods) as [keyof StatBlock, number][])
     .map(([k, v]) => `${STAT_NAMES[k]} ${v >= 0 ? '+' : ''}${formatStat(k, v)}`).join(' · ');
+}
+
+/** How a perk is printed: its name and its amount. */
+type PerkLabel = { label: string; value: (v: number) => string };
+const pct = (v: number): string => `${v >= 0 ? '+' : ''}${Math.round(v * 100)}%`;
+const share = (v: number): string => `${Math.round(v * 100)}%`;
+const plus = (v: number): string => `+${v}`;
+const PERK_LABELS: Record<PerkKey, PerkLabel> = {
+  strikeDmg: { label: '강타 피해', value: pct }, rushDmg: { label: '연타 피해', value: pct }, gripDmg: { label: '제압 피해', value: pct },
+  breaks: { label: '자세 깎기', value: plus }, downDmg: { label: '쓰러진 적 피해', value: pct }, rallyDmg: { label: '전원 협공 피해', value: pct },
+  ultDmg: { label: '필살기 피해', value: pct }, ultStart: { label: '시작 필살기 게이지', value: plus }, ultGain: { label: '행동마다 필살기 게이지', value: plus },
+  heatMax: { label: '열기 한도', value: plus }, heatStart: { label: '시작 열기', value: plus }, heatOnBreak: { label: '적이 무너질 때 열기', value: plus },
+  killHeat: { label: '적을 쓰러뜨릴 때 열기', value: plus }, openGuard: { label: '전투 시작 때 방어', value: (v) => `${v}회` },
+  counter: { label: '방어 중 되받아치기', value: share }, leech: { label: '쓰러진 적 피해 흡수', value: share }, grit: { label: '체력 절반 이하 피해', value: pct },
+  endure: { label: '쓰러질 공격 버티기', value: (v) => `${v}회` }, rest: { label: '판 사이 회복', value: pct }, firstHit: { label: '처음 맞는 피해', value: (v) => pct(-v) },
+  mend: { label: '회복량', value: pct }, coverHeal: { label: '대신 맞을 때 회복', value: share }, aura: { label: '적의 공격', value: (v) => pct(-v) },
+};
+
+/** One thing an augment changes, as a card's row prints it. */
+export type EffectRow = { label: string; value: string };
+
+/**
+ * What an augment changes, a row each: its stats, then its rule changes with their amounts.
+ * @example effectRows(pack.augments.glute_up) // [{ label: '최대 체력', value: '+8' }, { label: '제압 피해', value: '+25%' }]
+ */
+export function effectRows(a: Pick<AugmentDef, 'mods' | 'perks'>): EffectRow[] {
+  const stats = (Object.entries(a.mods) as [keyof StatBlock, number][]).map(([k, v]) => ({ label: STAT_NAMES[k], value: `${v >= 0 ? '+' : ''}${formatStat(k, v)}` }));
+  const perks = (Object.entries(a.perks ?? {}) as [PerkKey, number][]).map(([k, v]) => ({ label: PERK_LABELS[k].label, value: PERK_LABELS[k].value(v) }));
+  return [...stats, ...perks];
 }

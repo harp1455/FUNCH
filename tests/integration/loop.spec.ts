@@ -10,12 +10,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, state as stateOf, tap } from './game';
-import { advanceTo, careAction, complete, next, passGreeting, playToResult, settle, story, type HuntDef } from './play';
+import { advanceTo, anyReady, careAction, complete, leave, next, paid, passGreeting, playToResult, settle, story, type HuntDef } from './play';
 import { mdScript } from './mdScripts';
 import type { Screen, Screens, Stat } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
-const config = read<{ careMax: { value: number } }>('data/config.json');
+const config = read<Record<'careMax' | 'levelGrowth', { value: number }>>('data/config.json');
 /** 상담 (data/care_actions.json): the care action the loop uses. */
 const TALK = read<{ actions: { id: string; affection: number }[] }>('data/care_actions.json').actions.find(a => a.id === 'talk')!;
 const characters = read<Record<string, { name: string; base: Record<Stat, number> }>>('data/base/characters.json');
@@ -44,7 +44,8 @@ const AFFECTION_NEEDED = scenes[ADULT].requires.find(r => r.kind === 'affection'
 /** What playing taeho_adult_1 adds to taeho's stats: one stat, one amount. */
 const BONUS = scenes[ADULT].onComplete.statBonus!;
 const [BONUS_STAT, BONUS_GAIN] = Object.entries(BONUS.mods)[0] as [Stat, number];
-const BASE_STAT = characters[TAEHO].base[BONUS_STAT];
+/** That stat at level 2, which the hunt takes him to (each level adds config levelGrowth of the base). */
+const BASE_STAT = characters[TAEHO].base[BONUS_STAT] + Math.round(characters[TAEHO].base[BONUS_STAT] * config.levelGrowth.value);
 /** What the first option of each ch1_intro choice (the story driver's pick) gives: only the second block has an effect. */
 const INTRO_EFFECT = INTRO_LINES.flatMap(l => l.choice?.[0].affection ?? [])[0];
 const INTRO_AFFECTION = INTRO_EFFECT.char === TAEHO ? INTRO_EFFECT.delta : 0;
@@ -123,20 +124,25 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   // 3. 출격 → the hunt, won with the party the save starts with.
   expect(s.party!.cta.label).toBe('출격');
   await tap(page, s.party!.cta.rect);
-  s = await arrive(page, 'Run');
-  expect(s.run).toMatchObject({ runId: HUNT_ID, index: 0, battles: HUNT.battles.length });
-  expect(s.run!.party.map(m => m.id)).toEqual(PARTY);
+  await leave(page, 'Party');
+  expect((await anyReady(page)).scene).toBe('Augment'); // the hunt opens on a pick
   const seen = await playToResult(page, HUNT);
   expect(seen.filter(x => x === 'Battle')).toHaveLength(HUNT.battles.length);
   s = await state(page);
   expect(s.result).toMatchObject({
-    outcome: 'won', title: '토벌 완료', exp: Object.fromEntries(PARTY.map(id => [id, HUNT.rewards.exp])), currency: HUNT.rewards.currency,
+    outcome: 'won', title: '토벌 완료', exp: Object.fromEntries(PARTY.map(id => [id, HUNT.rewards.exp])), currency: paid(HUNT, s.result!),
     unlocked: [], // taeho_adult_1 still waits on affection
   });
+  // The hunt's exp is enough for a level, and the level teaches each of them something.
+  for (const id of PARTY) {
+    expect(s.result!.levels[id], id).toEqual([1, 2]);
+    expect(s.result!.learned[id].length, id).toBeGreaterThan(0);
+  }
+  const purse = paid(HUNT, s.result!);
   await shot(page, '3-result');
   await tap(page, s.result!.cta.rect);
   s = await arrive(page, 'Lobby');
-  expect(s.progress).toMatchObject({ questsDone: [QUEST], currency: HUNT.rewards.currency });
+  expect(s.progress).toMatchObject({ questsDone: [QUEST], currency: purse });
   expect(s.lobby!.nodes.find(n => n.ref === INTRO)!.state).toBe('done');
   expect(s.lobby!.buttons.gallery.isNew).toBe(false);
 
@@ -192,7 +198,7 @@ test('@loop a fresh save plays one turn of the loop: name, story, hunt, care, un
   //    very next moment can still read the old save, see flow.spec.ts.) The title goes straight
   //    to the lobby (the name is kept), the scene stays seen and the bonus stays applied.
   const earned = {
-    playerName: NAME, questsDone: [QUEST], seenScenes: [PROLOGUE, INTRO, ADULT], currency: HUNT.rewards.currency,
+    playerName: NAME, questsDone: [QUEST], seenScenes: [PROLOGUE, INTRO, ADULT], currency: purse,
     affection, sceneBonuses: { [BONUS.char]: BONUS.mods },
   };
   await expect.poll(async () => {

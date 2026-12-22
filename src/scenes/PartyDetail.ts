@@ -1,24 +1,32 @@
-// The party screen's detail panel (docs/ui/ui-direction.md §3.6, R13) and its upgrade popup.
-// The panel is a frame at a fixed place showing one character's six stats in 3 columns x 2 rows of
-// 400x120 cells: a stat mark (placeholder for the art kit's 48px icon), the stat's name, its value,
-// and — for a stat the pack sells an upgrade for — a 120x56 강화 button with the price in gold under
-// it, the level, and the rise the next level brings in verdigris. A maxed stat shows MAX; a stat
-// with no upgrade says so. A name tab hangs over the frame's top edge so the panel says whose
-// stats these are. The popup (Modal) confirms a purchase: the value before and after, the price
-// and the wallet before and after; 강화 buys, 취소 closes.
+// The party screen's detail panel (docs/ui/ui-direction.md §3.6, R13; spec 2026-12-22-battle-break
+// §5) and its upgrade popup. The panel shows one character, and the header over its top edge says
+// whose it is: his name and level, two tabs, and two growth bars — how far the next level is and
+// how many 강화 steps he has had, each with what it teaches him next.
+//   능력치 · 강화  six stats in 3 columns x 2 rows of 400x120 cells: a stat mark, the stat's name,
+//               its value, and — for a stat the pack sells an upgrade for — a 120x56 강화 button with
+//               the price in gold under it, the level, and the rise the next level brings in
+//               verdigris. A maxed stat shows MAX; a stat with no upgrade says so.
+//   스킬 · 특성  LearnBoard: every skill and trait, the ones to come with when he learns them.
+// The popup (Modal) confirms a purchase: the value before and after, the price and the wallet
+// before and after; 강화 buys, 취소 closes.
 import type * as Phaser from 'phaser';
-import { STAT_NAMES, formatStat } from '../core/labels';
-import type { StatRow } from '../core/party';
-import type { StatBlock } from '../core/types';
+import { levelView, nextLearns, trainedOf } from '../core/growth';
+import { STAT_NAMES, characterName, formatStat } from '../core/labels';
+import { statRows, type StatRow } from '../core/party';
+import type { Progress } from '../core/progress';
+import type { Tuning } from '../core/tuning';
+import type { ContentPack, StatBlock } from '../core/types';
 import { Button } from '../ui/Button';
-import { hexToInt } from '../ui/color';
+import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { SAFE, type Rect } from '../ui/layout';
+import { drawBar } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { HAIRLINE, chevronPoints, slantOffset } from '../ui/shapes';
-import { addText, formatNumber } from '../ui/text';
+import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
+import { LearnBoard } from './LearnBoard';
 
 /** §3.6 stat cell: 3 columns x 2 rows, each 400x120. */
 const CELL = { w: 400, h: 120, cols: 3 } as const;
@@ -26,8 +34,14 @@ const CELL = { w: 400, h: 120, cols: 3 } as const;
 const ICON = 48;
 /** §3.6: the cell's upgrade button (Secondary 120x56). */
 const UPGRADE = { w: 120, h: 56 } as const;
-/** The name tab hanging over the panel's top edge. */
-const TAB_H = 44;
+/** The header over the panel's top edge: its height, the name's share, a tab's width, a tab's touch height. */
+const HEAD = { h: 52, nameW: 268, tabW: 208, touch: 72 } as const;
+/** The board's margin inside the panel. */
+const BOARD_PAD = 16;
+/** The two tabs, in order. */
+const TABS = [['stats', '능력치 · 강화'], ['learn', '스킬 · 특성']] as const;
+/** Which tab the panel shows. */
+export type DetailTab = (typeof TABS)[number][0];
 /** §3.2: a popup's primary button is 360 wide. */
 const POPUP_PRIMARY_W = 360;
 /** The upgrade popup's width. */
@@ -54,28 +68,35 @@ export type PartyDetailOptions = {
   sold: ReadonlySet<keyof StatBlock>;
   /** A tap on a cell's 강화. */
   onUpgrade: (stat: keyof StatBlock) => void;
+  /** A tap on the other tab, once the panel shows it. */
+  onTab?: (tab: DetailTab) => void;
 };
 
 /**
- * The detail panel at `rect` (world px). show() fills it for a character; a tap on a cell's 강화
- * calls `onUpgrade` with that stat.
+ * The detail panel at `rect` (world px), its header just above it. show() fills it for a character;
+ * a tap on a cell's 강화 calls `onUpgrade` with that stat.
  * @example
  * const detail = new PartyDetail(this, { x: 72, y: 736, w: 1264, h: 304 }, {
  *   theme, stats: STAT_KEYS, sold: new Set(pack.upgrades.map(u => u.stat)), onUpgrade: stat => this.openUpgrade(stat),
  * });
  */
 export class PartyDetail {
-  /** The frame; everything else of the panel is inside it, except the tab. */
+  /** The frame; everything else of the panel is inside it, except the header. */
   readonly panel: Panel;
-  /** The name tab over the frame's top-left edge. */
-  readonly tab: Phaser.GameObjects.Container;
+  /** The header over the frame's top edge: name, level, tabs, growth bars. */
+  readonly head: Phaser.GameObjects.Container;
 
   private readonly scene: Phaser.Scene;
   private readonly theme: Theme;
   private readonly cells = new Map<keyof StatBlock, Cell>();
-  private readonly tabFace: Phaser.GameObjects.Graphics;
-  private readonly tabName: Phaser.GameObjects.Text;
-  private readonly tabNote: Phaser.GameObjects.Text;
+  private readonly statsBox: Phaser.GameObjects.Container;
+  private readonly board: LearnBoard;
+  private readonly plate: Phaser.GameObjects.Graphics;
+  private readonly name: Phaser.GameObjects.Text;
+  private readonly level: Phaser.GameObjects.Text;
+  private readonly tabs = new Map<DetailTab, { face: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text; rect: Rect }>();
+  private readonly bars: { g: Phaser.GameObjects.Graphics; what: Phaser.GameObjects.Text; left: Phaser.GameObjects.Text; x: number; w: number }[] = [];
+  private tab: DetailTab = 'stats';
 
   /** Makes the panel (empty until show()) and adds it to the scene. */
   constructor(scene: Phaser.Scene, rect: Rect, opts: PartyDetailOptions) {
@@ -84,18 +105,68 @@ export class PartyDetail {
     const { stats, sold, onUpgrade } = opts;
     this.panel = new Panel(scene, rect.x, rect.y, rect.w, rect.h, { variant: 'default', theme: t });
     const c = this.panel.content();
+    this.statsBox = scene.add.container(0, 0);
+    this.board = new LearnBoard(scene, t, { x: BOARD_PAD, y: BOARD_PAD, w: rect.w - 2 * BOARD_PAD, h: rect.h - 2 * BOARD_PAD });
+    this.panel.add([this.statsBox, this.board.box]);
     stats.forEach((stat, i) => {
       const x = c.x + (i % CELL.cols) * CELL.w, y = c.y + Math.floor(i / CELL.cols) * CELL.h;
       this.cells.set(stat, this.makeCell(stat, x, y, sold.has(stat) ? () => onUpgrade(stat) : null));
     });
 
-    // The tab: a dark plate with a gold bar on its left (the selected character's colour) and a
-    // 12° right end, over the frame's top edge at the content's left.
-    this.tabFace = scene.add.graphics();
-    this.tabName = addText(scene, t, 'labelSmall', '', col.text).setOrigin(0, 0.5);
-    this.tabNote = addText(scene, t, 'caption', '능력치 · 강화', col.textDim).setOrigin(0, 0.5);
-    this.tab = scene.add.container(rect.x + c.x, rect.y - TAB_H / 2, [this.tabFace, this.tabName, this.tabNote]);
-    this.tabName.setPosition(sp[5], TAB_H / 2);
+    // The header: a dark plate with a gold bar for the name and level, the two tabs, the two bars.
+    this.plate = scene.add.graphics();
+    this.name = addText(scene, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(sp[5], HEAD.h / 2);
+    this.level = addText(scene, t, 'numberSmall', '', col.gold).setOrigin(0, 0.5);
+    this.head = scene.add.container(rect.x, rect.y - HEAD.h, [this.plate, this.name, this.level]);
+    const lean = slantOffset(HEAD.h, t.shape.slantDeg);
+    this.plate.fillStyle(hexToInt(col.bg), t.shape.scrimAlpha)
+      .fillPoints(vecs([{ x: 0, y: 0 }, { x: HEAD.nameW + lean, y: 0 }, { x: HEAD.nameW, y: HEAD.h }, { x: 0, y: HEAD.h }]), true)
+      .fillStyle(hexToInt(col.gold)).fillRect(0, 0, sp[2] - sp[1] / 2, HEAD.h);
+    TABS.forEach(([id, label], i) => {
+      const x = HEAD.nameW + sp[3] + i * (HEAD.tabW + sp[2]);
+      const face = scene.add.graphics(), word = addText(scene, t, 'caption', label, col.text).setOrigin(0.5).setPosition(x + (HEAD.tabW + lean) / 2, HEAD.h / 2);
+      const hit = scene.add.zone(x, HEAD.h - HEAD.touch, HEAD.tabW + lean, HEAD.touch).setOrigin(0).setInteractive({ useHandCursor: true });
+      hit.on('pointerup', () => {
+        if (this.tab === id) return;
+        this.setTab(id);
+        opts.onTab?.(id);
+      });
+      this.head.add([face, word, hit]);
+      this.tabs.set(id, { face, label: word, rect: { x: rect.x + x, y: rect.y - HEAD.touch, w: HEAD.tabW + lean, h: HEAD.touch } });
+    });
+    const from = HEAD.nameW + sp[3] + 2 * (HEAD.tabW + sp[2]) + lean + sp[4], w = (rect.w - from - sp[5]) / 2;
+    for (const i of [0, 1]) {
+      const x = from + i * (w + sp[5]);
+      const g = scene.add.graphics(), what = addText(scene, t, 'caption', '', mix(col.gold, col.text, 0.25)).setOrigin(0, 0.5).setPosition(x, 19);
+      const left = addText(scene, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(x + w, 19);
+      this.head.add([g, what, left]);
+      this.bars.push({ g, what, left, x, w });
+    }
+    this.setTab('stats');
+  }
+
+  /** The tab it shows, each tab's touch rect, and the skill board's contents (for the checks). */
+  view(): { tab: DetailTab; tabs: Record<DetailTab, Rect>; learns: { id: string; learned: boolean }[]; level: string; next: string[] } {
+    return {
+      tab: this.tab, tabs: Object.fromEntries([...this.tabs].map(([id, x]) => [id, x.rect])) as Record<DetailTab, Rect>,
+      learns: this.board.view(), level: this.level.text, next: this.bars.map(b => `${b.what.text} · ${b.left.text}`),
+    };
+  }
+
+  /** Shows `tab`: its contents, and its face joined to the panel under a gold edge. */
+  setTab(tab: DetailTab): void {
+    const t = this.theme, col = t.colors, lean = slantOffset(HEAD.h, t.shape.slantDeg);
+    this.tab = tab;
+    this.statsBox.setVisible(tab === 'stats');
+    this.board.box.setVisible(tab === 'learn');
+    for (const [id, x] of this.tabs) {
+      const on = id === tab, left = x.rect.x - this.head.x;
+      x.face.clear()
+        .fillStyle(hexToInt(on ? col.panelEdge : col.bg), on ? 1 : t.shape.scrimAlpha)
+        .fillPoints(vecs([{ x: left + lean, y: 0 }, { x: left + x.rect.w, y: 0 }, { x: left + x.rect.w - lean, y: HEAD.h }, { x: left, y: HEAD.h }]), true);
+      if (on) x.face.fillStyle(hexToInt(col.gold)).fillPoints(vecs([{ x: left + lean, y: 0 }, { x: left + x.rect.w, y: 0 }, { x: left + x.rect.w - 1, y: 4 }, { x: left + lean - 1, y: 4 }]), true);
+      x.label.setColor(on ? col.text : col.textDim);
+    }
   }
 
   /** The 강화 button of each stat that has one (for the checks). */
@@ -110,17 +181,19 @@ export class PartyDetail {
     return this.cells.get(stat)?.value;
   }
 
-  /** Shows `name`'s stat rows: values, levels, prices (danger when unaffordable) and the buttons' state. */
-  show(name: string, rows: readonly StatRow[]): void {
+  /** Shows `char` as `p` has him: the header, his stats (danger when a price is out of reach) and his skill board. */
+  show(char: string, p: Progress, pack: ContentPack, tuning: Tuning): void {
     const t = this.theme, col = t.colors, sp = t.space;
-    this.tabName.setText(name);
-    this.tabNote.setPosition(this.tabName.x + this.tabName.width + sp[4], TAB_H / 2);
-    const w = this.tabNote.x + this.tabNote.width + sp[5], lean = slantOffset(TAB_H, t.shape.slantDeg);
-    this.tabFace.clear()
-      .fillStyle(hexToInt(col.bg), t.shape.scrimAlpha)
-      .fillPoints(vecs([{ x: 0, y: 0 }, { x: w + lean, y: 0 }, { x: w, y: TAB_H }, { x: 0, y: TAB_H }]), true)
-      .fillStyle(hexToInt(col.gold)).fillRect(0, 0, sp[2] - sp[1] / 2, TAB_H);
+    const lv = levelView(p.exp[char] ?? 0, tuning), trained = trainedOf(p, char), next = nextLearns(char, p, pack, tuning);
+    fitText(this.name, characterName(pack, char), { w: HEAD.nameW - 2 * sp[5] - 80, h: HEAD.h });
+    this.level.setText(`LV ${lv.level}`).setPosition(this.name.x + this.name.displayWidth + sp[4], HEAD.h / 2);
+    this.board.show(char, p, pack, tuning);
+    // The bars: experience toward the next level, 강화 steps toward the next thing they teach.
+    const step = next.trained?.at.trained ?? 0;
+    this.bar(0, next.level ? `레벨 ${next.level.at.level} ${next.level.name}` : '레벨', lv.need ? `다음 ${lv.need - lv.have}` : '최고', lv.need ? lv.have / lv.need : 1);
+    this.bar(1, next.trained ? `강화 ${step} ${next.trained.name}` : '강화', step ? `${trained} / ${step}` : `${trained}단계`, step ? trained / step : 1);
 
+    const rows = statRows(char, p, pack);
     for (const r of rows) {
       const cell = this.cells.get(r.stat);
       if (!cell) continue;
@@ -144,6 +217,15 @@ export class PartyDetail {
       }
       cell.cost.setX(maxed ? left : left + 2 * rad + sp[2]);
     }
+  }
+
+  /** Growth bar `i`: what it teaches next, how far that is (`left`) and how full it is. */
+  private bar(i: number, next: string, left: string, ratio: number): void {
+    const t = this.theme, col = t.colors, b = this.bars[i];
+    b.left.setText(left);
+    fitText(b.what, next, { w: b.w - b.left.width - t.space[3], h: 34 });
+    b.g.clear();
+    drawBar(b.g, t, { x: b.x, y: HEAD.h - 14, w: b.w, h: 6 }, ratio, i === 0 ? col.gold : col.accent);
   }
 
   /** One cell at (x, y) in the panel: mark, name, value, rise, level; the button and price when sold. */
@@ -171,7 +253,7 @@ export class PartyDetail {
     } else {
       parts.push(addText(s, t, 'caption', '강화 없음', col.textDim).setOrigin(0.5).setPosition(bx + UPGRADE.w / 2, by + UPGRADE.h / 2));
     }
-    this.panel.add(parts);
+    this.statsBox.add(parts);
     return { value, gain, level, cost, costMark, button };
   }
 }

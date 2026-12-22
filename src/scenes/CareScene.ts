@@ -24,13 +24,14 @@ import { personalizeLine } from '../core/text';
 import type { ScriptLine } from '../core/types';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
-import { addBackdrop, drawBust } from '../ui/backdrop';
+import { addFigure } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { DialogueBox } from '../ui/DialogueBox';
 import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
+import { addVeiledStage } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -101,7 +102,7 @@ export class CareScene extends Phaser.Scene {
     const roster = this.roster(ctx);
     this.selected = data?.char && roster.includes(data.char) ? data.char : roster[0] ?? '';
     centerCamera(this);
-    addBackdrop(this, t, (g, v) => { g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.08)), 1 - t.shape.frameLineAlpha).fillRect(v.x, v.y, v.w, v.h); });
+    addVeiledStage(this, t, 'dorm', 0.5);
 
     this.standing = this.add.container(STANDING.cx, 1080);
     this.makeTopBand(ctx);
@@ -182,7 +183,7 @@ export class CareScene extends Phaser.Scene {
     const g = this.add.graphics().fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.12))).fillRect(well.x, well.y, well.w, well.h);
     c.content.add(g);
     if (face) c.content.add(addCoverArt(this, face, well));
-    else drawBust(g, well, mix(col.bg, col.panelEdge, 0.3));
+    else c.content.add(addFigure(this, t, c.id, well.x, well.y, well.w, well.h));
     const x = well.x + well.w + sp[4];
     const name = addText(this, t, 'label', characterName(ctx.pack, c.id), col.text).setPosition(x, well.y);
     const aff = addText(this, t, 'caption', `호감도 ${p.affection[c.id] ?? 0}`, col.gold).setOrigin(1, 0).setPosition(LIST.w - sp[4], well.y + 4);
@@ -231,9 +232,7 @@ export class CareScene extends Phaser.Scene {
       const img = this.add.image(0, STANDING.top - 1080, this.standingArt).setOrigin(0.5, 0);
       this.standing.add(img.setScale(STANDING.w / img.width));
     } else if (this.selected) {
-      const g = this.add.graphics();
-      const r = { x: -STANDING.w / 2, y: STANDING.top - 1080, w: STANDING.w, h: 1080 - STANDING.top };
-      drawBust(g, r, mix(col.bg, col.panelEdge, 0.3));
+      const g = addFigure(this, t, this.selected, -STANDING.w / 2, STANDING.top - 1080, STANDING.w, 1080 - STANDING.top);
       const label = addText(this, t, 'caption', `${characterName(getCtx(this).pack, this.selected)} · 스탠딩 일러스트 자리`, col.textDim)
         .setOrigin(0.5, 1).setPosition(0, -sp[7]).setAlpha(0.6);
       this.standing.add([g, label]);

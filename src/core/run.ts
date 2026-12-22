@@ -3,6 +3,9 @@ import type { Progress } from './progress';
 import { defaultTuning, type Tuning } from './tuning';
 import { effectiveStats } from './stats';
 import { addFatigue } from './care';
+import { addTally, currencyWithMedals, type RunTally } from './grade';
+import { battleKit, type BattleKit } from './growth';
+import { perksOf } from './perks';
 
 /** State of one hunt run in progress. Plain JSON-serialisable data; not part of `Progress`. */
 export type RunState = {
@@ -33,22 +36,27 @@ export type RunState = {
    * A missing field means none.
    */
   fought?: number;
+  /** What the fought battles counted up, for the medals (core/grade.ts). Missing: none fought. */
+  tally?: RunTally;
+  /** Times the run has dealt its augment cards again (rerollOffer); a missing field means none. */
+  rerolls?: number;
   status: 'battle' | 'pick' | 'won' | 'lost';
 };
 
 /**
- * Starts a run at battle 0, every gauge empty.
+ * Starts a run at battle 0, every gauge empty; one with `openingPick` starts by offering augments.
  * @throws Error on unknown run or character, or a party size outside 1..`tuning.partyMax`.
  */
 export function startRun(
-  runId: string, party: string[], pack: ContentPack, _rng: () => number, tuning: Tuning = defaultTuning,
+  runId: string, party: string[], pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning,
 ): RunState {
   if (!pack.runs[runId]) throw new Error(`unknown run: ${runId}`);
   if (party.length < 1 || party.length > tuning.partyMax) {
     throw new Error(`party must be 1-${tuning.partyMax}, got ${party.length}`);
   }
   for (const c of party) if (!pack.characters[c]) throw new Error(`unknown character: ${c}`);
-  return { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, partyUlt: {}, fatigue: {}, fought: 0, status: 'battle' };
+  const rs: RunState = { runId, index: 0, augments: [], mods: {}, offer: [], party: [...party], partyHp: {}, partyUlt: {}, fatigue: {}, fought: 0, status: 'battle' };
+  return pack.runs[runId].openingPick ? offerAugments(rs, pack, rng, tuning) : rs;
 }
 
 /**
@@ -63,28 +71,61 @@ export function addRunFatigue(rs: RunState, gains: Record<string, number>): RunS
 
 /**
  * The run after one battle its party fought, won, lost or given up inside the battle: that
- * battle's 피로도 added (addRunFatigue) and the battle counted (`fought`). Input untouched.
- * @example onBattleEnd(foughtBattle(rs, battleFatigue(state, tuning)), 'win', ...)
+ * battle's 피로도 added (addRunFatigue), the battle counted (`fought`) and its tally added
+ * (grade.ts battleTally). Input untouched.
+ * @example onBattleEnd(foughtBattle(rs, battleFatigue(state, tuning), battleTally(state)), 'win', ...)
  */
-export function foughtBattle(rs: RunState, gains: Record<string, number>): RunState {
-  return { ...addRunFatigue(rs, gains), fought: (rs.fought ?? 0) + 1 };
+export function foughtBattle(rs: RunState, gains: Record<string, number>, tally?: RunTally): RunState {
+  const out = { ...addRunFatigue(rs, gains), fought: (rs.fought ?? 0) + 1 };
+  return tally ? { ...out, tally: addTally(rs.tally, tally) } : out;
+}
+
+/** How often augment `id` is dealt to a run: its rarity's weight, more when it adds to a tag already held. */
+function dealWeight(rs: RunState, id: string, pack: ContentPack, tuning: Tuning): number {
+  const a = pack.augments[id];
+  const held = rs.augments.some((x) => pack.augments[x]?.tags.some((t) => a.tags.includes(t)));
+  return (tuning.rarityWeights[a.rarity] ?? 0) * (held ? tuning.tagPull : 1);
 }
 
 /**
- * Offers up to the run's `augmentChoices` augments not yet owned, sampled
- * uniformly without replacement (candidates sorted by id first, so the result
- * depends only on the rng). Status becomes 'pick'; with no candidates left the
- * offer is empty and status is 'battle' (pick skipped).
+ * Offers up to the run's `augmentChoices` augments not yet owned, dealt one by one by weight
+ * (dealWeight) without replacement (candidates sorted by id first, so the result depends only on
+ * the rng: one draw per card). Status becomes 'pick'; with no candidates left the offer is empty
+ * and status is 'battle' (pick skipped).
  */
-export function offerAugments(rs: RunState, pack: ContentPack, rng: () => number): RunState {
-  const pool = Object.keys(pack.augments).filter((id) => !rs.augments.includes(id)).sort();
+export function offerAugments(rs: RunState, pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning): RunState {
+  const pool = Object.keys(pack.augments).filter((id) => !rs.augments.includes(id)).sort()
+    .map((id) => ({ id, weight: dealWeight(rs, id, pack, tuning) }));
   const n = Math.min(pack.runs[rs.runId].augmentChoices, pool.length);
-  for (let i = 0; i < n; i++) {
-    const j = i + Math.floor(rng() * (pool.length - i));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
+  const offer: string[] = [];
+  while (offer.length < n) {
+    const total = pool.reduce((sum, x) => sum + x.weight, 0);
+    let at = rng() * total;
+    const i = pool.findIndex((x) => (at -= x.weight) < 0);
+    offer.push(pool.splice(i < 0 ? pool.length - 1 : i, 1)[0].id);
   }
-  const offer = pool.slice(0, n);
   return { ...rs, offer, status: offer.length > 0 ? 'pick' : 'battle' };
+}
+
+/** How many times the run may still deal its cards again. */
+export function rerollsLeft(rs: RunState, tuning: Pick<Tuning, 'augmentRerolls'> = defaultTuning): number {
+  return Math.max(0, tuning.augmentRerolls - (rs.rerolls ?? 0));
+}
+
+/**
+ * Deals the offer again, once per reroll the run has left; the cards on the table are left out of
+ * the new deal while there are others enough.
+ * @throws Error unless status is 'pick' and a reroll is left.
+ */
+export function rerollOffer(rs: RunState, pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning): RunState {
+  if (rs.status !== 'pick') throw new Error(`cannot reroll in status ${rs.status}`);
+  if (rerollsLeft(rs, tuning) === 0) throw new Error('no reroll left');
+  const rest = Object.keys(pack.augments).filter((id) => !rs.augments.includes(id) && !rs.offer.includes(id));
+  const augments = rest.length >= rs.offer.length ? Object.fromEntries(rest.map((id) => [id, pack.augments[id]])) : pack.augments;
+  // The held augments keep their weight on what is dealt, so they stay in the pack the deal reads.
+  const held = Object.fromEntries(rs.augments.filter((id) => pack.augments[id]).map((id) => [id, pack.augments[id]]));
+  const next = offerAugments(rs, { ...pack, augments: { ...augments, ...held } }, rng, tuning);
+  return { ...next, rerolls: (rs.rerolls ?? 0) + 1 };
 }
 
 /**
@@ -113,19 +154,38 @@ export function pickAugment(rs: RunState, augId: string, pack: ContentPack): Run
  */
 export function onBattleEnd(
   rs: RunState, result: 'win' | 'lose', hpLeft: Record<string, number>, pack: ContentPack, rng: () => number,
-  ultLeft?: Record<string, number>,
+  ultLeft?: Record<string, number>, tuning: Tuning = defaultTuning,
 ): RunState {
   if (rs.status !== 'battle') throw new Error(`cannot end a battle in status ${rs.status}`);
   if (result === 'lose') return { ...rs, status: 'lost' };
   const next: RunState = { ...rs, partyHp: { ...hpLeft }, partyUlt: { ...(ultLeft ?? rs.partyUlt) } };
   if (rs.index >= pack.runs[rs.runId].battles.length - 1) return { ...next, status: 'won' };
   if (!rs.party.some((c) => (next.partyHp[c] ?? 1) > 0)) return { ...next, status: 'lost' };
-  return offerAugments({ ...next, index: rs.index + 1 }, pack, rng);
+  return offerAugments({ ...next, index: rs.index + 1 }, pack, rng, tuning);
+}
+
+/**
+ * The run with its party rested for the next battle (spec §7): each member gets `restRatio` of his
+ * max hp back (more with the `rest` perk of the run or of anyone in the party), and one who fell
+ * stands up with `reviveRatio` of it. A finished run is returned as it is.
+ * @example this.ctx.run = restBetween(onBattleEnd(...), progress, pack, tuning)
+ */
+export function restBetween(rs: RunState, p: Progress, pack: ContentPack, tuning: Tuning = defaultTuning): RunState {
+  if (rs.status === 'won' || rs.status === 'lost') return rs;
+  const kits = rs.party.map((c) => battleKit(c, p, pack, tuning));
+  const share = tuning.restRatio + (perksOf(rs.augments, pack).rest ?? 0) + kits.reduce((sum, k) => sum + (k.perks.rest ?? 0), 0);
+  const partyHp: Record<string, number> = {};
+  for (const c of rs.party) {
+    const max = effectiveStats(c, p, pack, rs.mods, tuning).hp;
+    const hp = rs.partyHp[c] ?? max;
+    partyHp[c] = hp > 0 ? Math.min(max, hp + Math.round(max * share)) : Math.round(max * tuning.reviveRatio);
+  }
+  return { ...rs, partyHp };
 }
 
 /**
  * Settles a finished run into a new Progress (inputs untouched; augments are
- * dropped). Won: currency, exp per party member, quest recorded once. Lost:
+ * dropped). Won: currency (more with medals, core/grade.ts), exp per party member, quest recorded once. Lost:
  * each member gets floor(exp x `tuning.loseExpRatio`) only. Either way the run's
  * 피로도 goes on each member (capped at tuning.overheatAt) and the 케어 기회 refill
  * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2) — but a run given up
@@ -142,7 +202,7 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
   const exp = won ? rewards.exp : Math.floor(rewards.exp * tuning.loseExpRatio);
   for (const c of rs.party) out.exp[c] = (out.exp[c] ?? 0) + exp;
   if (won) {
-    out.currency += rewards.currency;
+    out.currency += currencyWithMedals(rs, pack, tuning);
     if (completesQuest && !out.questsDone.includes(completesQuest)) out.questsDone.push(completesQuest);
   }
   return { ...addFatigue(out, rs.fatigue ?? {}, tuning), careLeft: tuning.careMax };
@@ -151,15 +211,17 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
 /**
  * Battle-ready allies: party members still alive (carried hp > 0, or no entry),
  * in party order, with stats including run mods and their carried gauge (`ult`,
- * 0 when none). Augment hp mods raise max hp but do not heal current hp (a
- * carried hp stays as is).
+ * 0 when none) and what each has learned (growth.ts battleKit). Augment hp mods raise max hp but do
+ * not heal current hp (a carried hp stays as is).
  */
-export function alliesFor(rs: RunState, p: Progress, pack: ContentPack): { defId: string; stats: StatBlock; hp: number; ult: number }[] {
+export function alliesFor(
+  rs: RunState, p: Progress, pack: ContentPack, tuning: Tuning = defaultTuning,
+): ({ defId: string; stats: StatBlock; hp: number; ult: number } & BattleKit)[] {
   return rs.party
     .filter((c) => (rs.partyHp[c] ?? 1) > 0)
     .map((c) => {
-      const stats = effectiveStats(c, p, pack, rs.mods);
-      return { defId: c, stats, hp: rs.partyHp[c] ?? stats.hp, ult: rs.partyUlt?.[c] ?? 0 };
+      const stats = effectiveStats(c, p, pack, rs.mods, tuning);
+      return { defId: c, stats, hp: rs.partyHp[c] ?? stats.hp, ult: rs.partyUlt?.[c] ?? 0, ...battleKit(c, p, pack, tuning) };
     });
 }
 

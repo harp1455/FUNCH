@@ -2,7 +2,7 @@
 // view, and how the turn-order strip's chips move when the queue advances (P1/P2 of the battle
 // feel findings). Pure: no Phaser.
 import { describe, expect, it } from 'vitest';
-import { actionBeats, countValue, cutinBeats, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
+import { actionBeats, countValue, cutinBeats, judgeBlock, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
 
 describe('sameView', () => {
   it('is true for two views with the same fields', () => {
@@ -117,5 +117,15 @@ describe('cutinBeats', () => {
   it('never holds for less than nothing: a short cutin shares its time between coming in and leaving', () => {
     const b = cutinBeats({ ...m, cutin: { ms: 300 } }, 1);
     expect(b).toEqual({ in: 150, hold: 0, out: 150, total: 300 });
+  });
+});
+
+describe('judgeBlock', () => {
+  const t = { windupMs: 1000, goodMs: 200, perfectMs: 80 };
+
+  it('judges a tap by how far it is from the ring closing, early or late alike', () => {
+    expect([920, 1000, 1080].map(at => judgeBlock(at, t))).toEqual(['perfect', 'perfect', 'perfect']);
+    expect([800, 919, 1081, 1200].map(at => judgeBlock(at, t))).toEqual(['good', 'good', 'good', 'good']);
+    expect([799, 1201].map(at => judgeBlock(at, t))).toEqual(['miss', 'miss']);
   });
 });

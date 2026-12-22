@@ -15,9 +15,45 @@
     },
     "skills": [
       "taeho_strike",
+      "taeho_hold",
       "taeho_wall"
     ],
     "ultimate": "taeho_ult",
+    "learns": [
+      {
+        "skill": "taeho_backdraft",
+        "level": 3
+      }
+    ],
+    "traits": [
+      {
+        "id": "taeho_fireproof",
+        "name": "내화",
+        "text": "구조대 시절부터 불에는 이골이 났다. 불 공격을 60% 덜 받는다.",
+        "level": 2,
+        "resist": {
+          "fire": 0.6
+        }
+      },
+      {
+        "id": "taeho_rescue",
+        "name": "구조 본능",
+        "text": "남을 대신해 맞을 때마다 체력을 6% 되찾는다.",
+        "trained": 5,
+        "perks": {
+          "coverHeal": 0.06
+        }
+      },
+      {
+        "id": "taeho_last",
+        "name": "마지막까지",
+        "text": "전투마다 한 번, 쓰러질 공격을 버티고 선다.",
+        "level": 6,
+        "perks": {
+          "endure": 1
+        }
+      }
+    ],
     "outfits": [
       {
         "id": "taeho_default",
@@ -53,9 +89,45 @@
     },
     "skills": [
       "ijun_strike",
-      "ijun_rush"
+      "ijun_rush",
+      "ijun_hook"
     ],
     "ultimate": "ijun_ult",
+    "learns": [
+      {
+        "skill": "ijun_duck",
+        "level": 3
+      }
+    ],
+    "traits": [
+      {
+        "id": "ijun_weave",
+        "name": "위빙",
+        "text": "링에서 몸에 밴 버릇. 전투마다 처음 맞는 공격을 80% 흘린다.",
+        "level": 2,
+        "perks": {
+          "firstHit": 0.8
+        }
+      },
+      {
+        "id": "ijun_finish",
+        "name": "마무리 본능",
+        "text": "쓰러진 적에게 주는 피해가 30% 늘어난다.",
+        "trained": 5,
+        "perks": {
+          "downDmg": 0.3
+        }
+      },
+      {
+        "id": "ijun_streak",
+        "name": "연승 가도",
+        "text": "적을 쓰러뜨리면 열기를 1 얻는다.",
+        "level": 6,
+        "perks": {
+          "killHeat": 1
+        }
+      }
+    ],
     "outfits": [
       {
         "id": "ijun_default",
@@ -86,9 +158,45 @@
     },
     "skills": [
       "doyun_strike",
-      "doyun_tune"
+      "doyun_tune",
+      "doyun_needle"
     ],
     "ultimate": "doyun_ult",
+    "learns": [
+      {
+        "skill": "doyun_all",
+        "level": 3
+      }
+    ],
+    "traits": [
+      {
+        "id": "doyun_scan",
+        "name": "사전 분석",
+        "text": "현장 기록을 미리 읽어 온다. 팀이 열기를 1 더 갖고 시작한다.",
+        "level": 2,
+        "perks": {
+          "heatStart": 1
+        }
+      },
+      {
+        "id": "doyun_mend",
+        "name": "응급 처치",
+        "text": "회복량이 30% 늘어난다.",
+        "trained": 5,
+        "perks": {
+          "mend": 0.3
+        }
+      },
+      {
+        "id": "doyun_rounds",
+        "name": "회진",
+        "text": "판과 판 사이에 모두가 체력을 8% 더 되찾는다.",
+        "level": 6,
+        "perks": {
+          "rest": 0.08
+        }
+      }
+    ],
     "outfits": [
       {
         "id": "doyun_default",
@@ -116,9 +224,45 @@
     },
     "skills": [
       "mujin_strike",
-      "mujin_beast"
+      "mujin_beast",
+      "mujin_rend"
     ],
     "ultimate": "mujin_ult",
+    "learns": [
+      {
+        "skill": "mujin_howl",
+        "level": 3
+      }
+    ],
+    "traits": [
+      {
+        "id": "mujin_nose",
+        "name": "늑대의 후각",
+        "text": "빈틈을 냄새로 안다. 약점을 찌르면 자세를 1 더 깎는다.",
+        "level": 2,
+        "perks": {
+          "breaks": 1
+        }
+      },
+      {
+        "id": "mujin_scar",
+        "name": "상처 입은 늑대",
+        "text": "체력이 절반 이하일 때 피해가 40% 늘어난다.",
+        "trained": 5,
+        "perks": {
+          "grit": 0.4
+        }
+      },
+      {
+        "id": "mujin_hide",
+        "name": "두꺼운 털가죽",
+        "text": "발톱 공격을 60% 덜 받는다.",
+        "level": 6,
+        "resist": {
+          "claw": 0.6
+        }
+      }
+    ],
     "outfits": [
       {
         "id": "mujin_default",
@@ -149,9 +293,45 @@
     },
     "skills": [
       "giseok_strike",
-      "giseok_press"
+      "giseok_press",
+      "giseok_slam"
     ],
     "ultimate": "giseok_ult",
+    "learns": [
+      {
+        "skill": "giseok_anchor",
+        "level": 3
+      }
+    ],
+    "traits": [
+      {
+        "id": "giseok_mass",
+        "name": "무게중심",
+        "text": "쇳덩이로 치는 공격을 50% 덜 받는다.",
+        "level": 2,
+        "resist": {
+          "metal": 0.5
+        }
+      },
+      {
+        "id": "giseok_aura",
+        "name": "위압",
+        "text": "서 있는 동안 적의 공격이 12% 약해진다.",
+        "trained": 5,
+        "perks": {
+          "aura": 0.12
+        }
+      },
+      {
+        "id": "giseok_veteran",
+        "name": "노련함",
+        "text": "필살기 게이지를 30 채우고 시작한다.",
+        "level": 6,
+        "perks": {
+          "ultStart": 30
+        }
+      }
+    ],
     "outfits": [
       {
         "id": "giseok_default",

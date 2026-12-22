@@ -2,8 +2,9 @@
 // enemy intent badge with its predicted damage, the number popups per event, and who dealt the
 // most damage (the result screen's centre figure).
 import { describe, expect, it } from 'vitest';
-import { autoAct, previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
-import { damageBySource, intentView, popupsOf } from '../../../src/core/battleView';
+import { autoAct } from '../../../src/core/battleAuto';
+import { previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
+import { damageBySource, intentView, popupsOf, splitHits, wordsOf } from '../../../src/core/battleView';
 import { loadTestPack } from '../fixtures/pack';
 import { makeRng } from '../../../src/core/rng';
 import type { StatBlock } from '../../../src/core/types';
@@ -47,8 +48,14 @@ describe('previewDamage', () => {
 describe('intentView', () => {
   it('shows an attack with its target and predicted damage', () => {
     expect(intentView(wolfAt(2), 'e0', pack)).toEqual({
-      uid: 'e0', skill: 'e_smash', skillName: pack.skills.e_smash.name, kind: 'attack', targets: ['a0'], damage: 7,
+      uid: 'e0', skill: 'e_smash', skillName: pack.skills.e_smash.name, kind: 'attack', targets: ['a0'], damage: 7, all: false, big: false,
     });
+  });
+
+  it('marks the attack of an enemy that gathered strength as the big one', () => {
+    const s = wolfAt(2);
+    s.units.find(u => u.uid === 'e0')!.gathered = true;
+    expect(intentView(s, 'e0', pack)).toMatchObject({ kind: 'attack', big: true });
   });
 
   it('shows a guard on itself with no number', () => {
@@ -75,6 +82,48 @@ describe('popupsOf', () => {
       { dst: 'e1', amount: 6, style: 'normal' },
       { dst: 'a0', amount: 3, style: 'reflect' },
       { dst: 'a0', amount: 5, style: 'heal' },
+    ]);
+  });
+});
+
+describe('popupsOf: weak, eased, countered and empty', () => {
+  it('reads what the rules said about each hit, and leaves a heal of 0 out', () => {
+    const events: BattleEvent[] = [
+      { t: 'damage', src: 'a0', dst: 'e0', amount: 10 },
+      { t: 'weak', src: 'a0', dst: 'e0', amount: 2 },
+      { t: 'damage', src: 'e0', dst: 'a0', amount: 4 },
+      { t: 'block', src: 'e0', dst: 'a0', amount: 1 },
+      { t: 'counter', src: 'a0', dst: 'e0', amount: 6 },
+      { t: 'heal', src: 'a1', dst: 'a0', amount: 0 },
+    ];
+    expect(popupsOf(events)).toEqual([
+      { dst: 'e0', amount: 10, style: 'normal', weak: true },
+      { dst: 'a0', amount: 4, style: 'normal', eased: true },
+      { dst: 'e0', amount: 6, style: 'reflect' },
+    ]);
+  });
+});
+
+describe('splitHits', () => {
+  it('splits a hit into whole blows that add up to it, never more blows than damage', () => {
+    expect(splitHits(35, 3)).toEqual([11, 11, 13]);
+    expect(splitHits(2, 5)).toEqual([1, 1]);
+    expect(splitHits(7, 1)).toEqual([7]);
+  });
+});
+
+describe('wordsOf', () => {
+  it('says a break, a perfect 막기 and gathered strength in words the player knows', () => {
+    const s = wolfAt(0);
+    expect(wordsOf([
+      { t: 'break', src: 'a0', dst: 'e0' },
+      { t: 'block', src: 'e0', dst: 'a0', amount: 2 },
+      { t: 'charge', src: 'e0', dst: 'e0' },
+      { t: 'damage', src: 'a0', dst: 'e0', amount: 3 },
+    ], s.units, pack)).toEqual([
+      { uid: 'e0', word: '자세 붕괴!', tone: 'good', big: true },
+      { uid: 'a0', word: '완벽한 막기!', tone: 'good', big: true },
+      { uid: 'e0', word: '힘을 모은다', tone: 'bad', big: false },
     ]);
   });
 });

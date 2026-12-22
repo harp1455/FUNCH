@@ -148,6 +148,12 @@ export type PartyView = {
   max: number;
   slots: (string | null)[];
   selected: string;
+  /** The shown member's level, and the detail panel: its tab, what he learns, and what comes next by level and by 강화. */
+  level: number;
+  detail: { tab: string; tabs: Record<'stats' | 'learn', Rect>; learns: { id: string; learned: boolean }[]; level: string; next: string[] };
+  /** The attack types the draft party covers, and (headed for a run) the enemies it will meet. */
+  types: string[];
+  foes: string[];
   stats: Record<Stat, StatView>;
   currency: number;
   power: number;
@@ -171,8 +177,12 @@ export type RunView = {
   status: 'battle' | 'pick' | 'won' | 'lost';
   augments: string[];
   party: { id: string; hp: number; max: number }[];
-  /** The picture in each party card's portrait well (null: the placeholder or an empty slot). */
+  /** The battle figure on each party card (null: the placeholder or no member). */
   art: (string | null)[];
+  /** The body-part sets the augments make: how many of each, and how many steps are on. */
+  sets: { tag: string; have: number; on: number }[];
+  /** The medals as goals. */
+  goals: { id: 'safe' | 'swift' | 'rally'; note: string; state: 'open' | 'met' | 'missed' }[];
   cta: Btn & { label: string };
   abandon: Btn;
   targets: { nodes: Rect[]; augments: Rect[] };
@@ -188,14 +198,21 @@ export type BattleView = {
   roundLimit: number;
   turn: string | null;
   awaiting: boolean;
-  /** The skill picked and waiting for its target, or null. */
+  /** The skill the turn would use now (his basic attack until another is picked), and the unit it is aimed at. */
   armed: string | null;
+  aimed: string | null;
+  /** The team's 열기. */
+  heat: { now: number; max: number };
+  /** The 전원 협공 button, its cut-in, and how many were called. */
+  rally: { ready: boolean; played: number; cutin: boolean; rect: Rect };
+  /** The 막기 ring closing now, and how each one so far was met. */
+  block: { ring: { at: number; closes: number } | null; met: string[] };
   /** The pause plate holds the fight. */
   paused: boolean;
   /** Every unit; `ult` is an ally's ultimate gauge (0 for enemies). */
-  units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean; ult: number }[];
-  /** The picture each unit's figure shows by uid, and each ally card's portrait (null: the placeholder). */
-  art: { figures: Record<string, string | null>; cards: (string | null)[] };
+  units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean; ult: number; posture: number; postureMax: number; broken: boolean; gathered: boolean }[];
+  /** The picture each unit's figure shows by uid, and the acting panel's face by character id (null: the placeholder). */
+  art: { figures: Record<string, string | null>; faces: Record<string, string | null> };
   /**
    * The ultimate (spec 2026-12-20-battle-ultimate): the full gauge (`max`), the gauges the battle
    * started with by character id (`carried`), the cut-in on screen now (its phase, and whether a
@@ -230,7 +247,7 @@ export type BattleView = {
     auto: Btn; slow: Btn; fast: Btn; pause: Btn;
     /**
      * The skill cells; `faceY` is how far a cell's face is off its resting place (px), `pulsing`
-     * whether it breathes the "your turn" cue.
+     * whether it breathes the "this strikes a weakness" cue.
      */
     skills: (Btn & { id: string; faceY: number; pulsing: boolean })[];
     /** The ultimate button over the skill board while the shown ally's gauge is full, else null. */
@@ -250,7 +267,9 @@ export type AugmentView = {
   cards: Rect[];
   /** Each card's stat rows (§3.9), in world px. */
   statRows: Rect[];
-  /** The scene drawn under the scrim (the paused battle, §3.9), or null. */
+  /** The 다시 뽑기 button and how many are left, or null when none is. */
+  reroll: (Btn & { left: number }) | null;
+  /** The scene drawn under the scrim (the paused battle, §3.9), or null (the pick before the first battle). */
   over: string | null;
   cta: Btn;
 };
@@ -262,6 +281,10 @@ export type ResultView = {
   title: string;
   exp: Record<string, number>;
   currency: number;
+  /** Each member's level before and after, and the ids of what it taught him. */
+  levels: Record<string, [number, number]>;
+  learned: Record<string, string[]>;
+  medals: { id: 'safe' | 'swift' | 'rally'; earned: boolean }[];
   unlocked: string[];
   /** Each member's picture in the party art (null: the placeholder bust). */
   art: Record<string, string | null>;

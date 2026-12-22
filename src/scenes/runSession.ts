@@ -7,7 +7,7 @@
 import type * as Phaser from 'phaser';
 import { sortieParty } from '../core/care';
 import { chapterNodes, sortieRun } from '../core/chapter';
-import { startRun, type RunState } from '../core/run';
+import { pickAugment, startRun, type RunState } from '../core/run';
 import { params } from '../hook';
 import { getCtx, statsOf, type GameCtx } from './ctx';
 
@@ -74,6 +74,12 @@ export function defaultRunId(ctx: GameCtx): string | null {
 export function sessionFor(scene: Phaser.Scene, want: readonly RunState['status'][]): RunSession | null {
   const s = getRun(scene);
   if (s && want.includes(s.rs.status)) return s;
-  const id = defaultRunId(getCtx(scene));
-  return id ? beginRun(scene, id) : null;
+  const ctx = getCtx(scene), id = defaultRunId(ctx), begun = id ? beginRun(scene, id) : null;
+  // A run that opens with an augment pick, wanted past it: the first one offered is taken.
+  if (begun?.rs.status !== 'pick' || want.includes('pick')) return begun;
+  const rs = pickAugment(begun.rs, begun.rs.offer[0], ctx.pack), last = ctx.pack.runs[rs.runId].battles.length - 1;
+  // `?battle=<n>`: a check starts at the run's n-th battle.
+  const session = { ...begun, rs: { ...rs, index: Math.max(0, Math.min(last, (Number(params.get('battle')) || 1) - 1)) } };
+  setRun(scene, session);
+  return session;
 }

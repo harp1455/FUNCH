@@ -11,6 +11,23 @@ export type Condition =
   | { kind: 'flag'; id: string }
   | { kind: 'sceneSeen'; id: string };
 
+/**
+ * What a character needs to learn a skill or a trait (core/growth.ts): his level from 토벌 experience,
+ * and/or how many 강화 steps he has had in all. Both given: both are needed.
+ */
+export type LearnAt = { level?: number; trained?: number };
+
+/** A character's lasting trait (spec §5), e.g. a firefighter's 내화: always on once learned. */
+export type TraitDef = LearnAt & {
+  id: string;
+  name: string;
+  text: string;
+  /** Rule changes, for him alone (PerkKey says which reach the team). */
+  perks?: Perks;
+  /** The share of an element's damage he does not take (0.6 = -60%). */
+  resist?: Partial<Record<Element, number>>;
+};
+
 /** A playable character. */
 export type CharacterDef = {
   id: string;
@@ -30,22 +47,99 @@ export type CharacterDef = {
    * Optional: a character without one never shows the ultimate button.
    */
   ultimate?: string;
+  /** Skills he learns later, in learning order (core/growth.ts); none of `skills` or `ultimate`. */
+  learns?: (LearnAt & { skill: string })[];
+  /** Lasting traits he learns, in learning order. */
+  traits?: TraitDef[];
   outfits: { id: string; requires: Condition[] }[];
   portrait: string;
 };
 
-/** A battle skill used by characters and enemies. */
+/** How an attack lands (spec 2026-12-22-battle-break): 강타 (a heavy blow), 연타 (fast blows), 제압 (a grapple). */
+export type AttackType = 'strike' | 'rush' | 'grip';
+
+/** What an enemy's attack is made of, for the allies' resistances (spec §5): 불, 쇳덩이, 발톱. */
+export type Element = 'fire' | 'metal' | 'claw';
+
+/**
+ * A battle skill used by characters and enemies. The optional fields came with the break rules
+ * (spec 2026-12-22-battle-break); a skill without them plays as it did before.
+ */
 export type SkillDef = {
   id: string;
   name: string;
-  target: 'enemy' | 'allEnemies' | 'ally' | 'self';
+  target: 'enemy' | 'allEnemies' | 'ally' | 'allAllies' | 'self';
+  /** Damage and heal: times the actor's attack. */
   power: number;
-  kind: 'damage' | 'heal' | 'guard';
+  /** `charge` (enemies only): gathers strength this turn; the next skill of its pattern is the big one. */
+  kind: 'damage' | 'heal' | 'guard' | 'charge';
   cooldown: number;
+  /** One line on what it does, for the skill board. Absent: "<target> · <kind>". */
+  text?: string;
+  /** Damage: its attack type; a target weak to it takes more and loses 자세. Absent: never a weakness. */
+  type?: AttackType;
+  /** Damage: 자세 it takes from a weak target (default 1). */
+  breaks?: number;
+  /** Damage: takes 자세 from any target, weak or not (the ultimates). */
+  pierce?: boolean;
+  /** What using it does to the team's 열기: a basic attack +1, a stronger skill -1 or -2 (it needs that much). */
+  heat?: number;
+  /** Damage: how many blows the hit is shown as (default 1); the damage is the same. */
+  hits?: number;
+  /** Guard: a stance held until the actor's next turn, in which he also takes the one-target attacks aimed at his team. */
+  cover?: boolean;
+  /** Guard: a stance held until the actor's next turn, in which he strikes every attacker back with this much of his attack. */
+  counter?: number;
+  /** Damage: what the attack is made of; a target resisting it takes less. */
+  element?: Element;
+  /** Damage: this share of the damage dealt comes back to the actor as hp. */
+  drain?: number;
 };
 
 /** An enemy; `pattern` is the list of skill ids it uses in order, repeating. */
-export type EnemyDef = { id: string; name: string; base: StatBlock; pattern: string[] };
+export type EnemyDef = {
+  id: string;
+  name: string;
+  base: StatBlock;
+  pattern: string[];
+  /** The attack types it is weak to. */
+  weak?: AttackType[];
+  /** Its 자세: how many weak points of damage it stands before it is broken. Absent or 0: it cannot be broken. */
+  posture?: number;
+  /** At or below this share of its hp it goes on with another pattern, its 자세 restored (once per battle). */
+  rage?: { at: number; pattern: string[] };
+};
+
+/**
+ * What an augment changes besides the stats. Values of the same key add up over a run's augments
+ * and its set bonuses; every one is 0 without them.
+ *   strikeDmg, rushDmg, gripDmg   more damage with that attack type (0.25 = +25%)
+ *   breaks        more 자세 taken by every hit that takes any
+ *   downDmg       more damage to a broken enemy
+ *   rallyDmg      more damage in 전원 협공
+ *   ultDmg        more ultimate damage
+ *   ultStart      gauge every ally starts each battle with, on top of what it carries
+ *   heatMax, heatStart, heatOnBreak   the team's 열기: its cap, at a battle's start, on a break
+ *   openGuard     1: every ally starts each battle guarding
+ *   counter       a guarding ally hit by an attack strikes back with this much of its attack
+ *   leech         this share of the damage dealt to a broken enemy comes back as hp
+ *   grit          more damage while the attacker is at half hp or less
+ *   endure        1: once per battle an ally that would fall stays at 1 hp
+ *   rest          more hp back between battles (0.15 = 15% of max hp)
+ *   firstHit      the first hit an ally takes each battle does this much less (0.8 = -80%)
+ *   mend          more hp from the actor's heals
+ *   killHeat      열기 for bringing an enemy down
+ *   coverHeal     stepping in for a teammate gives this share of max hp back
+ *   aura          enemies' attacks do this much less while the ally stands
+ *   ultGain       more ultimate gauge per action
+ * A character's trait (TraitDef) uses the same keys for himself alone; heatMax, heatStart,
+ * heatOnBreak and aura reach the whole team either way.
+ */
+export type PerkKey =
+  | 'strikeDmg' | 'rushDmg' | 'gripDmg' | 'breaks' | 'downDmg' | 'rallyDmg' | 'ultDmg' | 'ultStart'
+  | 'heatMax' | 'heatStart' | 'heatOnBreak' | 'openGuard' | 'counter' | 'leech' | 'grit' | 'endure' | 'rest'
+  | 'firstHit' | 'mend' | 'killHeat' | 'coverHeal' | 'aura' | 'ultGain';
+export type Perks = Partial<Record<PerkKey, number>>;
 
 /** A between-battle augment choice. */
 export type AugmentDef = {
@@ -53,6 +147,9 @@ export type AugmentDef = {
   name: string;
   text: string;
   mods: Partial<StatBlock>;
+  /** Rule changes besides the stats (core/perks.ts). */
+  perks?: Perks;
+  /** Tags count toward the set bonuses of data/synergies.json. */
   tags: string[];
   rarity: 'common' | 'rare' | 'epic';
 };
@@ -64,6 +161,12 @@ export type RunDef = {
   name?: string;
   battles: string[][];
   augmentChoices: number;
+  /** The run opens with an augment pick, before its first battle. */
+  openingPick?: boolean;
+  /** The battle background, by name (src/scenes/battleStage.ts); an unknown or absent name shows the street. */
+  stage?: string;
+  /** Rounds, over all its battles, within which a won run earns the speed medal (core/grade.ts). */
+  par?: number;
   rewards: { exp: number; currency: number };
   completesQuest?: string;
   /**

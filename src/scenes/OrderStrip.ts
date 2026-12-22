@@ -1,7 +1,7 @@
 // OrderStrip: the battle's turn-order strip (docs/ui/ui-direction.md §3.8 행동 순서): the actor's
 // chip big (120×80) with an `accent` band, then the queue (104×64, enemy chips with a `danger`
-// band), then "NEXT ›". A name is fitted inside its chip (ui/text fitText: shrunk, then two lines
-// at a space, then cut with "…"). The chips are made once and kept (battle feel findings P1):
+// band), then "NEXT ›". A chip is the unit's face, baked once per unit and size, with its short
+// name at the foot (ui/text fitText). The chips are made once and kept (battle feel findings P1):
 // each chip follows its unit by uid, so a queue that advances moves chips instead of rebuilding
 // them, and a chip's frame and name are redrawn only when what it shows changes.
 // Motion (§3.3, all divided by the battle speed): the old head leaves left (panelOut), the rest
@@ -9,32 +9,62 @@
 // fxChipLeadScale (chipLead), a chip new to the queue fades in at its slot (panelIn), and when the
 // fight ends every chip leaves (panelOut, staggerTight apart).
 import * as Phaser from 'phaser';
-import { hexToInt } from '../ui/color';
-import { vecs } from '../ui/draw';
+import { BAKE, bake, paintFace, type FaceOf, type Picture } from '../ui/bake';
+import { rgba } from '../ui/color';
+import { fill, vgrad, within } from '../ui/paint';
 import { insetPolygon, tagPoints } from '../ui/shapes';
-import { addText, fitText, setTextColor } from '../ui/text';
+import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { orderMoves } from './battleRhythm';
 
-/** One queued unit as its chip shows it. */
-export type OrderChipView = { uid: string; name: string; side: 'ally' | 'enemy' };
+/** One queued unit as its chip shows it; `thumb` is its face's texture for a chip w×h (big: the head's), framed (chipTexture). */
+export type OrderChipView = { uid: string; name: string; side: 'ally' | 'enemy'; thumb: (w: number, h: number, big: boolean) => string };
 
 /** The strip's geometry (world px): its rect, the chip sizes and the band on top of each chip. */
 export type OrderGeometry = { x: number; y: number; w: number; h: number; chipW: number; chipH: number; nowW: number; nowH: number; band: number };
 
+/**
+ * A chip's texture, w×h world px, once per game per `key`: the tag frame with its band on top —
+ * `accent` for the head, else `danger` for an enemy — holding an ally's face or an enemy's picture.
+ */
+export function chipTexture(
+  scene: Phaser.Scene, t: Theme, key: string, w: number, h: number, big: boolean, bandH: number,
+  who: { ally: FaceOf } | { foe: Picture | null },
+): string {
+  const col = t.colors, foe = 'foe' in who;
+  return bake(scene, `chip-${key}-${w}x${h}-${big}`, w, h, c => {
+    const outer = tagPoints(w, h, t.shape.tagCut / 2), face = insetPolygon(outer, t.shape.edge);
+    fill(c, outer, big ? col.text : col.panelEdge);
+    if (foe) {
+      within(c, face, () => {
+        c.fillStyle = vgrad(c, 0, h, [[0, '#4A2A20'], [1, '#1E1512']]);
+        c.fillRect(0, 0, w, h);
+        // The drawing's head: its middle, a little above the centre.
+        if (who.foe) {
+          const side = Math.min(who.foe.w, who.foe.h) * 0.66;
+          c.drawImage(who.foe.src, (who.foe.w - side) / 2, who.foe.h * 0.1, side, (side * h) / w, 0, 0, w, h);
+        }
+      });
+    } else paintFace(c, t, face, { x: 0, y: 0, w, h }, who.ally);
+    within(c, face, () => {
+      c.fillStyle = vgrad(c, h * 0.45, h, [[0, rgba(col.bg, 0)], [1, rgba(col.bg, 0.85)]]);
+      c.fillRect(0, h * 0.45, w, h * 0.55);
+      c.fillStyle = big ? col.accent : foe ? col.danger : col.accent2;
+      c.fillRect(0, 0, w, bandH);
+    });
+  });
+}
+
 type Chip = {
   box: Phaser.GameObjects.Container;
-  /** The queue frame and the head frame; one shows. */
-  small: Phaser.GameObjects.Graphics;
-  big: Phaser.GameObjects.Graphics;
+  /** The unit's face in its frame. */
+  pic: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
   uid: string | null;
   /** The unit's whole name (the label may show it shrunk, on two lines or cut). */
   name: string;
   /** Whether the label was last fitted to the head chip (true) or a queue chip (false); null: not fitted yet. */
   fittedNow: boolean | null;
-  /** What the small frame was last drawn for (its band colour follows the side). */
-  smallSide: OrderChipView['side'] | null;
 };
 
 /** The turn-order strip, bound to one scene. */
@@ -86,7 +116,7 @@ export class OrderStrip {
   /** The room for a name inside the head chip (`now`) or a queue chip: the frame less its band and a margin. */
   private labelRoom(now: boolean): { w: number; h: number } {
     const g = this.geo, sp = this.theme.space;
-    return { w: (now ? g.nowW : g.chipW) - sp[2] * 2, h: (now ? g.nowH : g.chipH) - g.band - sp[1] * 2 };
+    return { w: (now ? g.nowW : g.chipW) - sp[2] * 2, h: (now ? g.nowH : g.chipH) * 0.6 };
   }
 
   /** How many chips the strip shows at most. */
@@ -161,42 +191,22 @@ export class OrderStrip {
   // --- chips ---------------------------------------------------------------------------------
 
   private makeChip(depth: number): Chip {
-    const t = this.theme, g = this.geo, col = t.colors;
     const box = this.scene.add.container(0, 0).setDepth(depth).setVisible(false);
-    const big = this.scene.add.graphics();
-    this.frame(big, g.nowW, g.nowH, col.accent);
-    const small = this.scene.add.graphics();
-    const label = addText(this.scene, t, 'caption', '', col.textDim).setOrigin(0.5);
-    box.add([small, big, label]);
-    return { box, small, big, label, uid: null, name: '', fittedNow: null, smallSide: null };
-  }
-
-  /** A chip frame `w`×`h` standing on (0, 0) bottom-centre, with its top band in `band`. */
-  private frame(g: Phaser.GameObjects.Graphics, w: number, h: number, band: string): void {
-    const t = this.theme, col = t.colors;
-    const outer = tagPoints(w, h, t.shape.tagCut / 2).map(p => ({ x: p.x - w / 2, y: p.y - h }));
-    g.clear();
-    g.fillStyle(hexToInt(col.panelEdge)).fillPoints(vecs(outer), true);
-    g.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, t.shape.edge)), true);
-    g.fillStyle(hexToInt(band)).fillRect(-w / 2, -h, w, this.geo.band);
+    const pic = this.scene.add.image(0, 0, '__DEFAULT').setOrigin(0.5, 1).setVisible(false);
+    const label = addText(this.scene, this.theme, 'caption', '', this.theme.colors.text).setOrigin(0.5, 1);
+    label.setStroke(this.theme.colors.bg, 5);
+    box.add([pic, label]);
+    return { box, pic, label, uid: null, name: '', fittedNow: null };
   }
 
   /** Shows a chip as the head (big, accent band, bright name) or in the queue. */
   private dress(chip: Chip, c: OrderChipView, now: boolean): void {
-    const t = this.theme, col = t.colors, g = this.geo;
-    if (!now && chip.smallSide !== c.side) {
-      this.frame(chip.small, g.chipW, g.chipH, c.side === 'enemy' ? col.danger : col.panelEdge);
-      chip.smallSide = c.side;
-    }
-    chip.big.setVisible(now);
-    chip.small.setVisible(!now);
-    const h = now ? g.nowH : g.chipH;
-    if (chip.fittedNow !== now) {
-      fitText(chip.label, chip.name, this.labelRoom(now));
-      chip.fittedNow = now;
-    }
-    chip.label.setPosition(0, -h / 2 + g.band / 2);
-    setTextColor(chip.label, now ? col.text : col.textDim);
+    if (chip.fittedNow === now) return;
+    const t = this.theme, g = this.geo;
+    chip.pic.setTexture(c.thumb(now ? g.nowW : g.chipW, now ? g.nowH : g.chipH, now)).setScale(1 / BAKE).setVisible(true);
+    fitText(chip.label, chip.name, this.labelRoom(now));
+    chip.fittedNow = now;
+    chip.label.setPosition(0, -t.space[1] / 2);
   }
 
   /** A free chip: one that shows nothing, else one still on its way out (the first in the pool; it is taken over mid-exit). */

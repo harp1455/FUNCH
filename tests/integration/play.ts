@@ -9,7 +9,7 @@ import { EVIDENCE, arrive as arriveAt, expectInsideSafe, state as stateOf, tap }
 import { mdScript } from './mdScripts';
 import type { BattleView, Screen, Screens, StoryView } from './screens';
 
-const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { battleFastScale: { value: number } };
+const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'battleFastScale' | 'medalBonus', { value: number }>;
 /** The battle's 2x speed (config battleFastScale). */
 const FAST = config.battleFastScale.value;
 
@@ -71,17 +71,29 @@ export async function advanceTo(page: Page, target: number): Promise<StoryView> 
 
 // --- the hunt ----------------------------------------------------------------------------------
 
-/** What a hunt is made of, as data/base/runs.json defines it. */
-export type HuntDef = { battles: string[][]; augmentChoices: number };
+/** What a hunt is made of, as data/base/runs.json defines it (`openingPick`: an augment before the first battle too). */
+export type HuntDef = { battles: string[][]; augmentChoices: number; openingPick?: boolean };
+
+/** How many augment picks a won hunt goes through. */
+export const picksOf = (hunt: HuntDef): number => hunt.battles.length - 1 + (hunt.openingPick ? 1 : 0);
+
+/** The currency a won hunt pays: its reward, and config medalBonus of it for every medal earned. */
+export const paid = (hunt: { rewards: { currency: number } }, r: NonNullable<Screens['result']>): number =>
+  hunt.rewards.currency + Math.floor(hunt.rewards.currency * config.medalBonus.value * r.medals.filter(m => m.earned).length);
 
 /**
  * The augment screen is drawn over the battle it follows (§3.9: the scrim over the battle), which
  * waits paused and won underneath; every card's stat rows end inside the card.
  */
 export function expectAugmentOverBattle(s: Screens): void {
-  const a = s.augment!;
-  expect(a.over).toBe('Battle');
+  expect(s.augment!.over).toBe('Battle');
   expect(s.battle?.result).toBe('win');
+  expectCardsWhole(s);
+}
+
+/** Every augment card's stat rows end inside the card. */
+export function expectCardsWhole(s: Screens): void {
+  const a = s.augment!;
   expect(a.statRows).toHaveLength(a.cards.length);
   a.statRows.forEach((r, i) => {
     const c = a.cards[i];
@@ -130,26 +142,36 @@ export async function autoToEnd(page: Page): Promise<void> {
   await leave(page, 'Battle', 90_000);
 }
 
-/** From the lobby: 출격 → the party screen (sortie) → 출격 → the run hub. */
+/** Takes the first card of the augment pick that is up, and waits for the next screen. */
+export async function takeFirst(page: Page): Promise<void> {
+  const a = (await arrive(page, 'Augment')).augment!;
+  await tap(page, a.cards[0]);
+  await expect.poll(async () => (await state(page)).augment!.selected).toBe(a.candidates[0]);
+  await tap(page, (await state(page)).augment!.cta.rect);
+  await leave(page, 'Augment');
+}
+
+/** From the lobby: 출격 → the party screen (sortie) → 출격 → the hunt's first screen (its opening pick, else the hub). */
 export async function depart(page: Page): Promise<Screens> {
   let s = await arrive(page, 'Lobby');
   await tap(page, s.lobby!.buttons.sortie.rect);
   s = await arrive(page, 'Party');
   expect(s.party!.cta.label).toBe('출격');
   await tap(page, s.party!.cta.rect);
-  return arrive(page, 'Run');
+  await leave(page, 'Party');
+  return anyReady(page);
 }
 
 /**
- * Plays the run `hunt` from its hub to the result: 다음 전투, every battle on AUTO at 2x, the first
- * card of every pick. Checks each screen's safe area; with `shots` (a file name prefix), keeps the
+ * Plays the run `hunt` from its first screen to the result: 다음 전투, every battle on AUTO at 2x, the
+ * first card of every pick. Checks each screen's safe area; with `shots` (a file name prefix), keeps the
  * hub after the first pick (`<shots>-hub.png`) and the first augment screen with its card picked
  * (`<shots>-augment.png`) as evidence. Returns the screens in the order seen.
  * @example await playToResult(page, runs.ch1_hunt1, 't14-run');
  */
 export async function playToResult(page: Page, hunt: HuntDef, shots?: string): Promise<Screen[]> {
   const seen: Screen[] = [];
-  for (let step = 0; step < 4 * hunt.battles.length + 2; step++) {
+  for (let step = 0; step < 4 * hunt.battles.length + 3; step++) {
     const s = await anyReady(page);
     seen.push(s.scene);
     expectInsideSafe(s);
@@ -165,7 +187,13 @@ export async function playToResult(page: Page, hunt: HuntDef, shots?: string): P
       await leave(page, 'Battle', 90_000);
     } else if (s.scene === 'Augment') {
       const a = s.augment!;
-      expectAugmentOverBattle(s);
+      // The opening pick stands alone; the others lie over the battle just won.
+      if (s.battle) expectAugmentOverBattle(s);
+      else {
+        expect(a.over).toBeNull();
+        expect(seen.length).toBe(1);
+        expectCardsWhole(s);
+      }
       expect(a.candidates).toHaveLength(hunt.augmentChoices);
       expect(a.cta.enabled).toBe(false); // nothing picked yet
       await tap(page, a.cards[0]);

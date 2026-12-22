@@ -1,123 +1,289 @@
 {
   "taeho_strike": {
     "id": "taeho_strike",
-    "name": "어깨치기 (임시)",
+    "name": "어깨치기",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "열기 1을 모은다",
+    "type": "strike",
+    "heat": 1
+  },
+  "taeho_hold": {
+    "id": "taeho_hold",
+    "name": "붙들기",
+    "target": "enemy",
+    "power": 0.9,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "약점이면 자세를 2 깎는다",
+    "type": "grip",
+    "breaks": 2,
+    "heat": -1
   },
   "taeho_wall": {
     "id": "taeho_wall",
     "name": "방벽",
     "target": "self",
-    "power": 0.6,
+    "power": 0,
     "kind": "guard",
-    "cooldown": 3
+    "cooldown": 2,
+    "text": "다음 차례까지 대신 맞고 절반만 받는다",
+    "cover": true,
+    "heat": -1
+  },
+  "taeho_backdraft": {
+    "id": "taeho_backdraft",
+    "name": "맞불",
+    "target": "allEnemies",
+    "power": 1.1,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "적 전체를 밀어낸다",
+    "type": "strike",
+    "heat": -2
   },
   "taeho_ult": {
     "id": "taeho_ult",
-    "name": "방벽 돌진 (임시)",
+    "name": "방벽 돌진",
     "target": "enemy",
     "power": 2.6,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "약점이 아니어도 자세를 3 깎는다",
+    "type": "strike",
+    "breaks": 3,
+    "pierce": true
   },
   "ijun_strike": {
     "id": "ijun_strike",
-    "name": "로우킥 (임시)",
+    "name": "로우킥",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "열기 1을 모은다",
+    "type": "rush",
+    "heat": 1
   },
   "ijun_rush": {
     "id": "ijun_rush",
-    "name": "가속 연타 (임시)",
+    "name": "가속 연타",
     "target": "enemy",
-    "power": 1.6,
+    "power": 1.3,
     "kind": "damage",
-    "cooldown": 2
+    "cooldown": 0,
+    "text": "세 번 때리고 약점이면 자세를 2 깎는다",
+    "type": "rush",
+    "breaks": 2,
+    "hits": 3,
+    "heat": -1
+  },
+  "ijun_hook": {
+    "id": "ijun_hook",
+    "name": "풀스윙 훅",
+    "target": "enemy",
+    "power": 2.1,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "열기를 쏟는 한 방",
+    "type": "strike",
+    "heat": -2
+  },
+  "ijun_duck": {
+    "id": "ijun_duck",
+    "name": "더킹",
+    "target": "self",
+    "power": 0,
+    "kind": "guard",
+    "cooldown": 2,
+    "text": "절반만 받고 되받아치며 열기 1을 모은다",
+    "counter": 0.9,
+    "heat": 1
   },
   "ijun_ult": {
     "id": "ijun_ult",
-    "name": "풀 액셀 (임시)",
+    "name": "풀 액셀",
     "target": "enemy",
     "power": 3.2,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "약점이 아니어도 자세를 2 깎는다",
+    "type": "rush",
+    "breaks": 2,
+    "pierce": true,
+    "hits": 5
   },
   "doyun_strike": {
     "id": "doyun_strike",
-    "name": "제압 (임시)",
+    "name": "손목 꺾기",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "열기 1을 모은다",
+    "type": "grip",
+    "heat": 1
   },
   "doyun_tune": {
     "id": "doyun_tune",
     "name": "조율",
     "target": "ally",
-    "power": 0.8,
+    "power": 2,
     "kind": "heal",
-    "cooldown": 3
+    "cooldown": 0,
+    "text": "한 명의 체력을 되돌린다",
+    "heat": -1
+  },
+  "doyun_needle": {
+    "id": "doyun_needle",
+    "name": "맥 짚기",
+    "target": "enemy",
+    "power": 1.2,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "약점이면 자세를 2 깎는다",
+    "type": "rush",
+    "breaks": 2,
+    "hits": 2,
+    "heat": -1
+  },
+  "doyun_all": {
+    "id": "doyun_all",
+    "name": "전체 조율",
+    "target": "allAllies",
+    "power": 1.4,
+    "kind": "heal",
+    "cooldown": 0,
+    "text": "모두의 체력을 되돌린다",
+    "heat": -2
   },
   "doyun_ult": {
     "id": "doyun_ult",
-    "name": "역류 조율 (임시)",
+    "name": "역류 조율",
     "target": "allEnemies",
     "power": 1.6,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "적 전체의 자세를 2 깎는다",
+    "type": "grip",
+    "breaks": 2,
+    "pierce": true
   },
   "mujin_strike": {
     "id": "mujin_strike",
-    "name": "할퀴기 (임시)",
+    "name": "할퀴기",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "열기 1을 모은다",
+    "type": "rush",
+    "heat": 1
   },
   "mujin_beast": {
     "id": "mujin_beast",
     "name": "수화",
     "target": "self",
-    "power": 0.5,
+    "power": 0,
     "kind": "guard",
-    "cooldown": 3
+    "cooldown": 2,
+    "text": "절반만 받고 맞을 때마다 크게 되갚는다",
+    "counter": 1.3,
+    "heat": -1
+  },
+  "mujin_rend": {
+    "id": "mujin_rend",
+    "name": "물어뜯기",
+    "target": "enemy",
+    "power": 1.8,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "준 피해의 35%를 체력으로 되돌린다",
+    "type": "strike",
+    "drain": 0.35,
+    "heat": -2
+  },
+  "mujin_howl": {
+    "id": "mujin_howl",
+    "name": "하울링",
+    "target": "allEnemies",
+    "power": 0.8,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "적 전체를 할퀸다",
+    "type": "rush",
+    "heat": -1
   },
   "mujin_ult": {
     "id": "mujin_ult",
-    "name": "야성 해방 (임시)",
+    "name": "야성 해방",
     "target": "enemy",
     "power": 3,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "약점이 아니어도 자세를 3 깎는다",
+    "type": "strike",
+    "breaks": 3,
+    "pierce": true,
+    "hits": 3
   },
   "giseok_strike": {
     "id": "giseok_strike",
-    "name": "짓누르기 (임시)",
+    "name": "짓누르기",
     "target": "enemy",
     "power": 1,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "열기 1을 모은다",
+    "type": "grip",
+    "heat": 1
   },
   "giseok_press": {
     "id": "giseok_press",
     "name": "중압",
     "target": "allEnemies",
-    "power": 0.7,
+    "power": 0.9,
     "kind": "damage",
-    "cooldown": 3
+    "cooldown": 0,
+    "text": "적 전체를 짓누른다",
+    "type": "grip",
+    "heat": -1
+  },
+  "giseok_slam": {
+    "id": "giseok_slam",
+    "name": "배치기",
+    "target": "enemy",
+    "power": 1.5,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "약점이면 자세를 2 깎는다",
+    "type": "strike",
+    "breaks": 2,
+    "heat": -1
+  },
+  "giseok_anchor": {
+    "id": "giseok_anchor",
+    "name": "버팀목",
+    "target": "allAllies",
+    "power": 0,
+    "kind": "guard",
+    "cooldown": 3,
+    "text": "모두가 다음 공격을 절반만 받는다",
+    "heat": -2
   },
   "giseok_ult": {
     "id": "giseok_ult",
-    "name": "중력 붕괴 (임시)",
+    "name": "중력 붕괴",
     "target": "allEnemies",
     "power": 1.8,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "적 전체의 자세를 2 깎는다",
+    "type": "grip",
+    "breaks": 2,
+    "pierce": true
   },
   "e_bite": {
     "id": "e_bite",
@@ -125,46 +291,143 @@
     "target": "enemy",
     "power": 1,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "한 명을 들이받는다",
+    "element": "metal"
+  },
+  "e_roll": {
+    "id": "e_roll",
+    "name": "굴러오기",
+    "target": "enemy",
+    "power": 1.15,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명에게 굴러온다",
+    "element": "metal"
+  },
+  "e_rev": {
+    "id": "e_rev",
+    "name": "회전 올리기",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 전력으로 달려든다"
   },
   "e_smash": {
     "id": "e_smash",
-    "name": "내려찍기",
+    "name": "전력 질주",
     "target": "enemy",
-    "power": 1.5,
+    "power": 2.3,
     "kind": "damage",
-    "cooldown": 2
+    "cooldown": 0,
+    "text": "한 명을 전력으로 들이받는다",
+    "element": "metal"
   },
   "e_brace": {
     "id": "e_brace",
     "name": "버티기",
     "target": "self",
-    "power": 0.5,
+    "power": 0,
     "kind": "guard",
-    "cooldown": 3
+    "cooldown": 0,
+    "text": "다음 공격을 절반만 받는다"
+  },
+  "e_load": {
+    "id": "e_load",
+    "name": "원판 끼우기",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 모두를 내려찍는다"
+  },
+  "e_press": {
+    "id": "e_press",
+    "name": "풀 랙 다운",
+    "target": "allEnemies",
+    "power": 1.9,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두를 내려찍는다",
+    "element": "metal"
+  },
+  "e_scorch": {
+    "id": "e_scorch",
+    "name": "불똥",
+    "target": "enemy",
+    "power": 1,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명에게 불을 붙인다",
+    "element": "fire"
+  },
+  "e_swell": {
+    "id": "e_swell",
+    "name": "부풀기",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 터진다"
+  },
+  "e_burst": {
+    "id": "e_burst",
+    "name": "폭발",
+    "target": "allEnemies",
+    "power": 1.7,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두를 불길로 덮는다",
+    "element": "fire"
   },
   "e_claw": {
     "id": "e_claw",
     "name": "할퀴기",
     "target": "enemy",
-    "power": 1.2,
+    "power": 1.1,
     "kind": "damage",
-    "cooldown": 0
+    "cooldown": 0,
+    "text": "한 명을 할퀸다",
+    "element": "claw"
   },
   "e_howl": {
     "id": "e_howl",
     "name": "포효",
     "target": "self",
-    "power": 0.6,
-    "kind": "guard",
-    "cooldown": 3
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 크게 덮친다"
   },
   "e_rend": {
     "id": "e_rend",
     "name": "짓찢기",
-    "target": "allEnemies",
-    "power": 0.9,
+    "target": "enemy",
+    "power": 2.4,
     "kind": "damage",
-    "cooldown": 3
+    "cooldown": 0,
+    "text": "한 명을 덮쳐 짓찢는다",
+    "element": "claw"
+  },
+  "e_sweep": {
+    "id": "e_sweep",
+    "name": "휩쓸기",
+    "target": "allEnemies",
+    "power": 0.85,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두를 할퀸다",
+    "element": "claw"
+  },
+  "e_blaze": {
+    "id": "e_blaze",
+    "name": "염 방출",
+    "target": "allEnemies",
+    "power": 1.7,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두를 염으로 덮는다",
+    "element": "fire"
   }
 }

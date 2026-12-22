@@ -433,7 +433,7 @@ describe('base pack content', () => {
   it('has the required shape', () => {
     expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
     expect(Object.keys(base.enemies)).toEqual(['dumbbell', 'treadmill', 'smith', 'heat_lump', 'mujin_rampage']);
-    expect(Object.keys(base.augments)).toHaveLength(12);
+    expect(Object.keys(base.augments)).toHaveLength(22);
     expect(base.upgrades).toHaveLength(4);
     expect(base.runs.ch1_hunt1.battles).toHaveLength(3);
     expect(base.runs.ch1_hunt1.completesQuest).toBe('q_ch1_hunt1');
@@ -459,26 +459,44 @@ describe('base pack content', () => {
     for (const ch of Object.values(c)) expect(ch.portrait).toBe(`${ch.id}_portrait`);
   });
 
-  it('gives every character two skills and a damage ultimate; the invented names end (임시), the four 각인 names do not', () => {
-    // 방벽, 조율, 수화, 중압 are canonical (the cast doc); every other skill name is invented
-    const names: Record<string, [string, string, string]> = {
-      taeho: ['어깨치기 (임시)', '방벽', '방벽 돌진 (임시)'],
-      ijun: ['로우킥 (임시)', '가속 연타 (임시)', '풀 액셀 (임시)'],
-      doyun: ['제압 (임시)', '조율', '역류 조율 (임시)'],
-      mujin: ['할퀴기 (임시)', '수화', '야성 해방 (임시)'],
-      giseok: ['짓누르기 (임시)', '중압', '중력 붕괴 (임시)'],
+  it('gives every character three starting skills, one to learn, three traits and a damage ultimate', () => {
+    // 방벽, 조율, 수화, 중압 are canonical (the cast doc); the other names are ours, still open to change.
+    const names: Record<string, [string[], string, string]> = {
+      taeho: [['어깨치기', '붙들기', '방벽'], '맞불', '방벽 돌진'],
+      ijun: [['로우킥', '가속 연타', '풀스윙 훅'], '더킹', '풀 액셀'],
+      doyun: [['손목 꺾기', '조율', '맥 짚기'], '전체 조율', '역류 조율'],
+      mujin: [['할퀴기', '수화', '물어뜯기'], '하울링', '야성 해방'],
+      giseok: [['짓누르기', '중압', '배치기'], '버팀목', '중력 붕괴'],
     };
-    for (const [id, [strike, second, ult]] of Object.entries(names)) {
+    for (const [id, [start, learned, ult]] of Object.entries(names)) {
       const ch = base.characters[id];
-      expect(ch.skills.map((s) => base.skills[s].name), id).toEqual([strike, second]);
+      expect(ch.skills.map((s) => base.skills[s].name), id).toEqual(start);
+      expect((ch.learns ?? []).map((l) => base.skills[l.skill].name), id).toEqual([learned]);
+      expect(ch.traits, id).toHaveLength(3);
       expect(base.skills[ch.ultimate ?? ''].name, id).toBe(ult);
       expect(base.skills[ch.ultimate ?? ''].kind, id).toBe('damage');
       expect(ch.skills[0], id).toBe(`${id}_strike`);
-      expect(ch.ultimate, id).toBe(`${id}_ult`);
+      // The basic attack is always there to press: it costs no 열기 and has no cooldown.
+      expect(base.skills[ch.skills[0]], id).toMatchObject({ kind: 'damage', heat: 1, cooldown: 0 });
+      // Between them, what he starts with strikes at least two of the three types.
+      expect(new Set(ch.skills.map((s) => base.skills[s].type).filter(Boolean)).size, id).toBeGreaterThanOrEqual(2);
     }
-    const invented = ['어깨치기', '방벽 돌진', '로우킥', '가속 연타', '풀 액셀', '제압', '역류 조율', '할퀴기', '야성 해방', '짓누르기', '중력 붕괴'];
-    for (const n of invented) expect(Object.values(base.skills).map((s) => s.name), n).toContain(`${n} (임시)`);
-    for (const n of ['방벽', '조율', '수화', '중압']) expect(Object.values(base.skills).map((s) => s.name), n).toContain(n);
+    expect(base.characters.taeho.traits?.[0]).toMatchObject({ name: '내화', level: 2, resist: { fire: 0.6 } });
+    for (const s of Object.values(base.skills)) expect(s.text, s.id).toBeTruthy();
+  });
+
+  it('gives every enemy a weakness the first two can strike, and 자세 to break', () => {
+    const types = new Set(['taeho', 'ijun'].flatMap((c) => base.characters[c].skills.map((s) => base.skills[s].type)));
+    for (const e of Object.values(base.enemies)) {
+      expect((e.weak ?? []).some((t) => types.has(t)), e.id).toBe(true);
+      expect(e.posture, e.id).toBeGreaterThan(0);
+      // A gathered attack is always followed by the hit it announces.
+      for (const pattern of [e.pattern, e.rage?.pattern ?? []]) {
+        pattern.forEach((s, i) => {
+          if (base.skills[s].kind === 'charge') expect(base.skills[pattern[(i + 1) % pattern.length]].kind, `${e.id} ${s}`).toBe('damage');
+        });
+      }
+    }
   });
 
   it('has the first hunt: the Muscle Factory with its three enemies', () => {
@@ -486,7 +504,7 @@ describe('base pack content', () => {
     expect(base.runs.ch1_hunt1.name).toBe('머슬팩토리');
     expect(runTitle(base, 'ch1_hunt1')).toBe('머슬팩토리 토벌');
     expect(['dumbbell', 'treadmill', 'smith'].map((e) => base.enemies[e].name)).toEqual(['폭주 덤벨', '폭주 러닝머신', '스미스 머신']);
-    expect(['e_bite', 'e_smash', 'e_brace'].map((s) => base.skills[s].name)).toEqual(['들이받기', '내려찍기', '버티기']);
+    expect(['e_bite', 'e_smash', 'e_brace'].map((s) => base.skills[s].name)).toEqual(['들이받기', '전력 질주', '버티기']);
   });
 
   it("has 무진's rampage: his story, the hunt that ends with him, and the scene after it where he joins", () => {

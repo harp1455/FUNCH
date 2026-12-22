@@ -21,7 +21,8 @@ const { makeRng } = await core('rng');
 const { loadBasePack } = await core('content');
 const { newProgress } = await core('progress');
 const { tuningFrom } = await core('tuning');
-const { startBattle, autoAct } = await core('battle');
+const { startBattle } = await core('battle');
+const { autoAct } = await core('battleAuto');
 const { startRun, alliesFor, onBattleEnd, pickAugment, hpAfterBattle, ultAfterBattle } = await core('run');
 const config = (await import(new URL('../../data/config.json', import.meta.url).href)).default;
 

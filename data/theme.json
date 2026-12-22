@@ -108,6 +108,10 @@
     "badgeIn": { "ms": 200, "ease": "Back.easeOut" },
     "numberPunch": { "ms": 160, "ease": "Back.easeOut" },
     "aimIn": { "ms": 200, "ease": "Cubic.easeOut" },
-    "cutin": { "ms": 900, "ease": "Expo.easeOut" }
+    "cutin": { "ms": 900, "ease": "Expo.easeOut" },
+    "breakSlam": { "ms": 260, "ease": "Expo.easeOut" },
+    "wordHold": { "ms": 520, "ease": "Linear" },
+    "learnHold": { "ms": 1500, "ease": "Linear" },
+    "slash": { "ms": 220, "ease": "Expo.easeOut" }
   }
 }
