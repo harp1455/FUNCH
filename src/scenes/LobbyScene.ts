@@ -37,7 +37,7 @@ import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { framePoints, slantOffset } from '../ui/shapes';
 import { addVeiledStage, foeLook, stageTexture } from '../ui/stage';
-import { addText } from '../ui/text';
+import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ChapterList, type NodeAction } from './ChapterList';
@@ -255,8 +255,10 @@ export class LobbyScene extends Phaser.Scene {
       .fillStyle(hexToInt(col.panelEdge)).fillRect(r.x, r.y + r.h - t.shape.edge, r.w, t.shape.edge);
     const cy = r.y + (r.h - t.shape.edge) / 2;
     const honor = addText(this, t, 'cue', 'FUNCH', col.paper).setOrigin(0, 0.5).setPosition(r.x + sp[4], cy);
-    addText(this, t, 'labelSmall', ctx.progress.playerName || '이름 없음', col.text).setOrigin(0, 0.5).setPosition(honor.x + honor.width + sp[3], cy);
-    addText(this, t, 'caption', ctx.playerTitle, col.textDim).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
+    const title = addText(this, t, 'caption', ctx.playerTitle, col.textDim).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
+    const x = honor.x + honor.width + sp[3];
+    const name = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(x, cy);
+    fitText(name, ctx.progress.playerName || '이름 없음', { w: title.x - title.width - sp[4] - x, h: r.h - sp[2] });
     this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t });
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {

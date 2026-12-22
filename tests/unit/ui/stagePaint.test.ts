@@ -1,7 +1,7 @@
 // Vitest: which drawn place stands behind a story page (src/ui/stagePaint.ts placeOf): the words of
 // the script's background note pick it, and a place there is no drawing of gets none.
 import { describe, expect, it } from 'vitest';
-import { STAGE_NAMES, placeOf } from '../../../src/ui/stagePaint';
+import { STAGE_NAMES, isDark, placeOf } from '../../../src/ui/stagePaint';
 
 describe('placeOf', () => {
   it('reads the place out of the note', () => {
@@ -15,5 +15,10 @@ describe('placeOf', () => {
 
   it('shows no drawing of a place it does not have', () => {
     for (const words of ['검은 화면', '낡은 3층 건물 앞, 낮', "중앙로 '머슬팩토리' 헬스장 앞, 저녁", 'bg_village']) expect(placeOf(words)).toBeNull();
+  });
+
+  it('tells darkness from a place', () => {
+    for (const words of ['검은 화면', '검은 화면, 빗소리', '암전']) expect(isDark(words)).toBe(true);
+    for (const words of ['재개발 구역', '검은 정장의 남자들이 선 복도', 'bg_village']) expect(isDark(words)).toBe(false);
   });
 });

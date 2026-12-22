@@ -2,7 +2,7 @@
 // enemy intent badge (its next skill, targets and predicted damage), one number popup per event
 // (normal / crit / heal / reflect), and how much damage each ally dealt (the result screen puts
 // the one who dealt the most in the middle). Pure: no Phaser; the rules stay in battle.ts.
-import { intentOf, previewDamage, unitOf, type BattleEvent, type BattleState, type Unit } from './battle';
+import { gathering, intentOf, previewDamage, unitOf, type BattleEvent, type BattleState, type Unit } from './battle';
 import { defaultTuning, type Tuning } from './tuning';
 import type { ContentPack, Element } from './types';
 
@@ -35,7 +35,7 @@ export function intentView(s: BattleState, uid: string, pack: ContentPack, tunin
   const sk = pack.skills[skill];
   const kind: IntentKind = sk.kind === 'damage' ? 'attack' : sk.kind === 'heal' || sk.kind === 'charge' ? sk.kind : 'guard';
   const damage = kind === 'attack' && targets.length > 0 ? previewDamage(s, uid, targets[0], skill, pack, tuning) : null;
-  const big = kind === 'attack' && unitOf(s, uid).gathered;
+  const big = kind === 'attack' && gathering(unitOf(s, uid), pack);
   return { uid, skill, skillName: sk.name, kind, targets, damage, all: sk.target === 'allEnemies', big, ...(sk.element && { element: sk.element }) };
 }
 
@@ -111,10 +111,16 @@ export function wordsOf(events: readonly BattleEvent[], units: readonly Unit[], 
   return out;
 }
 
-/** The trait of the struck ally that turned the hit away: his resistance to its element, or his firstHit. */
+/**
+ * The trait of the struck ally that turned the hit away: his resistance to its element, or his
+ * firstHit. Only what he has learned counts (a run's augment can give the same without the trait).
+ */
 function resistWord(e: BattleEvent, units: readonly Unit[], pack: ContentPack): string {
-  const char = pack.characters[units.find((u) => u.uid === e.dst)?.defId ?? ''];
-  const trait = char?.traits?.find((t) => (e.element ? (t.resist?.[e.element] ?? 0) > 0 : (t.perks?.firstHit ?? 0) > 0));
+  const unit = units.find((u) => u.uid === e.dst);
+  const learned = e.element ? (unit?.resist[e.element] ?? 0) > 0 : (unit?.perks.firstHit ?? 0) > 0;
+  const trait = learned
+    ? pack.characters[unit!.defId]?.traits?.find((t) => (e.element ? (t.resist?.[e.element] ?? 0) > 0 : (t.perks?.firstHit ?? 0) > 0))
+    : undefined;
   return trait?.name ?? '저항';
 }
 

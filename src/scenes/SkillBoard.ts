@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { skillIcons } from '../ui/skillIcons';
 import { skillEffect } from '../core/labels';
 import type { SkillDef } from '../core/types';
-import { drawFlame, drawTypeMark } from '../ui/battleMarks';
+import { drawFlame, drawTypeMark, drawTypePlate } from '../ui/battleMarks';
 import { hexToInt, mix } from '../ui/color';
 import type { Rect } from '../ui/layout';
 import { drawIcon, drawLock } from '../ui/marks';
@@ -27,6 +27,8 @@ export type BoardMotion = { pace: (ms: number) => number; outPx: number; inPx: n
 
 /** How far (world px) the armed cell is lifted. */
 const LIFT = 10;
+/** An attack's type plate, over the skill's name: the mark the enemy plates show as their weakness. */
+const TYPE = { y: -52, size: 32 } as const;
 
 type Cell = {
   box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; name: Phaser.GameObjects.Text;
@@ -55,7 +57,7 @@ export class SkillBoard {
       const cd = addText(scene, t, 'labelSmall', '', t.colors.flare).setOrigin(1, 0.5).setPosition(r.w / 2 - sp[4], -52);
       const heat = addText(scene, t, 'cue', '', t.colors.paper).setOrigin(1, 0.5).setPosition(r.w / 2 - sp[4], -52);
       const word = addText(scene, t, 'caption', '약점', t.colors.flare).setOrigin(0, 0.5);
-      const tag = scene.add.container(left + 104, -52, [word]).setVisible(false);
+      const tag = scene.add.container(left + 104 + TYPE.size + sp[2], TYPE.y, [word]).setVisible(false);
       const symbol = scene.add.image(left + 43, -12, 'skill_ink').setVisible(false);
       // The face moves (swap, dim, pulse); the box takes the press; the hit zone stays put.
       const face = scene.add.container(0, 0, [g, symbol, name, effect, cd, tag, heat]);
@@ -191,6 +193,7 @@ export class SkillBoard {
     if (key) c.symbol.setTexture(key).setDisplaySize(100, 100).setVisible(true).setAlpha(v.locked ? 0.4 : 1);
     else if (v.skill.type) drawTypeMark(g, v.skill.type, x + 60, -12, 54, col.paper);
     else drawIcon(g, t, v.skill.kind === 'heal' ? 'cross' : 'shield', x + 60, -12, 54, col.paper);
+    if (v.skill.kind === 'damage' && v.skill.type) drawTypePlate(g, t, v.skill.type, x + t.space[4] + 104 + TYPE.size / 2, TYPE.y, TYPE.size, true);
     const heat = v.skill.heat ?? 0;
     if (v.locked) drawLock(g, t, -x - 44, -68, 26, col.paper);
     else if (v.cooldown === 0 && heat !== 0) {

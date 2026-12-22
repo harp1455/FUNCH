@@ -9,7 +9,7 @@ Claude가 혼자 하기 어려운 일을 정리한 지침서 모음이다. 그�
 
 | 파일 | 무엇을 만드나 | 주로 쓰는 AI | 결과가 가는 곳 |
 |---|---|---|---|
-| [01-ui-art-kit.md](01-ui-art-kit.md) | UI 아트 킷 63장: 프레임·판, 버튼, 선 아이콘, 증강 문장. 로고는 선택 | Gemini 앱(나노 바나나 3) 주력, ChatGPT 앱 비교. 아이콘은 SVG도 가능 | `assets/ui/` |
+| [01-ui-art-kit.md](01-ui-art-kit.md) | **쓰지 않음**(2026-12-22 화면 개편으로 대체). 강철·황동 재질의 UI 아트 킷 63장 | (기록) | — |
 | [02-character-art-nai.md](02-character-art-nai.md) | 캐릭터 스탠딩·표정 차분·전투·초상, 비주얼노벨 CG·배경. 캐릭터 5명 설정 메모 표 | NovelAI. 태그는 Claude의 `nai-prompt-tags` 스킬 | 수위 없음: `assets/characters/`, `assets/cg/`, `assets/bg/` / 수위 있음: 저장소 밖 |
 | [03-content-pack-format.md](03-content-pack-format.md) | 대본 JSON(`ScriptLine[]`), 장면 정의(`SceneDef`), 성인 팩(`pack.json` + `manifest.json`), 배포 서버에 올리기 | 사용자 직접. 수위 없는 대본은 GPT·Gemini | 수위 없음: `data/base/`(Claude가 넣음) / 성인 팩: 배포 서버 |
 | [04-gpt-code-review.md](04-gpt-code-review.md) | 게임과 대본 편집 앱의 교차 검수 보고서(버그, 대본 md, 보안·콘텐츠 규칙) | ChatGPT(GitHub 연결 또는 ZIP), Gemini도 가능 | 스레드에 보고서 파일 → Claude가 확인 후 수정 |
@@ -24,13 +24,12 @@ Claude가 혼자 하기 어려운 일을 정리한 지침서 모음이다. 그�
 
 | 때 | 지침서 |
 |---|---|
-| UI 방향 문서(`docs/ui/ui-direction.md`)가 승인되고 UI 부품(Task 11)이 코드 도형으로 자리 잡아, 그림으로 바꿀 차례일 때 | 01 |
-| 캐릭터 설정이 정해졌을 때(세계관 스레드). 새 캐릭터, 복장, 표정, CG가 필요할 때 | 02 |
+| 캐릭터 설정이 정해졌을 때(세계관 스레드). 새 캐릭터, 복장, 표정, CG가 필요할 때. 임시 그림으로 채워진 화면을 진짜 그림으로 바꿀 때(4.9) | 02 |
 | 스토리나 성인 장면 대본을 쓸 때. 성인 팩을 서버에 올릴 때 | 03 |
 | 큰 작업이 병합된 뒤, 다른 AI의 눈으로 코드를 한 번 더 볼 때 | 04 |
 | 화면과 연출을 다른 AI의 손으로 새로 다듬고 싶을 때 | 07 |
 
-Claude는 부탁할 때 지침서 번호와 절을 함께 말한다. 예: "01 지침서 7.2로 `ui_frame_panel_normal` 부탁합니다."
+Claude는 부탁할 때 지침서 번호와 절을 함께 말한다. 예: "02 지침서 4.7로 `cutin_mujin` 부탁합니다."
 
 ## 공통 규칙
 
@@ -56,7 +55,7 @@ GitHub 이용약관은 노골적인 성인 콘텐츠 게시를 금지한다(사�
 
 ### 3. Claude에게 돌려주는 법
 
-1. 스레드에 파일을 올린다. 또는 프로젝트 폴더의 `.scratch/handoff-in/<ui|characters|scripts>/`에 넣는다(`.scratch/`는 git에 올라가지 않는다). 그리고 "01 결과 넣었어"처럼 지침서 번호와 함께 알린다.
+1. 스레드에 파일을 올린다. 또는 프로젝트 폴더의 `.scratch/handoff-in/<ui|characters|scripts>/`에 넣는다(`.scratch/`는 git에 올라가지 않는다). 그리고 "02 결과 넣었어"처럼 지침서 번호와 함께 알린다.
 2. Claude가 규격을 검사하고(크기, 알파, 9-slice 여백, 파일명, JSON 검사) 보정한다. PNG 메타데이터를 지우고, `assets/provenance.yaml`에 `origin: ai`로 기록한 뒤 제자리로 옮긴다.
 3. AI가 준 원본 파일은 커밋하지 않는다. 커밋은 사용자가 지시할 때만 한다.
 

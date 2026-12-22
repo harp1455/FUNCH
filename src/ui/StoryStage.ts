@@ -13,10 +13,10 @@
 // or went) slides over, and the dimming eases — all at once while skipping (animate off); a new
 // pose or expression swaps in place at once (the art's variants differ only in the face).
 // Pictures come through an ArtResolver (src/ui/art.ts). Until the art arrives each one is a
-// placeholder in theme colours that names what goes there: the background key at the top left,
-// the CG as its 2560x1440 canvas with the 1920x1080 safe centre marked at the corners and its
-// key, and each standing as the drawn stand-in with the character's name and pose on the chest. A
-// background whose words name a kind of place there is a drawing of (stagePaint placeOf) shows that.
+// placeholder in theme colours that names what goes there: the CG as its 2560x1440 canvas with the
+// 1920x1080 safe centre marked at the corners and its key, and each standing as the drawn stand-in
+// with the character's name and pose on the chest. A background shows the place its words name
+// (stagePaint placeOf, the street when there is none), and '검은 화면' or '암전' is just dark.
 import * as Phaser from 'phaser';
 import { coverScale, portraitKey, type ArtResolver } from './art';
 import { addBackdrop } from './backdrop';
@@ -25,7 +25,7 @@ import { hexToInt, mix } from './color';
 import { vecs } from './draw';
 import { SAFE, viewArea, type Rect } from './layout';
 import { stageTexture } from './stage';
-import { placeOf } from './stagePaint';
+import { isDark, placeOf } from './stagePaint';
 import { addText } from './text';
 import type { Theme } from './theme';
 
@@ -62,15 +62,13 @@ const CANVAS = { w: 2560, h: 1440 } as const;
 const IDLE_BREATH_SCALE = 1.008;
 /** Where the placeholder's label sits on a standing's chest, as a fraction of the slot height. */
 const CHEST = 0.55;
-/**
- * Placeholder tones, each `bg` mixed toward `panelEdge` by this much: the room, the CG canvas a
- * step lighter (it is the picture).
- */
-const BG_TONE = 0.12;
+/** Where the direction caption starts (world px): under the scene's title. */
+const CAPTION_Y = 84;
+/** The CG placeholder's canvas: `bg` mixed toward `panelEdge` by this much. */
 const CG_TONE = 0.24;
 
 /** A full-view picture (background or CG): its root and how to repaint it for the current view. */
-type Piece = { root: Phaser.GameObjects.Container; paint: () => void };
+type Piece = { root: Phaser.GameObjects.Container; paint: () => void; tex: string | null; own: boolean };
 
 /** A standing on stage; `dim` is how far it is darkened now (0 lit .. 1 fully standingDim). */
 type Standing = {
@@ -110,10 +108,9 @@ export class StoryStage extends Phaser.GameObjects.Container {
     this.standLayer = scene.add.container(0, 0);
     this.cgLayer = scene.add.container(0, 0);
     this.add([this.bgLayer, this.standLayer, this.cgLayer]);
-    // The direction caption: under the background placeholder's label, above the pictures.
-    const sp = theme.space;
-    this.caption = addText(scene, theme, 'caption', '', theme.colors.textDim, { wrapWidth: SAFE.w / 2 });
-    this.caption.setPosition(sp[9], sp[6] + theme.text.caption.size * theme.text.caption.lineHeight + sp[1]);
+    // The direction caption: under the scene's title (StoryScene), above the pictures.
+    this.caption = addText(scene, theme, 'caption', '', theme.colors.text, { wrapWidth: SAFE.w / 2 });
+    this.caption.setPosition(theme.space[9], CAPTION_Y).setShadow(1, 2, theme.colors.ink, 4);
     this.add(this.caption);
     scene.add.existing(this);
     scene.scale.on('resize', this.repaint, this);
@@ -126,6 +123,12 @@ export class StoryStage extends Phaser.GameObjects.Container {
 
   /** What the stage shows now, or null before the first set(). */
   get view(): StageView | null { return this.current; }
+
+  /** The texture behind the page (the script's own picture or the place standing in for it), or null: dark. */
+  get backdrop(): string | null { return this.bg?.tex ?? null; }
+
+  /** True when the background is not the script's own picture, so its words are not yet shown. */
+  get standIn(): boolean { return this.bg !== null && this.bg.tex !== null && !this.bg.own; }
 
   /** How many pictures each layer holds now, those still fading out included (published for the checks). */
   get layerCounts(): { bg: number; standings: number; cg: number } {
@@ -233,35 +236,32 @@ export class StoryStage extends Phaser.GameObjects.Container {
     const scene = this.scene, t = this.theme, col = t.colors, sp = t.space;
     const root = scene.add.container(0, 0);
     let paint: () => void;
-    // A background with no picture yet: a drawing of such a place, when there is one, under its name.
-    const place = kind === 'bg' ? placeOf(key) : null, own = this.art(key), tex = own ?? (kind === 'bg' ? stageTexture(scene, place ?? 'redevelopment') : null);
+    const own = this.art(key), tex = own ?? (kind === 'bg' && !isDark(key) ? stageTexture(scene, placeOf(key) ?? 'redevelopment') : null);
     if (tex) {
       const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, tex);
       root.add(img);
-      if (!own && !tex.startsWith('city_')) root.add(addText(scene, t, 'caption', key, col.textDim).setPosition(sp[9], sp[6]));
       paint = () => { img.setScale(coverScale(img.width, img.height, viewArea(scene))); };
     } else {
       const g = scene.add.graphics();
-      const label = addText(scene, t, 'caption', `${kind === 'bg' ? '배경' : 'CG'} · ${key}`, col.textDim).setPosition(sp[9], sp[6]);
-      root.add([g, label]);
+      root.add(g);
       if (kind === 'cg') {
+        const label = addText(scene, t, 'caption', `CG · ${key}`, col.gold).setPosition(sp[9], CAPTION_Y + sp[7]);
         const size = addText(scene, t, 'numberSmall', `${CANVAS.w} × ${CANVAS.h}  ·  SAFE ${SAFE.w} × ${SAFE.h}`, col.textDim)
           .setPosition(sp[9], label.y + label.height);
-        root.add(size);
-        label.setColor(col.gold);
+        root.add([label, size]);
       }
       paint = () => (kind === 'bg' ? this.paintBg(g) : this.paintCg(g));
     }
     paint();
-    const piece = { root, paint };
+    const piece = { root, paint, tex, own: own !== null };
     this.pieces.add(piece);
     return piece;
   }
 
-  /** Background placeholder: one warm room tone over the whole view, a shade above the night. */
+  /** A dark page: the night over the whole view. */
   private paintBg(g: Phaser.GameObjects.Graphics): void {
     const v = viewArea(this.scene), col = this.theme.colors;
-    g.clear().fillStyle(hexToInt(mix(col.bg, col.panelEdge, BG_TONE))).fillRect(v.x, v.y, v.w, v.h);
+    g.clear().fillStyle(hexToInt(col.ink)).fillRect(v.x, v.y, v.w, v.h);
   }
 
   /** CG placeholder: the 2560x1440 canvas (clipped by the view), the safe centre's corners marked in gold. */

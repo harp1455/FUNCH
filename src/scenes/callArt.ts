@@ -2,13 +2,14 @@ import type * as Phaser from 'phaser';
 import { battleArt, type ArtResolver } from '../ui/art';
 import { bake, drawFigure } from '../ui/bake';
 import { viewArea } from '../ui/layout';
+import { stageTexture } from '../ui/stage';
 import type { Theme } from '../ui/theme';
 
-/** Match the perspective on the battlefield. Cropping from the centre keeps the rail level. */
-export function backdrop(scene: Phaser.Scene, t: Theme, group: boolean): Phaser.GameObjects.Image {
+/** A cut-in's backdrop: its own picture, else the `place` they fight in. Cropping from the centre keeps the rail level. */
+export function backdrop(scene: Phaser.Scene, group: boolean, place: string): Phaser.GameObjects.Image {
   const v = viewArea(scene);
   const special = group ? 'bg_rally' : 'bg_ultimate';
-  const key = scene.textures.exists(special) ? special : scene.textures.exists('bg_redevelopment') ? 'bg_redevelopment' : 'city_run';
+  const key = scene.textures.exists(special) ? special : stageTexture(scene, place);
   const img = scene.add.image(960, 540, key);
   return img.setScale(Math.max(v.w / img.width, v.h / img.height) * (group ? 1.32 : 1.08));
 }

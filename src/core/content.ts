@@ -95,11 +95,12 @@ export function mergePacks(packs: ContentPack[]): ContentPack {
 
 /**
  * What the screens can lay out, which validatePack enforces: the story screen's choice rows
- * (StoryScene, docs/ui/ui-direction.md §3.11), an augment card's stat rows, the augment cards
- * dealt per pick (AugmentScene §3.9: one to three cards; a run offering 0 skips the pick) and the
- * battle's skill cells (SkillBoard: a character's starting and learned skills together).
+ * (StoryScene, docs/ui/ui-direction.md §3.11), an augment card's effect rows (its stat mods and
+ * perks together), the augment cards dealt per pick (AugmentScene §3.9: one to three cards; a run
+ * offering 0 skips the pick), the battle's skill cells (SkillBoard: a character's starting and
+ * learned skills together) and the enemies that stand side by side (battleLayout enemySlots).
  */
-export const PACK_LIMITS = { choices: 3, augmentStats: 3, augmentChoices: 3, skills: 4 } as const;
+export const PACK_LIMITS = { choices: 3, augmentStats: 3, augmentChoices: 3, skills: 4, enemies: 3 } as const;
 
 /**
  * The targets each skill kind can be aimed at, as the battle engine (battle.ts) plays them: a
@@ -112,6 +113,9 @@ const TARGETS: Record<SkillDef['kind'], readonly SkillDef['target'][]> = {
   guard: ['ally', 'allAllies', 'self'],
   charge: ['self'],
 };
+
+/** A pack's list field as a list: empty when it is missing or (reported apart) something else. */
+const listOf = <T>(x: readonly T[] | undefined): readonly T[] => (Array.isArray(x) ? x : []);
 
 const ATTACK_TYPES: readonly unknown[] = ['strike', 'rush', 'grip'];
 const ELEMENTS: readonly unknown[] = ['fire', 'metal', 'claw'];
@@ -248,6 +252,9 @@ export function validatePack(p: ContentPack): string[] {
     if (!isWhole(sk.cooldown)) errs.push(`${w}.cooldown: not a whole number 0 or more`);
     if (sk.type !== undefined && !ATTACK_TYPES.includes(sk.type)) errs.push(`${w}.type: unknown attack type '${sk.type}'`);
     if (sk.element !== undefined && !ELEMENTS.includes(sk.element)) errs.push(`${w}.element: unknown element '${sk.element}'`);
+    for (const k of ['name', 'text'] as const) {
+      if (sk[k] !== undefined && typeof sk[k] !== 'string') errs.push(`${w}.${k}: not a text`);
+    }
     if (sk.heat !== undefined && !Number.isInteger(sk.heat)) errs.push(`${w}.heat: not a whole number`);
     for (const k of ['breaks', 'hits', 'counter', 'drain'] as const) {
       if (sk[k] !== undefined && !isCount(sk[k])) errs.push(`${w}.${k}: not a number 0 or more`);
@@ -257,8 +264,8 @@ export function validatePack(p: ContentPack): string[] {
     checkMods(`augments.${a.id}.mods`, a.mods);
     if (!isStrList(a.tags)) errs.push(`augments.${a.id}.tags: not a list of strings`);
     if (!RARITIES.includes(a.rarity)) errs.push(`augments.${a.id}.rarity: unknown rarity '${a.rarity}'`);
-    const n = Object.keys(a.mods ?? {}).length;
-    if (n > PACK_LIMITS.augmentStats) errs.push(`augments.${a.id}.mods: ${n} stats, at most ${PACK_LIMITS.augmentStats}`);
+    const n = Object.keys(a.mods ?? {}).length + Object.keys(a.perks ?? {}).length;
+    if (n > PACK_LIMITS.augmentStats) errs.push(`augments.${a.id}: ${n} effects (mods and perks), at most ${PACK_LIMITS.augmentStats}`);
     checkPerks(`augments.${a.id}.perks`, a.perks);
   }
   for (const ch of Object.values(p.characters)) {
@@ -273,19 +280,26 @@ export function validatePack(p: ContentPack): string[] {
       need(`characters.${ch.id}.ultimate`, 'skill', ch.ultimate, p.skills);
       if (ch.skills.includes(ch.ultimate)) errs.push(`characters.${ch.id}.ultimate: '${ch.ultimate}' is also in skills`);
     }
-    for (const l of ch.learns ?? []) {
+    // What the party screen prints and the battle reads one by one: a list of whole entries, or none.
+    for (const k of ['learns', 'traits'] as const) {
+      if (ch[k] !== undefined && !Array.isArray(ch[k])) errs.push(`characters.${ch.id}.${k}: not a list`);
+    }
+    for (const l of listOf(ch.learns)) {
       need(`characters.${ch.id}.learns`, 'skill', l.skill, p.skills);
       if (ch.skills.includes(l.skill) || l.skill === ch.ultimate) errs.push(`characters.${ch.id}.learns: '${l.skill}' is already his`);
     }
-    const known = ch.skills.length + (ch.learns ?? []).length;
+    const known = ch.skills.length + listOf(ch.learns).length;
     if (known > PACK_LIMITS.skills) errs.push(`characters.${ch.id}.skills: ${known} skills, at most ${PACK_LIMITS.skills}`);
-    for (const t of ch.traits ?? []) {
+    listOf(ch.traits).forEach((t, i) => {
+      for (const k of ['id', 'name', 'text'] as const) {
+        if (typeof t[k] !== 'string' || t[k] === '') errs.push(`characters.${ch.id}.traits.${i}.${k}: not a text`);
+      }
       checkPerks(`characters.${ch.id}.traits.${t.id}.perks`, t.perks);
       for (const [k, v] of Object.entries(t.resist ?? {})) {
         if (!ELEMENTS.includes(k)) errs.push(`characters.${ch.id}.traits.${t.id}.resist: unknown element '${k}'`);
         else if (!isNum(v)) errs.push(`characters.${ch.id}.traits.${t.id}.resist: '${k}' is not a number`);
       }
-    }
+    });
     for (const o of ch.outfits) checkConds(`characters.${ch.id}.outfits`, o.requires);
   }
   for (const e of Object.values(p.enemies)) {
@@ -304,6 +318,7 @@ export function validatePack(p: ContentPack): string[] {
     if (r.battles.length === 0) errs.push(`runs.${r.id}.battles: empty`);
     r.battles.forEach((b, i) => {
       if (b.length === 0) errs.push(`runs.${r.id}.battles: battle ${i} has no enemy`);
+      if (b.length > PACK_LIMITS.enemies) errs.push(`runs.${r.id}.battles: battle ${i} has ${b.length} enemies, at most ${PACK_LIMITS.enemies}`);
       for (const e of b) need(`runs.${r.id}.battles`, 'enemy', e, p.enemies);
     });
     const n = r.augmentChoices;

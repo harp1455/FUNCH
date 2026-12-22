@@ -205,11 +205,11 @@ const share = (v: number): string => `${Math.round(v * 100)}%`;
 const plus = (v: number): string => `+${v}`;
 const PERK_LABELS: Record<PerkKey, PerkLabel> = {
   strikeDmg: { label: '강타 피해', value: pct }, rushDmg: { label: '연타 피해', value: pct }, gripDmg: { label: '제압 피해', value: pct },
-  breaks: { label: '자세 깎기', value: plus }, downDmg: { label: '쓰러진 적 피해', value: pct }, rallyDmg: { label: '전원 협공 피해', value: pct },
+  breaks: { label: '자세 깎기', value: plus }, downDmg: { label: '무너진 적 피해', value: pct }, rallyDmg: { label: '전원 협공 피해', value: pct },
   ultDmg: { label: '필살기 피해', value: pct }, ultStart: { label: '시작 필살기 게이지', value: plus }, ultGain: { label: '행동마다 필살기 게이지', value: plus },
   heatMax: { label: '열기 한도', value: plus }, heatStart: { label: '시작 열기', value: plus }, heatOnBreak: { label: '적이 무너질 때 열기', value: plus },
   killHeat: { label: '적을 쓰러뜨릴 때 열기', value: plus }, openGuard: { label: '전투 시작 때 방어', value: (v) => `${v}회` },
-  counter: { label: '방어 중 되받아치기', value: share }, leech: { label: '쓰러진 적 피해 흡수', value: share }, grit: { label: '체력 절반 이하 피해', value: pct },
+  counter: { label: '방어 중 되받아치기', value: share }, leech: { label: '무너진 적 피해 흡수', value: share }, grit: { label: '체력 절반 이하 피해', value: pct },
   endure: { label: '쓰러질 공격 버티기', value: (v) => `${v}회` }, rest: { label: '판 사이 회복', value: pct }, firstHit: { label: '처음 맞는 피해', value: (v) => pct(-v) },
   mend: { label: '회복량', value: pct }, coverHeal: { label: '대신 맞을 때 회복', value: share }, aura: { label: '적의 공격', value: (v) => pct(-v) },
 };

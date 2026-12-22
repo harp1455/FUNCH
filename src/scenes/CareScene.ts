@@ -76,6 +76,8 @@ export class CareScene extends Phaser.Scene {
   /** Each action's caption as last painted (its text and gains, or the condition it waits on). */
   private captions = new Map<string, string>();
   private note!: Phaser.GameObjects.Text;
+  /** The night behind the actions and the note: a greyed button or bare words over the room are hard to read. */
+  private backing!: Phaser.GameObjects.Graphics;
   private calm!: Button;
   private back!: Button;
   private menu!: Button;
@@ -113,13 +115,14 @@ export class CareScene extends Phaser.Scene {
       onTap: () => { if (!this.blocked()) openRoster(this, roster, this.selected, id => this.select(id, true)); },
     });
     this.makeStatus();
+    this.backing = this.add.graphics();
     CARE_ACTIONS.forEach((a, i) => {
       const b = new Button(this, ACTION.x, ACTION.y + i * ACTION.pitch, {
         label: a.label, variant: 'secondary', width: ACTION.w, height: ACTION.h, caption: ' ', theme: t, onTap: () => this.act(a.id),
       }).setName(`care-${a.id}`);
       this.actions.set(a.id, b);
     });
-    this.note = addText(this, t, 'body', '', col.text, { wrapWidth: ACTION.w }).setPosition(ACTION.x, ACTION.y);
+    this.note = addText(this, t, 'body', '', col.text, { wrapWidth: ACTION.w - 2 * t.space[5] }).setPosition(ACTION.x + t.space[5], ACTION.y);
     const cta = slots(t).cta;
     this.calm = new Button(this, cta.x, cta.y, { label: '과열 진정', variant: 'primary', theme: t, onTap: () => this.calmDown() }).setName('calm');
 
@@ -293,7 +296,10 @@ export class CareScene extends Phaser.Scene {
     this.note.setText(hot
       ? `${characterName(ctx.pack, id)}은(는) 과열 상태입니다. 진정시키기 전에는 출격할 수 없습니다.\n과열 진정은 케어 기회를 쓰지 않습니다.`
       : noChance ? '케어 기회를 다 썼습니다. 토벌을 다녀오면 다시 채워집니다.' : '')
-      .setY(hot ? ACTION.y : ACTION.y + CARE_ACTIONS.length * ACTION.pitch);
+      .setY((hot ? ACTION.y : ACTION.y + CARE_ACTIONS.length * ACTION.pitch) + sp[4]);
+    this.backing.clear().fillStyle(hexToInt(col.bg), t.shape.scrimAlpha);
+    if (!hot) CARE_ACTIONS.forEach((_, i) => this.backing.fillRect(ACTION.x, ACTION.y + i * ACTION.pitch, ACTION.w, ACTION.h));
+    if (this.note.text) this.backing.fillRect(ACTION.x, this.note.y - sp[4], ACTION.w, this.note.height + 2 * sp[4]);
     this.calm.setVisible(hot).setDisabled(!hot);
   }
 

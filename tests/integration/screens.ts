@@ -130,7 +130,8 @@ export type StoryView = {
   choices: { text: string; rect: Rect }[] | null;
   choicesReady: boolean;
   backlog: { open: boolean; visible: boolean; lines: number; close: Rect };
-  stage: { bg: string | null; cg: string | null; direction: string | null; portraits: Portrait[]; layers: { bg: number; standings: number; cg: number } };
+  /** `backdrop`: the texture behind the page, null when it is dark. */
+  stage: { bg: string | null; backdrop: string | null; cg: string | null; direction: string | null; portraits: Portrait[]; layers: { bg: number; standings: number; cg: number } };
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
   done: boolean;
 };

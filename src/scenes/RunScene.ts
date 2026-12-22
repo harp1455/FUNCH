@@ -288,7 +288,7 @@ export class RunScene extends Phaser.Scene {
     const ctx = getCtx(this), t = this.theme, art = textureResolver(this.textures), box = this.add.container(0, 0);
     this.partyView().forEach((m, i) => {
       const slot = { x: PARTY_ROW.x + i * (PARTY_ROW.w + PARTY_ROW.gap), y: PARTY_ROW.y, w: PARTY_ROW.w, h: PARTY_ROW.h };
-      const card = new AllyFigure(this, t, m.id, slot, m.id, characterName(ctx.pack, m.id), battleArt(art, m.id), ctx.pack.characters[m.id].ultimate !== undefined, ctx.tuning.battle.lowHpRatio, box, () => {});
+      const card = new AllyFigure(this, t, m.id, slot, m.id, characterName(ctx.pack, m.id), battleArt(art, m.id), ctx.pack.characters[m.id].ultimate !== undefined, ctx.tuning.battle.lowHpRatio, box, () => {}, ctx.pack.runs[this.session.rs.runId].stage ?? 'gym');
       card.show({ hp: m.hp, stats: { hp: m.max }, guard: false, cover: false, counter: 0 }, m.ult / Math.max(1, ctx.tuning.ultMax), null);
       if (m.hp <= 0) card.box.setAlpha(t.shape.disabledAlpha);
       this.cards.push(card);

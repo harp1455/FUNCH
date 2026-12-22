@@ -1,4 +1,4 @@
-import type { ContentPack, StatBlock } from './types';
+import type { AugmentDef, ContentPack, StatBlock } from './types';
 import type { Progress } from './progress';
 import { defaultTuning, type Tuning } from './tuning';
 import { effectiveStats } from './stats';
@@ -87,14 +87,22 @@ function dealWeight(rs: RunState, id: string, pack: ContentPack, tuning: Tuning)
   return (tuning.rarityWeights[a.rarity] ?? 0) * (held ? tuning.tagPull : 1);
 }
 
+/** True when all `a` changes is the rest between battles, so before the last one it would do nothing. */
+function onlyRest(a: AugmentDef): boolean {
+  const perks = Object.keys(a.perks ?? {});
+  return Object.keys(a.mods).length === 0 && perks.length > 0 && perks.every((k) => k === 'rest');
+}
+
 /**
  * Offers up to the run's `augmentChoices` augments not yet owned, dealt one by one by weight
  * (dealWeight) without replacement (candidates sorted by id first, so the result depends only on
- * the rng: one draw per card). Status becomes 'pick'; with no candidates left the offer is empty
+ * the rng: one draw per card). Before the last battle the ones that only better the rest between
+ * battles are left out. Status becomes 'pick'; with no candidates left the offer is empty
  * and status is 'battle' (pick skipped).
  */
 export function offerAugments(rs: RunState, pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning): RunState {
-  const pool = Object.keys(pack.augments).filter((id) => !rs.augments.includes(id)).sort()
+  const last = rs.index >= pack.runs[rs.runId].battles.length - 1;
+  const pool = Object.keys(pack.augments).filter((id) => !rs.augments.includes(id) && !(last && onlyRest(pack.augments[id]))).sort()
     .map((id) => ({ id, weight: dealWeight(rs, id, pack, tuning) }));
   const n = Math.min(pack.runs[rs.runId].augmentChoices, pool.length);
   const offer: string[] = [];

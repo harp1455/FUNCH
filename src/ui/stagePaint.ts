@@ -327,6 +327,14 @@ export function placeOf(text: string): string | null {
   return PLACE_WORDS.find(([words]) => words.test(text))?.[1] ?? null;
 }
 
+/**
+ * True when the background note asks for darkness, not a place.
+ * @example isDark('검은 화면') // true
+ */
+export function isDark(text: string): boolean {
+  return /검은 (화면|배경)|암전/.test(text);
+}
+
 /** The places there are drawings of. */
 export const STAGE_NAMES: readonly string[] = Object.keys(STAGES);
 

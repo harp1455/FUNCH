@@ -38,7 +38,10 @@ export type Unit = {
   cover: boolean;
   counter: number;
   struck: boolean;
-  endured: boolean;
+  /** How many falls he has stood up from (`endure` allows as many as its amount). */
+  endured: number;
+  /** Hits his opening guard still holds after the next one (`openGuard` beyond the first). */
+  guardLeft: number;
 };
 
 /**
@@ -107,6 +110,18 @@ export const skillsOf = (u: Unit, pack: ContentPack): string[] => {
   const def = pack.enemies[u.defId];
   return u.enraged && def.rage ? def.rage.pattern : def.pattern;
 };
+/** True when enemy `u` will go wild as its next turn begins: hurt past its rage mark, and not wild yet. */
+const aboutToRage = (u: Unit, pack: ContentPack): boolean => {
+  const rage = u.side === 'enemy' ? pack.enemies[u.defId].rage : undefined;
+  return rage !== undefined && !u.enraged && u.hp > 0 && u.hp <= u.stats.hp * rage.at;
+};
+/**
+ * True when `u`'s next action is the big attack it gathered for. An enemy hurt past its rage mark
+ * lets it go: its turn opens with the rage pattern instead.
+ */
+export const gathering = (u: Unit, pack: ContentPack): boolean => u.gathered && !aboutToRage(u, pack);
+/** True while a broken enemy has a turn to lose; without one it stands up and acts on its next. */
+export const isDown = (u: Unit): boolean => u.broken && u.down > 0;
 /** A perk as it counts for ally `u`: the run's plus his own traits'. */
 const perk = (s: BattleState, key: keyof Perks, u: Unit): number => (s.perks[key] ?? 0) + (u.perks[key] ?? 0);
 /** A perk that reaches the team: the run's plus every standing ally's traits. */
@@ -165,6 +180,7 @@ function beginTurn(s: BattleState, pack: ContentPack, tuning: Tuning): void {
     u.cover = false;
     u.counter = 0;
     u.guard = false;
+    u.guardLeft = 0;
   }
   if (u.side === 'ally') return;
   if (u.broken) {
@@ -173,8 +189,7 @@ function beginTurn(s: BattleState, pack: ContentPack, tuning: Tuning): void {
     u.posture = u.postureMax;
     s.log.push({ t: 'recover', src: u.uid });
   }
-  const rage = pack.enemies[u.defId].rage;
-  if (rage && !u.enraged && u.hp <= u.stats.hp * rage.at) {
+  if (aboutToRage(u, pack)) {
     u.enraged = true;
     u.gathered = false;
     u.patternStep = 0;
@@ -196,11 +211,19 @@ function nextTurn(s: BattleState, pack: ContentPack, tuning: Tuning): void {
       s.turnQueue = rebuildQueue(s);
     }
     const u = unitOf(s, s.turnQueue[0]);
-    if (!u.broken || u.down <= 0) return beginTurn(s, pack, tuning);
+    if (!isDown(u)) return beginTurn(s, pack, tuning);
     u.down -= 1;
     s.log.push({ t: 'down', src: u.uid });
     s.turnQueue.shift();
   }
+}
+
+/**
+ * Every living unit in the order it comes up: this round's queue, then the next round's order for
+ * those who have had their turn. What the battle screen reads "다음 아군" from.
+ */
+export function comingUp(s: BattleState): string[] {
+  return [...new Set([...s.turnQueue, ...rebuildQueue(s)])].filter((uid) => unitOf(s, uid).hp > 0);
 }
 
 /** Removes the finished actor and, unless the battle is over, starts the next turn. */
@@ -229,7 +252,12 @@ function bonusOf(s: BattleState, actor: Unit, dst: Unit, skill: SkillDef, pack: 
     + (dst.broken ? tuning.brokenBonus + perk(s, 'downDmg', actor) : 0)
     + (skill.type ? perk(s, TYPE_PERK[skill.type], actor) : 0)
     + (ultimateOf(actor, pack) === skill.id ? perk(s, 'ultDmg', actor) : 0)
-    + (actor.hp * 2 <= actor.stats.hp ? perk(s, 'grit', actor) : 0);
+    + gritOf(s, actor);
+}
+
+/** What ally `u`'s `grit` adds to his damage now: all of it at half hp or less, else nothing. */
+function gritOf(s: BattleState, u: Unit): number {
+  return u.hp * 2 <= u.stats.hp ? perk(s, 'grit', u) : 0;
 }
 
 /** The share of `skill`'s damage ally `dst` does not take: his resistance to its element, and his firstHit. */
@@ -266,12 +294,15 @@ function landed(raw: number, dst: Unit): number {
  */
 function hit(s: BattleState, src: Unit, dst: Unit, raw: number, tuning: Tuning, cut = 0): number {
   const amount = Math.max(1, Math.round(landed(raw, dst) * (1 - cut)));
-  if (!dst.cover && dst.counter <= 0) dst.guard = false;
+  if (dst.guard && !dst.cover && dst.counter <= 0) {
+    if (dst.guardLeft > 0) dst.guardLeft -= 1;
+    else dst.guard = false;
+  }
   const falls = amount >= dst.hp;
   dst.hp = Math.max(0, dst.hp - amount);
   s.log.push({ t: 'damage', src: src.uid, dst: dst.uid, amount });
-  if (falls && dst.side === 'ally' && !dst.endured && perk(s, 'endure', dst) > 0) {
-    dst.endured = true;
+  if (falls && dst.side === 'ally' && dst.endured < perk(s, 'endure', dst)) {
+    dst.endured += 1;
     dst.hp = 1;
     s.log.push({ t: 'endure', src: dst.uid });
   }
@@ -279,8 +310,11 @@ function hit(s: BattleState, src: Unit, dst: Unit, raw: number, tuning: Tuning, 
   return amount;
 }
 
-function defeatCheck(s: BattleState, u: Unit): void {
-  if (u.hp === 0) s.log.push({ t: 'defeat', src: u.uid });
+/** Logs the fall of a unit at 0 hp; an ally who brought an enemy down (`by`) gains his `killHeat`. */
+function defeatCheck(s: BattleState, u: Unit, by: Unit): void {
+  if (u.hp > 0) return;
+  s.log.push({ t: 'defeat', src: u.uid });
+  if (by.side === 'ally' && u.side === 'enemy') addHeat(s, perk(s, 'killHeat', by));
 }
 
 /** Takes `pips` 자세 from enemy `dst`; the last one breaks it: its guard and its gathered attack are gone. */
@@ -317,7 +351,7 @@ function regain(s: BattleState, u: Unit, amount: number): void {
 const FRESH = {
   cooldowns: {}, guard: false, patternStep: 0, ult: 0,
   posture: 0, postureMax: 0, broken: false, down: 0, gathered: false, enraged: false,
-  skills: [], perks: {}, resist: {}, cover: false, counter: 0, struck: false, endured: false,
+  skills: [], perks: {}, resist: {}, cover: false, counter: 0, struck: false, endured: 0, guardLeft: 0,
 };
 
 /**
@@ -342,13 +376,15 @@ export function startBattle(
   if (allies.length < 1 || allies.length > tuning.partyMax) throw new Error(`allies must be 1-${tuning.partyMax}, got ${allies.length}`);
   const units: Unit[] = [];
   allies.forEach((a, i) => {
+    const opening = (perks.openGuard ?? 0) + (a.perks?.openGuard ?? 0);
     if (!pack.characters[a.defId]) throw new Error(`unknown character: ${a.defId}`);
     units.push({
       ...structuredClone(FRESH),
       uid: `a${i}`, defId: a.defId, side: 'ally', stats: { ...a.stats },
       hp: a.hp ?? a.stats.hp,
       skills: [...(a.skills ?? pack.characters[a.defId].skills)], perks: { ...a.perks }, resist: { ...a.resist },
-      guard: (perks.openGuard ?? 0) + (a.perks?.openGuard ?? 0) > 0,
+      guard: opening > 0,
+      guardLeft: Math.max(0, opening - 1),
       ult: Math.max(0, Math.min(tuning.ultMax, (a.ult ?? 0) + (perks.ultStart ?? 0) + (a.perks?.ultStart ?? 0))),
     });
   });
@@ -376,14 +412,16 @@ export function startBattle(
 
 /**
  * Preview of an enemy's next action: its next pattern skill and the targets it would hit in the
- * current state, a covering ally in place of the one aimed at. Same targeting as battleAuto.ts.
+ * current state, a covering ally in place of the one aimed at. Same targeting as battleAuto.ts. An
+ * enemy about to go wild (aboutToRage) is read as already wild.
  * @throws Error on a non-enemy uid.
  */
 export function intentOf(s: BattleState, enemyUid: string, pack: ContentPack): { skill: string; targets: string[] } {
   const u = unitOf(s, enemyUid);
   if (u.side !== 'enemy') throw new Error(`not an enemy: ${enemyUid}`);
-  const pattern = skillsOf(u, pack);
-  const skill = pattern[u.patternStep % pattern.length];
+  const wild = aboutToRage(u, pack);
+  const pattern = wild ? pack.enemies[u.defId].rage!.pattern : skillsOf(u, pack);
+  const skill = pattern[(wild ? 0 : u.patternStep) % pattern.length];
   const sk = skillOf(pack, skill);
   const targets = pickTargets(s, u, sk);
   if (sk.kind === 'damage' && sk.target === 'enemy') {
@@ -458,6 +496,7 @@ function perform(
   }
 
   let targets: Unit[];
+  let stepped: Unit | null = null;
   if (skill.target === 'allEnemies') targets = alive(s, actor.side === 'ally' ? 'enemy' : 'ally');
   else if (skill.target === 'allAllies') targets = alive(s, actor.side);
   else if (skill.target === 'self') targets = [actor];
@@ -469,8 +508,7 @@ function perform(
     const cover = skill.kind === 'damage' ? coverFor(s, t) : null;
     if (cover) {
       s.log.push({ t: 'cover', src: cover.uid, dst: t.uid });
-      regain(s, cover, cover.stats.hp * perk(s, 'coverHeal', cover));
-      t = cover;
+      t = stepped = cover;
     }
     targets = [t];
   }
@@ -506,8 +544,7 @@ function perform(
       }
       t.struck = true;
       if (met !== 'miss') s.log.push({ t: 'block', src: actor.uid, dst: t.uid, amount: met === 'perfect' ? 2 : 1 });
-      defeatCheck(s, t);
-      if (t.hp === 0 && actor.side === 'ally') addHeat(s, perk(s, 'killHeat', actor));
+      defeatCheck(s, t, actor);
       takePosture(s, actor, t, pips, tuning);
       // The reflect roll is always drawn (the stream stays the same), but only a target still
       // standing reflects: a unit the hit killed does nothing (R31), so the last ally falling can
@@ -533,12 +570,15 @@ function perform(
     } else {
       t.guard = true;
       if (t.side === 'ally') {
-        t.cover = skill.cover === true;
-        t.counter = skill.counter ?? 0;
+        // A guard given by a teammate adds to the stance he keeps, never takes from it.
+        if (skill.cover) t.cover = true;
+        t.counter = Math.max(t.counter, skill.counter ?? 0);
       }
       s.log.push({ t: 'guard', src: actor.uid, dst: t.uid });
     }
   }
+  // The one who stepped in mends after the blow, so a cover at full hp gets his share too.
+  if (stepped) regain(s, stepped, stepped.stats.hp * perk(s, 'coverHeal', stepped));
   if (actor.side === 'ally') regain(s, actor, dealtAll * (skill.drain ?? 0) + dealtBroken * perk(s, 'leech', actor));
   if (met === 'perfect') {
     addHeat(s, tuning.blockHeat);
@@ -557,7 +597,7 @@ function strikeBack(s: BattleState, from: Unit, to: Unit, amount: number, t: 're
   to.hp = Math.max(0, to.hp - back);
   s.log.push({ t, src: from.uid, dst: to.uid, amount: back });
   charge(to, tuning.ultGainHit, tuning);
-  defeatCheck(s, to);
+  defeatCheck(s, to, from);
 }
 
 /**
@@ -574,9 +614,9 @@ export function rally(state: BattleState, pack: ContentPack, tuning: Tuning = de
   for (const e of alive(s, 'enemy').filter((u) => u.broken)) {
     for (const a of alive(s, 'ally')) {
       if (e.hp <= 0) break;
-      const bonus = 1 + tuning.brokenBonus + perk(s, 'downDmg', a) + perk(s, 'rallyDmg', a);
+      const bonus = 1 + tuning.brokenBonus + perk(s, 'downDmg', a) + perk(s, 'rallyDmg', a) + gritOf(s, a);
       const dealt = hit(s, a, e, Math.round(tuning.rallyPower * a.stats.atk * bonus - e.stats.def), tuning);
-      defeatCheck(s, e);
+      defeatCheck(s, e, a);
       regain(s, a, dealt * perk(s, 'leech', a));
     }
   }

@@ -17,7 +17,7 @@ import type { Rect } from '../ui/layout';
 import { drawIcon, type LineIcon } from '../ui/marks';
 import { light, vgrad } from '../ui/paint';
 import { insetPolygon, platePoints } from '../ui/shapes';
-import { foeLook } from '../ui/stage';
+import { foeLook, stageTexture } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { HpMeter, type MeterPace } from './HpMeter';
@@ -31,6 +31,10 @@ export abstract class UnitFigure {
   readonly box: Phaser.GameObjects.Container;
   /** The body: the picture or its stand-in (flashes white on a hit). */
   abstract readonly body: Phaser.GameObjects.Image;
+  /** What a hit flashes: the picture on screen now. */
+  get face(): Phaser.GameObjects.Image { return this.body; }
+  /** Gives the body its colours back after a flash. */
+  restTint(): void { this.body.clearTint(); }
   /** The picture the body shows, or null for a drawn stand-in. */
   abstract readonly art: string | null;
   /** True once the unit has fallen and its figure has sunk. */
@@ -114,7 +118,8 @@ export class AllyFigure extends UnitFigure {
   readonly body: Phaser.GameObjects.Image;
   readonly art: string | null;
   private readonly meter: HpMeter;
-  private readonly gauge: { fill: Phaser.GameObjects.Rectangle; glow: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container } | null = null;
+  /** The gauge on the full card and on the small one: its fills, its ready tags, and the full card's glow. */
+  private readonly gauge: { fills: Phaser.GameObjects.Rectangle[]; glow: Phaser.GameObjects.Graphics; tags: Phaser.GameObjects.Container[] } | null = null;
   private readonly edge: Phaser.GameObjects.Graphics;
   private readonly stanceBox: Phaser.GameObjects.Container;
   private readonly stanceMark: Phaser.GameObjects.Graphics;
@@ -123,6 +128,7 @@ export class AllyFigure extends UnitFigure {
   private breathing: Phaser.Tweens.Tween | null = null;
   private acting = false;
   private readonly portrait: Phaser.GameObjects.Container;
+  private readonly mini: Phaser.GameObjects.Image;
   private readonly reserve: Phaser.GameObjects.Container;
   private readonly smallBar: Phaser.GameObjects.Rectangle;
   private readonly hp: Phaser.GameObjects.Text;
@@ -132,11 +138,11 @@ export class AllyFigure extends UnitFigure {
 
   /**
    * Makes the card of `char` in `slot`; `art` is a loaded texture (null: the drawn stand-in). With
-   * `gauge` it carries the ultimate gauge under the hp bar.
+   * `gauge` it carries the ultimate gauge under the hp bar. `place` (stageTexture) is behind him.
    */
   constructor(
     scene: Phaser.Scene, theme: Theme, uid: string, slot: Rect, char: string, name: string, art: string | null, gauge: boolean,
-    private readonly lowRatio: number, parent: Phaser.GameObjects.Container, onTap: () => void,
+    private readonly lowRatio: number, parent: Phaser.GameObjects.Container, onTap: () => void, place: string,
   ) {
     super(scene, theme, uid, 'ally', slot, parent);
     const t = theme, col = t.colors, sp = t.space, w = 380, h = 570, pad = sp[4];
@@ -145,12 +151,12 @@ export class AllyFigure extends UnitFigure {
     const face = faceArt(textureResolver(scene.textures), char);
     const portrait = (cw: number, ch: number, small: boolean) => {
       const source = small && face ? pictureOf(scene, face.key) : pic;
-      const key = bake(scene, 'cast-' + (small ? face?.key : art) + '-' + char + '-' + cw, cw, ch, c => {
+      const key = bake(scene, 'cast-' + (small ? face?.key : art) + '-' + char + '-' + cw + '-' + place, cw, ch, c => {
         c.beginPath();
         c.roundRect(2, 2, cw - 4, ch - 4, 12);
         c.clip();
-        const city = pictureOf(scene, 'city_run');
-        if (city) drawCover(c, city, {x: 0, y: 0, w: cw, h: ch}, 0.5);
+        const behind = pictureOf(scene, stageTexture(scene, place));
+        if (behind) drawCover(c, behind, {x: 0, y: 0, w: cw, h: ch}, 0.5);
         c.fillStyle = rgba(col.ink, 0.32);
         c.fillRect(0, 0, cw, ch);
         const r = {x: 0, y: 0, w: cw, h: ch};
@@ -165,13 +171,13 @@ export class AllyFigure extends UnitFigure {
       return scene.add.image(0, 0, key).setOrigin(0.5, 1).setDisplaySize(cw, ch);
     };
     this.body = portrait(w, h, false);
-    const mini = portrait(200, 180, true);
+    this.mini = portrait(200, 180, true);
     const short = addText(scene, t, 'caption', name, col.paper).setOrigin(0, 1).setPosition(-88, -26);
     short.setScale(Math.min(1, 114 / short.width));
     this.hp = addText(scene, t, 'numberSmall', '', col.paper).setOrigin(1, 1).setPosition(88, -26);
     this.smallBar = scene.add.rectangle(-88, -16, 176, 7, hexToInt(col.ice)).setOrigin(0, 0.5);
     const track = scene.add.rectangle(0, -16, 176, 7, hexToInt(col.paper), 0.3);
-    this.reserve = scene.add.container(0, 0, [mini, track, this.smallBar, short, this.hp]);
+    this.reserve = scene.add.container(0, 0, [this.mini, track, this.smallBar, short, this.hp]);
     const glow = (color: string): Phaser.GameObjects.Graphics => {
       const g = scene.add.graphics().setAlpha(0);
       g.lineStyle(5, hexToInt(color)).strokeRoundedRect(-w / 2, -h, w, h, 12);
@@ -195,7 +201,14 @@ export class AllyFigure extends UnitFigure {
       const word = addText(scene, t, 'caption', '필살', col.bg).setOrigin(0.5), tw = word.width + 2 * sp[3], th = 34;
       const tg = scene.add.graphics().fillStyle(hexToInt(col.gold)).fillPoints(vecs(platePoints(tw, th, 6).map(p => ({ x: p.x - tw / 2, y: p.y - th / 2 }))), true);
       const tag = scene.add.container(w / 2 - pad - tw / 2 - sp[2], -h + pad + th / 2, [tg, word]).setVisible(false);
-      this.gauge = { fill: gfill, glow: glow(col.gold), tag };
+      // The small card: the same gauge as a thin line under its hp bar, the tag in its corner.
+      const thin = (color: string, alpha: number): Phaser.GameObjects.Rectangle => scene.add.rectangle(-88, -8, 176, 4, hexToInt(color), alpha).setOrigin(0, 0.5);
+      const small = thin(col.surge, 1).setScale(0, 1);
+      const ready = addText(scene, t, 'caption', '필살', col.bg).setOrigin(0.5);
+      const plate = scene.add.rectangle(0, 0, ready.width + 2 * sp[2], 30, hexToInt(col.gold));
+      const corner = scene.add.container(92 - plate.width / 2, -157, [plate, ready]).setVisible(false);
+      this.reserve.add([thin(col.paper, 0.3), small, corner]);
+      this.gauge = { fills: [gfill, small], glow: glow(col.gold), tags: [tag, corner] };
       extra.push(track, gfill, this.gauge.glow, tag);
     }
     const badge = (label: string, on: boolean) => addText(scene, t, 'caption', label, on ? col.ink : col.paper)
@@ -207,6 +220,8 @@ export class AllyFigure extends UnitFigure {
     this.tap = this.addTap(onTap);
     this.place(slot, false, false, v => v);
   }
+
+  get face(): Phaser.GameObjects.Image { return this.reserve.visible ? this.mini : this.body; }
 
   /** Switch focus only between actions. Keep the input zone on the published slot throughout. */
   place(slot: Rect, next: boolean, animate: boolean, pace: (ms: number) => number): boolean {
@@ -242,11 +257,11 @@ export class AllyFigure extends UnitFigure {
     const g = this.gauge, k = Math.max(0, Math.min(1, ratio));
     if (!g || k === this.ratio) return;
     this.ratio = k;
-    this.scene.tweens.killTweensOf(g.fill);
-    if (how) this.scene.tweens.add({ targets: g.fill, scaleX: k, duration: how.pace(m.hpDrain.ms), ease: m.hpDrain.ease });
-    else g.fill.setScale(k, 1);
+    this.scene.tweens.killTweensOf(g.fills);
+    if (how) this.scene.tweens.add({ targets: g.fills, scaleX: k, duration: how.pace(m.hpDrain.ms), ease: m.hpDrain.ease });
+    else g.fills.forEach(f => f.setScale(k, 1));
     const full = k >= 1 && u.hp > 0;
-    g.tag.setVisible(full);
+    g.tags.forEach(x => x.setVisible(full));
     this.breathing?.remove();
     this.breathing = null;
     g.glow.setAlpha(0);
@@ -316,6 +331,12 @@ export class FoeFigure extends UnitFigure {
     this.breathe();
   }
 
+  /** Broken, it stays dull until it stands up again. */
+  restTint(): void {
+    this.body.clearTint();
+    if (this.state === 'broken') this.body.setTint(0x8f8078);
+  }
+
   setDown(): void {
     super.setDown();
     this.still();
@@ -337,12 +358,11 @@ export class FoeFigure extends UnitFigure {
   private breathe(): void {
     this.still();
     const m = this.theme.motion, tw = this.scene.tweens, b = this.body, s = this.rest;
+    this.restTint();
     if (this.state === 'broken') {
-      b.setTint(0x8f8078);
       tw.add({ targets: b, angle: 7, scaleX: s, scaleY: s * 0.93, duration: m.settle.ms, ease: m.settle.ease });
       return;
     }
-    b.clearTint();
     const gathered = this.state === 'gathered', k = gathered ? this.swell : 1, ms = gathered ? m.turnPulse.ms / 2 : m.idleBreath.ms / 2;
     tw.add({ targets: b, angle: 0, scaleX: s * k, scaleY: s * k, duration: m.settle.ms, ease: m.settle.ease });
     this.idle.push(tw.add({ targets: b, scaleY: s * k * this.breath, duration: ms, ease: m.idleBreath.ease, yoyo: true, repeat: -1, delay: m.settle.ms }));

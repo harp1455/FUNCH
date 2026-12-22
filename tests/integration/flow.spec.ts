@@ -79,6 +79,8 @@ test('@flow a new player names the protagonist on the title and reaches the prol
   s = await arrive(page, 'Story');
   expect(s.progress?.playerName).toBe('한결');
   expect(s.story).toMatchObject({ sceneId: 'prologue_world', from: 'Lobby', replay: false });
+  // The script opens on '검은 화면': no place stands in for it.
+  expect(s.story!.stage).toMatchObject({ bg: '검은 화면', backdrop: null });
   await expect(input).toHaveCount(0); // the HTML field leaves with the modal
 
   // The name was saved and the prologue is not seen yet (the player quit in the middle of it): after

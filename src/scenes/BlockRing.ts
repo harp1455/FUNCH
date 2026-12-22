@@ -20,6 +20,8 @@ export class BlockRing {
   private readonly zone: Phaser.GameObjects.Zone;
   private clock: Phaser.Tweens.Tween | null = null;
   private tap: (() => void) | null = null;
+  /** The player is to tap (not a ring that closes by itself). */
+  private takes = false;
 
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, count: number, depth: number, private readonly from: number) {
     const col = theme.colors;
@@ -99,7 +101,7 @@ export class BlockRing {
       this.clock?.remove();
       this.clock = null;
       this.tap = this.now = null;
-      this.zone.input!.enabled = false;
+      this.takes = this.zone.input!.enabled = false;
       this.target.setVisible(false);
       this.pins.forEach(p => p.setVisible(false));
       const m = this.theme.motion.slash;
@@ -117,7 +119,7 @@ export class BlockRing {
       wheel.setTint(hexToInt(col.shock));
       this.target.setAlpha(0.35);
     };
-    this.zone.input!.enabled = !itself;
+    this.takes = this.zone.input!.enabled = !itself;
     this.clock = this.scene.tweens.addCounter({
       from: 0, to: total, duration: total,
       onUpdate: tw => {
@@ -132,8 +134,9 @@ export class BlockRing {
     });
   }
 
-  /** Pause with the scene. */
+  /** Pause with the fight: the ring stops where it is, and a tap on the pause veil is no block. */
   hold(on: boolean): void {
+    this.zone.input!.enabled = this.takes && !on;
     if (on) this.clock?.pause();
     else this.clock?.resume();
   }

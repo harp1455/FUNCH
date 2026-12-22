@@ -101,10 +101,10 @@ export class RallyCut {
   private skippable = false;
 
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, depth: number,
-    private readonly art: ArtResolver, private readonly canSkip: () => boolean) {
+    private readonly art: ArtResolver, private readonly canSkip: () => boolean, place: string) {
     const v = viewArea(scene), col = theme.colors;
     this.stage = scene.add.container(0, 0).setDepth(depth).setVisible(false);
-    this.queue.add(() => this.stage.add(backdrop(scene, theme, true)));
+    this.queue.add(() => this.stage.add(backdrop(scene, true, place)));
     const shade = bake(scene, 'rally-shade', 8, 400, c => {
       c.fillStyle = vgrad(c, 0, 400, [[0, rgba(col.ink, 0)], [0.72, rgba(col.ink, 0.93)], [1, col.ink]]);
       c.fillRect(0, 0, 8, 400);

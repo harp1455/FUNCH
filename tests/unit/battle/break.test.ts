@@ -2,8 +2,8 @@
 // 자세, a broken enemy's lost turn, 전원 협공, the team's 열기, 방벽 and counter stances, an enemy's
 // gathered attack and its 막기, rage, and what perks and traits change. On a small pack of its own.
 import { describe, expect, it } from 'vitest';
-import { act, canRally, canUse, intentOf, previewHit, rally, startBattle, type BattleState } from '../../../src/core/battle';
-import { autoAct, bestTarget } from '../../../src/core/battleAuto';
+import { act, canRally, canUse, comingUp, gathering, intentOf, isDown, previewHit, rally, startBattle, type BattleState } from '../../../src/core/battle';
+import { autoAct, autoMove, bestTarget } from '../../../src/core/battleAuto';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { ContentPack, EnemyDef, SkillDef, StatBlock } from '../../../src/core/types';
 
@@ -15,7 +15,7 @@ const SKILLS = [
   skill('slam', { type: 'strike', breaks: 2, heat: -1 }), skill('burst', { type: 'strike', target: 'allEnemies', heat: -2 }),
   skill('ram', { type: 'rush', pierce: true, breaks: 2 }),
   skill('wall', { target: 'self', kind: 'guard', cover: true, heat: -1 }), skill('duck', { target: 'self', kind: 'guard', counter: 1 }),
-  skill('rally_heal', { target: 'allAllies', kind: 'heal', power: 1 }), skill('drain', { type: 'strike', drain: 0.5 }),
+  skill('brace', { target: 'allAllies', kind: 'guard' }), skill('rally_heal', { target: 'allAllies', kind: 'heal', power: 1 }), skill('drain', { type: 'strike', drain: 0.5 }),
   skill('bite', {}), skill('gather', { target: 'self', kind: 'charge' }), skill('crash', { power: 3 }),
   skill('flame', { target: 'allEnemies', power: 2, element: 'fire' }),
 ];
@@ -23,7 +23,7 @@ const pack = {
   id: 't', version: '1', augments: {}, runs: {}, scenes: {}, chapters: {}, scripts: {}, upgrades: [],
   skills: Object.fromEntries(SKILLS.map((s) => [s.id, s])),
   characters: Object.fromEntries(['one', 'two'].map((id) => [id, {
-    id, name: id, base: stats(), skills: ['jab', 'kick', 'slam', 'burst', 'wall', 'duck', 'rally_heal', 'drain'], ultimate: 'ram', outfits: [], portrait: '',
+    id, name: id, base: stats(), skills: ['jab', 'kick', 'slam', 'burst', 'wall', 'duck', 'brace', 'rally_heal', 'drain'], ultimate: 'ram', outfits: [], portrait: '',
   }])),
   enemies: Object.fromEntries([
     enemy('dummy', { weak: ['strike'], posture: 2 }),
@@ -144,6 +144,32 @@ describe('stances', () => {
   });
 });
 
+describe('stances given and kept', () => {
+  it('a guard over the whole team keeps the cover and the counter others already took', () => {
+    let s = fresh(['plain'], [{}, {}, {}]);
+    s = go(go(go(s, 'wall'), 'duck'), 'brace');
+    expect(s.turnQueue[0]).toBe('e0');
+    expect(u(s, 'a0')).toMatchObject({ guard: true, cover: true });
+    expect(u(s, 'a1')).toMatchObject({ guard: true, counter: 1 });
+    expect(u(s, 'a2')).toMatchObject({ guard: true, cover: false, counter: 0 });
+  });
+
+  it('구조 본능 mends after the blow, so a cover at full hp gets his share', () => {
+    let s = fresh(['plain'], [{ perks: { coverHeal: 0.06 } }, { hp: 20 }]);
+    s = go(go(s, 'wall'), 'kick', 'e0');
+    const next = act(s, 'e0', 'bite', 'a1', pack, rng, tuning);
+    expect(kinds(next, s).slice(0, 3)).toEqual(['cover', 'damage', 'heal']);
+    expect(u(next, 'a0').hp).toBe(100);
+  });
+
+  it('two sources of an opening guard hold two hits', () => {
+    let s = go(fresh(['plain', 'plain', 'plain'], [{ perks: { openGuard: 1 } }], { openGuard: 1 }), 'kick', 'e0');
+    const hp: number[] = [];
+    for (let i = 0; i < 3; i++) hp.push(u(s = autoAct(s, pack, rng, tuning), 'a0').hp);
+    expect(hp).toEqual([95, 90, 80]);
+  });
+});
+
 describe('the gathered attack and 막기', () => {
   const atCrash = (): BattleState => {
     let s = autoAct(go(fresh(['charger'], [{}]), 'kick', 'e0'), pack, rng, tuning); // e0 gathers
@@ -186,6 +212,22 @@ describe('rage', () => {
     expect(intentOf(s, 'e0', pack).skill).toBe('gather');
     expect(s.log.filter((e) => e.t === 'rage')).toHaveLength(1);
   });
+
+  it('is announced as soon as the enemy is hurt enough: the pattern\'s first skill, no gathered attack', () => {
+    // it gathers first, then a teammate still to act hurts it past the mark
+    const mad = { ...pack, enemies: { ...pack.enemies, beast: { ...pack.enemies.beast, pattern: ['gather', 'crash'] } } };
+    const s = structuredClone(fresh(['beast']));
+    Object.assign(u(s, 'e0'), { hp: 110, gathered: true, patternStep: 1 });
+    expect(intentOf(s, 'e0', mad).skill).toBe('crash');
+    expect(gathering(u(s, 'e0'), mad)).toBe(true);
+    const hurt = go(s, 'jab', 'e0');
+    expect(hurt.turnQueue[0]).toBe('a1');
+    expect(intentOf(hurt, 'e0', mad).skill).toBe('gather');
+    expect(gathering(u(hurt, 'e0'), mad)).toBe(false);
+    // and that is what it then does
+    const turn = act(hurt, 'a1', 'kick', 'e0', mad, rng, tuning);
+    expect(autoMove(turn, mad, tuning)).toMatchObject({ kind: 'act', skill: 'gather' });
+  });
 });
 
 describe('perks and traits', () => {
@@ -205,6 +247,29 @@ describe('perks and traits', () => {
     t = autoAct(t, pack, rng, tuning);
     expect([u(t, 'a0').hp, t.result]).toEqual([1, 'ongoing']);
     expect(autoAct(t, pack, rng, tuning).result).toBe('lose');
+  });
+
+  it('two sources of endure keep him up twice', () => {
+    let s = go(fresh(['plain', 'plain', 'plain'], [{ hp: 5, perks: { endure: 1 } }], { endure: 1 }), 'kick', 'e0');
+    s = autoAct(autoAct(s, pack, rng, tuning), pack, rng, tuning);
+    expect([u(s, 'a0').hp, s.result]).toEqual([1, 'ongoing']);
+    expect(autoAct(s, pack, rng, tuning).result).toBe('lose');
+  });
+
+  it('grit counts in 전원 협공 too, and killHeat for any blow of his that brings an enemy down', () => {
+    const at = (hp: number): number => {
+      const s = go(fresh(['dummy'], [{ hp, perks: { grit: 0.5 } }, {}]), 'slam', 'e0');
+      return u(s, 'e0').hp - u(rally(s, pack, tuning), 'e0').hp;
+    };
+    expect(at(50) - at(51)).toBe(10);
+    const s = go(fresh(['dummy', 'plain'], [{ perks: { killHeat: 1 } }, {}]), 'slam', 'e0');
+    u(s, 'e0').hp = 5;
+    expect(rally(s, pack, tuning).heat).toBe(s.heat + 1);
+    const c = go(fresh(['plain', 'plain'], [{ perks: { killHeat: 1 } }]), 'duck');
+    u(c, 'e0').hp = 5;
+    const next = autoAct(c, pack, rng, tuning);
+    expect(kinds(next, c)).toContain('counter');
+    expect(next.heat).toBe(c.heat + 1);
   });
 
   it('the run\'s perks and his own add up, a trait being his alone', () => {
@@ -228,7 +293,38 @@ describe('perks and traits', () => {
   });
 });
 
+describe('who comes next', () => {
+  it('lists the round\'s queue, then the next round by speed', () => {
+    let s = fresh(['plain'], [{}, {}, {}]);
+    expect(comingUp(s)).toEqual(['a0', 'a1', 'a2', 'e0']);
+    s = go(go(s, 'duck'), 'duck');
+    // the last ally of the round: after the enemy the fastest one opens the next
+    expect(comingUp(s)).toEqual(['a2', 'e0', 'a0', 'a1']);
+    u(s, 'a0').hp = 0;
+    expect(comingUp(s)).toEqual(['a2', 'e0', 'a1']);
+  });
+
+  it('a broken enemy that has lost its turn stands up and acts on the next, so its intent counts again', () => {
+    let s = go(fresh(['dummy']), 'slam', 'e0');
+    expect(isDown(u(s, 'e0'))).toBe(true);
+    s = go(s, 'duck'); // a1; e0 loses its turn and round 2 begins
+    expect(u(s, 'e0')).toMatchObject({ broken: true, down: 0 });
+    expect(isDown(u(s, 'e0'))).toBe(false);
+    s = go(go(s, 'duck'), 'duck');
+    expect(s.turnQueue[0]).toBe('e0');
+    expect(autoMove(s, pack, tuning)).toMatchObject({ kind: 'act', skill: intentOf(s, 'e0', pack).skill });
+  });
+});
+
 describe('AUTO', () => {
+  it('says its move before it makes it', () => {
+    const s = go(fresh(['dummy']), 'slam', 'e0');
+    expect(autoMove(s, pack, tuning)).toEqual({ kind: 'rally' });
+    const t = rally(s, pack, tuning), move = autoMove(t, pack, tuning);
+    if (move.kind !== 'act') throw new Error(move.kind);
+    expect(autoAct(t, pack, rng, tuning)).toEqual(act(t, 'a1', move.skill, move.target, pack, rng, tuning));
+  });
+
   it('goes for the weakness, calls 전원 협공 at once, and aims a skill where it does the most', () => {
     const s = fresh(['plain', 'dummy']);
     expect(bestTarget(s, 'a0', 'slam', pack, tuning)).toBe('e1');
