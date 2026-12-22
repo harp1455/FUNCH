@@ -1,31 +1,16 @@
-// CutIn: the ultimate's cut-in (spec 2026-12-20-battle-ultimate §2, docs/ui/ui-direction.md §3.8).
-//   ① the whole view dims to `bg` at config fxCutinDim;
-//   ② a band slanted at shape slantDeg (12°) comes in from the right over bandIn (motion cutin's
-//      ease) with the character's cut-in picture — art key `cutin_<charId>` through ui/art — or,
-//      until that art exists, the placeholder: the character's name in `title` and the ultimate's
-//      name in `subheading` `gold` on the band;
-//   ③ it holds;
-//   ④ it leaves to the left over panelOut while the dim lifts and the actor strikes; the hit lands
-//      as it has gone. All of it is motion cutin long (battleRhythm cutinBeats), half at 2×.
-// A tap once skipGuard has passed (and not while paused: canSkip) skips straight to the hit.
-// Pooled (battle feel findings P3): the dim, the band and the skip zone are made once; each ally's
-// face (its picture or name lines) is built a step at a time after the battle opens (BuildQueue,
-// config fxBuildBudgetMs a frame), so a cut-in starting makes and renders nothing new.
+// Solo entrance and camera push. Timed by cutinBeats, skipped as a single unit.
 import * as Phaser from 'phaser';
 import type { BattleTuning } from '../core/tuning';
 import type { ArtResolver } from '../ui/art';
-import { hexToInt, mix } from '../ui/color';
-import { vecs } from '../ui/draw';
-import { SAFE, viewArea } from '../ui/layout';
-import { slantOffset } from '../ui/shapes';
+import { hexToInt, rgba } from '../ui/color';
+import { bake } from '../ui/bake';
+import { viewArea } from '../ui/layout';
+import { backdrop, pose } from './callArt';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { BuildQueue } from './buildQueue';
 import type { CutinBeats } from './battleRhythm';
 import { setInMotion } from './uiBounds';
-
-/** §3.8: the cut-in band's top and height in the safe area (the picture's frame). */
-export const CUTIN_BAND = { y: 330, h: 420 } as const;
 
 /** One ally's cut-in: whose it is and what it says. */
 export type CutinFace = { uid: string; charId: string; name: string; skillName: string };
@@ -47,9 +32,9 @@ export class CutIn {
   private readonly dim: Phaser.GameObjects.Rectangle;
   private readonly band: Phaser.GameObjects.Container;
   private readonly zone: Phaser.GameObjects.Zone;
-  private readonly faces = new Map<string, { box: Phaser.GameObjects.Container; art: boolean }>();
+  private readonly faces = new Map<string, { box: Phaser.GameObjects.Container; art: boolean; img: Phaser.GameObjects.Image; copy: Phaser.GameObjects.Container }>();
   private readonly queue = new BuildQueue<string>(() => performance.now());
-  private readonly view: { x: number; w: number };
+  private readonly sky: Phaser.GameObjects.Image;
   private now: (CutinNow & { cues: CutinCues }) | null = null;
   /** The cut-in's running tweens and timers (removed on a skip). */
   private running: Phaser.Tweens.Tween[] = [];
@@ -69,24 +54,10 @@ export class CutIn {
     private readonly canSkip: () => boolean,
     private readonly onChange: () => void,
   ) {
-    const t = theme, col = t.colors, sp = t.space, v = viewArea(scene), B = CUTIN_BAND;
-    this.view = { x: v.x, w: v.w };
-    this.dim = scene.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(col.bg), 1).setOrigin(0, 0).setAlpha(0).setDepth(depth).setVisible(false);
-    // The band: a dark plate across the view leaning 12° at its ends, gold lines top and bottom, and
-    // a few long slanted gold strokes for speed (fixed places: nothing here draws on randomness).
-    const lean = slantOffset(B.h, t.shape.slantDeg), g = scene.add.graphics();
-    const x0 = v.x - lean, x1 = v.x + v.w + lean;
-    g.fillStyle(hexToInt(mix(col.bg, col.panel, 0.6)), t.shape.dialogueAlpha).fillPoints(vecs([
-      { x: x0, y: B.y + B.h }, { x: v.x, y: B.y }, { x: x1, y: B.y }, { x: v.x + v.w, y: B.y + B.h },
-    ]), true);
-    for (const [f, wf] of [[0.06, 3], [0.14, 1], [0.24, 6], [0.71, 2], [0.8, 5], [0.93, 1]] as const) {
-      const x = v.x + f * v.w, sw = wf * sp[2];
-      g.fillStyle(hexToInt(col.gold), t.shape.frameLineAlpha / 2).fillPoints(vecs([
-        { x: x - lean, y: B.y + B.h }, { x, y: B.y }, { x: x + sw, y: B.y }, { x: x + sw - lean, y: B.y + B.h },
-      ]), true);
-    }
-    g.fillStyle(hexToInt(col.gold)).fillRect(x0, B.y, x1 - x0, sp[1]).fillRect(x0, B.y + B.h - sp[1], x1 - x0, sp[1]);
-    this.band = scene.add.container(0, 0, [g]).setDepth(depth + 1).setVisible(false);
+    const v = viewArea(scene);
+    this.dim = scene.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(theme.colors.ink)).setOrigin(0).setDepth(depth).setVisible(false);
+    this.sky = backdrop(scene, theme, false);
+    this.band = scene.add.container(0, 0, [this.sky]).setDepth(depth + 1).setVisible(false);
     // The skip tap: the whole view, over the field and the HUD, under the top-band controls.
     this.zone = scene.add.zone(v.x, v.y, v.w, v.h).setOrigin(0, 0).setDepth(depth + 2).setInteractive();
     this.zone.input!.enabled = false;
@@ -102,25 +73,27 @@ export class CutIn {
 
   /** Queues the faces of these allies, to be built a step at a time (update()). */
   prepare(faces: readonly CutinFace[]): void {
-    const t = this.theme, col = t.colors, sp = t.space, B = CUTIN_BAND, mid = B.y + B.h / 2;
-    for (const f of faces) {
-      const box = this.scene.add.container(0, 0).setVisible(false);
+    const t = this.theme, col = t.colors, v = viewArea(this.scene);
+    const key = bake(this.scene, 'solo-shade', 480, 4, c => {
+      const fade = c.createLinearGradient(0, 0, 480, 0);
+      fade.addColorStop(0, col.ink);
+      fade.addColorStop(0.34, rgba(col.ink, 0.85));
+      fade.addColorStop(0.65, rgba(col.ink, 0));
+      c.fillStyle = fade;
+      c.fillRect(0, 0, 480, 4);
+    }, 1);
+    for (const f of faces) this.queue.add(() => {
+      const img = pose(this.scene, t, this.art, f.charId), left = img.originX < 0.5;
+      const shade = this.scene.add.image(960, 540, key).setDisplaySize(v.w, v.h).setFlipX(left);
+      const name = addText(this.scene, t, 'call', f.name, col.flare).setOrigin(+left, 1).setLetterSpacing(5);
+      const title = addText(this.scene, t, 'solo', f.skillName, col.paper).setOrigin(+left, 0).setLetterSpacing(-4);
+      for (const text of [name, title]) text.setScale(Math.min(1, 850 / text.width));
+      const bar = this.scene.add.rectangle(0, title.displayHeight + 20, 124, 9, hexToInt(col.surge)).setOrigin(+left, 0);
+      const copy = this.scene.add.container(left ? 1820 : 100, 535, [name, title, bar]);
+      const box = this.scene.add.container(0, 0, [img, shade, copy]).setVisible(false);
       this.band.add(box);
-      const key = this.art(`cutin_${f.charId}`);
-      this.faces.set(f.uid, { box, art: key !== null });
-      if (key) {
-        // The picture fills the band's height, centred on the view (its face in the middle third).
-        this.queue.add(() => {
-          const img = this.scene.add.image(SAFE.x + SAFE.w / 2, mid, key);
-          img.setScale(B.h / Math.max(1, img.height));
-          box.addAt(img, 0);
-        }, f.uid);
-      }
-      // The name lines: centred on the placeholder; at the right end beside a picture.
-      const x = key ? SAFE.x + SAFE.w - sp[8] : SAFE.x + SAFE.w / 2, ox = key ? 1 : 0.5;
-      this.queue.add(() => box.add(addText(this.scene, t, 'title', f.name, col.text).setOrigin(ox, 1).setPosition(x, mid + sp[3])), f.uid);
-      this.queue.add(() => box.add(addText(this.scene, t, 'subheading', f.skillName, col.gold).setOrigin(ox, 0).setPosition(x, mid + sp[5])), f.uid);
-    }
+      this.faces.set(f.uid, { box, art: this.art(`cutin_${f.charId}`) !== null, img, copy });
+    }, f.uid);
   }
 
   /** Builds the next faces within `budgetMs` (call once a frame, not in the frame the battle opens in). */
@@ -133,20 +106,19 @@ export class CutIn {
    * `cues.out` as the band leaves, `cues.hit` at the end — or at once on a skip.
    */
   play(actor: string, skill: string, beats: CutinBeats, cues: CutinCues): void {
-    const m = this.theme.motion, tw = this.scene.tweens, v = this.view, band = this.band;
-    this.queue.finish(actor); // normally built long before
+    const m = this.theme.motion, tw = this.scene.tweens, band = this.band;
     const face = this.faces.get(actor);
     this.faces.forEach(f => f.box.setVisible(f === face));
     this.now = { actor, skill, phase: 'in', skippable: false, art: face?.art ?? false, cues };
     this.played += 1;
     this.dim.setVisible(true).setAlpha(0);
-    band.setVisible(true).setX(v.w);
+    band.setVisible(true).setAlpha(0);
     setInMotion(band, true);
     this.zone.input!.enabled = true;
     this.running = [
       tw.add({ targets: this.dim, alpha: this.knobs.cutinDim, duration: Math.max(1, beats.in), ease: m.cutin.ease }),
       tw.add({
-        targets: band, x: 0, duration: Math.max(1, beats.in), ease: m.cutin.ease,
+        targets: band, alpha: 1, duration: Math.max(1, beats.in), ease: m.cutin.ease,
         onComplete: () => this.phase('hold'),
       }),
       tw.addCounter({ from: 0, to: 1, duration: m.skipGuard.ms, onComplete: () => { if (this.now) this.now.skippable = true; this.onChange(); } }),
@@ -157,11 +129,24 @@ export class CutIn {
           cues.out();
           this.running.push(
             tw.add({ targets: this.dim, alpha: 0, duration: Math.max(1, beats.out), ease: m.panelOut.ease }),
-            tw.add({ targets: band, x: -v.w, duration: Math.max(1, beats.out), ease: m.panelOut.ease, onComplete: () => this.end(false) }),
+            tw.add({ targets: band, alpha: 0, duration: Math.max(1, beats.out), ease: m.panelOut.ease, onComplete: () => this.end(false) }),
           );
         },
       }),
     ];
+    if (face) {
+      const { img, copy } = face, left = img.originX < 0.5, dir = left ? -1 : 1;
+      const scale = viewArea(this.scene).h / img.height;
+      this.sky.setFlipX(left).setX(960 - dir * 56);
+      this.running.push(tw.add({ targets: this.sky, x: 960 + dir * 56, duration: beats.total, ease: m.recover.ease }));
+      img.setPosition(960 + dir * 740, viewArea(this.scene).y + 52).setScale(scale);
+      copy.setY(620).setAlpha(0);
+      this.running.push(
+        tw.add({ targets: img, x: 960 + dir * 446, duration: beats.in, ease: m.cutin.ease }),
+        tw.add({ targets: img, scale: scale * 1.12, duration: beats.total, ease: m.strike.ease }),
+        tw.add({ targets: copy, y: 535, alpha: 1, duration: beats.in * 0.76, delay: beats.in * 0.24, ease: m.bandIn.ease }),
+      );
+    }
     this.onChange();
   }
 
