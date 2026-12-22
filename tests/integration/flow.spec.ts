@@ -182,11 +182,11 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   await tap(page, lobby.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
   await page.waitForTimeout(400);
-  const list = await state(page);
-  expectInsideSafe(list);
-  // The popup keeps clear of the screen's top edge (nine full rows used to fill the height): its
-  // close button sits 39 below the panel's top, the panel at least 32 below the edge.
-  expect(list.bounds!.find(b => b.name === 'button:chapter-close')!.rect.y).toBeGreaterThanOrEqual(32 + 39);
+  // Once it has slid in, the popup keeps clear of the screen's top edge (nine full rows used to
+  // fill the height): its close button sits 39 below the panel's top, the panel at least 32 below
+  // the edge.
+  await expect.poll(async () => (await state(page)).bounds?.find(r => r.name === 'button:chapter-close')?.rect.y).toBeGreaterThanOrEqual(32 + 39);
+  expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/t12-lobby-chapter.png` });
   expect(errors).toEqual([]);
 });
