@@ -1,0 +1,123 @@
+import type * as Phaser from 'phaser';
+import type { WordView } from '../core/battleView';
+import type { BattleTuning } from '../core/tuning';
+import { bake } from '../ui/bake';
+import { rgba } from '../ui/color';
+import { SAFE } from '../ui/layout';
+import { fill, light, line, noise } from '../ui/paint';
+import { addText } from '../ui/text';
+import type { Theme } from '../ui/theme';
+
+type Call = Pick<WordView, 'word' | 'tone' | 'big'>;
+type Slot = { box: Phaser.GameObjects.Container; busy: boolean };
+
+/** Reusable callouts. Prepare every phrase before the first action, including trait names. */
+export class BattleCalls {
+  private readonly slots = new Map<string, Slot[]>();
+
+  constructor(private readonly scene: Phaser.Scene, private readonly t: Theme, private readonly layer: Phaser.GameObjects.Container,
+    private readonly knobs: BattleTuning, private readonly pace: (ms: number) => number) {}
+
+  /** Repeated calls for one target share a slot. Simultaneous targets need their own. */
+  prepare(w: Call, count = 1): void {
+    const pool = this.slots.get(w.word) ?? [];
+    while (pool.length < count) pool.push(this.make(w));
+    this.slots.set(w.word, pool);
+  }
+
+  /** A lock holds still, a break drops in two pieces, rage surges up, ordinary traits slide in. */
+  show(x: number, y: number, w: Call, delayMs: number): void {
+    const pool = this.slots.get(w.word);
+    const slot = pool?.find(s => !s.busy);
+    if (!slot) return;
+    const { box } = slot, m = this.t.motion, tw = this.scene.tweens;
+    const broken = w.word === '자세 붕괴!', perfect = w.word === '완벽한 막기!', rise = this.knobs.wordRise;
+    const delay = this.pace(delayMs), land = broken ? m.strike : perfect ? m.slash : m.aimIn;
+    const duration = this.pace(land.ms), hold = delay + duration + this.pace(m.wordHold.ms * (w.big ? 1.15 : 0.75));
+    const cx = Math.max(210, Math.min(SAFE.w - 210, x)), cy = Math.max(w.big ? 148 : 110, y);
+    slot.busy = true;
+    box.setVisible(true).setAlpha(0).setPosition(cx, cy).setScale(1);
+    if (broken) box.y -= rise;
+    else if (perfect) box.scaleX = 0.58;
+    else if (w.word === '광폭화') box.y += rise;
+    else if (w.word === '버티기') box.scaleY = 1 / this.knobs.wordPunch;
+    else box.x -= rise;
+    tw.add({ targets: box, x: cx, y: cy, scaleX: 1, scaleY: 1, alpha: 1, duration, ease: land.ease, delay });
+    if (broken || perfect) {
+      const effect = box.list[0] as Phaser.GameObjects.Image;
+      effect.setAlpha(1).setScale(perfect ? 0.4 : 0.72);
+      tw.add({ targets: effect, scale: perfect ? 1.55 : 1, alpha: perfect ? 0 : 1,
+        duration: this.pace(m.breakSlam.ms), ease: m.recover.ease, delay: broken ? delay + duration : delay });
+    }
+    if (broken) {
+      for (const [i, side] of [-1, 1].entries()) {
+        const half = box.list[i + 1] as Phaser.GameObjects.Text;
+        half.setPosition(side * 22, 0).setAngle(0);
+        tw.add({ targets: half, x: side * 34, y: i ? 17 : -1, angle: side * 7, duration: this.pace(m.knockback.ms), delay: delay + duration });
+      }
+    }
+    tw.add({ targets: box, alpha: 0, y: cy + (broken ? rise * 1.5 : 0), duration: this.pace(m.panelOut.ms), ease: m.panelOut.ease, delay: hold,
+      onComplete: () => { box.setVisible(false); slot.busy = false; } });
+  }
+
+  private make(w: Call): Slot {
+    const t = this.t, col = t.colors, scene = this.scene, box = scene.add.container(0, 0).setVisible(false);
+    const label = (s: string, color: string, big: boolean) => addText(scene, t, big ? 'impact' : 'cue', s, color).setOrigin(0.5);
+    const image = (key: string) => scene.add.image(0, 0, key);
+    if (w.word === '자세 붕괴!') {
+      const crack = bake(scene, 'call-fracture', 500, 212, c => {
+        c.translate(250, 106);
+        const rand = noise(7);
+        for (const side of [-1, 1]) {
+          c.save();
+          c.scale(side, side);
+          for (let i = 0; i < 22; i++) {
+            const x = 20 + rand() * 210, y = rand() * 162 - 81;
+            fill(c, [{x, y}, {x: x - 8, y: y + 16}, {x: x - rand() * 60, y: y - 10}], i % 2 ? col.shock : col.ink);
+          }
+          fill(c, [{x: 8, y: -48}, {x: 202, y: -40}, {x: 182, y: 14}, {x: 212, y: 58},
+            {x: -15, y: 70}, {x: 32, y: -6}, {x: -4, y: 0}], col.ink);
+          c.restore();
+        }
+        fill(c, [{x: 34, y: -103}, {x: -29, y: 9}, {x: 5, y: 4}, {x: -28, y: 102},
+          {x: 27, y: -14}, {x: 0, y: -8}], col.shock);
+      }, 1);
+      box.add([image(crack), label('자세', col.paper, true).setOrigin(1, 0.5), label('붕괴', col.shock, true).setOrigin(0, 0.5)]);
+    } else if (w.word === '완벽한 막기!') {
+      const wave = bake(scene, 'call-wave', 420, 212, c => {
+        c.beginPath();
+        c.ellipse(210, 106, 205, 94, 0, 0, Math.PI * 2);
+        c.strokeStyle = col.ice;
+        c.lineWidth = 6;
+        c.stroke();
+      }, 1);
+      const lock = bake(scene, 'call-lock', 560, 128, c => {
+        const fade = c.createLinearGradient(0, 0, 560, 0);
+        for (const k of [0, 0.24, 0.76, 1]) fade.addColorStop(k, rgba(col.ink, k === 0 || k === 1 ? 0 : 0.96));
+        c.fillStyle = fade;
+        c.fillRect(0, 20, 560, 88);
+        for (const x of [104, 456]) {
+          light(c, x, 64, 60, [[0, col.ice], [1, rgba(col.ice, 0)]]);
+          fill(c, [{x, y: 5}, {x: x + 5, y: 60}, {x: x + 83, y: 64}, {x: x + 5, y: 68},
+            {x, y: 123}, {x: x - 5, y: 68}, {x: x - 83, y: 64}, {x: x - 5, y: 60}], col.paper);
+        }
+      }, 1);
+      box.add([image(wave), image(lock), addText(scene, t, 'call', '완벽한', col.ice).setOrigin(1, 0.5).setPosition(-6, 3),
+        label('막기', col.paper, true).setOrigin(0, 0.5).setX(8)]);
+    } else {
+      const shield = w.word === '막기', bad = w.tone === 'bad', accent = bad ? col.shock : col.ice;
+      const text = label(w.word, bad && w.big ? col.ink : accent, w.big);
+      text.setScale(Math.min(1, (w.big ? 300 : 206) / text.width));
+      const plate = bake(scene, `call-tag-${bad && w.big}-${shield}`, 280, 68, c => {
+        c.fillStyle = bad && w.big ? col.shock : col.ink;
+        c.beginPath();
+        c.roundRect(0, 0, 280, 68, 14);
+        c.fill();
+        if (shield) line(c, [{x: 32, y: 14}, {x: 91, y: 14}, {x: 86, y: 38}, {x: 61, y: 54}, {x: 37, y: 38}], col.ice, 6, true);
+      }, 1);
+      box.add([image(plate).setDisplaySize(text.displayWidth + (shield ? 90 : 36), text.displayHeight + 12), text.setX(shield ? 22 : 0)]);
+    }
+    this.layer.add(box);
+    return { box, busy: false };
+  }
+}
