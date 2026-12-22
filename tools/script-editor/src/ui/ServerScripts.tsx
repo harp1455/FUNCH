@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Settings } from '../core/settings';
 import { serverApi, type PublishRun, type RemoteScript, type ServerConn } from '../server/client';
+import { lastAsked, noteAsked, noteRun, publishing } from '../server/publishWatch';
 import { adoptLinks, openRemote, syncRows, uploadAll, type BatchResult, type Link, type SyncState } from '../server/sync';
 import type { Store, StoredDoc } from '../store/store';
 import { go } from './App';
@@ -21,13 +22,11 @@ const WHY: Record<BatchResult['blocked'][number]['why'], string> = {
   noName: '대본 ID가 없음',
   conflict: '서버에서 먼저 바뀜',
   changed: '그 사이 이 기기에서 바뀜',
+  dupId: '같은 대본 ID가 서버의 다른 파일에 있음',
   error: '서버에 닿지 못함',
 };
 
-/** A publish counts as ours when GitHub made it after we asked, give or take clock drift. */
-const DRIFT_MS = 120_000;
 const POLL_MS = 15_000;
-const GIVE_UP_MS = 15 * 60_000;
 
 function ago(iso: string): string {
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -48,13 +47,17 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
   const [remote, setRemote] = useState<RemoteScript[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState<PublishRun | null>(null);
-  const [asked, setAsked] = useState<number | null>(null);
+  const [asked, setAsked] = useState(lastAsked);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
   const [unpublished, setUnpublished] = useState(false);
 
   const loadRun = async () => {
-    try { setRun(await api.status()); } catch { /* the status line is a convenience */ }
+    try {
+      const r = await api.status();
+      noteRun(r);
+      setRun(r);
+    } catch { /* the status line is a convenience */ }
   };
   const refresh = async () => {
     try {
@@ -76,14 +79,14 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
     return () => document.removeEventListener('visibilitychange', back);
   }, [api]);
 
-  // ours = the run GitHub made for the publish we asked for; until it ends, ask again now and then
-  const ours = asked !== null && run !== null && Date.parse(run.created) >= asked - DRIFT_MS;
-  const waiting = asked !== null && (!ours || run?.status !== 'completed') && Date.now() - asked < GIVE_UP_MS;
+  // while a publish goes on (this app's or another's), ask again now and then; a request that
+  // failed is asked again too
+  const waiting = publishing(asked, run);
   useEffect(() => {
     if (!waiting) return;
-    const t = setTimeout(() => void loadRun(), POLL_MS);
-    return () => clearTimeout(t);
-  }, [waiting, run]);
+    const t = setInterval(() => void loadRun(), POLL_MS);
+    return () => clearInterval(t);
+  }, [waiting, api]);
 
   const rows = remote ? syncRows(remote, docs, links) : [];
   const toUpload = rows.filter(r => r.docId && (r.state === 'edited' || r.state === 'both'));
@@ -103,7 +106,8 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
   const publishAgain = async () => {
     try {
       await api.publish();
-      setAsked(Date.now());
+      noteAsked();
+      setAsked(lastAsked());
       setUnpublished(false);
       toast('게임 반영을 시작했습니다');
     } catch (e) {
@@ -115,7 +119,7 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
     setBusy('all');
     try {
       const r = await uploadAll(store, api, toUpload.map(x => x.docId!), settings);
-      if (r.published) setAsked(Date.now());
+      if (r.published) { noteAsked(); setAsked(lastAsked()); }
       if (r.uploaded.length && !r.published) setUnpublished(true);
       if (r.blocked.length) setResult(r);
       else if (r.published) toast(`${r.uploaded.length}편을 올리고 게임 반영을 시작했습니다`);
@@ -133,7 +137,7 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
     pub = run.conclusion === 'success'
       ? `게임 반영 끝: 1.0.${run.number}, ${ago(run.created)}`
       : `게임 반영 실패: 1.0.${run.number}, ${ago(run.created)}. 게임 검사를 통과하지 못한 대본이 있을 수 있습니다.`;
-  } else if (run) pub = '게임에 반영하는 중…';
+  }
   const failed = !waiting && run?.status === 'completed' && run.conclusion !== 'success';
   if (unpublished && !waiting) pub = '올린 대본이 아직 게임에 반영되지 않았습니다.';
 

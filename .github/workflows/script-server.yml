@@ -2,7 +2,7 @@
 # and write the script md files in R2 (funch/upload/scripts/) and start the content workflow.
 # Spec: docs/superpowers/specs/2026-12-21-script-server-design.md §8
 #
-# Every push runs the tests. On main (a push that changes the server, or a run by hand) it deploys
+# A pull request and a push to main run the tests. On main (a push that changes the server, or a run by hand) it deploys
 # the Worker and sets its two secrets, then checks that it refuses a request without the editor
 # key and answers one with it. Run by hand with `seed` on to copy the repository's scripts into
 # R2 (only names not there yet) and publish:
@@ -17,7 +17,11 @@ name: script-server
 
 on:
   push:
-    branches: [main, claude/project-thread-44ywed]
+    branches: [main]
+    paths:
+      - 'tools/script-server/**'
+      - '.github/workflows/script-server.yml'
+  pull_request:
     paths:
       - 'tools/script-server/**'
       - '.github/workflows/script-server.yml'
@@ -203,6 +207,8 @@ jobs:
             *) endpoint="https://$account.r2.cloudflarestorage.com" ;;
           esac
           bucket="$(printf '%s' "$R2_BUCKET" | tr -d '[:space:]' | sed -E 's#^/+|/+$##g')"
+          echo "::add-mask::$endpoint"
+          echo "::add-mask::$bucket"
           node tools/content/seed-scripts.mjs "$RUNNER_TEMP/seed"
           added=0; kept=0
           for f in "$RUNNER_TEMP"/seed/*.md; do

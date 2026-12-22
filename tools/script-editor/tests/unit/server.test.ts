@@ -3,6 +3,9 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadConn, saveConn, serverApi, serverUrl, ServerError, type RemoteScript, type ServerApi } from '../../src/server/client';
 import { adoptLinks, allLinks, getLink, nameFor, openRemote, setLink, stateOf, syncRows, takeServer, uploadAll, uploadDoc } from '../../src/server/sync';
+import { newDocMarkdown } from '../../src/core/docs';
+import type { PublishRun } from '../../src/server/client';
+import { GIVE_UP_MS, lastAsked, noteAsked, noteRun, publishing, resetPublishWatch } from '../../src/server/publishWatch';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 import { makeBackup } from '../../src/store/backup';
 import { linkKey, openStore, type Store } from '../../src/store/store';
@@ -349,5 +352,77 @@ describe('more than one server (review E-11)', () => {
     expect(await getLink(store, 'y', server.server)).toBeUndefined();
     expect(await getLink(store, 'y')).toEqual({ name: 'b.md', etag: 'e-old', base: 'B' });
     expect([...(await allLinks(store, server.server)).keys()]).toEqual(['x']);
+  });
+});
+
+// Review 2026-12-22 (Opus 5.6): two server files with one script id stop the publish for every
+// script, and the app only learned "게임 반영 실패"; and every new doc carried the same placeholder id.
+describe('a script id that another server file holds', () => {
+  const two = (a: string, b: string) => `${md(a)}\n---\n\n## 다음 (\`${b}\`)\n\n지문.\n[장면 끝]\n`;
+  const doc = async (id: string, text: string) => {
+    await store.put({ id, name: id, md: text, createdAt: 1, updatedAt: 1 });
+    return id;
+  };
+
+  it('is not uploaded: the publish would stop on it', async () => {
+    server.seed('greet_taeho.md', two('greet_taeho', 'heat_taeho'));
+    const r = await uploadDoc(store, server, await doc('d1', md('heat_taeho')), DEFAULT_SETTINGS);
+    expect(r).toEqual({ kind: 'dupId', id: 'heat_taeho', other: 'greet_taeho.md' });
+    expect(server.puts).toEqual([]);
+  });
+
+  it('is checked again when an edit brings the id in, and an edit that brings none asks the server nothing more', async () => {
+    server.seed('ch1_b.md', md('ch1_b'));
+    const id = await doc('d1', md('ch1_a'));
+    expect(await uploadDoc(store, server, id, DEFAULT_SETTINGS)).toEqual({ kind: 'ok', name: 'ch1_a.md' });
+    const d = (await store.get(id))!;
+    await store.put({ ...d, md: two('ch1_a', 'ch1_b') });
+    expect(await uploadDoc(store, server, id, DEFAULT_SETTINGS)).toEqual({ kind: 'dupId', id: 'ch1_b', other: 'ch1_b.md' });
+    let lists = 0;
+    const list = server.list.bind(server);
+    server.list = async () => { lists++; return list(); };
+    await store.put({ ...d, md: md('ch1_a', '고친 지문.') });
+    expect(await uploadDoc(store, server, id, DEFAULT_SETTINGS)).toEqual({ kind: 'ok', name: 'ch1_a.md' });
+    expect(lists).toBe(0);
+  });
+
+  it('is found between two new docs of one 모두 올리기', async () => {
+    const r = await uploadAll(store, server, [await doc('d1', two('ch1_a', 'ch1_x')), await doc('d2', two('ch1_b', 'ch1_x'))], DEFAULT_SETTINGS);
+    expect(r.uploaded).toEqual(['ch1_a.md']);
+    expect(r.blocked).toEqual([{ docId: 'd2', title: 'd2', why: 'dupId' }]);
+  });
+
+  it('a new doc is not uploaded under its placeholder id', async () => {
+    expect(nameFor(newDocMarkdown(new Date(2026, 11, 22)))).toBeNull();
+    const r = await uploadDoc(store, server, await doc('d1', `${newDocMarkdown(new Date(2026, 11, 22))}지문.\n[장면 끝]\n`), DEFAULT_SETTINGS);
+    expect(r).toEqual({ kind: 'noName' });
+  });
+});
+
+// The library stopped asking after one failed request, never asked at all after 수정 완료 in the
+// editor (it showed "게임에 반영하는 중…" for good), and took the publish before ours for ours.
+describe('publishing (how the publish asked for goes)', () => {
+  const run = (number: number, status = 'completed', created = 1_000_000): PublishRun => ({ number, status, conclusion: status === 'completed' ? 'success' : null, created: new Date(created).toISOString() });
+  beforeEach(resetPublishWatch);
+
+  it('waits while the newest run is going, whoever asked for it', () => {
+    expect(publishing(null, run(3, 'in_progress'))).toBe(true);
+    expect(publishing(null, run(3))).toBe(false);
+    expect(publishing(null, null)).toBe(false);
+  });
+
+  it('does not take the run before ours for ours, even seconds apart', () => {
+    noteRun(run(9));
+    noteAsked(1_000_500);
+    expect(lastAsked()).toEqual({ at: 1_000_500, after: 9 });
+    expect(publishing(lastAsked(), run(9), 1_001_000)).toBe(true);
+    expect(publishing(lastAsked(), run(10), 1_001_000)).toBe(false);
+  });
+
+  it('goes by the time when no run was seen before, and gives up in the end', () => {
+    noteAsked(1_000_000);
+    expect(publishing(lastAsked(), run(9, 'completed', 1_000_000 - 3_600_000), 1_001_000)).toBe(true);
+    expect(publishing(lastAsked(), run(10, 'completed', 1_000_900), 1_001_000)).toBe(false);
+    expect(publishing(lastAsked(), run(9, 'completed', 1_000_000 - 3_600_000), 1_000_000 + GIVE_UP_MS)).toBe(false);
   });
 });

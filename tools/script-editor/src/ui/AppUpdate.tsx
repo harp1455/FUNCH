@@ -27,6 +27,9 @@ export function AppUpdate() {
   const [step, setStep] = useState<Step>({ t: 'offer' });
   const last = useRef(0);
   const later = useRef(false);
+  // Counts the update attempts: closing the sheet ends the one under way, so a download that
+  // finishes after 나중에 never opens the installer.
+  const attempt = useRef(0);
 
   const check = async (asked: boolean) => {
     const u = updater.current;
@@ -51,17 +54,23 @@ export function AppUpdate() {
 
   if (!offer || !updater.current) return null;
   const u = updater.current;
-  const close = () => { later.current = true; setOffer(null); };
+  const close = () => { later.current = true; attempt.current += 1; setOffer(null); };
 
   const start = async () => {
+    const mine = attempt.current += 1;
+    const on = () => attempt.current === mine;
+    const show = (s: Step) => { if (on()) setStep(s); };
     try {
-      if (!(await u.canInstall())) { setStep({ t: 'permission' }); return; }
-      setStep({ t: 'downloading', pct: null });
-      await u.download(apkUrl(UPDATE_URL, offer.latest.apk), offer.latest.sha256, (done, total) => setStep({ t: 'downloading', pct: total > 0 ? Math.floor((done * 100) / total) : null }));
-      setStep({ t: 'installing' });
+      const allowed = await u.canInstall();
+      if (!on()) return;
+      if (!allowed) { show({ t: 'permission' }); return; }
+      show({ t: 'downloading', pct: null });
+      await u.download(apkUrl(UPDATE_URL, offer.latest.apk), offer.latest.sha256, (done, total) => show({ t: 'downloading', pct: total > 0 ? Math.floor((done * 100) / total) : null }));
+      if (!on()) return;
+      show({ t: 'installing' });
       await u.install();
     } catch (e) {
-      setStep({ t: 'failed', why: String((e as Error)?.message ?? e) });
+      show({ t: 'failed', why: String((e as Error)?.message ?? e) });
     }
   };
 
@@ -76,7 +85,7 @@ export function AppUpdate() {
       {step.t === 'failed' && <p class="help bad" role="alert">업데이트하지 못했습니다 ({step.why}). 다시 누르세요.</p>}
       <div class="acts">
         <button class="btn quiet" onClick={close}>나중에</button>
-        {step.t === 'permission' && <button class="btn secondary" onClick={() => void u.openInstallSettings()}>설정 열기</button>}
+        {step.t === 'permission' && <button class="btn secondary" onClick={() => void u.openInstallSettings().catch(() => toast('설정 화면을 열지 못했습니다. 폰 설정 > 앱에서 허용해 주세요'))}>설정 열기</button>}
         <button class="btn primary" disabled={step.t === 'downloading'} onClick={() => void start()}>
           {step.t === 'offer' ? '업데이트' : step.t === 'installing' ? '설치 화면 다시 열기' : '다시 시도'}
         </button>

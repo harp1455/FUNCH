@@ -237,7 +237,7 @@ export class BattleScene extends Phaser.Scene {
     try {
       this.state = startBattle(allies, def.battles[rs.index], ctx.pack, ctx.rng, ctx.tuning);
     } catch (e) {
-      this.fail(e);
+      this.fail(e, false);
       return;
     }
     this.carried = Object.fromEntries(allies.map(a => [a.defId, a.ult]));
@@ -931,9 +931,10 @@ export class BattleScene extends Phaser.Scene {
   /**
    * The battle rules threw (a pack the validator let through, or a bug): logged, the run settled
    * as lost, and the result opens — an exception inside a Phaser timer or create() would
-   * otherwise stop the game loop with no way out of this screen. Once per battle.
+   * otherwise stop the game loop with no way out of this screen. Once per battle. `begun` is false
+   * when the battle never started: `state` is then none (or the battle before's), and nobody tires.
    */
-  private fail(e: unknown): void {
+  private fail(e: unknown, begun = true): void {
     if (this.broken) return;
     this.broken = true;
     console.error(`battle: the fight cannot go on, the run is settled as lost: ${e instanceof Error ? e.message : String(e)}`);
@@ -946,7 +947,8 @@ export class BattleScene extends Phaser.Scene {
     this.gapTimer = null;
     const rs = this.session.rs;
     // A battle given up still tires those who fought it.
-    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(foughtBattle(rs, battleFatigue(this.state, ctx.tuning)), 'lose', {}, ctx.pack, ctx.rng) });
+    const fought = begun ? foughtBattle(rs, battleFatigue(this.state, ctx.tuning)) : rs;
+    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(fought, 'lose', {}, ctx.pack, ctx.rng) });
     wipeTo(this, this.theme, 'Result');
   }
 
