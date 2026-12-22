@@ -85,6 +85,7 @@ export class StoryScene extends Phaser.Scene {
   private guard: Phaser.Time.TimerEvent | null = null;
   /** The script line on screen, raw, and as shown (names filled in). */
   private sceneLabel!: Phaser.GameObjects.Text;
+  private placeLabel!: Phaser.GameObjects.Text;
   private raw: ScriptLine | null = null;
   private shown: ScriptLine | null = null;
   /** The state last published, packed into one number (see signature()). */
@@ -141,7 +142,11 @@ export class StoryScene extends Phaser.Scene {
 
     this.sceneLabel = addText(this, t, 'labelSmall', '', t.colors.paper).setPosition(72, 42)
       .setShadow(2, 3, t.colors.ink).setDepth(DEPTH.box);
-    fitText(this.sceneLabel, def?.title ?? '', { w: 760, h: 42 });
+    fitText(this.sceneLabel, def.title ?? '', { w: 560, h: 42 });
+    // Where the page is, after the title (or in its place).
+    const x = this.sceneLabel.x + (def.title ? this.sceneLabel.displayWidth + t.space[5] : 0);
+    this.placeLabel = addText(this, t, 'caption', '', t.colors.text).setOrigin(0, 0.5)
+      .setPosition(x, this.sceneLabel.y + this.sceneLabel.displayHeight / 2).setShadow(1, 2, t.colors.ink, 4).setDepth(DEPTH.box);
     this.box = new DialogueBox(this, t, {
       tuning: ctx.tuning,
       titleOf: () => this.plateTitle(),
@@ -168,6 +173,7 @@ export class StoryScene extends Phaser.Scene {
 
     // The first page's stage is up under the wipe; its text starts once the screen is uncovered.
     this.stage.set(this.stageView(), false);
+    this.namePlace();
     wipeIn(this, t, () => { this.ready = true; this.showLine(); });
     this.events.on('update', this.watch, this);
     this.events.once('shutdown', () => this.events.off('update', this.watch, this));
@@ -183,10 +189,16 @@ export class StoryScene extends Phaser.Scene {
     this.raw = current(this.cur, pack);
     this.shown = personalizeLine(this.raw, this.names);
     this.stage.set(this.stageView(), !this.box.skip);
+    this.namePlace();
     this.box.show(this.shown);
     // Skip never carries the player out of a scene: it stops on the last page.
     if (this.box.skip && atEnd(this.cur, pack)) this.box.setSkip(false);
     this.publish();
+  }
+
+  /** Says where the page is (the script's words), while another place stands in for its picture. */
+  private namePlace(): void {
+    this.placeLabel.setText(this.stage.standIn ? this.stage.view?.bg ?? '' : '');
   }
 
   /** The window asks for the next line (tap, auto or skip; never on a line with choices). */
@@ -339,6 +351,7 @@ export class StoryScene extends Phaser.Scene {
   private watch(): void {
     const hidden = this.box.hidden;
     this.sceneLabel.setVisible(!hidden);
+    this.placeLabel.setVisible(!hidden);
     if (this.choiceLayer.visible === hidden) this.choiceLayer.setVisible(!hidden);
     if (hidden && this.choiceDim.visible) this.choiceDim.setVisible(false);
     if (!hidden && !this.choiceDim.visible && this.choiceButtons.length > 0) this.choiceDim.setVisible(true);
@@ -376,7 +389,7 @@ export class StoryScene extends Phaser.Scene {
       choicesReady: this.choicesReady && !this.picking,
       backlog: { open: this.log.isOpen, visible: this.log.visible, lines: this.log.lineCount, close: this.log.closeBounds() },
       stage: {
-        bg: stage?.bg ?? null, cg: stage?.cg ?? null, direction: stage?.direction ?? null,
+        bg: stage?.bg ?? null, backdrop: this.stage.backdrop, cg: stage?.cg ?? null, direction: stage?.direction ?? null,
         portraits: (stage?.portraits ?? []).map(p => ({ char: p.char, pose: p.pose, pos: p.pos, lit: p.lit })),
         layers: this.stage.layerCounts,
       },

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { arrive, expectInsideSafe, open, seed, seedPack, seedSave, state, tap } from './game';
+import { arrive, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state, tap } from './game';
 import type { Screens } from './screens';
 
 const ids = Array.from({ length: 32 }, (_, n) => 'extra_' + n);
@@ -34,3 +34,26 @@ for (const scene of ['Party', 'Care'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test('@roster a drag over the cards picks nobody, and an overheated member stays out of the party', async ({ page }) => {
+  await seed(page, seedSave({ roster: ['taeho', 'ijun'], party: ['ijun'], fatigue: { taeho: 100 } }));
+  const errors = await open(page, 'scene=Party', 1920);
+  await arrive<Screens>(page, 'Party');
+  await tap(page, { x: 856, y: 692, w: 276, h: 108 });
+  const field = page.locator('#roster-search'), first = { x: 92, y: 194, w: 268, h: 324 };
+  await expect(field).toBeVisible();
+
+  const from = await pagePoint(page, { ...first, x: first.x + 292 }), to = await pagePoint(page, first);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(field).toBeVisible();
+
+  await tap(page, first);
+  await expect(field).toHaveCount(0);
+  const { party } = await state<Screens>(page);
+  expect(party!.selected).toBe('taeho');
+  expect(party!.slots.filter(Boolean)).toEqual(['ijun']);
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,5 @@
 import type * as Phaser from 'phaser';
+import { fatigueOf, isOverheated } from '../core/care';
 import type { ContentPack } from '../core/types';
 import { characterName } from '../core/labels';
 import { faceArt, textureResolver } from '../ui/art';
@@ -12,6 +13,8 @@ import { getCtx } from './ctx';
 
 const roles = ['전체', '공격', '방어', '지원'] as const;
 const pageSize = 12;
+/** The open picker's name among the scene's objects. */
+const NAME = 'roster';
 
 /** Presentation categories, independent of the combat rules. */
 export function roleOf(id: string, pack: ContentPack): string {
@@ -22,11 +25,21 @@ export function roleOf(id: string, pack: ContentPack): string {
   return skills.includes('guard') ? '방어' : '공격';
 }
 
-/** Party and care share a searchable picker. Only the visible page creates portrait cards. */
+/** True while the picker is open over `scene`: nothing under it may scroll or take a tap. */
+export function rosterOpen(scene: Phaser.Scene): boolean {
+  return scene.children.getByName(NAME) !== null;
+}
+
+/**
+ * The searchable member list over a screen (편성, 케어, 회상); only the visible page has portrait cards.
+ * A tap on a card closes it and gives the member to `pick`. With `party` each card says whether he
+ * is in it; without, how tired he is.
+ */
 export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected: string,
   pick: (id: string) => void, party?: readonly string[]): void {
-  const { theme: t, pack } = getCtx(scene), col = t.colors, v = viewArea(scene);
-  const box = scene.add.container(0, 0).setDepth(800);
+  if (rosterOpen(scene)) return;
+  const { theme: t, pack, progress, tuning } = getCtx(scene), col = t.colors, v = viewArea(scene);
+  const box = scene.add.container(0, 0).setDepth(800).setName(NAME);
   const content = scene.add.container(0, 0);
   const block = scene.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(col.bg), 0.98).setOrigin(0).setInteractive();
   const title = addText(scene, t, 'subheading', party ? '편성할 대원' : '대원 선택', col.paper).setPosition(92, 70);
@@ -34,6 +47,9 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
   box.add([block, title, search, content]);
   const art = textureResolver(scene.textures);
   let filter = 0, page = Math.max(0, Math.floor(ids.indexOf(selected) / pageSize));
+  const refit = () => { const now = viewArea(scene); block.setPosition(now.x, now.y).setSize(now.w, now.h); };
+  scene.scale.on('resize', refit);
+  box.once('destroy', () => scene.scale.off('resize', refit));
   const close = () => {
     input.destroy();
     box.destroy();
@@ -74,11 +90,19 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
         shape: (w, h) => [{x: 0, y: 0}, {x: w, y: 0}, {x: w, y: h}, {x: 0, y: h}],
       });
       const image = scene.add.image(x, y, key).setOrigin(0).setScale(1 / BAKE).setInteractive({ useHandCursor: true });
-      image.on('pointerup', () => { close(); pick(id); });
+      // A tap only: a press that began here and hardly moved, never the end of a drag.
+      let pressed = false;
+      image.on('pointerdown', () => { pressed = true; }).on('pointerout', () => { pressed = false; });
+      image.on('pointerup', (p: Phaser.Input.Pointer) => {
+        if (!pressed || p.getDistance() > t.space[4]) return;
+        close();
+        pick(id);
+      });
       const name = addText(scene, t, 'cue', '', col.paper).setPosition(x + 16, y + 222);
       fitText(name, characterName(pack, id), { w: 232, h: 44 });
-      const status = party ? party.includes(id) ? '편성 해제' : '편성 추가' : id === selected ? '선택 중' : '선택';
-      const tag = addText(scene, t, 'caption', roleOf(id, pack) + '   /   ' + status, col.flare).setPosition(x + 16, y + 274);
+      const hot = isOverheated(progress, id, tuning);
+      const status = party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `피로 ${fatigueOf(progress, id)}`;
+      const tag = addText(scene, t, 'caption', roleOf(id, pack) + '   /   ' + status, hot ? col.danger : col.flare).setPosition(x + 16, y + 274);
       content.add([image, name, tag]);
       if (id === selected) content.add(scene.add.graphics().lineStyle(4, hexToInt(col.surge)).strokeRoundedRect(x, y, 268, 324, 6));
     });

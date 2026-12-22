@@ -37,7 +37,6 @@ import { UpdatePopup } from './updatePopup';
 
 // §3.4 layout (world px).
 const LOGO = { x: 120, y: 180, w: 840, h: 320 } as const;
-const SUBTITLE_Y = 446;
 /** The prompt, clear of the figure, under a rule that runs from the view's left edge. */
 const PROMPT = { x: 120, y: 748, w: 600, h: 56 } as const;
 const VERSION = { x: 120, y: 968 } as const;
@@ -141,7 +140,7 @@ export class TitleScene extends Phaser.Scene {
       { x: LOGO.x + slantOffset(barH, t.shape.slantDeg), y: barY }, { x: LOGO.x + barW, y: barY },
       { x: LOGO.x + barW - slantOffset(barH, t.shape.slantDeg), y: barY + barH }, { x: LOGO.x, y: barY + barH },
     ]), true);
-    const sub = addText(this, t, 'caption', '현대 판타지 수집형 RPG · 비주얼 노벨', col.textDim).setPosition(LOGO.x, SUBTITLE_Y);
+    const sub = addText(this, t, 'caption', '현대 판타지 수집형 RPG · 비주얼 노벨', col.textDim).setPosition(LOGO.x, barY + barH + sp[4]);
     logo.add([word, bar, sub]);
 
     this.prompt = addText(this, t, 'labelSmall', '화면을 터치하세요', col.text)

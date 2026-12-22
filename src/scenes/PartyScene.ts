@@ -1,4 +1,4 @@
-import { openRoster, roleOf } from './RosterPicker';
+import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 // Party — 편성 (docs/ui/ui-direction.md §3.6, R13, R26; spec 2026-12-22-battle-break §9), over the
 // place the hunt is in. Eye path: the party row on top (the team now) → the owned row under it (who
 // could swap in) → the detail panel → the primary button.
@@ -267,7 +267,7 @@ export class PartyScene extends Phaser.Scene {
     const scrollMax = Math.max(0, roster.length * pitch - sp[4] - this.ownedW);
     let from: number | null = null;
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (p.worldY >= OWNED.y && p.worldY < OWNED.y + OWNED.h && p.worldX < OWNED.x + this.ownedW) from = this.row.x;
+      if (!rosterOpen(this) && p.worldY >= OWNED.y && p.worldY < OWNED.y + OWNED.h && p.worldX < OWNED.x + this.ownedW) from = this.row.x;
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (from === null || !p.isDown || scrollMax === 0) return;
@@ -366,11 +366,11 @@ export class PartyScene extends Phaser.Scene {
     }
     const empty = this.draft.length === 0;
     const note = empty ? '한 명 이상 편성하세요' : this.note;
-    s.note.setText(note).setColor(empty ? col.text : col.textDim);
+    fitText(s.note.setColor(empty ? col.text : col.textDim), note, { w: SUMMARY.w - s.note.x - sp[5], h: SUMMARY.h - s.note.y - sp[2] });
     s.dot.clear();
     if (note) {
       const d = sp[3];
-      s.dot.fillStyle(hexToInt(empty ? col.danger : col.textDim)).fillRect(s.note.x - 2 * d, s.note.y + (s.note.height - d) / 2, d, d);
+      s.dot.fillStyle(hexToInt(empty ? col.danger : col.textDim)).fillRect(s.note.x - 2 * d, s.note.y + (s.note.displayHeight - d) / 2, d, d);
     }
     this.cta.setDisabled(!isPartyValid(this.draft, this.max));
     this.wallet.setCurrency(ctx.progress.currency);

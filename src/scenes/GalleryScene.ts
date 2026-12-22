@@ -1,4 +1,4 @@
-import { openRoster } from './RosterPicker';
+import { openRoster, rosterOpen } from './RosterPicker';
 // Gallery — 회상 (docs/ui/ui-direction.md §3.12, R11). Every adult scene, grouped by character
 // (filter tabs: 전체 + each character), as 408x300 cards in a four-column grid in one of three
 // states: seen (thumbnail + gold check: replay), unlocked but unseen (NEW tag, gold frame that
@@ -59,6 +59,8 @@ export class GalleryScene extends Phaser.Scene {
   private grid!: Phaser.GameObjects.Container;
   private cards = new Map<string, Rect>();
   private tabs = new Map<string, Button>();
+  /** Opens the whole roster when there are more members than tabs. */
+  private picker: Button | null = null;
   private back!: Button;
   private menu!: Button;
   private wallet!: ResourceBar;
@@ -77,6 +79,7 @@ export class GalleryScene extends Phaser.Scene {
     this.gameMenu = null;
     this.cards = new Map();
     this.tabs = new Map();
+    this.picker = null;
     this.scrollMax = 0;
     this.input.enabled = true;
     this.entries = galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)).filter(e => e.char === null || ctx.progress.roster.includes(e.char));
@@ -108,12 +111,9 @@ export class GalleryScene extends Phaser.Scene {
     // Filter tabs: 전체 and every member who has joined, the selected one framed in gold.
     const ids = ['all', ...Object.keys(ctx.pack.characters).filter(id => ctx.progress.roster.includes(id))];
     if (ids.length > 8) {
-      const picker = new Button(this, TABS.x + 7 * TABS.pitch, TABS.y, {
+      this.picker = new Button(this, TABS.x + 7 * TABS.pitch, TABS.y, {
         label: '전체 명단', variant: 'secondary', width: 240, height: TABS.h, theme: t,
-        onTap: () => openRoster(this, ids.slice(1), this.filter, id => {
-          picker.setLabel(characterName(ctx.pack, id));
-          this.setFilter(id);
-        }),
+        onTap: () => openRoster(this, ids.slice(1), this.filter, id => this.setFilter(id)),
       }).setDepth(DEPTH.header);
     }
     ids.slice(0, ids.length > 8 ? 7 : 8).forEach((id, i) => {
@@ -144,6 +144,8 @@ export class GalleryScene extends Phaser.Scene {
     if (!first && id === this.filter) return;
     this.filter = id;
     for (const [key, b] of this.tabs) b.setSelected(key === id);
+    // The list's button names a member who has no tab of his own.
+    this.picker?.setLabel(this.tabs.has(id) ? '전체 명단' : characterName(getCtx(this).pack, id)).setSelected(!this.tabs.has(id));
     const t = this.theme, m = t.motion;
     this.grid.removeAll(true);
     this.grid.y = 0;
@@ -267,8 +269,8 @@ export class GalleryScene extends Phaser.Scene {
       this.grid.y = to;
       this.publish();
     };
-    // Nothing scrolls under the condition popup or the menu.
-    const open = (): boolean => this.modal !== null || this.gameMenu !== null;
+    // Nothing scrolls under the condition popup, the menu or the member list.
+    const open = (): boolean => this.modal !== null || this.gameMenu !== null || rosterOpen(this);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (!open() && p.worldY >= GRID.y && p.worldY < GRID.bottom) from = this.grid.y;
     });
