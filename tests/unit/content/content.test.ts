@@ -423,7 +423,41 @@ describe('validatePack: what the battle engine and the screens can run', () => {
   it('reports an augment with more stat mods than its card has rows', () => {
     const id = Object.keys(loadTestPack().augments)[0];
     const errs = validatePack(packWith((p) => { p.augments[id].mods = { hp: 1, atk: 1, def: 1, spd: 1 }; }));
-    expect(errs).toContain(`augments.${id}.mods: 4 stats, at most ${PACK_LIMITS.augmentStats}`);
+    expect(errs).toContain(`augments.${id}: 4 effects (mods and perks), at most ${PACK_LIMITS.augmentStats}`);
+  });
+
+  it('counts an augment\'s perks with its mods: the card shows them in the same rows', () => {
+    const id = Object.keys(loadTestPack().augments)[0];
+    const errs = (perks: object) => validatePack(packWith((p) => { Object.assign(p.augments[id], { mods: { hp: 1, atk: 1 }, perks }); }));
+    expect(errs({ grit: 0.1 })).toEqual([]);
+    expect(errs({ grit: 0.1, rest: 0.1 })).toContain(`augments.${id}: 4 effects (mods and perks), at most ${PACK_LIMITS.augmentStats}`);
+  });
+
+  it('reports a battle with more enemies than stand side by side', () => {
+    const at = (n: number) => validatePack(packWith((p) => { p.runs.ch1_hunt1.battles[0] = Array(n).fill(p.runs.ch1_hunt1.battles[0][0]); }));
+    expect(at(PACK_LIMITS.enemies)).toEqual([]);
+    expect(at(PACK_LIMITS.enemies + 1)).toContain(`runs.ch1_hunt1.battles: battle 0 has ${PACK_LIMITS.enemies + 1} enemies, at most ${PACK_LIMITS.enemies}`);
+  });
+});
+
+describe('validatePack: traits the party screen can print', () => {
+  const base = loadBasePack();
+  const errs = (traits: unknown): string[] => {
+    const p = structuredClone(base);
+    (p.characters.taeho as { traits: unknown }).traits = traits;
+    return validatePack(p);
+  };
+  const trait = { id: 'x', name: '이름', text: '설명', perks: { grit: 0.1 } };
+
+  it('accepts whole traits, and none', () => {
+    expect(errs([trait])).toEqual([]);
+    expect(errs(undefined)).toEqual([]);
+  });
+
+  it('reports a trait without its id, name or text, and traits that are no list', () => {
+    expect(errs([trait, { ...trait, text: undefined }])).toEqual(['characters.taeho.traits.1.text: not a text']);
+    expect(errs([{ ...trait, name: '' }])).toEqual(['characters.taeho.traits.0.name: not a text']);
+    expect(errs('abc')).toEqual(['characters.taeho.traits: not a list']);
   });
 });
 

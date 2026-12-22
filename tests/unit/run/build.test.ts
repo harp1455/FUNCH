@@ -53,6 +53,15 @@ describe('deals', () => {
     expect(pickAugment(rs, rs.offer[0], pack)).toMatchObject({ status: 'battle', index: 0 });
   });
 
+  it('leaves out, before the last battle, an augment that only betters the rest between battles', () => {
+    const last = pack.runs.ch1_hunt1.battles.length - 1, all = Object.keys(pack.augments).length;
+    const wide = { ...pack, runs: { ...pack.runs, ch1_hunt1: { ...pack.runs.ch1_hunt1, augmentChoices: all } } };
+    const dealt = (index: number) => offerAugments(run({ status: 'battle', index }), wide, makeRng(1), tuning).offer;
+    expect(dealt(last - 1)).toContain('breath_up');
+    expect(dealt(last)).toHaveLength(all - 1);
+    expect(dealt(last)).not.toContain('breath_up');
+  });
+
   it('deals the rarer ones less often, and never a card twice in an offer', () => {
     const seen = { common: 0, rare: 0, epic: 0 };
     const rng = makeRng(3);

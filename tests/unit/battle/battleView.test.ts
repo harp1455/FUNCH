@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { autoAct } from '../../../src/core/battleAuto';
 import { previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
 import { damageBySource, intentView, popupsOf, splitHits, wordsOf } from '../../../src/core/battleView';
+import { loadBasePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { makeRng } from '../../../src/core/rng';
 import type { StatBlock } from '../../../src/core/types';
@@ -125,6 +126,16 @@ describe('wordsOf', () => {
       { uid: 'a0', word: '완벽한 막기!', tone: 'good', big: true },
       { uid: 'e0', word: '힘을 모은다', tone: 'bad', big: false },
     ]);
+  });
+
+  it('names the trait behind a lighter first hit only once he has learned it', () => {
+    const base = loadBasePack();
+    const word = (perks: object) => wordsOf(
+      [{ t: 'resist', src: 'e0', dst: 'a0' }],
+      startBattle([{ defId: 'ijun', stats: base.characters.ijun.base, perks }], ['dumbbell'], base, () => 0.5, undefined, { firstHit: 0.3 }).units, base,
+    )[0].word;
+    expect(word({})).toBe('저항');
+    expect(word({ firstHit: 0.8 })).toBe('위빙');
   });
 });
 

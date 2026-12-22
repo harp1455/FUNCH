@@ -5,7 +5,7 @@
       "name": "상체",
       "steps": [
         { "at": 2, "text": "강타 피해 +30%", "perks": { "strikeDmg": 0.3 } },
-        { "at": 3, "text": "모든 공격이 자세를 1 더 깎는다", "perks": { "breaks": 1 } }
+        { "at": 3, "text": "자세를 깎는 공격이 1 더 깎는다", "perks": { "breaks": 1 } }
       ]
     },
     {

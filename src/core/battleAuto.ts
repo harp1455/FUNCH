@@ -3,7 +3,7 @@
 // to step in front of, the 열기 it costs — and takes the best (spec 2026-12-22-battle-break §6).
 // The battle screen also aims a freshly armed skill with it (bestTarget). Pure: no Phaser.
 import {
-  act, alive, canRally, canUltimate, canUse, intentOf, lowest, passTurn, previewDamage, previewHit, rally, skillsOf, ultimateOf, unitOf,
+  act, alive, canRally, canUltimate, canUse, gathering, intentOf, isDown, lowest, passTurn, previewDamage, previewHit, rally, skillsOf, ultimateOf, unitOf,
   type BattleState, type Unit,
 } from './battle';
 import type { ContentPack, SkillDef } from './types';
@@ -23,7 +23,7 @@ const WORTH = {
 
 /** The damage each ally would take from every enemy's next action, by uid, with the gathered attacks apart. */
 function threats(s: BattleState, pack: ContentPack, tuning: Tuning): { from: Unit; to: Unit; damage: number; single: boolean }[] {
-  return alive(s, 'enemy').filter((e) => !e.broken).flatMap((e) => {
+  return alive(s, 'enemy').filter((e) => !isDown(e)).flatMap((e) => {
     const { skill, targets } = intentOf(s, e.uid, pack);
     const sk = pack.skills[skill];
     if (sk.kind !== 'damage') return [];
@@ -42,7 +42,7 @@ function worth(s: BattleState, actor: Unit, skill: SkillDef, targets: readonly s
       const p = previewHit(s, actor.uid, t, skill.id, pack, tuning);
       v += Math.min(p.damage, dst.hp);
       if (p.kills) v += WORTH.kill * atk;
-      else if (p.breaks) v += WORTH.broken * atk + (dst.gathered ? WORTH.stop * atk : 0);
+      else if (p.breaks) v += WORTH.broken * atk + (gathering(dst, pack) ? WORTH.stop * atk : 0);
       else v += p.pips * WORTH.pip * atk;
     }
     return v;
@@ -98,21 +98,23 @@ function best<T>(list: readonly T[], score: (x: T) => number): T | undefined {
   return top;
 }
 
+/** What AUTO does with the current turn: a skill (and its one target, null when it takes none), 전원 협공, or nothing. */
+export type AutoMove = { kind: 'act'; skill: string; target: string | null } | { kind: 'rally' } | { kind: 'pass' };
+
 /**
- * Plays the current actor automatically. An enemy follows its pattern (cooldowns ignored). An ally
+ * AUTO's move for the current actor. An enemy follows its pattern (cooldowns ignored). An ally
  * calls 전원 협공 whenever it can (it costs no turn, so he is still to act after it); else, with
  * `tuning.ultAuto`, uses a full ultimate — on the enemy it does the most for; else the best move he
- * has (worth); with none usable he passes.
+ * has (worth); with none usable he passes. The battle screen reads which blow to draw from it.
+ * @example autoMove(state, pack) // { kind: 'act', skill: 'taeho_ram', target: 'e0' }
  */
-export function autoAct(state: BattleState, pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning): BattleState {
-  if (state.result !== 'ongoing') return state;
+export function autoMove(state: BattleState, pack: ContentPack, tuning: Tuning = defaultTuning): AutoMove {
   const actor = unitOf(state, state.turnQueue[0]);
   if (actor.side === 'enemy') {
     const { skill } = intentOf(state, actor.uid, pack);
-    const sk = pack.skills[skill];
-    return act(state, actor.uid, skill, enemyTarget(state, actor, sk), pack, rng, tuning);
+    return { kind: 'act', skill, target: enemyTarget(state, actor, pack.skills[skill]) };
   }
-  if (canRally(state)) return rally(state, pack, tuning);
+  if (canRally(state)) return { kind: 'rally' };
   const ult = ultimateOf(actor, pack);
   const ids = tuning.ultAuto && ult !== null && canUltimate(state, actor.uid, pack, tuning)
     ? [ult]
@@ -121,9 +123,18 @@ export function autoAct(state: BattleState, pack: ContentPack, rng: () => number
     ids.flatMap((id) => aims(state, actor, pack.skills[id]).map((targets) => ({ skill: pack.skills[id], targets }))),
     (m) => worth(state, actor, m.skill, m.targets, pack, tuning),
   );
-  if (!move) return passTurn(state, pack, tuning);
+  if (!move) return { kind: 'pass' };
   const single = move.skill.target === 'enemy' || move.skill.target === 'ally';
-  return act(state, actor.uid, move.skill.id, single ? move.targets[0] : null, pack, rng, tuning);
+  return { kind: 'act', skill: move.skill.id, target: single ? move.targets[0] : null };
+}
+
+/** Plays the current actor automatically: autoMove, done. */
+export function autoAct(state: BattleState, pack: ContentPack, rng: () => number, tuning: Tuning = defaultTuning): BattleState {
+  if (state.result !== 'ongoing') return state;
+  const move = autoMove(state, pack, tuning);
+  if (move.kind === 'rally') return rally(state, pack, tuning);
+  if (move.kind === 'pass') return passTurn(state, pack, tuning);
+  return act(state, state.turnQueue[0], move.skill, move.target, pack, rng, tuning);
 }
 
 /** Whom an enemy's one-target skill is aimed at: the lowest-hp ally, or its own weakest for a heal (act lets a cover step in). */
