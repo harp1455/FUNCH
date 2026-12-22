@@ -1,8 +1,5 @@
 // DialogueBox: the story / visual-novel text window of docs/ui/ui-direction.md §3.11.
-//   frame      (120, 756, 1680, 300): panel at 94%, top-right corner cut 28, 2px panelEdge top
-//              edge, a gold rule (520 x 3) leading the eye from the name plate into the text.
-//   name plate (160, 716, 360, 72): Tag shape, name in `nameplate`, optional title in gold
-//              `caption`. Hidden when the line has no speaker (narration).
+//   frame      Full-width gradient behind the name and lines of dialogue.
 //   text       (200, 808, 1440, 170): `dialogue` 34/1.6, word-wrapped, left aligned, typed out
 //              at config textSpeed chars/s (UTF-16 code units).
 //   next mark  (1740, 996): a gold down-chevron, blinking (motion blink) once the line is out.
@@ -23,7 +20,7 @@ import type { ScriptLine } from '../core/types';
 import { Button } from './Button';
 import { hexToInt } from './color';
 import { slots, viewArea, type Point, type Rect, type Slots } from './layout';
-import { chevronPoints, dialoguePoints, insetPolygon, tagPoints, type Pt } from './shapes';
+import { chevronPoints, type Pt } from './shapes';
 import { addText } from './text';
 import { autoWaitMs, charsShown, revealLines, revealTotal } from './timing';
 import type { Theme } from './theme';
@@ -129,14 +126,14 @@ export class DialogueBox extends Phaser.GameObjects.Container {
 
     this.frame = scene.add.graphics();
     this.drawFrame();
+    scene.scale.on('resize', this.drawFrame, this);
+    this.once('destroy', () => scene.scale.off('resize', this.drawFrame, this));
 
     const p = s.nameplate;
     const plateG = scene.add.graphics();
-    const outer = tagPoints(p.w, p.h, theme.shape.tagCut);
-    plateG.fillStyle(hexToInt(col.panelEdge)).fillPoints(vecs(outer), true);
-    plateG.fillStyle(hexToInt(col.panel)).fillPoints(vecs(insetPolygon(outer, theme.shape.edge)), true);
-    this.speakerName = addText(scene, theme, 'nameplate', '', col.text).setOrigin(0, 0.5).setPosition(sp[6], p.h / 2);
-    this.title = addText(scene, theme, 'caption', '', col.gold).setOrigin(0, 0.5);
+    plateG.lineStyle(5, hexToInt(col.surge)).lineBetween(sp[4], p.h / 2 + 14, sp[4] + 8, p.h / 2 - 14);
+    this.speakerName = addText(scene, theme, 'nameplate', '', col.flare).setOrigin(0, 0.5).setPosition(sp[6], p.h / 2);
+    this.title = addText(scene, theme, 'caption', '', col.textDim).setOrigin(0, 0.5);
     this.plate = scene.add.container(p.x, p.y, [plateG, this.speakerName, this.title]).setVisible(false);
 
     const tx = s.dialogueText;
@@ -371,14 +368,9 @@ export class DialogueBox extends Phaser.GameObjects.Container {
 
   private drawFrame(): void {
     const t = this.theme, sh = t.shape, col = t.colors;
-    const d = this.slot.dialogue, r = this.slot.dialogueRule;
-    const g = this.frame;
-    const pts = dialoguePoints(d.w, d.h, sh.dialogueCut).map(p => ({ x: d.x + p.x, y: d.y + p.y }));
-    g.fillStyle(hexToInt(col.panel), sh.dialogueAlpha).fillPoints(vecs(pts), true);
-    // The 2px top edge, along the cut corner too.
-    const e = sh.edge / 2;
-    g.lineStyle(sh.edge, hexToInt(col.panelEdge));
-    g.strokePoints(vecs([{ x: d.x, y: d.y + e }, { x: d.x + d.w - sh.dialogueCut + e, y: d.y + e }, { x: d.x + d.w - e, y: d.y + sh.dialogueCut }]), false);
-    g.fillStyle(hexToInt(col.gold)).fillRect(r.x, r.y, r.w, r.h);
+    const v = viewArea(this.scene), d = this.slot.dialogue;
+    const night = hexToInt(col.bg), y = d.y - 204;
+    this.frame.clear().fillGradientStyle(night, night, night, night, 0, 0, sh.dialogueAlpha, sh.dialogueAlpha)
+      .fillRect(v.x, y, v.w, 260).fillStyle(night, sh.dialogueAlpha).fillRect(v.x, y + 260, v.w, v.h + v.y - y - 260);
   }
 }

@@ -138,8 +138,8 @@ export function placeTexture(scene: Phaser.Scene, t: Theme, name: string, stage:
 export type PortraitOptions = { shape: (w: number, h: number) => Pt[]; char: string; art: string | null; focusY?: number; band?: number; brass?: number };
 
 /**
- * A character's picture in a brass-edged card of any cut-corner shape, `w` x `h` world px, baked
- * once per game per `name`, picture and size. `brass` draws the frame's inner line that far inside.
+ * A character's picture in a portrait card with a subtle rim, `w` x `h` world px, baked
+ * once per game per `name`, picture and size.
  * Returns the texture key: show it at scale 1 / BAKE.
  * @example this.add.image(0, 0, portraitTexture(this, theme, 'party-slot', 336, 384, { shape, char, art })).setOrigin(0).setScale(1 / BAKE)
  */
@@ -147,7 +147,7 @@ export function portraitTexture(scene: Phaser.Scene, t: Theme, name: string, w: 
   const col = t.colors, sh = t.shape, band = o.band ?? 0;
   return bake(scene, `${name}-${o.art ?? `figure-${o.char}`}-${w}x${h}`, w, h, c => {
     const outer = o.shape(w, h), face = insetPolygon(outer, sh.edge);
-    fill(c, outer, vgrad(c, 0, h, [[0, col.gold], [0.35, col.panelEdge], [1, mix(col.panelEdge, col.accent, 0.35)]]));
+    fill(c, outer, rgba(col.paper, 0.39));
     paintFace(c, t, face, { x: 0, y: 0, w, h }, { char: o.char, pic: pictureOf(scene, o.art), focusY: o.focusY ?? 0 });
     if (band > 0) {
       within(c, face, () => {
@@ -155,6 +155,5 @@ export function portraitTexture(scene: Phaser.Scene, t: Theme, name: string, w: 
         c.fillRect(0, h * (1 - band), w, h * band);
       });
     }
-    if (o.brass) line(c, insetPolygon(outer, o.brass + HAIRLINE / 2), rgba(col.gold, sh.frameLineAlpha * 1.6), HAIRLINE, true);
   });
 }

@@ -98,9 +98,9 @@ export function drawHatch(g: Phaser.GameObjects.Graphics, theme: Theme, r: Rect,
  */
 export function drawBar(g: Phaser.GameObjects.Graphics, theme: Theme, r: Rect, ratio: number, color: string): void {
   g.fillStyle(hexToInt(theme.colors.text), theme.shape.frameLineAlpha / 2);
-  g.fillRect(r.x, r.y, r.w, r.h);
+  g.fillRoundedRect(r.x, r.y, r.w, r.h, r.h / 3);
   const k = Math.max(0, Math.min(1, ratio));
-  if (k > 0) g.fillStyle(hexToInt(color)).fillRect(r.x, r.y, Math.round(r.w * k), r.h);
+  if (k > 0) g.fillStyle(hexToInt(color)).fillRoundedRect(r.x, r.y, Math.round(r.w * k), r.h, Math.min(r.w * k / 2, r.h / 3));
 }
 
 /** The line icons of the run screens (§7.3 placeholders: square-ended strokes, one colour). */
