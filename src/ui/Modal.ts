@@ -65,11 +65,11 @@ export class Modal extends Phaser.GameObjects.Container {
     const c = this.panel.content();
     let y = c.y;
     if (opts.eyebrow) {
-      const eb = addText(scene, t, 'numberSmall', opts.eyebrow, t.colors.gold).setPosition(c.x, y);
+      const eb = addText(scene, t, 'caption', opts.eyebrow, t.colors.flare).setPosition(c.x, y);
       this.panel.add(eb);
       y += eb.height + t.space[2];
     }
-    const title = addText(scene, t, 'subheading', opts.title, t.colors.text).setPosition(c.x, y);
+    const title = addText(scene, t, 'subheading', opts.title, t.colors.paper).setPosition(c.x, y);
     this.panel.add(title);
     this.top = y + title.height + t.space[5];
     if (opts.closeLabel !== null) {

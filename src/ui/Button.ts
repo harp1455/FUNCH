@@ -1,24 +1,8 @@
-// Button: the five variants of docs/ui/ui-direction.md §3.2. Hierarchy is told by SHAPE, not by
-// colour alone (§1.3):
-//   primary   "blade"     12° parallelogram, ember face, dark label, chevron. One per screen.
-//   secondary "tag"       top-left corner cut, panel face + 2px edge (gold when selected).
-//   ghost     "underline" no box: label + a short bar under it (text colour when selected).
-//   danger    "notch"     both right corners cut, 8px blood band on the left, 2px blood edge;
-//                         confirms only after a hold (config dangerHoldMs, 600 ms) while the
-//                         fill sweeps across. A plain tap does nothing.
-//   plate     "plate"     octagon (all corners cut), panel face + 2px edge, an icon (back, menu,
-//                         pause) or, given no icon, a short label (AUTO, 1×). Selected: verdigris
-//                         face (or the given selectedColor: the battle's lit speed half is gold).
-// A secondary tile may carry a caption under its label (the lobby's 276x120 menu tiles, §3.5);
-// a secondary may also set its one-line label to the left (the story's 960x96 choices, §3.11).
-// States: pressed (tapDown: scale 0.96 + brightness +12%, tapUp: Back.easeOut back to 1),
-// disabled (saturation 0, 42% opacity, same shape, input ignored), selected.
-// The face is drawn with Graphics for now; the UI art kit (Task 17, §7.2) replaces `face` with a
-// 9-slice image of the same size and the rest of the class stays as it is.
+// Main actions, supporting actions, reading controls, hold-to-confirm and toolbar buttons.
 import * as Phaser from 'phaser';
 import { vecs } from './draw';
 import { defaultTuning, type Tuning } from '../core/tuning';
-import { brighten, desaturate, hexToInt, mix } from './color';
+import { brighten, desaturate, hexToInt } from './color';
 import type { Rect } from './layout';
 import {
   bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, type Pt,
@@ -283,8 +267,8 @@ export class Button extends Phaser.GameObjects.Container {
     const w = this.faceW;
     const s = this.theme.space;
     if (this.variant === 'primary') {
-      // Blade: label from the left, note after it, chevron at the right (§3.2, lobby preview).
-      this.label.setOrigin(0, 0.5).setPosition(-w / 2 + s[8], 0);
+      // Primary: label from the left, note after it, chevron at the right (§3.2, lobby preview).
+      this.label.setOrigin(0, 0.5).setPosition(-w / 2 + s[6], 0);
       this.sub?.setOrigin(0, 0.5).setPosition(this.label.x + this.label.width + s[4], 0);
     } else if (this.variant === 'ghost') {
       this.label.setOrigin(0.5).setPosition(0, -s[2] / 2);
@@ -307,42 +291,39 @@ export class Button extends Phaser.GameObjects.Container {
     const g = this.face;
     const t = this.theme, sh = t.shape, col = t.colors;
     const { faceW: w, faceH: h } = this;
-    const at = (pts: Pt[]): Pt[] => pts.map(p => ({ x: p.x - w / 2, y: p.y - h / 2 }));
     g.clear();
     switch (this.variant) {
       case 'primary': {
-        const slant = slantOffset(h, sh.slantDeg);
-        g.fillStyle(hexToInt(this.c(col.accent)));
-        g.fillPoints(vecs(at(bladePoints(w, h, slant))), true);
-        g.lineStyle(sh.chevronStroke, hexToInt(this.c(col.bg)));
-        g.strokePoints(vecs(at(chevronPoints(w - slant / 2 - t.space[5], h / 2, sh.chevron, 'right'))), false);
-        setTextColor(this.label, this.c(col.bg));
+        g.fillStyle(hexToInt(this.c(this.pressed ? col.surge : col.paper)));
+        g.fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+        g.lineStyle(8, hexToInt(this.c(this.pressed ? col.ink : col.surge)));
+        for (const x of [w / 2 - 30, w / 2 - 50]) {
+          g.strokePoints(vecs(chevronPoints(x, 0, sh.chevron * 1.45, 'right')), false);
+        }
+        setTextColor(this.label, this.c(col.ink));
         if (this.sub) setTextColor(this.sub, this.c(col.bg));
         this.sub?.setAlpha(0.7);
         break;
       }
       case 'secondary': {
-        const outer = tagPoints(w, h, sh.tagCut);
-        g.fillStyle(hexToInt(this.c(this.isSelected ? col.gold : col.panelEdge)));
-        g.fillPoints(vecs(at(outer)), true);
-        g.fillStyle(hexToInt(this.c(col.panel)));
-        g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
-        if (this.mark) drawIcon(g, t, this.mark, w / 2 - t.space[6] - TILE_MARK / 2, 0, TILE_MARK, this.c(this.pressed ? col.gold : mix(col.panel, col.gold, 0.42)));
-        setTextColor(this.label, this.c(col.text));
+        const focus = this.isSelected || this.pressed;
+        g.fillStyle(hexToInt(this.c(focus ? col.blue : col.panel)), focus ? 1 : 0.9);
+        g.fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+        g.lineStyle(focus ? 3 : sh.edge, hexToInt(this.c(focus ? col.surge : col.paper)), focus ? 1 : 0.24);
+        g.strokeRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+        if (this.mark) drawIcon(g, t, this.mark, w / 2 - t.space[6] - TILE_MARK / 2, 0, TILE_MARK, this.c(focus ? col.surge : col.paper));
+        setTextColor(this.label, this.c(focus ? col.flare : col.paper));
         if (this.caption) setTextColor(this.caption, this.c(col.textDim));
         break;
       }
       case 'plate': {
-        const outer = platePoints(w, h, sh.plateCut);
         const on = this.isSelected, lit = col[this.selectedColor];
-        g.fillStyle(hexToInt(this.c(on ? lit : col.panelEdge)));
-        g.fillPoints(vecs(at(outer)), true);
-        g.fillStyle(hexToInt(this.c(on ? lit : col.panel)));
-        g.fillPoints(vecs(at(insetPolygon(outer, sh.edge))), true);
-        // The icon (§7.3 placeholder), centred on the face: a chevron "‹" for back; for menu three
-        // square-ended bars, two chevron arms wide, spanning the back chevron's height (±d); for
-        // pause two upright bars as tall as the menu's stack.
-        const ink = hexToInt(this.c(on ? col.bg : col.text));
+        g.fillStyle(hexToInt(this.c(on ? lit : col.ink)), on ? 0.19 : 0.65);
+        g.fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+        if (on || this.pressed) {
+          g.lineStyle(3, hexToInt(this.c(lit))).strokeRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+        }
+        const ink = hexToInt(this.c(on ? lit : col.paper));
         const d = sh.chevron / Math.SQRT2;
         const stroke = sh.chevronStroke;
         g.lineStyle(stroke, ink);
@@ -355,32 +336,22 @@ export class Button extends Phaser.GameObjects.Container {
           g.fillStyle(ink);
           for (const x of [-d / 2, d / 2]) g.fillRect(x - stroke / 2, -d - stroke / 2, stroke, 2 * d + stroke);
         }
-        setTextColor(this.label, this.c(on ? col.bg : col.text));
+        setTextColor(this.label, this.c(on ? lit : col.paper));
         break;
       }
       case 'ghost': {
         const on = this.isSelected || this.pressed;
         const ink = this.c(on ? col.text : col.textDim);
         g.fillStyle(hexToInt(ink));
-        g.fillRect(-sh.ghostBarW / 2, h / 2 - sh.ghostBarH, sh.ghostBarW, sh.ghostBarH);
+        if (on) g.fillRect(-sh.ghostBarW / 2, h / 2 - sh.ghostBarH, sh.ghostBarW, sh.ghostBarH);
         setTextColor(this.label, ink);
         break;
       }
       case 'danger': {
-        const outer = notchPoints(w, h, sh.notchCut);
-        const e = sh.edge;
-        const inner = insetPolygon(outer, [e, e, e, e, e, sh.dangerBand + e]);
-        g.fillStyle(hexToInt(this.c(col.danger)));
-        g.fillPoints(vecs(at(outer)), true);
-        g.fillStyle(hexToInt(this.c(col.bg)));
-        g.fillPoints(vecs(at(inner)), true);
-        if (this.fill > 0) {
-          const left = inner[0].x, right = w - e;
-          // The left band "fills up" across the face (§3.2); the label turns bone to stay legible.
-          g.fillStyle(hexToInt(this.c(col.danger)));
-          g.fillPoints(vecs(at(clipLeftOf(inner, left + this.fill * (right - left)))), true);
-        }
-        setTextColor(this.label, this.c(this.pressed || this.fill > 0 ? col.text : col.danger));
+        g.fillStyle(hexToInt(col.bg), 0.93).fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+        g.lineStyle(2, hexToInt(this.c(col.danger))).strokeRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+        if (this.fill > 0) g.fillStyle(hexToInt(col.danger), 0.48).fillRoundedRect(-w / 2, -h / 2, w * this.fill, h, Math.min(t.radius, w * this.fill / 2));
+        setTextColor(this.label, this.c(this.fill ? col.paper : col.danger));
         break;
       }
     }

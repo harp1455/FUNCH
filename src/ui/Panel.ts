@@ -1,19 +1,7 @@
-// Panel: the two frame variants (docs/ui/ui-direction.md §1.3, §7.1).
-//   default  "frame": top-right and bottom-left corners cut, 2px panelEdge edge (gold when
-//            selected), panel face, and a 1px brass line 8px inside at 22% — the double line.
-//            Goal card, detail panel, reward board, backlog.
-//   inset    "well": a recess inside a frame — the opposite diagonal cut, a dark bg face and a
-//            1px panelEdge hairline, no brass line. Stat tables, condition lists, wells of text.
-// The frame is a Graphics placeholder in `frame`, drawn to the panel's size. When the UI art kit
-// arrives (Task 17: frame_panel / frame_panel_sel, 9-slice 32/32/32/32) replace drawFrame() with
-//   this.frame = scene.add.nineslice(0, 0, 'ui', 'frame_panel', w, h, 32, 32, 32, 32).setOrigin(0);
-// Content added with add() sits above the frame, from the panel's top-left; content() is the
-// padded rect to lay it out in.
+// A single low-contrast surface, with a stronger edge for selection.
 import * as Phaser from 'phaser';
-import { vecs } from './draw';
 import { hexToInt } from './color';
 import type { Rect } from './layout';
-import { HAIRLINE, framePoints, insetPolygon, wellPoints } from './shapes';
 import { loadTheme, type Theme } from './theme';
 
 /** The two frame variants. */
@@ -97,23 +85,12 @@ export class Panel extends Phaser.GameObjects.Container {
     const t = this.theme, sh = t.shape, col = t.colors;
     const { faceW: w, faceH: h } = this;
     g.clear();
-    if (this.variant === 'default') {
-      const outer = framePoints(w, h, sh.frameCut);
-      g.fillStyle(hexToInt(this.isSelected ? col.gold : col.panelEdge));
-      g.fillPoints(vecs(outer), true);
-      g.fillStyle(hexToInt(col.panel));
-      g.fillPoints(vecs(insetPolygon(outer, sh.edge)), true);
-      // The brass line, on the half pixel so a 1px rule stays sharp.
-      const line = insetPolygon(outer, sh.frameInset + HAIRLINE / 2);
-      g.lineStyle(HAIRLINE, hexToInt(col.gold), sh.frameLineAlpha);
-      g.strokePoints(vecs(line), true, true);
-    } else {
-      // A dark face that lets a little of the frame beneath show, then a hairline rim.
-      const outer = wellPoints(w, h, sh.notchCut);
-      g.fillStyle(hexToInt(col.bg), sh.scrimAlpha);
-      g.fillPoints(vecs(outer), true);
-      g.lineStyle(HAIRLINE, hexToInt(col.panelEdge));
-      g.strokePoints(vecs(insetPolygon(outer, HAIRLINE / 2)), true, true);
+    const inset = this.variant === 'inset';
+    g.fillStyle(hexToInt(inset ? col.bg : col.panel), inset ? 0.66 : 0.95);
+    g.fillRoundedRect(0, 0, w, h, t.radius);
+    if (!inset || this.isSelected) {
+      g.lineStyle(this.isSelected ? 4 : sh.edge, hexToInt(this.isSelected ? col.surge : col.paper), this.isSelected ? 1 : 0.16);
+      g.strokeRoundedRect(0, 0, w, h, t.radius);
     }
   }
 }
