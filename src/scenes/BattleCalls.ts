@@ -25,6 +25,17 @@ export class BattleCalls {
     this.slots.set(w.word, pool);
   }
 
+  /** How a word lands (a lock closing, a break dropping, the others sliding in), and when it starts to leave. */
+  private times(w: Call, delayMs: number): { land: { ms: number; ease: string }; hold: number } {
+    const m = this.t.motion, land = w.word === '자세 붕괴!' ? m.strike : w.word === '완벽한 막기!' ? m.slash : m.aimIn;
+    return { land, hold: this.pace(delayMs + land.ms + m.wordHold.ms * (w.big ? 1.15 : 0.75)) };
+  }
+
+  /** How long a word shows from its call, its way out included. */
+  lasts(w: Call, delayMs: number): number {
+    return this.times(w, delayMs).hold + this.pace(this.t.motion.panelOut.ms);
+  }
+
   /** A lock holds still, a break drops in two pieces, rage surges up, ordinary traits slide in. */
   show(x: number, y: number, w: Call, delayMs: number): void {
     const pool = this.slots.get(w.word);
@@ -32,9 +43,8 @@ export class BattleCalls {
     if (!slot) return;
     const { box } = slot, m = this.t.motion, tw = this.scene.tweens;
     const broken = w.word === '자세 붕괴!', perfect = w.word === '완벽한 막기!', rise = this.knobs.wordRise;
-    const delay = this.pace(delayMs), land = broken ? m.strike : perfect ? m.slash : m.aimIn;
-    const duration = this.pace(land.ms), hold = delay + duration + this.pace(m.wordHold.ms * (w.big ? 1.15 : 0.75));
-    const cx = Math.max(210, Math.min(SAFE.w - 210, x)), cy = Math.max(w.big ? 148 : 110, y);
+    const { land, hold } = this.times(w, delayMs), delay = this.pace(delayMs), duration = this.pace(land.ms);
+    const cx = Math.max(210, Math.min(SAFE.w - 210, x)), cy = y;
     slot.busy = true;
     box.setVisible(true).setAlpha(0).setPosition(cx, cy).setScale(1);
     if (broken) box.y -= rise;

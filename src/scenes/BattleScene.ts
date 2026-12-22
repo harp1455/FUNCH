@@ -57,10 +57,10 @@
 // Started without a run in progress (?scene=Battle) it begins the default run's first battle.
 import * as Phaser from 'phaser';
 import {
-  act, canRally, canUltimate, canUse, intentOf, previewHit, rally, startBattle, ultimateOf, unitOf, type BattleState, type Block, type Unit,
+  act, canRally, canUltimate, canUse, comingUp, gathering, intentOf, isDown, previewHit, rally, startBattle, ultimateOf, unitOf, type BattleState, type Block, type Unit,
 } from '../core/battle';
-import { autoAct, bestTarget, enemyTarget } from '../core/battleAuto';
-import { damageBySource, intentView, popupsOf, splitHits, wordsOf, type IntentView } from '../core/battleView';
+import { autoAct, autoMove, bestTarget, enemyTarget } from '../core/battleAuto';
+import { damageBySource, intentView, popupsOf, splitHits, wordsOf, type IntentView, type WordView } from '../core/battleView';
 import { battleFatigue } from '../core/care';
 import { battleTally } from '../core/grade';
 import { learnText, levelOf } from '../core/growth';
@@ -119,6 +119,8 @@ const BLOWS = { dx: 134, w: 490, dy: 50 } as const;
 const DEPTH = { hud: 10, ring: 70, cutin: 80, veil: 900, controls: 950 } as const;
 /** The place a run with no `stage` of its own is fought in. */
 const DEFAULT_STAGE = 'redevelopment';
+/** The highest line a word over a unit starts on (world px): a big one's plate is taller. */
+const WORD_TOP = { big: 148, small: 110 } as const;
 
 /** The battle screen. */
 export class BattleScene extends Phaser.Scene {
@@ -142,7 +144,9 @@ export class BattleScene extends Phaser.Scene {
   /** The battle is opening (the wipe, then the 전투 개시 band): the fight starts once the band has gone. */
   private opening = true;
   private nextScene: 'Augment' | 'Run' | 'Result' | null = null;
+  /** The allies in their card slots' order (battleLayout allyCards), and the place they fight in. */
   private places: string[] = [];
+  private place = DEFAULT_STAGE;
   private figures = new Map<string, UnitFigure>();
   private allies = new Map<string, AllyFigure>();
   private foes = new Map<string, FoeFigure>();
@@ -253,6 +257,7 @@ export class BattleScene extends Phaser.Scene {
     this.session = session;
     const rs = session.rs, def = ctx.pack.runs[rs.runId];
     this.index = rs.index;
+    this.place = def.stage ?? DEFAULT_STAGE;
     const allies = alliesFor(rs, ctx.progress, ctx.pack, ctx.tuning);
     if (allies.length === 0) {
       // R31: nobody in the party is left standing. A battle never starts empty (startBattle
@@ -285,7 +290,7 @@ export class BattleScene extends Phaser.Scene {
       this.events.off('preupdate', frameStart);
       this.events.off('postupdate', frameEnd);
     });
-    addStage(this, def.stage ?? DEFAULT_STAGE);
+    addStage(this, this.place);
     const vStage = viewArea(this), night = hexToInt(t.colors.ink);
     this.add.graphics().fillGradientStyle(night, night, night, night, 0.87, 0.87, 0, 0).fillRect(vStage.x, 0, vStage.w, 230).setDepth(-1.5);
     this.add.graphics().fillGradientStyle(night, night, night, night, 0, 0, 0.85, 0.85).fillRect(vStage.x, 590, vStage.w, 242).setDepth(-1.5);
@@ -299,6 +304,7 @@ export class BattleScene extends Phaser.Scene {
     this.makeHud();
     this.makeCutIns();
     this.makeVeil();
+    this.takePlaces(this.nextPlaces());
     this.refresh();
     if (this.broken) return;
 
@@ -326,7 +332,7 @@ export class BattleScene extends Phaser.Scene {
     for (const u of [...allies].reverse()) {
       const fig = new AllyFigure(
         this, t, u.uid, cards[allies.indexOf(u) % cards.length], u.defId, characterName(ctx.pack, u.defId), battleArt(art, u.defId),
-        ctx.pack.characters[u.defId].ultimate !== undefined, knobs.lowHpRatio, this.fx.field, () => this.tapUnit(u.uid),
+        ctx.pack.characters[u.defId].ultimate !== undefined, knobs.lowHpRatio, this.fx.field, () => this.tapUnit(u.uid), this.place,
       );
       this.allies.set(u.uid, fig);
       this.figures.set(u.uid, fig);
@@ -404,7 +410,7 @@ export class BattleScene extends Phaser.Scene {
    */
   private makeCutIns(): void {
     const ctx = getCtx(this), art = textureResolver(this.textures), knobs = ctx.tuning.battle;
-    this.cutIn = new CutIn(this, this.theme, knobs, DEPTH.cutin, art, () => !this.paused, () => this.publish());
+    this.cutIn = new CutIn(this, this.theme, knobs, DEPTH.cutin, art, () => !this.paused, () => this.publish(), this.place);
     const allies = this.state.units.filter(u => u.side === 'ally');
     const ults = allies.flatMap(u => {
       const id = ctx.pack.characters[u.defId].ultimate;
@@ -414,15 +420,18 @@ export class BattleScene extends Phaser.Scene {
       return { uid: u.uid, char: u.defId, skill, art: battleArt(art, u.defId) ?? null, focusY: 0.02 };
     }));
     this.cutIn.prepare(ults.map(({ u, skill }) => ({ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId), skillName: skill.name })));
-    this.rallyCut = new RallyCut(this, this.theme, DEPTH.cutin, art, () => !this.paused);
+    this.rallyCut = new RallyCut(this, this.theme, DEPTH.cutin, art, () => !this.paused, this.place);
     this.rallyCut.prepare(allies);
     // Resolve the same words as live events. Trait names come from the active pack.
     const kinds = ['cover', 'counter', 'charge', 'recover', 'rage', 'endure', 'break', 'block', 'resist'] as const;
     const events = kinds.map(t => ({ t, src: '', dst: '' }));
     const words = wordsOf([...events, { t: 'block', src: '', dst: '', amount: 2 }], [], ctx.pack);
-    for (const w of words) this.fx.prepareWord(w, w.big ? 2 : allies.length);
+    // One copy for every unit it can be said over at once, and one more for the next saying: a word
+    // is still leaving when the next enemy in line says the same.
+    const copies = Math.max(2, allies.length, this.foes.size);
+    for (const w of words) this.fx.prepareWord(w, w.big ? 2 : copies);
     for (const u of allies) for (const trait of ctx.pack.characters[u.defId].traits ?? []) {
-      this.fx.prepareWord({ uid: u.uid, word: trait.name, tone: 'good', big: false }, allies.length);
+      this.fx.prepareWord({ uid: u.uid, word: trait.name, tone: 'good', big: false }, copies);
     }
     this.ring = new BlockRing(this, this.theme, allies.length, DEPTH.ring, knobs.ringScale);
   }
@@ -494,21 +503,29 @@ export class BattleScene extends Phaser.Scene {
     return getCtx(this).pack.skills[this.armed].heat ?? 0;
   }
 
+  /** The allies' places for the turn to come: who acts next and who after him in front (formation), a new round's order included. */
+  private nextPlaces(): string[] {
+    return formation(this.places, comingUp(this.state).filter(uid => this.unit(uid).side === 'ally'));
+  }
+
+  /**
+   * The allies change places. Only as an ally's turn opens (next()): during an action every card
+   * stays where it is, so a hit's number and words are over the one who was hit.
+   */
+  private takePlaces(places: string[]): void {
+    const cards = allyCards(places.length), several = this.state.units.filter(u => u.side === 'ally' && u.hp > 0).length > 1;
+    this.places = places;
+    places.forEach((uid, i) => {
+      if (cards[i] && this.allies.get(uid)?.place(cards[i], i === 1 && several, this.ready, ms => this.fx.ms(ms))) {
+        this.aimDrawn = this.sightKey = '';
+      }
+    });
+  }
+
   /** Re-reads the battle state into every readout: the hit beat's readouts and the turn's advance (the settle beat). */
   private refresh(): void {
     const t = this.theme, s = this.state;
     this.shownActor = this.actor()?.uid ?? null;
-    if (this.actor()?.side === 'ally') {
-      const living = s.units.filter(u => u.hp > 0 && u.side === 'ally').map(u => u.uid);
-      const order = [...new Set([...s.turnQueue, ...this.places])].filter(id => living.includes(id));
-      this.places = formation(this.places, order);
-      const cards = allyCards(this.places.length);
-      this.places.forEach((uid, i) => {
-        if (cards[i] && this.allies.get(uid)?.place(cards[i], i === 1 && living.length > 1, this.ready, ms => this.fx.ms(ms))) {
-          this.aimDrawn = this.sightKey = '';
-        }
-      });
-    }
     this.refreshHp();
     for (const [uid, f] of this.allies) f.setActing(uid === this.shownActor);
     this.paintIntents();
@@ -533,7 +550,7 @@ export class BattleScene extends Phaser.Scene {
     const lines: { from: Rect; to: string }[] = [];
     for (const [uid, b] of this.badges) {
       const u = this.unit(uid);
-      const iv = u.hp > 0 && !u.broken && this.state.result === 'ongoing' ? this.intent(uid) : null;
+      const iv = u.hp > 0 && !isDown(u) && this.state.result === 'ongoing' ? this.intent(uid) : null;
       const target = iv?.targets[0];
       b.show(iv, this.ready, target ? characterName(getCtx(this).pack, this.unit(target).defId) : '');
       // The targeting line: from under the badge to the head of each ally it aims at.
@@ -662,7 +679,7 @@ export class BattleScene extends Phaser.Scene {
       const hits = sk.kind === 'damage' ? this.validTargets(sk).map(u => previewHit(s, actor.uid, u.uid, sk.id, ctx.pack, ctx.tuning)) : [];
       const teach = ctx.progress.questsDone.length === 0;
       if (hits.some(h => h.breaks)) text = '자세 붕괴 → 전원 협공';
-      else if (foes.some(u => u.gathered)) text = '강공 예고';
+      else if (foes.some(u => gathering(u, ctx.pack))) text = '강공 예고';
       else if (sk.kind === 'guard') text = '스킬을 한 번 더 누르면 자세를 잡는다';
       else if (sk.target === 'ally') text = '회복할 동료의 카드를 누르기';
       else if (sk.kind === 'heal') text = '스킬을 한 번 더 누르면 모두를 회복한다';
@@ -683,6 +700,7 @@ export class BattleScene extends Phaser.Scene {
     if (!actor) return this.finish();
     if (actor.side !== this.side) return this.turnBand(actor.side);
     const knobs = ctx.tuning.battle, fig = this.figures.get(actor.uid)!;
+    if (actor.side === 'ally') this.takePlaces(this.nextPlaces());
     if (this.waitsForPlayer()) {
       this.awaiting = true;
       this.afterBand = false;
@@ -705,20 +723,25 @@ export class BattleScene extends Phaser.Scene {
       // AUTO may have been turned off during the gap: then this ally's turn is the player's.
       if (this.waitsForPlayer()) return this.next();
       if (this.meetsBigAttack()) return this.blockThen(actor);
-      this.resolve(() => autoAct(this.state, ctx.pack, ctx.rng, ctx.tuning));
+      this.resolve(() => autoAct(this.state, ctx.pack, ctx.rng, ctx.tuning), true);
     });
     this.publish();
   }
 
-  /** Runs a rule and plays what it did; a rule that throws ends the fight (fail()). */
-  private resolve(rule: () => BattleState): void {
-    let next: BattleState;
+  /** Runs a rule and plays what it did (`auto`: AUTO chose the move); a rule that throws ends the fight (fail()). */
+  private resolve(rule: () => BattleState, auto = false): void {
+    const ctx = getCtx(this);
+    let next: BattleState, used = this.armed;
     try {
+      if (auto) {
+        const move = autoMove(this.state, ctx.pack, ctx.tuning);
+        used = move.kind === 'act' ? move.skill : null;
+      }
       next = rule();
     } catch (e) {
       return this.fail(e);
     }
-    this.play(next);
+    this.play(next, used);
   }
 
   /** The current actor is an ally with a usable skill (or a full gauge) and AUTO is off: its turn is the player's. */
@@ -779,15 +802,18 @@ export class BattleScene extends Phaser.Scene {
    * wind-up and strike; the hit (popups, sparks, flash, shake) and the true hit-stop, with the HUD
    * brought up to date on the next frame inside the hold; then knockback or the fall, the actor
    * settles home and the loop goes on. An ultimate plays its cut-in instead of the wind-up
-   * (cutin()); 전원 협공 has its own way (playRally()).
+   * (cutin()); 전원 협공 has its own way (playRally()). `used`: the skill of the action (its blow's
+   * mark, colour and number of hits); an enemy's is the one its badge announced.
    */
-  private play(next: BattleState): void {
+  private play(next: BattleState, used: string | null): void {
     const m = this.theme.motion, knobs = getCtx(this).tuning.battle;
     const prev = this.state, events = next.log.slice(prev.log.length);
     const actorUid = prev.turnQueue[0];
     this.busy = true;
     this.awaiting = false;
-    const skill = this.usedSkill(prev, next, actorUid);
+    const ctx = getCtx(this), acting = unitOf(prev, actorUid);
+    const id = acting.side === 'enemy' ? intentOf(prev, actorUid, ctx.pack).skill : used;
+    const skill = id === null ? null : ctx.pack.skills[id];
     this.arm(null);
     if (events.some(e => e.t === 'rally')) return this.playRally(next, events);
     const fig = this.figures.get(actorUid)!, home = fig.home, ms = (v: number): number => this.fx.ms(v);
@@ -807,18 +833,6 @@ export class BattleScene extends Phaser.Scene {
     this.reared = false;
     if (reared) strike();
     else this.tweens.add({ targets: fig.box, ...back, scale: knobs.readyScale, duration: ms(m.windUp.ms), ease: m.windUp.ease, onComplete: strike });
-  }
-
-  /** The skill the action used: an enemy's announced one, or the ally's whose cooldown, 열기 or gauge says so (the board knows it: `armed`). */
-  private usedSkill(prev: BattleState, next: BattleState, uid: string): SkillDef | null {
-    const ctx = getCtx(this), u = unitOf(prev, uid);
-    if (u.side === 'enemy') return ctx.pack.skills[intentOf(prev, uid, ctx.pack).skill];
-    if (this.armed) return ctx.pack.skills[this.armed];
-    // AUTO: the first damage skill of his whose 열기 fits what changed (only the blow's mark reads it).
-    const spent = next.heat - prev.heat, sks = u.skills.map(id => ctx.pack.skills[id]);
-    const ult = ultimateOf(u, ctx.pack);
-    if (ult && next.log.slice(prev.log.length).some(e => e.t === 'ultimate' && e.src === uid)) return ctx.pack.skills[ult];
-    return sks.find(k => k.kind === 'damage' && (k.heat ?? 0) === spent) ?? sks.find(k => k.kind === 'damage') ?? null;
   }
 
   /**
@@ -875,7 +889,9 @@ export class BattleScene extends Phaser.Scene {
       this.flashHit(f, perfect);
       if (f !== fig) struck.add(f);
     });
-    this.sayWords(events);
+    const said = this.sayWords(events);
+    // How long what is written over the allies' cards still shows, from now.
+    const over = Math.max(said, ...popups.flatMap((p, i) => (this.allies.has(p.dst) ? [this.fx.popupMs(i * m.stagger.ms, m.hitStop.ms)] : [])));
     if (breaks || perfect) this.fx.flashView(perfect ? 0.08 : 0.16);
     if (popups.some(p => p.style !== 'heal')) this.fx.shake(ultimate || breaks ? 'ultimate' : popups.some(p => p.style === 'crit') ? 'crit' : 'hit');
     if (ultimate) this.ultHits += 1;
@@ -893,7 +909,7 @@ export class BattleScene extends Phaser.Scene {
       for (const f of struck) if (!f.down) f.knockback(f.side === 'ally' ? -1 : 1, knobs.knockbackPx * (breaks ? 2 : 1), ms);
       this.settle(fig);
       // The loop goes on once the actor is home, the last blow has landed (and a fallen unit has sunk: the 승리 band waits for the KO).
-      const rest = Math.max(ms(m.settle.ms), fell ? ms(m.koSink.ms) : 0, ms((hits - 1) * knobs.splitMs), breaks ? ms(m.wordHold.ms) : 0);
+      const rest = Math.max(ms(m.settle.ms), fell ? ms(m.koSink.ms) : 0, ms((hits - 1) * knobs.splitMs), breaks ? ms(m.wordHold.ms) : 0, over - hold - this.untilPlaces());
       this.fx.wait(rest, () => {
         this.busy = false;
         this.next();
@@ -905,8 +921,20 @@ export class BattleScene extends Phaser.Scene {
   /** The struck unit lights up: an enemy white, an ally's card red — gold when the blow was turned aside. */
   private flashHit(f: UnitFigure, turned: boolean): void {
     const m = this.theme.motion.hitFlash, col = this.theme.colors;
-    if (f.side === 'enemy') this.fx.flash(f.body, this.fx.ms(m.ms));
-    else this.fx.wash(f.body, turned ? col.gold : col.danger, this.fx.ms(m.ms * 1.6));
+    if (f.side === 'enemy') this.fx.flash(f.face, this.fx.ms(m.ms), () => f.restTint());
+    else this.fx.wash(f.face, turned ? col.gold : col.danger, this.fx.ms(m.ms * 1.6));
+  }
+
+  /**
+   * How long the loop itself takes, once an action has settled, to change the allies' places
+   * (takePlaces): the turn band when the side changes, nothing when the next ally follows at once,
+   * and for ever when nobody moves. The action rests until what it wrote over the cards is gone.
+   */
+  private untilPlaces(): number {
+    const actor = this.actor(), next = this.nextPlaces();
+    if (actor?.side !== 'ally' || next.slice(0, 2).every((uid, i) => uid === this.places[i])) return Infinity;
+    const m = this.theme.motion;
+    return actor.side === this.side ? 0 : this.fx.ms(m.bandIn.ms + m.bandHold.ms);
   }
 
   /** The actor settles back to its slot. */
@@ -928,24 +956,40 @@ export class BattleScene extends Phaser.Scene {
   }
 
   /**
-   * The words the events put over the units (wordsOf), several on one unit one over the other. A
-   * big word said of several units at once is said once, between them.
+   * The words the events put over the units (wordsOf). A big word said of several units at once is
+   * said once, between them; several big ones over one unit stack up. The small ones go over their
+   * unit, or under the big word when it has one. Returns how long (ms) the last one over an ally shows.
    */
-  private sayWords(events: BattleState['log']): void {
-    const at = new Map<string, number>(), all = wordsOf(events, this.state.units, getCtx(this).pack);
-    const delay = (i: number): number => i * this.theme.motion.stagger.ms;
-    const shared = new Set<string>();
+  private sayWords(events: BattleState['log']): number {
+    const all = wordsOf(events, this.state.units, getCtx(this).pack), delay = (i: number): number => i * this.theme.motion.stagger.ms;
+    const rows = new Map<string, number>(), line = new Map<string, number>(), shared = new Set<string>();
+    let until = 0;
+    const say = (w: WordView, i: number, over: readonly UnitFigure[], y: number): void => {
+      this.fx.word(over.reduce((sum, o) => sum + o.center.x, 0) / over.length, y, w, delay(i));
+      if (over.some(o => o.side === 'ally')) until = Math.max(until, this.fx.wordMs(w, delay(i)));
+    };
+    const top = (f: UnitFigure): number => f.slot.y + f.slot.h * 0.06;
+    const row = (uid: string): number => {
+      const n = rows.get(uid) ?? 0;
+      rows.set(uid, n + 1);
+      return n;
+    };
     all.forEach((w, i) => {
-      const f = this.figures.get(w.uid)!, n = at.get(w.uid) ?? 0;
-      at.set(w.uid, n + 1);
-      const same = w.big ? all.filter(o => o.big && o.word === w.word).map(o => this.figures.get(o.uid)!) : [];
-      if (shared.has(w.word)) return;
+      if (!w.big || shared.has(w.word)) return;
+      const same = all.filter(o => o.big && o.word === w.word).map(o => this.figures.get(o.uid)!);
       if (same.length > 1) shared.add(w.word);
-      const over = same.length > 1 ? same : [f];
-      const x = over.reduce((sum, o) => sum + o.center.x, 0) / over.length, y = Math.min(...over.map(o => o.slot.y + o.slot.h * 0.06));
-      const gap = w.word === '완벽한 막기!' ? 112 : w.word === '자세 붕괴!' ? 66 : 48;
-      this.fx.word(x, y - n * 62 - gap, w, delay(i));
+      const n = row(w.uid), gap = w.word === '완벽한 막기!' ? 112 : w.word === '자세 붕괴!' ? 66 : 48;
+      const y = Math.max(WORD_TOP.big, Math.min(...same.map(top)) - n * 62 - gap);
+      for (const f of same) line.set(f.uid, Math.max(line.get(f.uid) ?? 0, y));
+      say(w, i, same, y);
     });
+    rows.clear();
+    all.forEach((w, i) => {
+      if (w.big) return;
+      const f = this.figures.get(w.uid)!, n = row(w.uid), under = line.get(w.uid);
+      say(w, i, [f], under === undefined ? Math.max(WORD_TOP.small, top(f) - n * 62 - 48) : under + 88 + n * 56);
+    });
+    return until;
   }
 
   /**

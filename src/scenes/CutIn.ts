@@ -44,6 +44,7 @@ export class CutIn {
    * @param art resolves `cutin_<charId>` to a loaded picture, or null for the placeholder
    * @param canSkip whether a tap may skip now (not while the battle is paused)
    * @param onChange called when the cut-in starts, changes phase or ends (the battle publishes)
+   * @param place where the battle is fought (stageTexture), behind the figure
    */
   constructor(
     private readonly scene: Phaser.Scene,
@@ -53,10 +54,11 @@ export class CutIn {
     private readonly art: ArtResolver,
     private readonly canSkip: () => boolean,
     private readonly onChange: () => void,
+    place: string,
   ) {
     const v = viewArea(scene);
     this.dim = scene.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(theme.colors.ink)).setOrigin(0).setDepth(depth).setVisible(false);
-    this.sky = backdrop(scene, theme, false);
+    this.sky = backdrop(scene, false, place);
     this.band = scene.add.container(0, 0, [this.sky]).setDepth(depth + 1).setVisible(false);
     // The skip tap: the whole view, over the field and the HUD, under the top-band controls.
     this.zone = scene.add.zone(v.x, v.y, v.w, v.h).setOrigin(0, 0).setDepth(depth + 2).setInteractive();

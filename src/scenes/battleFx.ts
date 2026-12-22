@@ -193,6 +193,11 @@ export class BattleFx {
     });
   }
 
+  /** How long (ms, at the battle's speed) a popup given `delayMs` and `holdMs` shows, from its call. */
+  popupMs(delayMs = 0, holdMs = 0): number {
+    return this.ms(delayMs + holdMs + this.theme.motion.popupRise.ms);
+  }
+
   /** A ring of config fxParticleCount sparks in `color` from (x, y). */
   burst(x: number, y: number, color: string): void {
     if (this.knobs.particleCount <= 0) return;
@@ -243,11 +248,11 @@ export class BattleFx {
     });
   }
 
-  /** A white flash over a textured object (a baked figure, a number) for `ms` (WebGL tint fill). */
-  flash(o: Phaser.GameObjects.Components.Tint, ms: number): void {
+  /** A white flash over a textured object (a baked figure, a number) for `ms` (WebGL tint fill); then `rest` gives it its own colours back (none: untinted). */
+  flash(o: Phaser.GameObjects.Components.Tint, ms: number, rest: () => void = () => o.clearTint()): void {
     // Pure white is the flash itself, not a palette colour.
     o.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
-    this.wait(ms, () => o.clearTint());
+    this.wait(ms, rest);
   }
 
   /** `color` washes over a picture (an ally's card: a whole white card would glare) and goes after `ms`. */
@@ -348,6 +353,11 @@ export class BattleFx {
   word(x: number, y: number, w: WordView, delayMs = 0): void {
     this.counts.words.push(w.word);
     this.calls.show(x, y, w, delayMs);
+  }
+
+  /** How long (ms, at the battle's speed) a word given `delayMs` shows, from its call. */
+  wordMs(w: WordView, delayMs = 0): number {
+    return this.calls.lasts(w, delayMs);
   }
 
   private makePopup(style: Look): PopupView {
