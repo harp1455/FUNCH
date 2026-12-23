@@ -98,3 +98,10 @@
   model: "ChatGPT Image (version unspecified)"
   date: 2026-12-23
   ships: true
+
+- path: assets/ui/trait_ink.webp
+  origin: ai
+  tool: "OpenAI image generation, WebP via sharp"
+  model: "ChatGPT Image (version unspecified)"
+  date: 2026-12-23
+  ships: true
