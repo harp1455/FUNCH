@@ -1,0 +1,564 @@
+// Playwright: the season events on screen (spec 2026-12-23-seasons-ranking-board §2.5, D4-D7, D10)
+// in the single-file build. The season fixture (tests/unit/fixtures/season/pack.json, plain words)
+// is installed as a downloaded content pack (seedPack), and the event clock is pinned with the test
+// seam window.__funchNow (src/env.d.ts), so every phase is reached without waiting for a date.
+// Covers the lobby's 이벤트 plate, banner and dots, the event hub (tabs, rows, CTA, the list of
+// past events, the empty state), the way back from a story and a hunt started there, claiming,
+// and the new-event notice.
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap, type Rect, type SaveOverrides } from './game';
+import { playToResult } from './play';
+import type { Screens } from './screens';
+
+const arrive = (page: Page, scene: 'Lobby' | 'Event' | 'Story' | 'Party' | 'Run' | 'Result'): Promise<Screens> => arriveAt<Screens>(page, scene);
+const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
+
+/** The season fixture as the unit tests load it: one event "winter", 2027-01-01 05:00 to 2027-01-15 05:00 KST, reward days to 01-22 05:00. */
+type SeasonPack = { version: string; events: Record<string, { title: string }>; runs: Record<string, { battles: string[][] }> };
+const fixture = JSON.parse(readFileSync(resolve('tests/unit/fixtures/season/pack.json'), 'utf8')) as SeasonPack;
+/**
+ * The fixture over the base pack: its hunt meets only its own enemy (the fixture's second one is
+ * not in the base pack, and a pack that names an unknown enemy is not installed).
+ */
+const season: SeasonPack = {
+  ...fixture,
+  runs: Object.fromEntries(Object.entries(fixture.runs).map(([id, r]) => [id, { ...r, battles: r.battles.map(b => b.map(() => 'snowman')) }])),
+};
+/** The season with a twenty-character event title (UTF-16 length), for the fit checks. */
+const LONG_TITLE = '겨울 지부 송년회와 눈길 토벌 대작전';
+const longSeason: SeasonPack = { ...season, events: { winter: { ...season.events.winter, title: LONG_TITLE } } };
+/** The event's picture: a shipped city picture under the event's art key (the fixture ships none). */
+const seasonArt = { 'event_winter.webp': { data: readFileSync(resolve('assets/ui/city_lounge.webp')) } };
+/** The hunt as play.ts plays it to its result. */
+const HUNT = { battles: season.runs.winter_hunt.battles, augmentChoices: 2 };
+
+/** Times on the event clock, KST. */
+const AT = {
+  before: Date.parse('2026-12-20T12:00:00+09:00'),
+  open: Date.parse('2027-01-03T12:00:00+09:00'),
+  grace: Date.parse('2027-01-17T12:00:00+09:00'),
+  closed: Date.parse('2027-02-01T12:00:00+09:00'),
+} as const;
+
+/** The opening story (config openingScene) seen, so the title would go on to the lobby and the notice may show. */
+const PAST_OPENING = ['prologue_world'];
+/** Where the notice keeps the events it announced (src/platform/eventsSeen.ts), apart from the save. */
+const SEEN_KEY = 'funch.events.seen';
+
+type Start = {
+  scene?: 'Lobby' | 'Event' | 'Title';
+  w?: number;
+  h?: number;
+  /** The save beyond the opening seen. */
+  save?: SaveOverrides;
+  /** Whether the notice has announced the event already on this device (default: yes, so it stays out of the way). */
+  announced?: boolean;
+  pack?: SeasonPack;
+};
+
+/** Installs the season, a save and (unless `announced` is false) the announced list, pins the clock at `t` and opens `scene`. */
+async function start(page: Page, t: number, opts: Start = {}): Promise<string[]> {
+  await seedPack(page, opts.pack ?? season, seasonArt);
+  const save = opts.save ?? {};
+  await seed(page, seedSave({ ...save, seenScenes: [...PAST_OPENING, ...(save.seenScenes ?? [])] }));
+  if (opts.announced !== false) await page.evaluate(k => localStorage.setItem(k, '["winter"]'), SEEN_KEY);
+  await page.addInitScript((at) => { window.__funchNow = () => at; }, t);
+  return open(page, `scene=${opts.scene ?? 'Lobby'}`, opts.w, opts.h);
+}
+
+/** Moves the event clock to `t` and tells the game the app came back to the front (the screens work the events out again). */
+async function moveClock(page: Page, t: number): Promise<void> {
+  await page.evaluate((at) => {
+    window.__funchNow = () => at;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, t);
+}
+
+/** Taps the dialogue until the story that is up has ended and the game has left it. */
+async function finishStory(page: Page): Promise<void> {
+  await expect.poll(async () => {
+    const s = await state(page);
+    if (s.scene !== 'Story') return true;
+    if (s.story?.ready) await tap(page, s.story.targets.dialogue);
+    return false;
+  }, { timeout: 20_000, intervals: [300] }).toBe(true);
+}
+
+const overlaps = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Every rect is at least the theme's touchMin (88 px) each way. */
+function expectTouchable(rects: Rect[]): void {
+  for (const r of rects) {
+    expect(r.w).toBeGreaterThanOrEqual(88);
+    expect(r.h).toBeGreaterThanOrEqual(88);
+  }
+}
+
+for (const [w, h] of [[1920, 1080], [2400, 1080], [1920, 1440]] as const) {
+  test(`@events the lobby banner stands under the player plate clear of every control (${w}x${h})`, async ({ page }) => {
+    // Arrange
+    const errors = await start(page, AT.open, { w, h });
+
+    // Act
+    const s = await arrive(page, 'Lobby');
+
+    // Assert
+    const l = s.lobby!, banner = l.events.banner!;
+    expect(banner).toMatchObject({ eventId: 'winter', phase: 'open', title: '겨울 지부 송년회', left: 'D-11', dot: true });
+    for (const b of [...Object.values(l.buttons), l.events.entry]) expect(overlaps(banner.rect, b.rect)).toBe(false);
+    for (const z of l.talkTargets) expect(overlaps(banner.rect, z)).toBe(false);
+    expect(overlaps(banner.rect, l.wallet)).toBe(false);
+    expectInsideSafe(s);
+    if (w === 1920 && h === 1080) expectTouchable([l.events.entry.rect, banner.rect]);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${EVIDENCE}/events-lobby-banner-${w}x${h}.png` });
+    expect(errors).toEqual([]);
+  });
+}
+
+test('@events the banner and the dots show only while the event is open or in its reward days', async ({ page }) => {
+  // Arrange: the event is still coming.
+  const errors = await start(page, AT.before);
+  let l = (await arrive(page, 'Lobby')).lobby!;
+  expect(l.events.banner).toBeNull();
+  expect(l.events.entry).toMatchObject({ enabled: true, dot: false });
+  expect(l.talkTargets).toHaveLength(1);
+
+  // Act + Assert: it opens (a story waits to be played, so both dots).
+  await moveClock(page, AT.open);
+  await expect.poll(async () => (await state(page)).lobby!.events.banner?.phase ?? null).toBe('open');
+  l = (await state(page)).lobby!;
+  expect(l.events.entry.dot).toBe(true);
+  expect(l.events.banner!.dot).toBe(true);
+  expect(l.talkTargets).toHaveLength(2);
+
+  // Its reward days with nothing to claim: the banner stays, without a dot.
+  await moveClock(page, AT.grace);
+  await expect.poll(async () => (await state(page)).lobby!.events.banner?.phase ?? null).toBe('grace');
+  l = (await state(page)).lobby!;
+  expect(l.events.banner!.left).toBe('보상 받기 D-4');
+  expect(l.events.banner!.dot).toBe(false);
+  expect(l.events.entry.dot).toBe(false);
+
+  // Over: no banner, no dot, the 이벤트 plate stays.
+  await moveClock(page, AT.closed);
+  await expect.poll(async () => (await state(page)).lobby!.events.banner).toBeNull();
+  l = (await state(page)).lobby!;
+  expect(l.events.entry).toMatchObject({ enabled: true, dot: false });
+  expect(l.talkTargets).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('@events in its reward days a reward to claim puts the dot on the banner and the plate', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.grace, { save: { seenScenes: ['winter_story_1'] } });
+
+  // Act
+  const l = (await arrive(page, 'Lobby')).lobby!;
+
+  // Assert
+  expect(l.events.banner).toMatchObject({ phase: 'grace', dot: true });
+  expect(l.events.entry.dot).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('@events the hub opens from the banner and from the 이벤트 plate, and its back plate returns to the lobby', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open);
+  let l = (await arrive(page, 'Lobby')).lobby!;
+
+  // Act: the plate.
+  await tap(page, l.events.entry.rect);
+  let e = (await arrive(page, 'Event')).event!;
+
+  // Assert
+  expect(e).toMatchObject({ eventId: 'winter', phase: 'open', title: '겨울 지부 송년회', period: '1월 1일 05:00 ~ 1월 15일 05:00', left: 'D-11', tab: 'story', empty: false, art: 'art' });
+  expect(e.nodes.map(n => [n.id, n.state, n.limited])).toEqual([['n1', 'open', true], ['n2', 'locked', true], ['n3', 'locked', true], ['n4', 'locked', true]]);
+  expect(e.nodes[0].button).toMatchObject({ label: '보기', enabled: true });
+  expect(e.nodes[1].line).toBe('이야기: 송년회 준비 열람');
+  expect(e.cta).toMatchObject({ label: '다음 — 송년회 준비', kind: 'play', enabled: true });
+  expect(e.tabs.story).toMatchObject({ label: '이야기 0/4', dot: true });
+  expect(e.tabs.rewards).toMatchObject({ label: '보상 0/3', dot: false });
+  expectTouchable([e.targets.back, e.targets.past.rect, e.tabs.story.rect, e.tabs.rewards.rect, e.cta!.rect, e.nodes[0].button!.rect]);
+  expectInsideSafe(await state(page));
+
+  // Act: back, then the banner.
+  await tap(page, e.targets.back);
+  l = (await arrive(page, 'Lobby')).lobby!;
+  await tap(page, l.events.banner!.rect);
+  e = (await arrive(page, 'Event')).event!;
+  expect(e.eventId).toBe('winter');
+  await page.screenshot({ path: `${EVIDENCE}/events-hub-story.png` });
+
+  // The 보상 tab: every reward waits on its condition, 모두 받기 is off.
+  await tap(page, e.tabs.rewards.rect);
+  await expect.poll(async () => (await state(page)).event!.tab).toBe('rewards');
+  e = (await state(page)).event!;
+  expect(e.rewards.map(r => [r.id, r.state, r.gives, r.button?.label])).toEqual([
+    ['r1', 'locked', '+100', '잠김'], ['r2', 'locked', '+200 · 칭호 「눈길 개척자」', '잠김'], ['r3', 'locked', '칭호 「송년회 손님」', '잠김'],
+  ]);
+  expect(e.claimAll).toMatchObject({ enabled: false });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${EVIDENCE}/events-hub-rewards.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@events a story played from the hub comes back to the hub, and what it opened is open there', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open, { scene: 'Event' });
+  let e = (await arrive(page, 'Event')).event!;
+
+  // Act
+  await tap(page, e.nodes[0].button!.rect);
+  const s = (await arrive(page, 'Story')).story!;
+  expect(s).toMatchObject({ sceneId: 'winter_story_1', from: 'Event' });
+  await finishStory(page);
+  e = (await arrive(page, 'Event')).event!;
+
+  // Assert
+  expect(e.eventId).toBe('winter');
+  expect(e.nodes.map(n => n.state)).toEqual(['done', 'open', 'locked', 'locked']);
+  expect(e.nodes[0]).toMatchObject({ limited: false, line: '완료', button: { label: '다시 보기' } });
+  expect(e.cta).toMatchObject({ label: '다음 — 눈길 토벌', kind: 'play' });
+  expect(e.tabs.rewards).toMatchObject({ label: '보상 0/3', dot: true });
+  expect((await state(page)).progress!.seenScenes).toContain('winter_story_1');
+  expect(errors).toEqual([]);
+});
+
+test('@events a hunt started from the hub goes through the party screen and its result back to the hub', async ({ page }) => {
+  test.setTimeout(240_000);
+  // Arrange: the first story seen, so the hunt is open.
+  const errors = await start(page, AT.open, { scene: 'Event', save: { seenScenes: ['winter_story_1'] } });
+  let e = (await arrive(page, 'Event')).event!;
+  expect(e.nodes[1]).toMatchObject({ id: 'n2', state: 'open', button: { label: '출격' } });
+
+  // Act: the party screen's back plate first comes back here.
+  await tap(page, e.nodes[1].button!.rect);
+  let p = (await arrive(page, 'Party')).party!;
+  expect(p).toMatchObject({ mode: 'sortie', runId: 'winter_hunt' });
+  await tap(page, p.targets.back);
+  e = (await arrive(page, 'Event')).event!;
+  expect(e.eventId).toBe('winter');
+
+  // Then the CTA (다음 — 눈길 토벌), 출격, the hunt to its result.
+  expect(e.cta).toMatchObject({ label: '다음 — 눈길 토벌', kind: 'play' });
+  await tap(page, e.cta!.rect);
+  p = (await arrive(page, 'Party')).party!;
+  await tap(page, p.cta.rect);
+  await playToResult(page, HUNT);
+  const r = (await arrive(page, 'Result')).result!;
+  expect(r.outcome).toBe('won');
+  expect(r.cta.label).toBe('이벤트로');
+  await tap(page, r.cta.rect);
+  e = (await arrive(page, 'Event')).event!;
+
+  // Assert: the hunt is done, the next story is open, its reward waits.
+  expect(e.eventId).toBe('winter');
+  expect(e.nodes.map(n => n.state)).toEqual(['done', 'done', 'open', 'locked']);
+  expect(e.rewards.find(x => x.id === 'r2')!.state).toBe('ready');
+  expect((await state(page)).progress!.questsDone).toContain('q_winter_hunt');
+  expect(errors).toEqual([]);
+});
+
+test('@events a hunt given up from the hub, and tried again, ends on a result that goes back to the hub', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Arrange
+  const errors = await start(page, AT.open, { scene: 'Event', save: { seenScenes: ['winter_story_1'] } });
+  const e = (await arrive(page, 'Event')).event!;
+  await tap(page, e.nodes[1].button!.rect);
+  const p = (await arrive(page, 'Party')).party!;
+  await tap(page, p.cta.rect);
+
+  // Act: 토벌 포기 on the run hub, 다시 토벌 from its result, and 토벌 포기 again.
+  let run = (await arrive(page, 'Run')).run!;
+  await hold(page, run.abandon.rect, () => expect.poll(async () => (await state(page)).scene, { timeout: 10_000 }).toBe('Result'));
+  let r = (await arrive(page, 'Result')).result!;
+  expect(r.cta.label).toBe('이벤트로');
+  expect(r.retry).toMatchObject({ to: 'Run', enabled: true });
+  await tap(page, r.retry.rect);
+  run = (await arrive(page, 'Run')).run!;
+  expect(run.runId).toBe('winter_hunt');
+  await hold(page, run.abandon.rect, () => expect.poll(async () => (await state(page)).scene, { timeout: 10_000 }).toBe('Result'));
+  r = (await arrive(page, 'Result')).result!;
+  expect(r.cta.label).toBe('이벤트로');
+  await tap(page, r.cta.rect);
+
+  // Assert
+  expect((await arrive(page, 'Event')).event!.eventId).toBe('winter');
+  expect(errors).toEqual([]);
+});
+
+test('@events claiming adds the currency and the title with a toast, 모두 받기 takes the rest, and claimed stays claimed', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Arrange: everything the rewards ask for is done.
+  const errors = await start(page, AT.open, { scene: 'Event', save: { seenScenes: ['winter_story_1', 'winter_story_2'], questsDone: ['q_winter_hunt'], flags: ['join_minho', 'winter_done'] } });
+  let e = (await arrive(page, 'Event')).event!;
+  expect(e.tabs.rewards.dot).toBe(true);
+  await tap(page, e.tabs.rewards.rect);
+  await expect.poll(async () => (await state(page)).event!.tab).toBe('rewards');
+  e = (await state(page)).event!;
+  expect(e.rewards.map(r => r.button)).toMatchObject([{ label: '받기', enabled: true }, { label: '받기', enabled: true }, { label: '받기', enabled: true }]);
+  expect(e.claimAll).toMatchObject({ enabled: true });
+  expect(e.cta).toMatchObject({ kind: 'play' });
+
+  // Act: one reward.
+  await tap(page, e.rewards[0].button!.rect);
+
+  // Assert
+  await expect.poll(async () => (await state(page)).event!.toast).toEqual(['+100']);
+  e = (await state(page)).event!;
+  expect(e.rewards[0]).toMatchObject({ state: 'claimed', line: '받았어요', button: { label: '받음', enabled: false } });
+  expect((await state(page)).progress!.currency).toBe(100);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${EVIDENCE}/events-hub-claimed-toast.png` });
+
+  // Act: the rest at once.
+  await tap(page, e.claimAll!.rect);
+
+  // Assert
+  await expect.poll(async () => (await state(page)).event!.toast).toEqual(['+200', '칭호 「눈길 개척자」를 얻었어요', '칭호 「송년회 손님」을 얻었어요']);
+  e = (await state(page)).event!;
+  expect(e.rewards.map(r => r.state)).toEqual(['claimed', 'claimed', 'claimed']);
+  expect(e.claimAll).toMatchObject({ enabled: false });
+  expect(e.tabs.rewards).toMatchObject({ label: '보상 3/3', dot: false });
+  expect((await state(page)).progress!.currency).toBe(300);
+
+  // Act: the game opened again.
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  e = (await arrive(page, 'Event')).event!;
+
+  // Assert: saved, so nothing can be claimed twice.
+  expect(e.rewards.map(r => r.state)).toEqual(['claimed', 'claimed', 'claimed']);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('funch.save') ?? 'null') as { currency: number; titles?: string[]; eventClaims?: string[] });
+  expect(saved.currency).toBe(300);
+  expect(saved.titles).toEqual(['눈길 개척자', '송년회 손님']);
+  expect(saved.eventClaims).toEqual(['winter:r1', 'winter:r2', 'winter:r3']);
+  expect(errors).toEqual([]);
+});
+
+test('@events with no event on, the hub says so and offers the past events; a closed one replays only what was seen', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Arrange: the event is over; its first story was seen and its first reward claimed.
+  const errors = await start(page, AT.closed, { scene: 'Event', save: { seenScenes: ['winter_story_1'], currency: 100 } });
+
+  // Act
+  let e = (await arrive(page, 'Event')).event!;
+
+  // Assert: the empty state.
+  expect(e).toMatchObject({ empty: true, emptyText: '진행 중인 이벤트가 없어요', eventId: null, coming: null });
+  expect(e.cta).toMatchObject({ label: '지난 이벤트', enabled: true });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${EVIDENCE}/events-empty.png` });
+
+  // Act: the list of past events.
+  await tap(page, e.cta!.rect);
+  await expect.poll(async () => (await state(page)).event!.list?.rows.length ?? 0).toBe(1);
+  e = (await state(page)).event!;
+  expect(e.modal).toBe('list');
+  expect(e.list!.rows[0]).toMatchObject({ id: 'winter', title: '겨울 지부 송년회', phase: 'closed', open: { label: '보기', enabled: true } });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${EVIDENCE}/events-past-list.png` });
+  await tap(page, e.list!.rows[0].open!.rect);
+  await expect.poll(async () => (await state(page)).event?.eventId ?? null).toBe('winter');
+  e = (await arrive(page, 'Event')).event!;
+
+  // Assert: only the seen story replays; the rewards are over.
+  expect(e.phase).toBe('closed');
+  expect(e.nodes.map(n => [n.state, n.button?.label ?? null])).toEqual([['open', '다시 보기'], ['locked', null], ['locked', null], ['locked', null]]);
+  expect(e.nodes[1].line).toBe('기간 한정');
+  expect(e.cta).toMatchObject({ label: '기간이 끝났어요', enabled: false });
+  await page.screenshot({ path: `${EVIDENCE}/events-hub-closed.png` });
+  await tap(page, e.tabs.rewards.rect);
+  await expect.poll(async () => (await state(page)).event!.tab).toBe('rewards');
+  e = (await state(page)).event!;
+  expect(e.rewards.map(r => [r.state, r.button?.label])).toEqual([['expired', '기간 종료'], ['expired', '기간 종료'], ['expired', '기간 종료']]);
+  expect(e.rewards.every(r => r.button?.enabled === false)).toBe(true);
+
+  // The replay comes back to this event's hub.
+  await tap(page, e.tabs.story.rect);
+  await expect.poll(async () => (await state(page)).event!.tab).toBe('story');
+  await tap(page, (await state(page)).event!.nodes[0].button!.rect);
+  expect((await arrive(page, 'Story')).story!).toMatchObject({ sceneId: 'winter_story_1', from: 'Event' });
+  await finishStory(page);
+  e = (await arrive(page, 'Event')).event!;
+  expect(e).toMatchObject({ eventId: 'winter', phase: 'closed' });
+  expect(errors).toEqual([]);
+});
+
+test('@events before an event opens the hub is empty and shows the coming one, with no past events yet', async ({ page }) => {
+  // Arrange + Act
+  const errors = await start(page, AT.before, { scene: 'Event' });
+  const e = (await arrive(page, 'Event')).event!;
+
+  // Assert
+  expect(e).toMatchObject({ empty: true, coming: { id: 'winter', title: '겨울 지부 송년회', left: '시작 D-11' } });
+  expect(e.cta).toMatchObject({ label: '지난 이벤트', enabled: false });
+  expect(errors).toEqual([]);
+});
+
+test('@events the hub turns to the reward days in place when the event closes while it is up', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open, { scene: 'Event', save: { seenScenes: ['winter_story_1'] } });
+  expect((await arrive(page, 'Event')).event!).toMatchObject({ phase: 'open', left: 'D-11' });
+
+  // Act: the app comes back to the front after the event closed.
+  await moveClock(page, AT.grace);
+  await expect.poll(async () => (await state(page)).event?.phase ?? null).toBe('grace');
+  const e = (await arrive(page, 'Event')).event!;
+
+  // Assert
+  expect(e).toMatchObject({ eventId: 'winter', phase: 'grace', left: '보상 받기 D-4' });
+  expect(e.nodes.map(n => n.state)).toEqual(['open', 'locked', 'locked', 'locked']);
+  expect(e.rewards.map(r => r.state)).toEqual(['ready', 'locked', 'locked']);
+  expect(e.cta).toMatchObject({ label: '보상 받기', kind: 'rewards', enabled: true });
+  expect(errors).toEqual([]);
+});
+
+test('@events the new-event notice shows once on a device', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Arrange: nothing announced on this device yet.
+  const errors = await start(page, AT.open, { announced: false });
+
+  // Act
+  await arrive(page, 'Lobby');
+  await expect.poll(async () => (await state(page)).lobby!.modal).toBe('notice');
+  await page.waitForTimeout(500);
+  const n = (await state(page)).lobby!.notice!;
+
+  // Assert
+  expect(n).toMatchObject({ eventId: 'winter', title: '겨울 지부 송년회', period: '1월 1일 05:00 ~ 1월 15일 05:00', left: 'D-11' });
+  expectTouchable([n.go.rect, n.close.rect]);
+  expect(await page.evaluate(k => localStorage.getItem(k), SEEN_KEY)).toBe('["winter"]');
+  await page.screenshot({ path: `${EVIDENCE}/events-notice.png` });
+
+  // Act: 닫기, then the lobby again and the game opened again.
+  await tap(page, n.close.rect);
+  await expect.poll(async () => (await state(page)).lobby!.modal).toBeNull();
+  await tap(page, (await state(page)).lobby!.events.entry.rect);
+  await tap(page, (await arrive(page, 'Event')).event!.targets.back);
+  await arrive(page, 'Lobby');
+  await page.waitForTimeout(1200);
+  expect((await state(page)).lobby!.notice).toBeNull();
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  await arrive(page, 'Lobby');
+  await page.waitForTimeout(1200);
+
+  // Assert: not again.
+  expect((await state(page)).lobby!.notice).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@events 보러 가기 on the notice opens the hub for that event', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open, { announced: false });
+  await arrive(page, 'Lobby');
+  await expect.poll(async () => (await state(page)).lobby!.notice?.eventId ?? null).toBe('winter');
+  await page.waitForTimeout(500);
+
+  // Act
+  await tap(page, (await state(page)).lobby!.notice!.go.rect);
+
+  // Assert
+  expect((await arrive(page, 'Event')).event!.eventId).toBe('winter');
+  expect(errors).toEqual([]);
+});
+
+test('@events the notice waits while the opening story is still due', async ({ page }) => {
+  // Arrange: a save that has not seen the opening, opened straight on the lobby.
+  await seedPack(page, season, seasonArt);
+  await seed(page, seedSave());
+  await page.addInitScript((at) => { window.__funchNow = () => at; }, AT.open);
+  const errors = await open(page, 'scene=Lobby');
+
+  // Act
+  await arrive(page, 'Lobby');
+  await page.waitForTimeout(1500);
+
+  // Assert
+  expect((await state(page)).lobby!.notice).toBeNull();
+  expect(await page.evaluate(k => localStorage.getItem(k), SEEN_KEY)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@events a twenty-character title fits the banner, the hub and the notice', async ({ page }) => {
+  // Arrange
+  expect(LONG_TITLE.length).toBe(20);
+  const errors = await start(page, AT.open, { pack: longSeason, announced: false, w: 2400, h: 1080 });
+
+  // Act
+  const l = (await arrive(page, 'Lobby')).lobby!;
+  await expect.poll(async () => (await state(page)).lobby!.notice?.title ?? null).toBe(LONG_TITLE);
+
+  // Assert
+  expect(l.events.banner!.title.replace('\n', ' ')).toBe(LONG_TITLE);
+  await tap(page, (await state(page)).lobby!.notice!.go.rect);
+  const e = (await arrive(page, 'Event')).event!;
+  expect(e.title).toBe(LONG_TITLE);
+  expectInsideSafe(await state(page));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${EVIDENCE}/events-hub-2400x1080.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@events a story started before the event closed ends normally and comes back to the hub in its reward days', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open, { scene: 'Event' });
+  await tap(page, (await arrive(page, 'Event')).event!.nodes[0].button!.rect);
+  await arrive(page, 'Story');
+
+  // Act: the event closes while the story is up.
+  await moveClock(page, AT.grace);
+  await finishStory(page);
+  const e = (await arrive(page, 'Event')).event!;
+
+  // Assert: seen, and its reward can be claimed in the reward days.
+  expect(e).toMatchObject({ eventId: 'winter', phase: 'grace' });
+  expect((await state(page)).progress!.seenScenes).toContain('winter_story_1');
+  expect(e.rewards[0].state).toBe('ready');
+  expect(errors).toEqual([]);
+});
+
+test('@events a story that leads on to a hunt keeps the way back to the hub', async ({ page }) => {
+  // Arrange: the first story leads straight on to the hunt.
+  const chained: SeasonPack = JSON.parse(JSON.stringify(season)) as SeasonPack;
+  (chained as unknown as { scenes: Record<string, { next?: { run: string } }> }).scenes.winter_story_1.next = { run: 'winter_hunt' };
+  const errors = await start(page, AT.open, { scene: 'Event', pack: chained });
+  await tap(page, (await arrive(page, 'Event')).event!.nodes[0].button!.rect);
+  await arrive(page, 'Story');
+
+  // Act
+  await finishStory(page);
+  const p = (await arrive(page, 'Party')).party!;
+  expect(p).toMatchObject({ mode: 'sortie', runId: 'winter_hunt' });
+  await tap(page, p.targets.back);
+
+  // Assert
+  expect((await arrive(page, 'Event')).event!.eventId).toBe('winter');
+  expect(errors).toEqual([]);
+});
+
+test('@events the notice waits while the content note is up', async ({ page }) => {
+  // Arrange: a content note on screen from the start (as after a content release was applied).
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const note = document.createElement('div');
+      note.id = 'content-note';
+      document.body.appendChild(note);
+    });
+  });
+  const errors = await start(page, AT.open, { announced: false });
+  await arrive(page, 'Lobby');
+  await page.waitForTimeout(1500);
+  expect((await state(page)).lobby!.notice).toBeNull();
+
+  // Act: the note goes.
+  await page.evaluate(() => document.getElementById('content-note')?.remove());
+
+  // Assert
+  await expect.poll(async () => (await state(page)).lobby!.notice?.eventId ?? null).toBe('winter');
+  expect(errors).toEqual([]);
+});
