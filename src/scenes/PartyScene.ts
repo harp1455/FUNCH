@@ -26,7 +26,8 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             back to the lobby) with "출격 준비 중" beside the label. Opened without a run (the
 //             lobby's 편성 tile, ?scene=Party) it is 편성 완료.
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
-//             here are already saved.
+//             here are already saved. Opened for an event's hunt (`from: 'Event'`, eventRoute.ts) it
+//             returns to the event hub instead, and 출격 carries that way back into the run.
 import * as Phaser from 'phaser';
 import { isOverheated } from '../core/care';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
@@ -52,14 +53,18 @@ import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
+import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { PartyDetail, openUpgrade } from './PartyDetail';
 import { uiBounds } from './uiBounds';
 
-/** What starts the party screen: the run the lobby's 출격 heads for, if any. */
-export type PartyData = { runId?: string };
+/**
+ * What starts the party screen: the run the lobby's 출격 heads for, if any; from the event hub, the
+ * way back to it (eventRoute.ts).
+ */
+export type PartyData = { runId?: string; from?: 'Event'; eventId?: string };
 
 // §3.1 / §3.6 layout (world px).
 const BACK = { x: 72, y: 16 } as const;
@@ -94,6 +99,8 @@ export class PartyScene extends Phaser.Scene {
   private ready = false;
   private leaving = false;
   private runId: string | null = null;
+  /** The event hub to go back to (a hunt opened from it), else null for the lobby. */
+  private hub: EventReturn | null = null;
   private max = 0;
   /** The party being edited; saved as progress.party only by the primary button. */
   private draft: string[] = [];
@@ -135,6 +142,7 @@ export class PartyScene extends Phaser.Scene {
     this.input.enabled = true;
     this.max = ctx.tuning.partyMax;
     this.runId = data?.runId && ctx.pack.runs[data.runId] ? data.runId : null;
+    this.hub = this.runId ? eventReturnOf(data) : null;
     if (data?.runId && !this.runId) console.warn(`party: unknown run '${data.runId}'; editing the party only`);
     const roster = this.roster(ctx);
     // 과열 (spec 2026-12-21-lobby-care-overheat §2): an overheated member cannot sortie, so a draft for a
@@ -146,7 +154,7 @@ export class PartyScene extends Phaser.Scene {
     addVeiledStage(this, t, 'garage', VEIL);
 
     // Top band (§3.1): back plate, title, wallet, menu plate (GameMenu: settings and help).
-    this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.go('Lobby') }).setName('back');
+    this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.leave() }).setName('back');
     const title = addText(this, t, 'subheading', '편성', col.text).setOrigin(0, 0.5).setPosition(TITLE.x, TITLE.cy);
     if (this.runId) {
       // Which hunt this party is for, after the title.
@@ -508,7 +516,13 @@ export class PartyScene extends Phaser.Scene {
     if (this.leaving || this.modal || this.gameMenu || !isPartyValid(this.draft, this.max)) return;
     const ctx = getCtx(this);
     void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
-    if (this.runId !== null && isImplemented('Run')) this.go('Run', { runId: this.runId });
+    if (this.runId !== null && isImplemented('Run')) this.go('Run', { runId: this.runId, ...carry(this.hub) });
+    else this.leave();
+  }
+
+  /** Back where the screen came from: the event hub for an event's hunt, else the lobby. */
+  private leave(): void {
+    if (this.hub) this.go('Event', hubData(this.hub));
     else this.go('Lobby');
   }
 
@@ -520,7 +534,7 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  private go(key: 'Lobby' | 'Run', data?: object): void {
+  private go(key: 'Lobby' | 'Run' | 'Event', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.modal?.close();

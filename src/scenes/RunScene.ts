@@ -16,7 +16,8 @@
 //   party     the members' battle cards: hp and gauge as carried from the last battle.
 //   primary   전투 시작, then 다음 전투 → Battle.
 // Started with { runId } (the party screen's 출격, the result's 다시 토벌) it begins that run with
-// the saved party. Started without data it shows the run in progress; with none (a dev address,
+// the saved party; `from: 'Event'` and `eventId` (eventRoute.ts) keep the way back to the event
+// hub in the run session, for the result. Started without data it shows the run in progress; with none (a dev address,
 // ?scene=Run[&run=<id>]) it begins the default run (runSession.defaultRunId).
 import * as Phaser from 'phaser';
 import { characterName, runTitle } from '../core/labels';
@@ -45,12 +46,13 @@ import { openAugmentInfo } from './augmentInfo';
 import { addAugmentCard, addSetRows } from './augmentLook';
 import { getCtx } from './ctx';
 import { publishState } from './hookState';
+import { eventReturnOf } from './eventRoute';
 import { beginRun, getRun, sessionFor, setRun, type RunSession } from './runSession';
 import { uiBounds } from './uiBounds';
 import { AllyFigure } from './UnitFigure';
 
-/** What starts the run hub: a run to begin, or nothing (the run in progress). */
-export type RunData = { runId?: string };
+/** What starts the run hub: a run to begin (and the event hub to return to after it), or nothing (the run in progress). */
+export type RunData = { runId?: string; from?: 'Event'; eventId?: string };
 
 // §3.7 layout (world px).
 const TITLE = { x: 72, cy: 48 } as const;
@@ -91,7 +93,7 @@ export class RunScene extends Phaser.Scene {
     this.cards = [];
     this.input.enabled = true;
     centerCamera(this);
-    const session = data?.runId ? beginRun(this, data.runId) : sessionFor(this, ['battle', 'pick', 'won', 'lost']);
+    const session = data?.runId ? beginRun(this, data.runId, eventReturnOf(data)) : sessionFor(this, ['battle', 'pick', 'won', 'lost']);
     if (!session) {
       this.leaving = true;
       wipeTo(this, t, 'Lobby');

@@ -22,6 +22,8 @@
 //             When nobody in the saved party can go (every one overheated) the secondary is
 //             편성으로 (the party screen for this run) while another member can, else 케어로 (the
 //             care room); a note at the board's foot names who the overheat keeps out (review G-05).
+//             A hunt started from the event hub (its run session's `back`, eventRoute.ts) has
+//             이벤트로 instead of 로비로, and 다시 토벌 / 편성으로 and a story it leads on to keep that way back.
 //   rhythm    bannerSlash → exp rows (stagger + countUp) → LearnCall → medals and currency countUp →
 //             unlock card rewardReveal → the buttons wake. A tap after skipGuard jumps to the end
 //             of the part playing.
@@ -52,6 +54,7 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
+import { carry, hubData, type EventReturn } from './eventRoute';
 import { getRun, setRun } from './runSession';
 import { uiBounds } from './uiBounds';
 
@@ -99,6 +102,8 @@ type Rewards = {
   dealt: Record<string, number>;
   /** Where the secondary button goes, its label, and the note on who the overheat keeps out. */
   retry: RetryWay;
+  /** The event hub the run was started from (the primary goes back there), else null for the lobby. */
+  back: EventReturn | null;
 };
 
 /** A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in. */
@@ -208,11 +213,10 @@ export class ResultScene extends Phaser.Scene {
     const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
     this.retry = new Button(this, sec.x, sec.y, { label: rewards.retry.label, variant: 'secondary', disabled: true, theme: t, onTap: () => this.again() }).setName('retry');
     if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, col.danger).setOrigin(0, 0.5).setPosition(c.x, y + HOT_NOTE_H / 2));
-    // A won run with a `next` scene goes on to that story (e.g. 무진's join after his rampage); else the lobby.
-    const story = rewards.story;
+    // A won run with a `next` scene goes on to that story (e.g. 무진's join after his rampage); else the lobby (or the event hub).
     this.cta = new Button(this, ctaR.x, ctaR.y, {
       label: this.ctaLabel(), variant: 'primary', disabled: true, theme: t,
-      onTap: () => (story ? this.go('Story', { sceneId: story, from: 'Lobby' }) : this.go('Lobby')),
+      onTap: () => this.onward(),
     }).setName('cta');
 
     this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, unlock });
@@ -254,6 +258,7 @@ export class ResultScene extends Phaser.Scene {
       medals: medalsOf(rs, ctx.pack, ctx.tuning), medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
       tally: rs.tally ?? null, dealt: { ...dealt },
       retry: this.retryWay(ctx, after),
+      back: session.back ?? null,
     };
   }
 
@@ -485,17 +490,25 @@ export class ResultScene extends Phaser.Scene {
 
   /** 다시 토벌: the same run again with the saved party; 편성으로 / 케어로 when nobody in it can go. */
   private again(): void {
-    const { to, char } = this.rewards.retry;
-    if (to === 'Run') this.go('Run', { runId: this.rewards.runId });
-    else if (to === 'Party') this.go('Party', { runId: this.rewards.runId });
+    const { to, char } = this.rewards.retry, back = carry(this.rewards.back);
+    if (to === 'Run') this.go('Run', { runId: this.rewards.runId, ...back });
+    else if (to === 'Party') this.go('Party', { runId: this.rewards.runId, ...back });
     else this.go('Care', char ? { char } : undefined);
   }
 
-  private ctaLabel(): string {
-    return this.rewards.story ? '이야기 계속' : '로비로';
+  /** The primary: on to the story the run leads to, else back to the event hub or the lobby. */
+  private onward(): void {
+    const { story, back } = this.rewards;
+    if (story) this.go('Story', { sceneId: story, from: back ? 'Event' : 'Lobby', ...carry(back) });
+    else if (back) this.go('Event', hubData(back));
+    else this.go('Lobby');
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care', data?: object): void {
+  private ctaLabel(): string {
+    return this.rewards.story ? '이야기 계속' : this.rewards.back ? '이벤트로' : '로비로';
+  }
+
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.publish();
