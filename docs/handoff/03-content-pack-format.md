@@ -192,7 +192,7 @@
 ### 6.1 합치는 규칙 (`mergePacks`)
 
 - 앱은 **기본 팩(`data/base`) → 성인 팩** 순서로 합친다.
-- `characters` `skills` `enemies` `augments` `runs` `scenes` `chapters` `scripts`는 **같은 id면 뒤 팩의 것이 통째로 이긴다.** 필드 일부만 덮는 것이 아니다. 장면 하나를 덮으려면 그 장면의 모든 필드를 다시 적는다.
+- `characters` `skills` `enemies` `augments` `runs` `scenes` `chapters` `scripts` `events`는 **같은 id면 뒤 팩의 것이 통째로 이긴다.** 필드 일부만 덮는 것이 아니다. 장면 하나를 덮으려면 그 장면의 모든 필드를 다시 적는다.
 - `upgrades`는 `stat`이 같으면 바꾼다. `id`·`version`은 마지막 팩의 값을 쓴다.
 - **`pack.json`에는 모든 칸을 적는다. 비어 있어도 지우지 않는다.** 특히 `"upgrades": []`가 빠지면 합치기에서 오류가 난다.
 
@@ -238,6 +238,14 @@
 
 - 더 간단한 방법도 있다. 대본 키를 그대로 두고 `scripts.kai_adult_1`만 넣으면 기본 팩의 더미 대본이 통째로 바뀐다. 이때 `scenes`는 `{}`로 둔다.
 - `id`는 manifest의 `packId`와, `version`은 manifest의 `version`과 같게 맞춘다.
+
+### 6.3 시즌 이벤트 (`events`)
+
+팩에는 선택 칸 `events`(시즌 이벤트, id별)가 더 있다. 없어도 되고, 위의 "모든 칸을 적는다"에 들지 않는다. 예전 APK는 이 칸을 무시한다.
+
+- 시즌은 보통 `pack.json`에 직접 쓰지 않고, 시즌 하나를 파일 하나(`funch/upload/seasons/<id>.json`)로 올린다. 배포 작업이 `pack.json`에 더한다. 이미 있는 id를 또 쓰면 배포가 멈춘다.
+- 형식, 규칙, 완전한 예, 배포 오류 문장은 [09 지침서](09-season-events.md)에 있다.
+- 이벤트는 아래 7절의 `validatePack`이 아니라 따로 검사한다(09 지침서 9절). 앱은 잘못된 이벤트 하나만 빼고 팩은 그대로 쓴다. 배포 작업은 잘못된 이벤트가 하나라도 있으면 멈춘다.
 
 ## 7. 검사 규칙 (`validatePack`) — 쉬운 말로
 
