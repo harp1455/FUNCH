@@ -34,15 +34,16 @@ describe('tuning: UI knobs', () => {
 });
 
 describe('tuning: season events and their clock', () => {
-  it('reads the hub refresh and the clock store limits from the shipped config, within their ranges', () => {
+  it('reads the hub refresh, the claim toast and the clock store limits from the shipped config, within their ranges', () => {
     // Act
     const t = defaultTuning;
 
     // Assert
     expect(t.eventRefreshMs).toBe(config.eventRefreshMs.value);
+    expect(t.eventToastMs).toBe(config.eventToastMs.value);
     expect(t.clockSaveDriftMs).toBe(config.clockSaveDriftMs.value);
     expect(t.clockSaveFloorMs).toBe(config.clockSaveFloorMs.value);
-    for (const k of ['eventRefreshMs', 'clockSaveDriftMs', 'clockSaveFloorMs'] as const) {
+    for (const k of ['eventRefreshMs', 'eventToastMs', 'clockSaveDriftMs', 'clockSaveFloorMs'] as const) {
       expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
       expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
     }

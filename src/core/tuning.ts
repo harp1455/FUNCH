@@ -121,6 +121,8 @@ export type Tuning = {
    * closes meanwhile changes it in place.
    */
   eventRefreshMs: number;
+  /** Season events: how long (ms) the toast a claimed reward shows stays before it goes (event hub). */
+  eventToastMs: number;
   /**
    * The season events' clock (core/clock.ts, platform/serverClock.ts) is stored again only when
    * its offset from the device moved by clockSaveDriftMs (ms) or more, or the latest server time
@@ -258,7 +260,7 @@ type ConfigLike = {
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
-  eventRefreshMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
+  eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
   overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; careMax?: Entry; overheatAffection?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
@@ -329,6 +331,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     appCheckMs: (cfg.appCheckMs ?? config.appCheckMs).value,
     resumeCheckGapMs: (cfg.resumeCheckGapMs ?? config.resumeCheckGapMs).value,
     eventRefreshMs: (cfg.eventRefreshMs ?? config.eventRefreshMs).value,
+    eventToastMs: (cfg.eventToastMs ?? config.eventToastMs).value,
     clockSaveDriftMs: (cfg.clockSaveDriftMs ?? config.clockSaveDriftMs).value,
     clockSaveFloorMs: (cfg.clockSaveFloorMs ?? config.clockSaveFloorMs).value,
     overheatAt: (cfg.overheatAt ?? config.overheatAt).value,
