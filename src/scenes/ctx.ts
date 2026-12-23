@@ -19,6 +19,13 @@ import type { Theme } from '../ui/theme';
 /** The registry key of the GameCtx. */
 export const CTX_KEY = 'ctx';
 
+/** The bundled and installed pictures only a story shows: their keys, known since boot, and a way to read some of them. */
+export type StoryArt = {
+  keys: readonly string[];
+  /** The URLs of `keys`, by key, read (and checked) now; one that cannot be read is warned about and left out. Never rejects. */
+  read(keys: readonly string[]): Promise<Record<string, string>>;
+};
+
 /** The state every scene shares. Replaced whole (never mutated) when progress changes. */
 export type GameCtx = {
   /** The base pack merged with the installed pack (R10/R20). */
@@ -72,6 +79,8 @@ export type GameCtx = {
    * scenes/contentWatch.ts).
    */
   content: ContentApply;
+  /** The pictures only stories show (ui/storyArt.ts isStoryPicture): StoryScene reads those its script needs as it opens. */
+  storyArt: StoryArt;
 };
 
 /** A summary of progress for window.game.state (plain data, copied). */

@@ -70,4 +70,4 @@ writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(release.manifest, nu
 const pictures = release.files.filter((f) => f.path.startsWith('art/')).length;
 const bytes = release.files.reduce((n, f) => n + f.data.length, 0);
 const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts > 0 ? 'made for the scripts' : '(empty)';
-console.log(`release ${version}: ${pictures} pictures, ${scripts} scripts from md, pack.json ${packFrom}, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (names that are not pictures)`);
+console.log(`release ${version}: ${pictures} pictures, ${scripts} scripts from md, pack.json ${packFrom}, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, and names that are not pictures)`);

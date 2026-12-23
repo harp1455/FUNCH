@@ -62,7 +62,7 @@ export function toGame(doc: ScriptDoc, s: Settings): { scripts: Record<string, S
       if (line.bg !== undefined) {
         const key = s.artKeys[line.bg];
         if (key) line.bg = key;
-        else noKey.add(line.bg);
+        else if (!line.bg.startsWith('bg_')) noKey.add(line.bg); // a key the script wrote itself is fine as it is
       }
       if (line.direction !== undefined) {
         const keep: string[] = [];

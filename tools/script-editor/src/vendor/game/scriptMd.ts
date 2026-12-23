@@ -22,6 +22,8 @@ export type ParseOptions = { file: string; cast: Record<string, string> };
 const ID_BULLET = /^-\s*스크립트 ID[^:：]*[:：]\s*`([^`]+)`/;
 const SPEAKER = /^\*\*(.+?):\*\*\s*(.*)$/;
 const DIRECTIVE = /^\[([^:：\]]+)[:：]\s*(.*)\]$/;
+/** The seam of two directives on one line, inside what DIRECTIVE took for the first one's text. */
+const SECOND = /\]\s*\[[^:：\]]+[:：]/;
 const OPTION = /^>\s*(\d+)\.\s*(.*)$/;
 const AFFECTION = /^(.+?)\s*호감도\s*([+\-−])\s*(\d+)$/;
 const FLAGS = /^플래그\s+(.+)$/;
@@ -30,6 +32,13 @@ const CHOICE_HEAD = /^>\s*\*\*선택지[^*]*\*\*$/;
 const SCRIPT_HEAD = /^##\s+(.+?)\s*\(\s*`([^`]+)`\s*\)\s*$/;
 const BRANCH = /^\*\*\((\d+)\s*선택\)\*\*$/;
 const QUOTED = /^["“](.*)["”]$/;
+/** A CG's picture key, and the word that closes one. */
+const CG_KEY = /^cg_[a-z0-9]+(?:_[a-z0-9]+)*$/;
+const CG_CLOSE = '닫기';
+/** `[모습: 무진 수인]`: a cast name, then the look — a word of LOOKS or the picture's own `<pose>_<expression>`. */
+const LOOK = /^(.+?)\s+(\S+)$/;
+const POSE_KEY = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
+const LOOKS: Readonly<Record<string, string>> = { 기본: 'default_neutral', 수인: 'beast_neutral' };
 
 /** The header's first `---` line (0-based), or -1. */
 function bodyStart(rows: string[]): number {
@@ -141,9 +150,13 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   /** Characters a `[등장: …]` brings on, and a `[퇴장: …]` takes off, at the next line. */
   let entering: string[] = [];
   let exiting: string[] = [];
+  /** What `[CG: …]` opens ('' closes) and `[모습: …]` changes at the next line. */
+  let cg: string | undefined;
+  let looks: { char: string; pose: string }[] = [];
   let pendingRow = 0;
   /** True while a directive waits for the line it belongs to. */
-  const waiting = (): boolean => bg !== undefined || directions.length > 0 || entering.length > 0 || exiting.length > 0;
+  const waiting = (): boolean => bg !== undefined || cg !== undefined
+    || directions.length > 0 || entering.length > 0 || exiting.length > 0 || looks.length > 0;
   const stack: Frame[] = [];
   /** File line of the `> **선택지**` header of each line that carries choices. */
   const choiceRows = new Map<number, number>();
@@ -155,6 +168,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   /** Adds a line, carrying the pending directives and resolving the gotos waiting for its index. */
   const push = (line: ScriptLine): void => {
     if (bg !== undefined) line.bg = bg;
+    if (cg !== undefined) line.cg = cg;
     if (directions.length > 0) line.direction = directions.join(' / ');
     if (exiting.length > 0) line.exit = exiting;
     if (entering.length > 0) {
@@ -166,10 +180,18 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
         ...speaking.filter((p) => !entering.includes(p.char)),
       ];
     }
+    for (const { char, pose } of looks) {
+      // on the speaker's own entry, else as one more on stage (stageAt keeps the look from here on)
+      const on = line.portrait?.find((p) => p.char === char);
+      if (on) on.pose = pose;
+      else line.portrait = [...(line.portrait ?? []), { char, pos: 'center', pose }];
+    }
     bg = undefined;
+    cg = undefined;
     directions = [];
     entering = [];
     exiting = [];
+    looks = [];
     const idx = lines.length;
     lines.push(line);
     const top = stack[stack.length - 1];
@@ -350,6 +372,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       const [, name, value] = d;
       if (!waiting()) pendingRow = row;
       if (value.trim() === '') fail(row, `a directive with no text: ${s}`);
+      if (SECOND.test(value)) fail(row, `two directives on one line: ${s}`);
       if (name.trim() === '시스템') push({ text: value.trim() }); // a system notice is always a line of its own
       else if (name.trim() === '배경') bg = value.trim();
       else if (name.trim() === '등장' || name.trim() === '퇴장') {
@@ -360,6 +383,20 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
           const char = cast[n];
           if (!char) fail(row, `unknown name '${n}' in [${name.trim()}: …] (a cast name or alias)`);
           (name.trim() === '등장' ? entering : exiting).push(char);
+        }
+      }
+      else if (name.trim() === 'CG') {
+        if (value.trim() !== CG_CLOSE && !CG_KEY.test(value.trim())) fail(row, `[CG: …] takes a picture key (cg_…) or ${CG_CLOSE}: '${value.trim()}'`);
+        cg = value.trim() === CG_CLOSE ? '' : value.trim();
+      }
+      else if (name.trim() === '모습') {
+        for (const part of value.split(/[,，]/).map((n) => n.trim()).filter((n) => n !== '')) {
+          const m = LOOK.exec(part);
+          if (!m) { fail(row, `[모습: …] takes a name and a look: '${part}'`); continue; }
+          const char = cast[m[1].trim()], pose = LOOKS[m[2]] ?? (POSE_KEY.test(m[2]) ? m[2] : undefined);
+          if (!char) fail(row, `unknown name '${m[1].trim()}' in [모습: …] (a cast name or alias)`);
+          if (pose === undefined) { fail(row, `unknown look '${m[2]}' in [모습: …] (${Object.keys(LOOKS).join(', ')}, or <pose>_<expression>)`); continue; }
+          looks.push({ char, pose });
         }
       }
       else if (name.trim() === '연출') directions.push(value.trim());

@@ -1,0 +1,16 @@
+{
+  "about": "Which picture stands behind a story page (src/ui/storyArt.ts). A script says its place in words ([배경: 숙소 공용실, 밤 11시]), cut at its commas and full stops; the first part a row's `place` fits is the place, the rest are details of it. Of the rows that fit that part, the first whose `time` (when it has one) is anywhere in the words and whose picture is installed gives the background. Both are regular expressions. A row without `time` is the place at any hour, so the timed row of a place comes before it, and rooms come before what can be seen from them or holds them. Words no row knows keep the drawn places (src/ui/stagePaint.ts).",
+  "rows": [
+    { "key": "bg_hallway_day", "place": "복도" },
+    { "key": "bg_boxing_gym_night", "place": "(훈련실|체육관) (문|입구)|복싱|권투" },
+    { "key": "bg_highrise_gym_night", "place": "훈련실" },
+    { "key": "bg_records_room_day", "place": "지부장실|자료실|기록실|서류 더미" },
+    { "key": "bg_office_day", "place": "사무실" },
+    { "key": "bg_penthouse_night", "place": "공용실|거실", "time": "저녁|밤|새벽|자정|심야" },
+    { "key": "bg_penthouse_day", "place": "공용실|거실" },
+    { "key": "bg_redevelopment_dusk", "place": "재개발|폐허", "time": "해 ?질|노을|석양|황혼|일몰|저녁|밤|새벽|자정|심야" },
+    { "key": "bg_redevelopment_day", "place": "재개발|폐허" },
+    { "key": "bg_apartment_day", "place": "(아파트|3층 건물)( 단지)?( 앞| 외관| 전경)?$|(지부|숙소)( 건물)? (앞|외관|전경)$|(지부|숙소) 건물$", "time": "^(?!.*(저녁|밤|새벽|자정|심야))" },
+    { "key": "bg_city_burning_night", "place": "도시.*(전경|야경)|(불타는|타오르는) 도시", "time": "저녁|밤|야경|새벽|자정|심야|불타|타오르|아지랑이" }
+  ]
+}

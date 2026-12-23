@@ -20,6 +20,6 @@ export function pose(scene: Phaser.Scene, t: Theme, art: ArtResolver, char: stri
   const key = wide || battleArt(art, char) || bake(scene, `pose-${char}`, 560, 840, c => {
     drawFigure(c, t, { x: 0, y: 0, w: 560, h: 840 }, char);
   }, 1);
-  const focus = char === 'taeho' ? t.shape.taehoFocus : char === 'ijun' ? t.shape.ijunFocus : 0.5;
+  const focus = ({ taeho: t.shape.taehoFocus, ijun: t.shape.ijunFocus, mujin: t.shape.mujinFocus } as Record<string, number>)[char] ?? 0.5;
   return scene.add.image(0, 0, key).setOrigin(wide ? focus : 0.5, 0);
 }

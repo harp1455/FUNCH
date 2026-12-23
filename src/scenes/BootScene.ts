@@ -15,7 +15,8 @@
 //   4. the character art as textures: the bundled pictures (assets/characters/) and the installed
 //      pack's (checked against its manifest; a pack picture replaces a bundled one of the same
 //      key), waited on at most config artLoadTimeoutMs; a picture that fails or is late shows its
-//      placeholder (src/ui/artLoad.ts);
+//      placeholder (src/ui/artLoad.ts). A story's own pictures (CGs and backgrounds, 2560x1440
+//      each) are only listed here: StoryScene reads the ones its script needs (ctx.storyArt);
 //   5. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
 //      seed 0, as shipped) a fresh seed each launch (R30). The seed is kept in the ctx and shown in
 //      window.game.state.seed.
@@ -27,7 +28,7 @@ import { checkForUpdate } from '../core/appUpdate';
 import { loadContent, packProblems, withTimeout } from '../core/boot';
 import { loadBasePack } from '../core/content';
 import { createContentApply, type SessionStore } from '../core/contentApply';
-import { contentBaseUrl, installedArt } from '../core/distribution';
+import { contentBaseUrl, installedArt, packArt } from '../core/distribution';
 import { revealText } from '../core/obscure';
 import { makeRng } from '../core/rng';
 import { chooseSeed } from '../core/seed';
@@ -43,12 +44,13 @@ import { params } from '../hook';
 import { startSceneFromAddress } from '../startup';
 import { BASE_ART } from '../ui/artFiles';
 import { loadArt } from '../ui/artLoad';
+import { isStoryPicture } from '../ui/storyArt';
 import { SAFE, centerCamera } from '../ui/layout';
 import { addText } from '../ui/text';
 import { loadTheme } from '../ui/theme';
 import { showContentNote } from '../platform/contentNote';
 import { setSaveNotice } from '../platform/saveNotice';
-import { CTX_KEY, type GameCtx } from './ctx';
+import { CTX_KEY, type GameCtx, type StoryArt } from './ctx';
 import { publishGlobalState, publishState } from './hookState';
 
 /** What the player reads when boot fails. */
@@ -199,13 +201,14 @@ export class BootScene extends Phaser.Scene {
     if (locked) setSaveNotice('locked', theme);
     if (BASE_ART.skipped.length) console.warn(`art: left out, their names are not lower-case words joined by _: ${BASE_ART.skipped.join(', ')}`);
     await this.loadArt(files, contentPackId, tuning.artLoadTimeoutMs);
+    const storyArt = await this.storyArt(files, contentPackId, tuning.packLoadTimeoutMs);
     // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     // The player's settings (메뉴 › 설정) live beside the save; unreadable ones are the defaults.
     const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
-      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content,
+      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt,
     };
     this.registry.set(CTX_KEY, ctx);
     // After a reload for a new content release: say so, and come back to the screen it left.
@@ -219,16 +222,47 @@ export class BootScene extends Phaser.Scene {
   /**
    * The bundled pictures and the installed pack's, as textures (a pack picture wins over a bundled
    * one with its key). Reading the pack's pictures and loading them share the `timeoutMs` budget.
+   * A story's pictures are not among them (storyArt), so more scenes never make the start longer.
    */
   private async loadArt(files: FileStore, packId: string, timeoutMs: number): Promise<void> {
     const warn = (...args: unknown[]): void => console.warn(...args);
     const started = Date.now();
-    const pack = await withTimeout(installedArt(files, packId), timeoutMs, null);
+    const now = (key: string): boolean => !isStoryPicture(key);
+    const pack = await withTimeout(installedArt(files, packId, now), timeoutMs, null);
     if (pack === null) warn(`art: reading the installed pack's pictures took over ${timeoutMs} ms; they are left out this launch`);
-    else if (pack.failed.length) warn(`art: these installed pictures did not match the pack's manifest and are left out: ${pack.failed.join(', ')}`);
-    const urls = Object.fromEntries([...(pack?.files ?? [])].map(([key, bytes]) => [key, URL.createObjectURL(new Blob([bytes as BlobPart]))]));
-    const result = await loadArt(this.load, { ...BASE_ART.files, ...urls }, Math.max(0, timeoutMs - (Date.now() - started)), warn);
+    else warnFailed(pack.failed);
+    const urls = blobUrls(pack?.files ?? new Map());
+    const bundled = Object.fromEntries(Object.entries(BASE_ART.files).filter(([key]) => now(key)));
+    const result = await loadArt(this.load, { ...bundled, ...urls }, Math.max(0, timeoutMs - (Date.now() - started)), warn);
     // Loaded textures keep their own copy; a picture still loading after the wait needs its URL.
     if (!result.timedOut) for (const url of Object.values(urls)) URL.revokeObjectURL(url);
   }
+
+  /**
+   * The pictures only a story shows, bundled and installed: their keys now, their bytes when a story
+   * asks. They are read from the pack installed at that moment, as an update may have replaced it.
+   */
+  private async storyArt(files: FileStore, packId: string, timeoutMs: number): Promise<StoryArt> {
+    const manifest = await withTimeout(readLocalManifest(files, packId).catch(() => null), timeoutMs, null);
+    const keys = [...new Set([...Object.keys(BASE_ART.files), ...(manifest ? packArt(manifest).keys() : [])])].filter(isStoryPicture);
+    return {
+      keys,
+      read: async wanted => {
+        const pack = await installedArt(files, packId, key => wanted.includes(key));
+        warnFailed(pack.failed);
+        const bundled = Object.entries(BASE_ART.files).filter(([key]) => wanted.includes(key));
+        return { ...Object.fromEntries(bundled), ...blobUrls(pack.files) };
+      },
+    };
+  }
+}
+
+/** A URL for each picture's bytes. */
+function blobUrls(files: ReadonlyMap<string, Uint8Array>): Record<string, string> {
+  return Object.fromEntries([...files].map(([key, bytes]) => [key, URL.createObjectURL(new Blob([bytes as BlobPart]))]));
+}
+
+/** Says which installed pictures were left out because they are missing or changed. */
+function warnFailed(failed: readonly string[]): void {
+  if (failed.length) console.warn(`art: these installed pictures did not match the pack's manifest and are left out: ${failed.join(', ')}`);
 }

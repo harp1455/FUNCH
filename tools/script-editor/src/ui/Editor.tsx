@@ -502,7 +502,7 @@ function TagSheet({ current, onPick, onClose }: { current: string; onPick: (t: s
   return (
     <Sheet title="지시문 종류" sub={`지금: ${current}`} onClose={onClose}>
       <div class="grid">
-        {['배경', '연출', '시스템'].map(t => <button key={t} class={`btn ${t === current ? 'primary' : 'secondary'}`} onClick={() => onPick(t)}>{t}</button>)}
+        {['배경', '연출', '시스템', 'CG', '모습'].map(t => <button key={t} class={`btn ${t === current ? 'primary' : 'secondary'}`} onClick={() => onPick(t)}>{t}</button>)}
       </div>
       <label for="tag-other">다른 종류</label>
       <div style="display:flex;gap:8px">

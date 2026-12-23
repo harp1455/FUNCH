@@ -23,8 +23,9 @@ Two steps, so a person can check the cut-outs before anything is fitted:
       Places each cut-out on its canvas as tools/art/characters.json says (scale, then where its
       top-left goes, optionally mirrored) and writes `<key>.webp` to <out_dir> (assets/characters/).
       Where the figure runs into an edge (the source's own edge or the canvas's) its alpha fades
-      out over a short band, so a cut never shows as a hard line. No metadata is written: NAI's
-      prompt chunks never reach the repository.
+      out over a short band, so a cut never shows as a hard line; an output's own "fade" sets a
+      side's band (a fraction of that dimension) where FADE does not suit it. No metadata is
+      written: NAI's prompt chunks never reach the repository.
 
 Pillow and NumPy apart from `cut` and `compare`. Observations only: it does not judge the art.
 """
@@ -73,16 +74,17 @@ def touched(a: Image.Image) -> dict:
     }
 
 
-def fade(im: Image.Image, sides: dict) -> Image.Image:
-    """Multiplies alpha by a linear ramp on each touched side."""
+def fade(im: Image.Image, sides: dict, bands: dict) -> Image.Image:
+    """Multiplies alpha by a linear ramp on each touched side, over FADE's band or the side's own in `bands`."""
     w, h = im.size
+    f = {**FADE, **bands}
     k = np.ones((h, w), dtype=np.float32)
     xs, ys = np.arange(w, dtype=np.float32) + 0.5, np.arange(h, dtype=np.float32) + 0.5
     ramps = {
-        'left': (xs / max(1, round(FADE['left'] * w)))[None, :],
-        'right': (xs[::-1] / max(1, round(FADE['right'] * w)))[None, :],
-        'top': (ys / max(1, round(FADE['top'] * h)))[:, None],
-        'bottom': (ys[::-1] / max(1, round(FADE['bottom'] * h)))[:, None],
+        'left': (xs / max(1, round(f['left'] * w)))[None, :],
+        'right': (xs[::-1] / max(1, round(f['right'] * w)))[None, :],
+        'top': (ys / max(1, round(f['top'] * h)))[:, None],
+        'bottom': (ys[::-1] / max(1, round(f['bottom'] * h)))[:, None],
     }
     for side, r in ramps.items():
         if sides[side]:
@@ -97,7 +99,8 @@ def fit(cut_dir: Path, spec_path: Path, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for o in spec['outputs']:
         src = Image.open(cut_dir / o['src']).convert('RGBA')
-        src = fade(src, touched(src.getchannel('A')))
+        bands = o.get('fade', {})
+        src = fade(src, touched(src.getchannel('A')), bands)
         if o.get('flip'):
             src = src.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         s = o.get('scale', 1)
@@ -109,7 +112,7 @@ def fit(cut_dir: Path, spec_path: Path, out_dir: Path) -> None:
         # alpha_composite needs a non-negative destination: crop the source instead.
         sx, sy = max(0, -x), max(0, -y)
         canvas.alpha_composite(src.crop((sx, sy, src.width, src.height)), dest=(max(0, x), max(0, y)))
-        canvas = fade(canvas, touched(canvas.getchannel('A')))
+        canvas = fade(canvas, touched(canvas.getchannel('A')), bands)
         path = out_dir / f"{o['key']}.webp"
         canvas.save(path, 'WEBP', quality=o.get('quality', 88), method=6, exact=False)
         print(f"{path}  {cw}x{ch}  {path.stat().st_size // 1024} KB  from {o['src']}")

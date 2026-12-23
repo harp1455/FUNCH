@@ -15,8 +15,9 @@
 // Pictures come through an ArtResolver (src/ui/art.ts). Until the art arrives each one is a
 // placeholder in theme colours that names what goes there: the CG as its 2560x1440 canvas with the
 // 1920x1080 safe centre marked at the corners and its key, and each standing as the drawn stand-in
-// with the character's name and pose on the chest. A background shows the place its words name
-// (stagePaint placeOf, the street when there is none), and '검은 화면' or '암전' is just dark.
+// with the character's name and pose on the chest. A background is the picture its words name
+// (ui/storyArt.ts backdropArt), else the drawing of that place (stagePaint placeOf, the street when
+// there is none), and '검은 화면' or '암전' is just dark.
 import * as Phaser from 'phaser';
 import { coverScale, portraitKey, type ArtResolver } from './art';
 import { addBackdrop } from './backdrop';
@@ -26,6 +27,7 @@ import { vecs } from './draw';
 import { SAFE, viewArea, type Rect } from './layout';
 import { stageTexture } from './stage';
 import { isDark, placeOf } from './stagePaint';
+import { backdropArt } from './storyArt';
 import { addText } from './text';
 import type { Theme } from './theme';
 
@@ -236,7 +238,8 @@ export class StoryStage extends Phaser.GameObjects.Container {
     const scene = this.scene, t = this.theme, col = t.colors, sp = t.space;
     const root = scene.add.container(0, 0);
     let paint: () => void;
-    const own = this.art(key), tex = own ?? (kind === 'bg' && !isDark(key) ? stageTexture(scene, placeOf(key) ?? 'redevelopment') : null);
+    const own = kind === 'bg' ? backdropArt(key, this.art) : this.art(key);
+    const tex = own ?? (kind === 'bg' && !isDark(key) ? stageTexture(scene, placeOf(key) ?? 'redevelopment') : null);
     if (tex) {
       const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, tex);
       root.add(img);

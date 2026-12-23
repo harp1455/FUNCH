@@ -133,7 +133,8 @@ const STAGE_SLOTS: Record<number, ('left' | 'center' | 'right')[]> = {
  * line's `portrait` characters come on stage (a speaker, or md `[등장: …]`) and stay until a
  * change of place (`bg`) or an `exit` (`*` clears the stage); a fourth one pushes out the one who
  * was last mentioned longest ago. They stand in order of coming on: one in the centre, two left
- * and right, three left / centre / right. A character's pose is the one his latest line gave.
+ * and right, three left / centre / right. A character keeps the pose he was last given (md `[모습: …]`) for as long
+ * as he stays on stage.
  * @example const { bg, cg, portraits } = stageAt(cur, pack);
  */
 export function stageAt(cur: StoryCursor, pack: ContentPack): Stage {
@@ -155,7 +156,7 @@ export function stageAt(cur: StoryCursor, pack: ContentPack): Stage {
     for (const p of line.portrait ?? []) {
       const on = cast.find((c) => c.char === p.char);
       if (on) {
-        on.pose = p.pose;
+        if (p.pose !== undefined) on.pose = p.pose;
         on.seen = step;
         continue;
       }

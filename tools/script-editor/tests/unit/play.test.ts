@@ -48,6 +48,11 @@ describe('preview cursor', () => {
     expect(c.note).toBeNull();
   });
 
+  it('shows every direction before a line, so a [CG] or [모습] never hides the caption', () => {
+    const c = start(parse('[연출: 털이 걷힌다]\n\n[모습: 무진 기본]\n\n[CG: 닫기]\n\n첫 줄\n').scripts[0]);
+    expect(c.note).toBe('연출: 털이 걷힌다 / 모습: 무진 기본 / CG: 닫기');
+  });
+
   it('starts from a chosen line after the doc was saved and read again (review E-06)', () => {
     const md = '- 스크립트 ID: `t`\n---\n하나\n둘\n셋\n';
     const before = parse(md).scripts[0];

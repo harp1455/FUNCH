@@ -6,7 +6,8 @@ import { addText, fitText } from '../ui/text';
 //             and the lobby opens instead — never a crash. Whether a scene is unlocked is the
 //             caller's question (the lobby and gallery offer only playable ones).
 //   stage     background, CG and up to three standings (StoryStage) from core stageAt(): bg and cg
-//             carry over until a line changes them; the speaker stands lit and in front.
+//             carry over until a line changes them; the speaker stands lit and in front. The
+//             script's own backgrounds and CGs load as the scene opens and leave with it.
 //   window    the DialogueBox with its controls (로그 / 오토 / 스킵 / 숨김) and the menu plate
 //             (disabled until a menu exists). A tap anywhere on the stage is a tap on the window.
 //   names     every line goes through personalizeLine() as it is shown: {{user}} becomes the
@@ -24,6 +25,7 @@ import { addText, fitText } from '../ui/text';
 //             nothing. Then back to the screen it came from, or on to the scene's `next` (another story
 //             that keeps the same `from`, or a run's party screen) on a first play only.
 import * as Phaser from 'phaser';
+import { withTimeout } from '../core/boot';
 import { castOf } from '../core/content';
 import { characterName } from '../core/labels';
 import { advance, afterScene, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
@@ -31,11 +33,13 @@ import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '..
 import type { SceneDef, ScriptLine } from '../core/types';
 import { params } from '../hook';
 import { textureResolver } from '../ui/art';
+import { loadArt } from '../ui/artLoad';
 import { Backlog } from '../ui/Backlog';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { DialogueBox, type Choice } from '../ui/DialogueBox';
 import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
+import { storyPictures } from '../ui/storyArt';
 import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -131,6 +135,37 @@ export class StoryScene extends Phaser.Scene {
     this.replay = ctx.progress.seenScenes.includes(def.id);
     this.names = { name: ctx.progress.playerName, title: ctx.playerTitle };
 
+    const keys = storyPictures(ctx.pack.scripts[def.script], key => (ctx.storyArt.keys.includes(key) ? key : null))
+      .filter(key => !this.textures.exists(key));
+    if (keys.length === 0) { this.build(def); return; }
+    // The script's own pictures come first, under the wipe's colour, and leave the graphics memory with the scene.
+    this.cameras.main.setBackgroundColor(t.colors.bg);
+    let open = true;
+    this.events.once('shutdown', () => {
+      open = false;
+      for (const key of keys) if (this.textures.exists(key)) this.textures.remove(key);
+    });
+    void this.loadPictures(keys, () => open).then(() => { if (open) this.build(def); });
+  }
+
+  /**
+   * Reads `keys` from ctx.storyArt and makes them textures, waited on at most config
+   * artLoadTimeoutMs. Never rejects: one that fails or is late is warned about, and the page shows
+   * what stands in for it. Nothing is loaded once `isOpen` says the scene has been left.
+   */
+  private async loadPictures(keys: readonly string[], isOpen: () => boolean): Promise<void> {
+    const { storyArt, tuning } = getCtx(this), ms = tuning.artLoadTimeoutMs, started = Date.now();
+    const urls = await withTimeout(storyArt.read(keys), ms, null).catch(() => null);
+    if (urls === null) { console.warn(`story: its pictures could not be read within ${ms} ms: ${keys.join(', ')}`); return; }
+    if (!isOpen()) return;
+    const result = await loadArt(this.load, urls, Math.max(0, ms - (Date.now() - started)), (...args) => console.warn(...args));
+    // Loaded textures keep their own copy (revoking a bundled picture's address does nothing).
+    if (!result.timedOut) for (const url of Object.values(urls)) URL.revokeObjectURL(url);
+  }
+
+  /** Builds the screen for `def`, its pictures being in, and opens the first page. */
+  private build(def: SceneDef): void {
+    const ctx = getCtx(this), t = this.theme;
     this.stage = new StoryStage(this, t, textureResolver(this.textures));
     // A tap anywhere on the stage counts as a tap on the window (below the window and controls).
     this.tapZone = this.add.zone(0, 0, 1, 1).setOrigin(0).setInteractive().setDepth(DEPTH.tap);
@@ -215,7 +250,8 @@ export class StoryScene extends Phaser.Scene {
    * when he stands on stage. The script's own speaker label (before the names are filled in) is
    * mapped to a character id through castOf(), so a short md label (`태호`) lights the portrait
    * of that character, and a player named like a character on stage does not light him on the
-   * protagonist's own lines.
+   * protagonist's own lines. A story's CG whose picture is not installed is left out, so the page
+   * keeps its place and people; in an adult scene its placeholder shows.
    */
   private stageView(): StageView {
     const pack = getCtx(this).pack;
@@ -223,10 +259,11 @@ export class StoryScene extends Phaser.Scene {
     const line = current(this.cur, pack);
     const who = line.speaker === undefined ? undefined : castOf(pack)[line.speaker];
     const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
+    const cg = st.cg !== null && this.def.kind === 'story' && !this.textures.exists(st.cg) ? null : st.cg;
     const onStage = who !== undefined && cast.some(p => p.char === who);
     return {
       // the bg/cg key is also the placeholder's caption, so it takes the player's name like the direction does
-      bg: st.bg === null ? null : fillNames(st.bg, this.names), cg: st.cg === null ? null : fillNames(st.cg, this.names),
+      bg: st.bg === null ? null : fillNames(st.bg, this.names), cg: cg === null ? null : fillNames(cg, this.names),
       direction: line.direction === undefined ? null : fillNames(line.direction, this.names),
       portraits: cast.map(p => ({ ...p, lit: !onStage || p.char === who })),
     };

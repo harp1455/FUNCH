@@ -10,6 +10,9 @@ import { installedPath, readLocalManifest, verified, type FileStore, type Manife
 /** A picture's name, which is its texture key and what scripts ask for: lower-case words joined by `_` (guide 02 §4). */
 export const ART_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
+/** What the name of a picture waiting to be fitted starts with: it may lie in the upload folder, and no release brings it. */
+const RAW = 'raw_';
+
 /** The picture types a pack can bring. */
 const ART_EXT = /^(webp|png)$/;
 
@@ -57,14 +60,19 @@ export function packArt(manifest: Manifest): Map<string, ManifestFile> {
 }
 
 /**
- * The pictures of the installed pack `packId`, read from `store` and checked against its manifest:
- * key to bytes. A missing or changed file is left out and named in `failed`. Never throws.
+ * The pictures of the installed pack `packId` whose key `want` accepts (every one by default), read
+ * from `store` and checked against its manifest: key to bytes. A missing or changed file is left out
+ * and named in `failed`. Never throws.
+ * @example await installedArt(files, 'adult', key => key === 'cg_taeho_gym_01')
  */
-export async function installedArt(store: FileStore, packId: string): Promise<{ files: Map<string, Uint8Array>; failed: string[] }> {
+export async function installedArt(
+  store: FileStore, packId: string, want: (key: string) => boolean = () => true,
+): Promise<{ files: Map<string, Uint8Array>; failed: string[] }> {
   const files = new Map<string, Uint8Array>(), failed: string[] = [];
   const manifest = await readLocalManifest(store, packId).catch(() => null);
   if (!manifest) return { files, failed };
   for (const [key, entry] of packArt(manifest)) {
+    if (!want(key)) continue;
     try {
       const data = await store.read(installedPath(manifest, entry.path));
       if (await verified(data, entry)) files.set(key, data!);
@@ -89,8 +97,8 @@ export type Release = { manifest: Manifest; files: { path: string; data: Uint8Ar
 
 /**
  * Builds release `version` of pack `packId` from the upload folder's files: `pack.json` (else an
- * empty pack) and every `art/<key>.webp|png` whose key is a picture name. Anything else is left
- * out and named in `skipped`. Paths in the manifest are sorted.
+ * empty pack) and every `art/<key>.webp|png` whose key is a picture name. Anything else, and a
+ * `raw_…` original still waiting to be fitted, is left out and named in `skipped`. Paths in the manifest are sorted.
  * @example await buildRelease({ packId: 'adult', version: '1.0.7', minAppVersion: '0.1.0', upload })
  */
 export async function buildRelease(opts: { packId: string; version: string; minAppVersion: string; upload: readonly UploadFile[] }): Promise<Release> {
@@ -100,7 +108,7 @@ export async function buildRelease(opts: { packId: string; version: string; minA
   for (const f of opts.upload) {
     if (f.name === 'pack.json') { pack = f.data; continue; }
     const m = /^art\/([^/]+)\.([a-z]+)$/.exec(f.name);
-    if (!m || !ART_NAME.test(m[1]) || !ART_EXT.test(m[2]) || keys.has(m[1])) { skipped.push(f.name); continue; }
+    if (!m || !ART_NAME.test(m[1]) || m[1].startsWith(RAW) || !ART_EXT.test(m[2]) || keys.has(m[1])) { skipped.push(f.name); continue; }
     keys.add(m[1]);
     files.push({ path: `art/${(await sha256Hex(f.data)).slice(0, 12)}/${m[1]}.${m[2]}`, data: f.data });
   }

@@ -42,6 +42,7 @@
   "shape": {
     "taehoFocus": 0.22,
     "ijunFocus": 0.67,
+    "mujinFocus": 0.4,
     "edge": 2,
     "slantDeg": 12,
     "tagCut": 4,

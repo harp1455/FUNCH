@@ -43,4 +43,9 @@ describe('docs helpers', () => {
     expect(descriptionsIn(doc)[0]).toEqual({ tag: '배경', text: '낡은 3층 건물 앞, 낮' });
     expect(lineCount(doc)).toBeGreaterThan(40);
   });
+
+  it('lists only the descriptions a picture key can stand for', () => {
+    const doc = parse('- 스크립트 ID: `t`\n---\n[배경: 숙소 공용실, 밤]\n[CG: cg_taeho_gym_01]\n[연출: 열기]\n[모습: 무진 수인]\n[등장: 무진]\n하나\n');
+    expect(descriptionsIn(doc)).toEqual([{ tag: '배경', text: '숙소 공용실, 밤' }, { tag: '연출', text: '열기' }]);
+  });
 });
