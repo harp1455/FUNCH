@@ -11,11 +11,21 @@
 // care room (CareScene) on the featured member; its caption counts the care chances, or the
 // overheated. 이야기 (and the goal card) opens the chapter's node list. Eye path (Z): face → name
 // and readouts → goal card → 출격.
+// Season events (spec 2026-12-23-seasons-ranking-board §2.5, D4 and D10): an 이벤트 plate left of
+// the wallet always opens the event hub (EventScene), with a dot while an open event has something
+// to play or a reward waits; while an event is open or in its reward days its banner stands under
+// the player plate (its picture, phase, time left, title and a dot), and a tap on the character
+// keeps clear of it. Both are worked out again every config eventRefreshMs and when the app comes
+// back to the front. An event that opened is announced once per device (eventNoticePopup.ts).
 // Like the title, the lobby applies a content release and offers a newer APK build the moment one
-// comes in while nothing is open (src/scenes/contentWatch.ts).
+// comes in while nothing is open (src/scenes/contentWatch.ts); the event notice comes after both.
 import * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
 import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
+import { PHASE_NAMES, hubSignature } from '../core/eventHub';
+import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
+import { eventAttention, eventsWaiting } from '../core/eventViews';
+import type { EventDef } from '../core/types';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
@@ -32,17 +42,19 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
-import { addNewTag, addStateTag, drawBar, drawDiamond, type LineIcon } from '../ui/marks';
+import { addNewTag, addStateTag, drawBar, drawDiamond, drawDot, type LineIcon } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
-import { framePoints, slantOffset } from '../ui/shapes';
+import { chevronPoints, framePoints, slantOffset } from '../ui/shapes';
 import { addVeiledStage, foeLook, stageTexture } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ChapterList, type NodeAction } from './ChapterList';
-import { applyContentWhenSafe, offerAppUpdateWhenSafe } from './contentWatch';
+import { announceEventWhenSafe, applyContentWhenSafe, offerAppUpdateWhenSafe } from './contentWatch';
 import { getCtx, statsOf, type GameCtx } from './ctx';
+import { addEventCard, addPill, phaseColor, pillWidth } from './eventLook';
+import { EventNoticePopup } from './eventNoticePopup';
 import { GameMenu } from './GameMenu';
 import { LOBBY_CHAR_KEY, lobbyChar } from './lobbyChar';
 import { publishState } from './hookState';
@@ -73,6 +85,14 @@ const TEAM = { x: 1256, y: 382, w: 592, h: 222, chipW: 100, chipGap: 12, face: 8
 const TALK = { x: 640, y: 120, w: 600, holdMs: 4200 } as const;
 /** Draw order: the speech panel over the standing. */
 const DEPTH = { talk: 20 } as const;
+/** Where a tap on the featured character lands (above the name band, inside his slot). */
+const TAP = { x: STANDING.x + 120, y: STANDING.y + 40, w: STANDING.w - 240, h: NAME_BAND.y - STANDING.y - 40 } as const;
+/** The season banner under the player plate, its inner margin, and the room a tap on the character keeps from it. */
+const BANNER = { x: PLAYER_PLATE.x, y: 96, w: PLAYER_PLATE.w, h: 168, pad: 16, gap: 24, titleScale: 0.8 } as const;
+/** The 이벤트 plate, left of the wallet. */
+const EVENT_ENTRY = { w: 136, gap: 16 } as const;
+/** The dot on the 이벤트 plate and the banner: its radius and its inset from their top-right corner. */
+const EVENT_DOT = { r: 9, inset: 6 } as const;
 /** Draws for the lobby's lines: not a game rule, so Math.random is fine here. */
 const talkRng = (): number => Math.random();
 
@@ -115,6 +135,17 @@ export class LobbyScene extends Phaser.Scene {
   private list: ChapterList | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
+  /** The new-event notice, while it is open. */
+  private notice: EventNoticePopup | null = null;
+  /** The 이벤트 plate and its dot. */
+  private eventEntry!: Button;
+  private eventDot!: Phaser.GameObjects.Graphics;
+  /** The season banner (null while no event is open or in its reward days), what it shows, and its dot and time. */
+  private banner: { box: Phaser.GameObjects.Container; ev: EventDef; dot: Phaser.GameObjects.Graphics; left: Phaser.GameObjects.Text; title: string } | null = null;
+  /** What the banner was built for (core/eventHub.ts hubSignature; null before the first time): a change builds it again. */
+  private bannerSig: string | null = null;
+  /** The zones a tap on the character lands in (one, or two around the banner). */
+  private tapZones: Phaser.GameObjects.Zone[] = [];
 
   constructor() { super('Lobby'); }
 
@@ -124,6 +155,10 @@ export class LobbyScene extends Phaser.Scene {
     this.leaving = false;
     this.list = null;
     this.updatePopup = null;
+    this.notice = null;
+    this.banner = null;
+    this.bannerSig = null;
+    this.tapZones = [];
     this.gameMenu = null;
     this.teamChips = new Map();
     this.talkText = '';
@@ -131,11 +166,12 @@ export class LobbyScene extends Phaser.Scene {
     this.input.enabled = true;
     this.featured = lobbyChar(this.registry, ctx.progress, ctx.pack);
     centerCamera(this);
-    // A content release installed meanwhile is shown here once nothing is open (ctx.content), and a
-    // newer APK build is offered (ctx.appUpdate).
-    const free = (): boolean => this.ready && !this.leaving && this.list === null && this.updatePopup === null && this.gameMenu === null;
+    // A content release installed meanwhile is shown here once nothing is open (ctx.content), a
+    // newer APK build is offered (ctx.appUpdate), then an event that opened is announced.
+    const free = (): boolean => this.ready && !this.busy();
     applyContentWhenSafe(this, free);
     offerAppUpdateWhenSafe(this, free, (offer, up) => this.openUpdate(offer, up));
+    announceEventWhenSafe(this, free, ev => this.openNotice(ev));
     // The room (협회 숙소), full bleed.
     addVeiledStage(this, t, this.textures.exists('bg_lobby') ? 'lobby' : PLACE.name, PLACE.veil);
     const night = hexToInt(col.bg);
@@ -144,12 +180,13 @@ export class LobbyScene extends Phaser.Scene {
     // The featured character's standing art slot, breathing from its bottom centre; a tap talks.
     const standing = this.standing = this.add.container(STANDING.x + STANDING.w / 2, STANDING.y + STANDING.h);
     this.dressStanding();
-    const tapHim = this.add.zone(STANDING.x + 120, STANDING.y + 40, STANDING.w - 240, NAME_BAND.y - STANDING.y - 40).setOrigin(0).setInteractive({ useHandCursor: true });
-    tapHim.on('pointerup', () => this.say());
     this.makeTalk();
 
     this.drawNameBand(ctx);
     this.drawTopBand(ctx);
+    this.drawEventEntry();
+    this.paintEvents();
+    this.watchEvents();
 
     // Right column: goal card, four tiles (NEW tag on 회상), then the CTA.
     const column: Phaser.GameObjects.Container[] = [];
@@ -264,6 +301,110 @@ export class LobbyScene extends Phaser.Scene {
     this.menu = new Button(this, m.x, m.y, {
       label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),
     }).setName('menu');
+  }
+
+  /** The 이벤트 plate left of the wallet (always there: the hub shows past events and an empty state) and its dot. */
+  private drawEventEntry(): void {
+    const t = this.theme, m = slots(t).menu, res = slots(t).resource;
+    this.eventEntry = new Button(this, res.x - EVENT_ENTRY.gap - EVENT_ENTRY.w, m.y, {
+      label: '이벤트', variant: 'plate', width: EVENT_ENTRY.w, height: m.h, theme: t, disabled: !isImplemented('Event'), onTap: () => this.go('Event'),
+    }).setName('events');
+    this.eventDot = this.add.graphics();
+    drawDot(this.eventDot, t, this.eventEntry.x + EVENT_ENTRY.w - EVENT_DOT.inset, m.y + EVENT_DOT.inset, EVENT_DOT.r);
+  }
+
+  /**
+   * Works out the events again at ctx.clock.now(): the banner is built again when the event it
+   * shows or its phase changed, else its time left is written again; both dots follow progress.
+   */
+  private paintEvents(): void {
+    const ctx = getCtx(this), now = ctx.clock.now();
+    const sig = hubSignature(ctx.pack, now);
+    if (sig !== this.bannerSig) {
+      this.bannerSig = sig;
+      this.banner?.box.destroy();
+      const ev = bannerEvent(ctx.pack, now);
+      this.banner = ev && isImplemented('Event') ? this.makeBanner(ctx, ev, now) : null;
+      this.layoutTap();
+    }
+    this.eventDot.setVisible(eventsWaiting(ctx.pack, ctx.progress, now, statsOf(ctx)));
+    if (this.banner) {
+      const a = eventAttention(this.banner.ev, ctx.pack, ctx.progress, now, statsOf(ctx));
+      this.banner.dot.setVisible(a.unseenOpen + a.claimable > 0);
+      this.banner.left.setText(timeLeftText(this.banner.ev, now));
+    }
+  }
+
+  /**
+   * The banner for `ev`: its picture on a rounded card, the phase and the time left on top, the
+   * title (two lines at most, else cut) over its foot with a chevron, a dot at the corner. A tap
+   * opens the event hub for it.
+   */
+  private makeBanner(ctx: GameCtx, ev: EventDef, now: number): NonNullable<LobbyScene['banner']> {
+    const t = this.theme, col = t.colors, sp = t.space, r = BANNER, phase = eventPhase(ev, now), tone = phaseColor(t, phase);
+    // Centred on the banner, so a press shrinks it about its middle.
+    const box = this.add.container(r.x + r.w / 2, r.y + r.h / 2);
+    const face = this.add.container(-r.w / 2, -r.h / 2);
+    box.add(face);
+    face.add(addEventCard(this, t, ctx.pack, ev, 0, 0, r.w, r.h));
+    const pill = addPill(this, t, r.pad, r.pad, PHASE_NAMES[phase], tone, 'solid');
+    const pillH = pill.getData('pillH') as number;
+    const left = addText(this, t, 'labelSmall', timeLeftText(ev, now), tone).setOrigin(0, 0.5)
+      .setPosition(r.pad + pillWidth(pill) + sp[3], r.pad + pillH / 2).setShadow(1, 2, col.ink, 4);
+    const arrow = t.shape.chevron;
+    const titleRoom = { w: r.w - 2 * r.pad - arrow - sp[4], h: 2 * Math.round(t.text.label.size * t.text.label.lineHeight) };
+    const title = addText(this, t, 'label', '', col.text).setShadow(1, 2, col.ink, 6);
+    fitText(title, ev.title, titleRoom, BANNER.titleScale);
+    title.setOrigin(0, 1).setPosition(r.pad, r.h - r.pad);
+    const g = this.add.graphics().lineStyle(t.shape.chevronStroke, hexToInt(col.paper), 0.9)
+      .strokePoints(vecs(chevronPoints(r.w - r.pad, r.h - r.pad - title.displayHeight / 2, arrow, 'right')), false);
+    face.add([pill, left, title, g]);
+    const dot = this.add.graphics();
+    drawDot(dot, t, r.w / 2 - EVENT_DOT.inset, -r.h / 2 + EVENT_DOT.inset, EVENT_DOT.r);
+    box.add(dot);
+    const hit = this.add.zone(-r.w / 2, -r.h / 2, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true }).setName('event-banner');
+    const press = (on: boolean): void => { box.setScale(on ? t.shape.pressScale + (1 - t.shape.pressScale) / 2 : 1); };
+    hit.on('pointerdown', () => press(true));
+    hit.on('pointerout', () => press(false));
+    hit.on('pointerup', () => { press(false); if (this.ready && !this.busy()) this.go('Event', { eventId: ev.id }); });
+    box.add(hit);
+    // Fades in: with the column as the lobby comes in, or by itself when an event opens meanwhile.
+    box.setAlpha(0);
+    this.tweens.add({ targets: box, alpha: 1, duration: t.motion.panelIn.ms, ease: t.motion.panelIn.ease, delay: this.ready ? 0 : t.motion.stagger.ms });
+    return { box, ev, dot, left, title: title.text };
+  }
+
+  /**
+   * The zones a tap on the character lands in: his slot above the name band, or, while the banner
+   * stands in its top-left corner, that slot right of the banner and the strip under it.
+   */
+  private layoutTap(): void {
+    for (const z of this.tapZones) z.destroy();
+    const rects: Rect[] = [];
+    if (this.banner) {
+      const right = BANNER.x + BANNER.w + BANNER.gap, below = BANNER.y + BANNER.h + BANNER.gap;
+      rects.push({ x: right, y: TAP.y, w: TAP.x + TAP.w - right, h: TAP.h });
+      rects.push({ x: TAP.x, y: below, w: right - TAP.x, h: TAP.y + TAP.h - below });
+    } else rects.push({ ...TAP });
+    this.tapZones = rects.map((r) => {
+      const z = this.add.zone(r.x, r.y, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true });
+      z.on('pointerup', () => this.say());
+      return z;
+    });
+  }
+
+  /** The events worked out again every config eventRefreshMs, and at once when the app comes back to the front. */
+  private watchEvents(): void {
+    const ctx = getCtx(this);
+    const timer = this.time.addEvent({ delay: ctx.tuning.eventRefreshMs, loop: true, callback: () => { if (!this.leaving) { this.paintEvents(); this.publish(); } } });
+    const back = (): void => { if (document.visibilityState !== 'hidden' && !this.leaving) { this.paintEvents(); this.publish(); } };
+    document.addEventListener('visibilitychange', back);
+    document.addEventListener('resume', back);
+    this.events.once('shutdown', () => {
+      timer.remove();
+      document.removeEventListener('visibilitychange', back);
+      document.removeEventListener('resume', back);
+    });
   }
 
   /**
@@ -410,7 +551,7 @@ export class LobbyScene extends Phaser.Scene {
 
   /** A tap on the featured member: one of his lines in the speech panel, for a few seconds. */
   private say(): void {
-    if (!this.ready || this.leaving || this.list || this.updatePopup || this.gameMenu) return;
+    if (!this.ready || this.busy()) return;
     const ctx = getCtx(this), t = this.theme, sp = t.space;
     const raw = wordOf(ctx.pack, ctx.progress, this.featured, ctx.tuning, talkRng);
     if (!raw) return;
@@ -489,7 +630,7 @@ export class LobbyScene extends Phaser.Scene {
 
   /** A team chip tap: that member stands in the lobby for this launch. */
   private feature(id: string): void {
-    if (!this.ready || this.leaving || this.list || this.updatePopup || this.gameMenu || id === this.featured) return;
+    if (!this.ready || this.busy() || id === this.featured) return;
     const ctx = getCtx(this), t = this.theme;
     this.featured = id;
     this.registry.set(LOBBY_CHAR_KEY, id);
@@ -506,7 +647,7 @@ export class LobbyScene extends Phaser.Scene {
 
   /** The menu: settings, help, versions and 타이틀로. */
   private openMenu(): void {
-    if (!this.ready || this.leaving || this.list || this.updatePopup || this.gameMenu) return;
+    if (!this.ready || this.busy()) return;
     this.gameMenu = new GameMenu(this, this.theme, {
       action: { label: '타이틀로', run: () => this.go('Title') },
       onChange: () => this.publish(),
@@ -556,12 +697,18 @@ export class LobbyScene extends Phaser.Scene {
     }
   }
 
+  /** True while the lobby is leaving or something is open over it (a list, a popup, the menu). */
+  private busy(): boolean {
+    return this.leaving || this.list !== null || this.updatePopup !== null || this.notice !== null || this.gameMenu !== null;
+  }
+
   /** Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here). */
-  private go(key: 'Party' | 'Story' | 'Gallery' | 'Care' | 'Title', data?: object): void {
+  private go(key: 'Party' | 'Story' | 'Gallery' | 'Care' | 'Title' | 'Event', data?: object): void {
     if (this.leaving || !isImplemented(key)) return;
     this.leaving = true;
     this.list?.modal.close();
     this.gameMenu?.close();
+    if (this.notice && !this.notice.modal.closing) this.notice.modal.close();
     this.publish();
     wipeTo(this, this.theme, key, data);
   }
@@ -574,6 +721,22 @@ export class LobbyScene extends Phaser.Scene {
       if (this.updatePopup === popup) this.updatePopup = null;
       this.publish();
     });
+    this.publish();
+  }
+
+  /** Where a tap on the character lands now, in world px (the zone over his face first). */
+  private tapRects(): Rect[] {
+    return this.tapZones.map(z => ({ x: z.x, y: z.y, w: z.width, h: z.height }));
+  }
+
+  /** Opens the new-event notice for `ev` (announceEventWhenSafe: the lobby is up with nothing open). */
+  private openNotice(ev: EventDef): void {
+    const ctx = getCtx(this);
+    const notice = this.notice = new EventNoticePopup(this, this.theme, ctx.pack, ev, ctx.clock.now(), () => this.go('Event', { eventId: ev.id }), () => {
+      if (this.notice === notice) this.notice = null;
+      this.publish();
+    });
+    this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
     this.publish();
   }
 
@@ -600,10 +763,19 @@ export class LobbyScene extends Phaser.Scene {
       careLeft: ctx.progress.careLeft,
       team: [...this.teamChips].map(([id, c]) => ({ id, rect: c.rect, fatigue: fatigueOf(ctx.progress, id), overheated: isOverheated(ctx.progress, id, ctx.tuning) })),
       talk: this.talkText || null,
-      talkTarget: { x: STANDING.x + 120, y: STANDING.y + 40, w: STANDING.w - 240, h: NAME_BAND.y - STANDING.y - 40 },
+      talkTarget: this.tapRects()[0],
+      talkTargets: this.tapRects(),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
-      modal: this.updatePopup ? 'update' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
+      modal: this.updatePopup ? 'update' : this.notice ? 'notice' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
       update: this.updatePopup?.view() ?? null,
+      events: {
+        entry: { ...btn(this.eventEntry), dot: this.eventDot.visible },
+        banner: this.banner ? {
+          rect: { x: BANNER.x, y: BANNER.y, w: BANNER.w, h: BANNER.h }, eventId: this.banner.ev.id, phase: eventPhase(this.banner.ev, ctx.clock.now()),
+          title: this.banner.title, left: this.banner.left.text, dot: this.banner.dot.visible,
+        } : null,
+      },
+      notice: this.notice?.view() ?? null,
       nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, btn(b)])) : {},
     });
     publishState(this, 'bounds', uiBounds(this));

@@ -32,3 +32,11 @@ export function showContentNote(theme: Theme): void {
   document.body.appendChild(el);
   setTimeout(() => el.remove(), SHOW_MS);
 }
+
+/**
+ * True while the note is on screen (a notice over the game waits until it has gone).
+ * @example if (!contentNoteShowing()) openNotice();
+ */
+export function contentNoteShowing(): boolean {
+  return document.getElementById(NOTE_ID) !== null;
+}
