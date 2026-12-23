@@ -42,6 +42,18 @@ export function coverScale(w: number, h: number, view: Rect): number {
 }
 
 /**
+ * Where a `w` x `h` picture goes to be seen whole in `view`: as large as the view allows, its shape
+ * kept, centred, nothing cut (a CG, ui-direction §3.11). On a screen of another shape the view shows
+ * past two of its sides; a picture without a size gets the view itself.
+ * @example const r = containRect(img.width, img.height, viewArea(scene)); img.setScale(r.w / img.width);
+ */
+export function containRect(w: number, h: number, view: Rect): Rect {
+  if (w <= 0 || h <= 0) return { ...view };
+  const scale = Math.min(view.w / w, view.h / h), rw = w * scale, rh = h * scale;
+  return { x: view.x + (view.w - rw) / 2, y: view.y + (view.h - rh) / 2, w: rw, h: rh };
+}
+
+/**
  * Picture files (path to URL, as `import.meta.glob` gives them) to texture keys: each file's name
  * without its extension. A name a script could not write is left out and listed in `skipped`.
  * @example artFileKeys({ '../../assets/characters/ijun_bust_neutral.webp': url }) // { files: { ijun_bust_neutral: url }, skipped: [] }

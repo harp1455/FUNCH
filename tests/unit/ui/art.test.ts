@@ -1,7 +1,7 @@
 // Vitest: picture keys to textures (src/ui/art.ts) — the seam where real art replaces placeholders.
 import { describe, expect, it } from 'vitest';
 import {
-  BUST_FOCUS, DEFAULT_POSE, artFileKeys, battleArt, battleKey, bustKey, coverCrop, coverScale, faceArt, portraitKey, textureResolver,
+  BUST_FOCUS, DEFAULT_POSE, artFileKeys, battleArt, battleKey, bustKey, containRect, coverCrop, coverScale, faceArt, portraitKey, textureResolver,
 } from '../../../src/ui/art';
 
 describe('portraitKey', () => {
@@ -27,6 +27,34 @@ describe('textureResolver', () => {
   it('gives null for a key with no texture yet, and for an empty key', () => {
     expect(resolve('cg_dummy_1')).toBeNull();
     expect(resolve('')).toBeNull();
+  });
+});
+
+describe('containRect', () => {
+  const inside = (r: { x: number; y: number; w: number; h: number }, v: typeof r): boolean =>
+    r.x >= v.x - 1e-9 && r.y >= v.y - 1e-9 && r.x + r.w <= v.x + v.w + 1e-9 && r.y + r.h <= v.y + v.h + 1e-9;
+
+  it('shows the whole picture, centred, as large as the view allows (ui-direction §3.11)', () => {
+    expect(containRect(2560, 1440, { x: 0, y: 0, w: 1920, h: 1080 })).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
+    // 19.5:9 and 20:9 phones: full height, the same gap left and right.
+    expect(containRect(2560, 1440, { x: -210, y: 0, w: 2340, h: 1080 })).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
+    expect(containRect(2560, 1440, { x: -240, y: 0, w: 2400, h: 1080 })).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
+    // 4:3: full width, the gap above and below.
+    expect(containRect(2560, 1440, { x: 0, y: -180, w: 1920, h: 1440 })).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
+  });
+
+  it('never cuts a picture of another shape, and enlarges a small one', () => {
+    const view = { x: -240, y: 0, w: 2400, h: 1080 };
+    for (const [w, h] of [[832, 1216], [1216, 832], [4, 6], [3000, 500], [1024, 1024]]) {
+      const r = containRect(w, h, view);
+      expect(inside(r, view), `${w}x${h}`).toBe(true);
+      expect(r.w / r.h).toBeCloseTo(w / h, 6);
+      expect(Math.max(r.w / view.w, r.h / view.h)).toBeCloseTo(1, 10);
+    }
+  });
+
+  it('gives the view itself for a picture without a size', () => {
+    expect(containRect(0, 0, { x: 0, y: 0, w: 1920, h: 1080 })).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
   });
 });
 
