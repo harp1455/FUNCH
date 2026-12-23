@@ -19,6 +19,14 @@ declare global {
      * check uses instead of the build's, with its own fetch. Never set by the game.
      */
     __funchContent?: { baseUrl: string; fetchBytes?: (url: string) => Promise<Uint8Array> };
+    /**
+     * Test seam: the time the season events' clock reads (ms since the epoch), asked on every
+     * ctx.clock.now() (src/platform/serverClock.ts), so a check pins a moment before the game starts
+     * (page.addInitScript) or moves it while the game runs (page.evaluate). Unset, or returning
+     * anything but a finite number, the clock runs as it does for players. Never set by the game.
+     * @example window.__funchNow = () => Date.parse('2027-01-03T12:00:00+09:00');
+     */
+    __funchNow?: () => number;
   }
 }
 

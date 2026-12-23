@@ -116,6 +116,19 @@ export type Tuning = {
   appCheckMs: number;
   resumeCheckGapMs: number;
   /**
+   * Season events (core/events.ts): how often (ms) a screen that shows them (the event hub, the
+   * lobby's banner) works out their phases again while it is open, so a season that opens or
+   * closes meanwhile changes it in place.
+   */
+  eventRefreshMs: number;
+  /**
+   * The season events' clock (core/clock.ts, platform/serverClock.ts) is stored again only when
+   * its offset from the device moved by clockSaveDriftMs (ms) or more, or the latest server time
+   * it saw rose by clockSaveFloorMs (ms) or more (core/clock.ts clockWorthSaving).
+   */
+  clockSaveDriftMs: number;
+  clockSaveFloorMs: number;
+  /**
    * 피로도 and 과열 (spec 2026-12-21-lobby-care-overheat §2): a character is overheated at
    * `overheatAt` 피로도 (also its cap). Each battle adds `fatigueBattle` to every ally who fought,
    * `fatigueUlt` per ultimate it used and `fatigueKo` when it fell.
@@ -245,6 +258,7 @@ type ConfigLike = {
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
+  eventRefreshMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
   overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; careMax?: Entry; overheatAffection?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
@@ -314,6 +328,9 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     contentCheckMs: (cfg.contentCheckMs ?? config.contentCheckMs).value,
     appCheckMs: (cfg.appCheckMs ?? config.appCheckMs).value,
     resumeCheckGapMs: (cfg.resumeCheckGapMs ?? config.resumeCheckGapMs).value,
+    eventRefreshMs: (cfg.eventRefreshMs ?? config.eventRefreshMs).value,
+    clockSaveDriftMs: (cfg.clockSaveDriftMs ?? config.clockSaveDriftMs).value,
+    clockSaveFloorMs: (cfg.clockSaveFloorMs ?? config.clockSaveFloorMs).value,
     overheatAt: (cfg.overheatAt ?? config.overheatAt).value,
     fatigueBattle: (cfg.fatigueBattle ?? config.fatigueBattle).value,
     fatigueUlt: (cfg.fatigueUlt ?? config.fatigueUlt).value,

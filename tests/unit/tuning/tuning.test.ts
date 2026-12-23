@@ -33,6 +33,26 @@ describe('tuning: UI knobs', () => {
   });
 });
 
+describe('tuning: season events and their clock', () => {
+  it('reads the hub refresh and the clock store limits from the shipped config, within their ranges', () => {
+    // Act
+    const t = defaultTuning;
+
+    // Assert
+    expect(t.eventRefreshMs).toBe(config.eventRefreshMs.value);
+    expect(t.clockSaveDriftMs).toBe(config.clockSaveDriftMs.value);
+    expect(t.clockSaveFloorMs).toBe(config.clockSaveFloorMs.value);
+    for (const k of ['eventRefreshMs', 'clockSaveDriftMs', 'clockSaveFloorMs'] as const) {
+      expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
+      expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
+    }
+  });
+
+  it('refreshes the event hub once a minute as shipped (spec D5)', () => {
+    expect(defaultTuning.eventRefreshMs).toBe(60_000);
+  });
+});
+
 describe('tuning: battle pacing and hit effects', () => {
   it('reads the battle knobs from the shipped config', () => {
     expect(defaultTuning.battle).toEqual({
