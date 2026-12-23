@@ -274,7 +274,11 @@ export type EventDef = {
   closes: string;
   /** The hub's big picture key (a picture name, distribution.ts ART_NAME). */
   art?: string;
-  /** The season's leading and limited characters, by id. */
+  /**
+   * The season's leading and limited characters, by id (the hub's picture when there is no `art`).
+   * One that joins only through season content is limited: the lists of characters still to come
+   * tag him while an event lists him and hide him after (core/eventViews.ts limitedCharacters).
+   */
   chars?: string[];
   /**
    * A rerun: the original event's id, never another rerun's (eventProblems). A reward claimed in
