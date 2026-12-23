@@ -5,8 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_GRACE_DAYS, claimReward, eventTime } from '../../../src/core/events';
 import {
-  KST_OFFSET_MS, eventAttention, eventPeriodText, eventsWaiting, hiddenCharacters, limitedCharacters, limitedScene, pastEvents,
+  KST_OFFSET_MS, charactersToCome, eventAttention, eventPeriodText, eventsWaiting, galleryVisible, hiddenCharacters, limitedCharacters,
+  limitedScene, pastEvents,
 } from '../../../src/core/eventViews';
+import { galleryEntries } from '../../../src/core/gallery';
 import { mergePacks } from '../../../src/core/packMerge';
 import { completeScene, newProgress, withJoined, type Progress } from '../../../src/core/progress';
 import type { ContentPack, EventDef, StatBlock } from '../../../src/core/types';
@@ -183,6 +185,69 @@ describe('limitedCharacters and hiddenCharacters', () => {
   it('is empty for a pack without events', () => {
     const pack = loadTestPack();
     expect(limitedCharacters(pack, newProgress(pack), MID)).toEqual([]);
+  });
+});
+
+describe('charactersToCome', () => {
+  it('puts the season\'s character first, tagged, while his event is coming, open or in its grace days', () => {
+    // Arrange: the fixture's regular cast has all joined; give one a join flag so he is still to come.
+    const pack = seasonGame();
+    pack.characters.jin.joins = [{ kind: 'flag', id: 'join_jin' }];
+    const p = newProgress(pack);
+
+    // Act & Assert
+    expect(p.roster).not.toContain('jin');
+    for (const now of [OPENS - DAY, MID, IN_GRACE]) {
+      expect(charactersToCome(pack, p, now), String(now)).toEqual([{ id: 'minho', limited: true }, { id: 'jin', limited: false }]);
+    }
+  });
+
+  it('leaves him out once every event that lists him has closed, and keeps the regular ones', () => {
+    const pack = seasonGame();
+    pack.characters.jin.joins = [{ kind: 'flag', id: 'join_jin' }];
+    expect(charactersToCome(pack, newProgress(pack), GRACE_END)).toEqual([{ id: 'jin', limited: false }]);
+  });
+
+  it('lists no one on the roster, so a recruited season character is never in it, open or closed', () => {
+    const pack = seasonGame();
+    const p = seen(pack, newProgress(pack), 'winter_story_1');
+    for (const now of [MID, GRACE_END]) expect(charactersToCome(pack, p, now)).toEqual([]);
+  });
+
+  it('lists every character not on the roster, in pack order, for a pack without events', () => {
+    const pack = loadTestPack();
+    const p = { ...newProgress(pack), roster: ['kai', 'haru'] };
+    expect(charactersToCome(pack, p, MID)).toEqual(['ren', 'doyun', 'jin'].map((id) => ({ id, limited: false })));
+  });
+});
+
+describe('galleryVisible', () => {
+  it('keeps an unseen event scene while its event is open, and leaves it out before and after', () => {
+    // Arrange: everything the season's adult scene asks for.
+    const pack = seasonGame();
+    const p = seen(pack, newProgress(pack), 'winter_story_1', 'winter_story_2');
+    const entries = galleryEntries(pack, p, statsOf(pack));
+
+    // Act
+    const ids = (now: number): string[] => galleryVisible(entries, pack, p, now).map((e) => e.id);
+
+    // Assert
+    expect(entries.map((e) => e.id)).toContain('minho_adult_1');
+    expect(ids(MID)).toContain('minho_adult_1');
+    for (const now of [OPENS - DAY, IN_GRACE, GRACE_END]) expect(ids(now), String(now)).not.toContain('minho_adult_1');
+    expect(ids(GRACE_END)).toEqual(entries.map((e) => e.id).filter((id) => id !== 'minho_adult_1'));
+  });
+
+  it('keeps a seen event scene after its event, so it can be replayed', () => {
+    const pack = seasonGame();
+    const p = seen(pack, newProgress(pack), 'winter_story_1', 'winter_story_2', 'minho_adult_1');
+    expect(galleryVisible(galleryEntries(pack, p, statsOf(pack)), pack, p, GRACE_END).map((e) => e.id)).toContain('minho_adult_1');
+  });
+
+  it('keeps every entry of a pack without events, in order', () => {
+    const pack = loadTestPack(), p = newProgress(pack);
+    const entries = galleryEntries(pack, p, statsOf(pack));
+    expect(galleryVisible(entries, pack, p, MID)).toEqual(entries);
   });
 });
 

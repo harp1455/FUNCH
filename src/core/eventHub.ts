@@ -5,7 +5,7 @@
 // game). No Phaser.
 import { bannerEvent, eventList, eventPhase, type EventNodeView, type EventPhase, type RewardView } from './events';
 import { formatCondition, runSummary } from './labels';
-import { titleGainedText } from './titles';
+import { titleGainedText, titleShownText } from './titles';
 import type { ContentPack, EventDef, RunDef } from './types';
 
 /** The hub's two tabs: the story nodes and the rewards. */
@@ -169,10 +169,12 @@ export function hubCall(phase: EventPhase, nodes: readonly EventNodeView[], rewa
 /**
  * The toasts a claim shows, in order: the currency the claimed rewards add together ("+300"), when
  * any, then each title they give that the player did not have before (core/titles.ts
- * titleGainedText). `had` is the player's titles before the claim.
- * @example claimToasts(ev, ['r1', 'r2'], []) // ['+300', '칭호 「눈길 개척자」를 얻었어요']
+ * titleGainedText), or, for the title the claim put on his name plate (`shown`, core/titles.ts
+ * titleAfterClaim), that it is there now (titleShownText). `had` is the player's titles before
+ * the claim.
+ * @example claimToasts(ev, ['r1', 'r2'], [], '눈길 개척자') // ['+300', '칭호 「눈길 개척자」를 얻어 이름판에 달았어요']
  */
-export function claimToasts(ev: Pick<EventDef, 'rewards'>, claimed: readonly string[], had: readonly string[]): string[] {
+export function claimToasts(ev: Pick<EventDef, 'rewards'>, claimed: readonly string[], had: readonly string[], shown: string | null = null): string[] {
   const rewards = (ev.rewards ?? []).filter((r) => claimed.includes(r.id));
   const sum = rewards.reduce((n, r) => n + (r.currency ?? 0), 0);
   const out: string[] = sum > 0 ? [`+${sum}`] : [];
@@ -180,7 +182,7 @@ export function claimToasts(ev: Pick<EventDef, 'rewards'>, claimed: readonly str
   for (const r of rewards) {
     if (r.title === undefined || seen.has(r.title)) continue;
     seen.add(r.title);
-    out.push(titleGainedText(r.title));
+    out.push(r.title === shown ? titleShownText(r.title) : titleGainedText(r.title));
   }
   return out;
 }

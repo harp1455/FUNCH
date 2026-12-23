@@ -215,6 +215,12 @@ describe('claimToasts', () => {
     expect(claimToasts(ev, ['r2'], ['눈길 개척자'])).toEqual(['+200']);
     expect(claimToasts(ev, [], [])).toEqual([]);
   });
+
+  it('says the title the claim put on the name plate is there now, and only that one', () => {
+    const ev = seasonGame().events!.winter;
+    expect(claimToasts(ev, ['r2', 'r3'], [], '눈길 개척자')).toEqual(['+200', '칭호 「눈길 개척자」를 얻어 이름판에 달았어요', '칭호 「송년회 손님」을 얻었어요']);
+    expect(claimToasts(ev, ['r3'], ['눈길 개척자'], null)).toEqual(['칭호 「송년회 손님」을 얻었어요']);
+  });
 });
 
 describe('hubEventList', () => {

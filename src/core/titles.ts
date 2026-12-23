@@ -2,6 +2,7 @@
 // Progress.titles) and the one he shows with his name in the lobby (Progress.title). Not the
 // honorific the scripts call him by (config meta.playerTitle, `{{title}}`). Pure: no Phaser.
 import type { Progress } from './progress';
+import type { ContentPack } from './types';
 
 /**
  * The title the player shows: `p.title` when it is one of the titles he has earned (`p.titles`),
@@ -49,4 +50,59 @@ export function objectParticle(word: string): string {
  */
 export function titleGainedText(title: string): string {
   return `칭호 「${title}」${objectParticle(title)} 얻었어요`;
+}
+
+/**
+ * The toast a claimed title shows when the claim also put it on the player's name plate
+ * (titleAfterClaim): "칭호 「눈길 개척자」를 얻어 이름판에 달았어요".
+ * @example toast(shown === reward.title ? titleShownText(reward.title) : titleGainedText(reward.title))
+ */
+export function titleShownText(title: string): string {
+  return `칭호 「${title}」${objectParticle(title)} 얻어 이름판에 달았어요`;
+}
+
+/**
+ * Progress `after` a reward claim, also showing the first title the claim earned when `before`
+ * showed none (shownTitle null): a player's first title goes on his name plate by itself, and a
+ * later one never replaces the title he chose (he picks it from the plate). A claim that earned
+ * no title, or a player already showing one: `after` itself. Neither progress is mutated.
+ * @example void commitProgress(this, titleAfterClaim(ctx.progress, claimAll(ctx.progress, ev, pack, now, statsOf).progress));
+ */
+export function titleAfterClaim(before: Progress, after: Progress): Progress {
+  if (shownTitle(before) !== null) return after;
+  const had = new Set(before.titles ?? []);
+  const first = (after.titles ?? []).find((t) => !had.has(t));
+  return first === undefined ? after : withTitle(after, first);
+}
+
+/** What the title picker's first row says: show no title. */
+export const TITLE_NONE_TEXT = '칭호 없음';
+
+/** One row of the title picker. */
+export type TitleChoice = {
+  /** The title, or null for none. */
+  title: string | null;
+  /** What the row says: the title, or TITLE_NONE_TEXT. */
+  text: string;
+  /** The event whose reward gives the title, while the pack still has it ("겨울 지부 송년회"), else null. */
+  from: string | null;
+  /** True for the row the player shows now (shownTitle; none when he shows none). */
+  current: boolean;
+};
+
+/**
+ * The title picker's rows: none first, then every earned title in the order he earned them, each
+ * with the event that gives it (the first event in pack order with a reward of that title, so an
+ * original comes before its reruns). Exactly one row is `current`.
+ * @example titleChoices(ctx.progress, ctx.pack).map(c => c.text) // ['칭호 없음', '눈길 개척자']
+ */
+export function titleChoices(p: Progress, pack: Pick<ContentPack, 'events'>): TitleChoice[] {
+  const shown = shownTitle(p);
+  const from = (title: string): string | null =>
+    Object.values(pack.events ?? {}).find((ev) => (ev.rewards ?? []).some((r) => r.title === title))?.title ?? null;
+  const earned = [...new Set(p.titles ?? [])];
+  return [
+    { title: null, text: TITLE_NONE_TEXT, from: null, current: shown === null },
+    ...earned.map((title) => ({ title, text: title, from: from(title), current: title === shown })),
+  ];
 }

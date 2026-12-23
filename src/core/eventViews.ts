@@ -3,7 +3,7 @@
 // the list of past events (spec 2026-12-23-seasons-ranking-board §2.5). Pure: every function takes
 // `now` (ctx.clock.now() in the game); Korean time is worked out with a fixed +9 h, never the
 // device's time zone. No Phaser.
-import { eventList, eventNodes, eventPhase, eventTime, rewardViews, type EventPhase } from './events';
+import { eventList, eventNodes, eventPhase, eventTime, galleryHidden, rewardViews, type EventPhase } from './events';
 import type { Progress } from './progress';
 import type { Condition, ContentPack, EventDef, StatBlock } from './types';
 
@@ -159,6 +159,40 @@ export function limitedCharacters(pack: ContentPack, p: Progress, now: number): 
  */
 export function hiddenCharacters(pack: ContentPack, p: Progress, now: number): Set<string> {
   return new Set(limitedCharacters(pack, p, now).filter((c) => c.state === 'hidden').map((c) => c.id));
+}
+
+/** A character the lists of characters still to come show (charactersToCome). */
+export type CharacterToCome = {
+  id: string;
+  /** True while a season brings him (limitedCharacters 'limited'): shown with EVENT_LIMITED_TEXT. */
+  limited: boolean;
+};
+
+/**
+ * The characters the lists of characters still to come show at `now` (the party screen's dark
+ * frames): every pack character not on the roster, less the limited ones whose events are all
+ * closed (hiddenCharacters), the limited ones first so a short list still shows them, the rest
+ * in pack order.
+ * @example charactersToCome(pack, p, now).slice(0, room) // [{ id: 'minho', limited: true }, { id: 'doyun', limited: false }, …]
+ */
+export function charactersToCome(pack: ContentPack, p: Progress, now: number): CharacterToCome[] {
+  const season = new Map(limitedCharacters(pack, p, now).map((c) => [c.id, c.state]));
+  const away = Object.keys(pack.characters)
+    .filter((id) => !p.roster.includes(id) && season.get(id) !== 'hidden')
+    .map((id) => ({ id, limited: season.get(id) === 'limited' }));
+  return [...away.filter((c) => c.limited), ...away.filter((c) => !c.limited)];
+}
+
+/**
+ * `entries` (gallery.ts galleryEntries) without the scenes the gallery leaves out at `now`
+ * (events.ts galleryHidden: an event's scene the player has not seen while that event is not
+ * open), in their order. The gallery, the lobby's 회상 tile and the result's newly unlocked
+ * scenes all count from this.
+ * @example galleryVisible(galleryEntries(pack, p, statsOf), pack, p, now).filter(e => e.state === 'new')
+ */
+export function galleryVisible<E extends { id: string }>(entries: readonly E[], pack: ContentPack, p: Progress, now: number): E[] {
+  const hidden = galleryHidden(pack, p, now);
+  return entries.filter((e) => !hidden.has(e.id));
 }
 
 /**
