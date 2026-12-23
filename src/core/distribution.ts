@@ -86,7 +86,39 @@ export async function installedArt(
 
 /** A pack with nothing in it, for a release that only brings pictures. */
 export function emptyPack(id: string, version: string): ContentPack {
-  return { id, version, characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, scenes: {}, chapters: {}, upgrades: [], scripts: {} };
+  return { id, version, characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, scenes: {}, chapters: {}, upgrades: [], scripts: {}, events: {} };
+}
+
+/** The release file the ranking server reads (spec 2026-12-23-seasons-ranking-board §5.2); no manifest lists it. */
+export const RULES_FILE = 'rules.json';
+
+/**
+ * What `rules.json` holds: a release pack's battle data and season events, without its scripts,
+ * scenes or chapters (no story text), under the release's pack id and version (the manifest's,
+ * which an installed game reports as its content version).
+ */
+export type RulesFile = Pick<ContentPack, 'id' | 'version' | 'characters' | 'skills' | 'enemies' | 'augments' | 'runs' | 'upgrades'> & {
+  events: NonNullable<ContentPack['events']>;
+};
+
+/**
+ * The `rules.json` of a release whose pack.json is `pack`: its own entries only, not merged with
+ * the base pack, so the server lays them over the base pack of the build it replays (by id, as
+ * mergePacks does). A collection the pack lacks is empty. Not mutated; a deep copy.
+ * @example writeFileSync('rules.json', JSON.stringify(releaseRules(pack, { packId: 'adult', version: '1.0.9' })));
+ */
+export function releaseRules(pack: ContentPack, release: { packId: string; version: string }): RulesFile {
+  return structuredClone({
+    id: release.packId,
+    version: release.version,
+    characters: pack.characters ?? {},
+    skills: pack.skills ?? {},
+    enemies: pack.enemies ?? {},
+    augments: pack.augments ?? {},
+    runs: pack.runs ?? {},
+    upgrades: pack.upgrades ?? [],
+    events: pack.events ?? {},
+  });
 }
 
 /** A file of the upload folder: its name there (e.g. `art/taeho_default_neutral.webp`) and its bytes. */

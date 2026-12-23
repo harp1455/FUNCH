@@ -4,9 +4,11 @@
 #   (add -f 'inputs[check]=true' to only check the connection)
 # It copies the bucket's upload folder (funch/upload/: art/<key>.webp|png, pack.json), builds a
 # release with tools/content/publish.mjs, and uploads it to funch/live/: the pictures under
-# art/<sha>/ first, then pack.json, then manifest.json last, so a game never reads a manifest whose
-# files are not there yet. Installed games look for it at launch, every couple of minutes and on
-# coming back to the game, and take it on at the next title or lobby.
+# art/<sha>/ first, then pack.json, then rules.json (the battle data and season events the ranking
+# server reads; no manifest lists it, so games never download it), then manifest.json last, so a
+# game never reads a manifest whose files are not there yet. Installed games look for it at
+# launch, every couple of minutes and on coming back to the game, and take it on at the next
+# title or lobby.
 # Nothing of the content passes through the repository, and this log is public: steps print
 # counts and HTTP codes, never file contents, file names from the bucket or the server's address.
 # Secrets (set by the user): R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (an R2 API token with object
@@ -126,7 +128,7 @@ jobs:
         run: node tools/content/publish.mjs "$RUNNER_TEMP/upload" "$RUNNER_TEMP/release" "1.0.${{ github.run_number }}"
 
       # Pictures sit under a path named by their content, so they never change and are cached for
-      # a year; pack.json and manifest.json are never cached, and the manifest goes last.
+      # a year; pack.json, rules.json and manifest.json are never cached, and the manifest goes last.
       - name: Upload the release
         if: ${{ !inputs.check }}
         run: |
@@ -136,6 +138,8 @@ jobs:
               --only-show-errors --cache-control 'public, max-age=31536000, immutable'
           fi
           aws s3 cp pack.json "$R2_DEST/funch/live/pack.json" --endpoint-url "$R2_ENDPOINT" \
+            --only-show-errors --cache-control no-cache --content-type application/json
+          aws s3 cp rules.json "$R2_DEST/funch/live/rules.json" --endpoint-url "$R2_ENDPOINT" \
             --only-show-errors --cache-control no-cache --content-type application/json
           aws s3 cp manifest.json "$R2_DEST/funch/live/manifest.json" --endpoint-url "$R2_ENDPOINT" \
             --only-show-errors --cache-control no-cache --content-type application/json
