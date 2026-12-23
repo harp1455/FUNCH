@@ -2,8 +2,9 @@
 # (docs/handoff/06-distribution.md). Run by hand on main:
 #   gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f ref=main
 #   (add -f 'inputs[check]=true' to only check the connection)
-# It copies the bucket's upload folder (funch/upload/: art/<key>.webp|png, pack.json), builds a
-# release with tools/content/publish.mjs, and uploads it to funch/live/: the pictures under
+# It copies the bucket's upload folder (funch/upload/: art/<key>.webp|png, pack.json, the season
+# files seasons/<name>.json that are added to pack.json, and the script server's scripts/<name>.md),
+# builds a release with tools/content/publish.mjs, and uploads it to funch/live/: the pictures under
 # art/<sha>/ first, then pack.json, then manifest.json last, so a game never reads a manifest whose
 # files are not there yet. Installed games look for it at launch, every couple of minutes and on
 # coming back to the game, and take it on at the next title or lobby.

@@ -1,14 +1,16 @@
 // Builds a content release from a copy of the server's upload folder (docs/handoff/06-distribution.md).
 //   node tools/content/publish.mjs <upload dir> <out dir> <version>
-// Reads <upload dir>/pack.json (optional), <upload dir>/art/*.webp|png and the script server's
+// Reads <upload dir>/pack.json (optional), <upload dir>/art/*.webp|png, the author's season files
+// <upload dir>/seasons/*.json (each a part of a pack, added to pack.json by src/core/uploadSeasons.ts;
+// an id pack.json or another season file already has stops the release) and the script server's
 // <upload dir>/scripts/*.md (read into the pack by src/core/uploadScripts.ts, over pack.json's
-// scripts of the same id), builds the release with src/core/distribution.ts buildRelease (pack id and minimum app version from data/config.json
+// scripts of the same id, with the season files' characters among the speakers), builds the release with src/core/distribution.ts buildRelease (pack id and minimum app version from data/config.json
 // meta), checks the pack the game would boot with (boot.ts packProblems over the base pack) and
 // its season events (events.ts eventProblems: the game would leave a bad one out, so the author
 // fixes it first), and writes every file to <out dir> under its release path, manifest.json last.
 // The workflow (.github/workflows/content.yml) uploads <out dir>. Its log is public: it prints
-// counts and content ids, never file contents or names. Exit 1 when a script md cannot be read,
-// the pack would not boot, or a season event has a problem.
+// counts and content ids, never file contents or names. Exit 1 when a season file or a script md
+// cannot be read, the pack would not boot, or a season event has a problem.
 import { register } from 'node:module';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -21,6 +23,7 @@ const { loadBasePack } = await core('content');
 const { dropBadEvents } = await core('events');
 const { mergePacks } = await core('packMerge');
 const { withUploadScripts } = await core('uploadScripts');
+const { withUploadSeasons } = await core('uploadSeasons');
 
 const [uploadDir, outDir, version] = process.argv.slice(2);
 if (!uploadDir || !outDir || !/^\d+\.\d+\.\d+$/.test(version ?? '')) {
@@ -44,9 +47,17 @@ function walk(dir) {
 }
 
 const files = walk(uploadDir).map((name) => ({ name, data: new Uint8Array(readFileSync(join(uploadDir, name))) }));
+let seasoned, seasons;
+try {
+  ({ upload: seasoned, seasons } = withUploadSeasons(files, { packId: meta.contentPackId, version }));
+} catch (e) {
+  // The message names the file by its place in the list and an entry by its id, never a name or text.
+  console.error(`the uploaded seasons could not be read: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+}
 let upload, scripts;
 try {
-  ({ upload, scripts } = withUploadScripts(loadBasePack(), files, { packId: meta.contentPackId, version }));
+  ({ upload, scripts } = withUploadScripts(loadBasePack(), seasoned, { packId: meta.contentPackId, version }));
 } catch (e) {
   // The message names the file by its place in the list and the line, never its name or text.
   console.error(`the uploaded scripts could not be read: ${e instanceof Error ? e.message : String(e)}`);
@@ -81,5 +92,5 @@ for (const f of release.files) {
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(release.manifest, null, 2));
 const pictures = release.files.filter((f) => f.path.startsWith('art/')).length;
 const bytes = release.files.reduce((n, f) => n + f.data.length, 0);
-const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts > 0 ? 'made for the scripts' : '(empty)';
-console.log(`release ${version}: ${pictures} pictures, ${scripts} scripts from md, pack.json ${packFrom}, ${Object.keys(installed.events ?? {}).length} season events, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, and names that are not pictures)`);
+const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts + seasons > 0 ? 'made for the season files and scripts' : '(empty)';
+console.log(`release ${version}: ${pictures} pictures, ${seasons} season files, ${scripts} scripts from md, pack.json ${packFrom}, ${Object.keys(installed.events ?? {}).length} season events, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, and names that are not pictures)`);
