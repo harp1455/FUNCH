@@ -6,7 +6,6 @@
 // is used (spec 2026-12-23-seasons-ranking-board §2.1). No Phaser.
 import { mergePacks, validatePack } from './content';
 import { dropBadEvents } from './events';
-import { defaultTuning, type Tuning } from './tuning';
 import type { ContentPack } from './types';
 
 /**
@@ -33,8 +32,6 @@ export type LoadContentOptions = {
   timeoutMs: number;
   /** Where a rejected pack, or a season event left out, is reported (console.warn in the game). */
   warn: (...args: unknown[]) => void;
-  /** What the season events are checked against (their ranking level cap); default defaultTuning. */
-  tuning?: Pick<Tuning, 'levelMax'>;
 };
 
 const LATE = Symbol('late');
@@ -80,7 +77,7 @@ export async function loadContent(opts: LoadContentOptions): Promise<ContentPack
     warn('content: the installed pack does not validate; using the base pack', problems);
     return base;
   }
-  const { pack, warnings } = dropBadEvents(mergePacks([base, installed]), opts.tuning ?? defaultTuning);
+  const { pack, warnings } = dropBadEvents(mergePacks([base, installed]));
   if (warnings.length > 0) warn('content: some season events do not validate and are left out', warnings);
   return pack;
 }

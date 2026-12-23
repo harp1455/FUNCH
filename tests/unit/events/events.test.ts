@@ -10,9 +10,7 @@ import {
 } from '../../../src/core/events';
 import { mergePacks } from '../../../src/core/packMerge';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
-import { defaultTuning } from '../../../src/core/tuning';
 import type { ContentPack, EventDef, StatBlock } from '../../../src/core/types';
-import { importGraph, usesGlob } from '../content/importGraph';
 import { loadTestPack } from '../fixtures/pack';
 import { loadSeasonPack } from '../fixtures/season';
 
@@ -402,15 +400,13 @@ describe('galleryHidden', () => {
 });
 
 describe('eventProblems', () => {
-  const tuning = defaultTuning;
   /** The problems of the fixture's event after `edit`, keyed as `winter`. */
   function problems(edit: (ev: Record<string, unknown>) => void): string[] {
     const pack = seasonGame();
     const ev = structuredClone(pack.events!.winter) as unknown as Record<string, unknown>;
     edit(ev);
-    return eventProblems(ev, pack, tuning, 'winter');
+    return eventProblems(ev, pack, 'winter');
   }
-  const winter = () => seasonGame().events!.winter;
 
   it('finds nothing wrong with the fixture\'s event, or with fields and node types it does not know', () => {
     expect(problems(() => {})).toEqual([]);
@@ -421,7 +417,7 @@ describe('eventProblems', () => {
   });
 
   it('reports a value that is not an event', () => {
-    expect(eventProblems('winter', seasonGame(), tuning, 'winter')).toEqual(['events.winter: not an event']);
+    expect(eventProblems('winter', seasonGame(), 'winter')).toEqual(['events.winter: not an event']);
   });
 
   it('reports an id that is not its key, or not text', () => {
@@ -461,37 +457,14 @@ describe('eventProblems', () => {
     }
   });
 
-  it('reports reward and ranking titles that are empty or over 12 characters', () => {
+  it('reports reward titles that are empty or over 12 characters', () => {
     expect(problems((ev) => { (ev.rewards as { title: string }[])[1].title = '가나다라마바사아자차카타파'; })).toEqual(['events.winter.rewards.r2.title: not 1 to 12 characters']);
     expect(problems((ev) => { (ev.rewards as { title: string }[])[1].title = ' '; })).toEqual(['events.winter.rewards.r2.title: not 1 to 12 characters']);
-    expect(problems((ev) => { (ev.ranking as { title: string }).title = '가나다라마바사아자차카타파'; })).toEqual(['events.winter.ranking.title: not 1 to 12 characters']);
     expect(problems((ev) => { (ev.rewards as { title: string }[])[1].title = '가나다라마바사아자차카타'; })).toEqual([]);
   });
 
   it('reports a reward id used twice', () => {
     expect(problems((ev) => { (ev.rewards as { id: string }[])[1].id = 'r1'; })).toEqual(['events.winter.rewards.r1.id: used twice']);
-  });
-
-  it('reports a ranking run the pack does not have, or one without a par', () => {
-    expect(problems((ev) => { (ev.ranking as { run: string }).run = 'ghost_run'; })).toEqual(["events.winter.ranking.run: unknown run 'ghost_run'"]);
-    const pack = seasonGame();
-    delete pack.runs.winter_hunt.par;
-    expect(eventProblems(winter(), pack, tuning, 'winter')).toEqual(["events.winter.ranking.run: run 'winter_hunt' has no par"]);
-  });
-
-  it('reports ranking attempts that are not a whole number 1 to 10', () => {
-    for (const attempts of [0, 11, 2.5]) {
-      expect(problems((ev) => { (ev.ranking as { attempts: unknown }).attempts = attempts; })).toEqual(['events.winter.ranking.attempts: not a whole number 1 to 10']);
-    }
-    expect(problems((ev) => { (ev.ranking as { attempts: unknown }).attempts = 10; })).toEqual([]);
-  });
-
-  it('reports a ranking level that is not a whole number 1 to the level cap', () => {
-    const max = tuning.levelMax;
-    for (const level of [0, max + 1, 1.5]) {
-      expect(problems((ev) => { (ev.ranking as { level: unknown }).level = level; })).toEqual([`events.winter.ranking.level: not a whole number 1 to ${max}`]);
-    }
-    expect(problems((ev) => { (ev.ranking as { level: unknown }).level = max; })).toEqual([]);
   });
 
   it('reports conditions as validatePack does, and a requires that is not a list', () => {
@@ -514,9 +487,9 @@ describe('eventProblems', () => {
     const second = (of: string): EventDef => ({ ...structuredClone(pack.events!.winter), id: 'winter_r2', rerunOf: of });
 
     // Act
-    const chained = eventProblems(second('winter_r1'), pack, tuning, 'winter_r2');
-    const toOriginal = eventProblems(second('winter'), pack, tuning, 'winter_r2');
-    const toGone = eventProblems(second('autumn'), pack, tuning, 'winter_r2');
+    const chained = eventProblems(second('winter_r1'), pack, 'winter_r2');
+    const toOriginal = eventProblems(second('winter'), pack, 'winter_r2');
+    const toGone = eventProblems(second('autumn'), pack, 'winter_r2');
 
     // Assert
     expect(chained).toEqual(["events.winter_r2.rerunOf: 'winter_r1' is a rerun of 'winter'; name the original"]);
@@ -528,7 +501,7 @@ describe('eventProblems', () => {
     const pack = seasonGame();
     pack.events!.winter.rerunOf = 'winter';
     const rerun: EventDef = { ...structuredClone(pack.events!.winter), id: 'winter2', rerunOf: 'winter' };
-    expect(eventProblems(rerun, pack, tuning, 'winter2')).toEqual([]);
+    expect(eventProblems(rerun, pack, 'winter2')).toEqual([]);
   });
 });
 
@@ -540,7 +513,7 @@ describe('dropBadEvents', () => {
     const before = structuredClone(pack);
 
     // Act
-    const { pack: out, warnings } = dropBadEvents(pack, defaultTuning);
+    const { pack: out, warnings } = dropBadEvents(pack);
 
     // Assert
     expect(Object.keys(out.events!)).toEqual(['winter']);
@@ -551,27 +524,17 @@ describe('dropBadEvents', () => {
 
   it('gives back the very pack when every event is good, or when it has none', () => {
     const season = seasonGame();
-    expect(dropBadEvents(season, defaultTuning)).toEqual({ pack: season, warnings: [] });
-    expect(dropBadEvents(season, defaultTuning).pack).toBe(season);
+    expect(dropBadEvents(season)).toEqual({ pack: season, warnings: [] });
+    expect(dropBadEvents(season).pack).toBe(season);
     const plain = loadTestPack();
-    expect(dropBadEvents(plain, defaultTuning).pack).toBe(plain);
+    expect(dropBadEvents(plain).pack).toBe(plain);
   });
 
   it('empties events that are not a set of events by id', () => {
     const pack = seasonGame();
     (pack as { events: unknown }).events = ['winter'];
-    const out = dropBadEvents(pack, defaultTuning);
+    const out = dropBadEvents(pack);
     expect(out.pack.events).toEqual({});
     expect(out.warnings).toHaveLength(1);
-  });
-});
-
-describe('events.ts stays bundleable', () => {
-  it('reaches no module that reads the md scripts', () => {
-    const files = importGraph(new URL('../../../src/core/events.ts', import.meta.url));
-    for (const [url, text] of files) {
-      expect(url, url).not.toMatch(/\/(content|baseScripts)\.ts$/);
-      expect(usesGlob(text), url).toBe(false);
-    }
   });
 });

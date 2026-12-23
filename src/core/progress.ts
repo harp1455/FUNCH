@@ -40,7 +40,10 @@ export type Progress = {
    * claimed none (no save version change, spec §2.3).
    */
   eventClaims?: string[];
-  /** Titles the player has earned (season rewards, ranking bands). Optional; absent means none. */
+  /**
+   * Titles the player has earned from season rewards, in the order earned (core/events.ts
+   * claimReward). Optional; absent means none.
+   */
   titles?: string[];
 };
 

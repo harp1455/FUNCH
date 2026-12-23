@@ -8,7 +8,6 @@ import { validatePack } from '../../../src/core/content';
 import { dropBadEvents } from '../../../src/core/events';
 import { mergePacks } from '../../../src/core/packMerge';
 import { completeScene, joinedIds, newProgress, withJoined } from '../../../src/core/progress';
-import { defaultTuning } from '../../../src/core/tuning';
 import { loadTestPack } from '../fixtures/pack';
 import { loadSeasonPack } from '../fixtures/season';
 
@@ -38,7 +37,7 @@ describe('a season pack over a build\'s base pack', () => {
   });
 
   it('keeps its event through this build\'s event checks', () => {
-    const { pack, warnings } = dropBadEvents(mergePacks([loadTestPack(), loadSeasonPack()]), defaultTuning);
+    const { pack, warnings } = dropBadEvents(mergePacks([loadTestPack(), loadSeasonPack()]));
     expect(warnings).toEqual([]);
     expect(Object.keys(pack.events!)).toEqual(['winter']);
   });

@@ -92,6 +92,15 @@ describe('buildRelease', () => {
     expect(packProblems(loadBasePack(), pack)).toEqual([]);
   });
 
+  it('gives an empty pack an empty set of season events, which every build boots with', () => {
+    // Act
+    const pack = emptyPack('adult', '1.0.4');
+
+    // Assert
+    expect(pack.events).toEqual({});
+    expect(packProblems(loadBasePack(), pack)).toEqual([]);
+  });
+
   it('uses the upload folder\'s pack.json as it is', async () => {
     const own = enc.encode('{"id":"adult","version":"9.9.9"}');
     const r = await buildRelease({ packId: 'adult', version: '1.0.5', minAppVersion: '0.1.0', upload: [{ name: 'pack.json', data: own }] });

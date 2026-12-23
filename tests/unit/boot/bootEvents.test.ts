@@ -48,13 +48,6 @@ describe('loadContent with season events', () => {
     expect(JSON.stringify(log.calls[0])).toContain('events.broken.closes: not after opens');
   });
 
-  it('checks the ranking level against the tuning it is given', async () => {
-    const log = collect();
-    const pack = await loadContent({ base: loadTestPack(), loadInstalled: async () => loadSeasonPack(), timeoutMs: 1000, warn: log.warn, tuning: { levelMax: 5 } });
-    expect(pack.events).toEqual({});
-    expect(JSON.stringify(log.calls[0])).toContain('events.winter.ranking.level: not a whole number 1 to 5');
-  });
-
   it('merges a pack without events as before: no events key and no warning', async () => {
     const log = collect();
     const installed = loadSeasonPack();

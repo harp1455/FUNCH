@@ -1,26 +1,22 @@
 // Season events (spec 2026-12-23-seasons-ranking-board §2): when an event is open, its story nodes
 // and rewards as the event hub shows them, claiming rewards, the time-left line, the gallery's
 // hidden scenes, and the checks that keep a bad event out of the game without rejecting its pack.
-// Pure: every function takes `now` (ms since the epoch) and works on durations, never on the
-// device's wall clock or time zone. No Phaser, and nothing that reads the md scripts, so the
-// ranking server can bundle it.
+// Pure: every function takes `now` (ms since the epoch; the game passes its server-checked clock,
+// ctx.clock) and works on durations, never on the device's wall clock or time zone. No Phaser, and
+// nothing that reads the md scripts (content.ts): boot.ts and tools/content/publish.mjs share it.
 import type { NodeState, NodeView } from './chapter';
 import { evaluate } from './conditions';
 import { ART_NAME } from './distribution';
 import { describeCondition, runTitle, sceneTitle, type ConditionView } from './labels';
 import { conditionChecker } from './packCheck';
 import type { Progress } from './progress';
-import type { Tuning } from './tuning';
 import type { Condition, ContentPack, EventDef, EventReward, StatBlock } from './types';
 
 /** Days after an event closes in which its rewards can still be claimed (the 'grace' phase). */
 export const EVENT_GRACE_DAYS = 7;
 
-/** The most characters a reward's or a ranking's title may have (string length). */
+/** The most characters a reward's title may have (string length, UTF-16 code units). */
 export const EVENT_TITLE_MAX = 12;
-
-/** The most ranking tries a day an event may give. */
-export const EVENT_ATTEMPTS_MAX = 10;
 
 /** What a node says when only the event's period keeps it shut. */
 export const EVENT_LIMITED_TEXT = '기간 한정';
@@ -312,7 +308,7 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const isWholeIn = (v: unknown, min: number, max: number): boolean => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
-/** A reward's or a ranking's title: 1..EVENT_TITLE_MAX characters, not only spaces. */
+/** A reward's title: 1..EVENT_TITLE_MAX characters, not only spaces. */
 const isTitle = (v: unknown): boolean => isText(v) && v.length <= EVENT_TITLE_MAX;
 const isCondList = (v: unknown): v is Condition[] => Array.isArray(v) && v.every((c) => isObj(c) && typeof c.kind === 'string');
 
@@ -321,15 +317,14 @@ const isCondList = (v: unknown): v is Condition[] => Array.isArray(v) && v.every
  * `pack.events`, which its id must equal. Checks: id, title (text), times (eventTime, opens before
  * closes), node ids (unique) and refs (a scene or a run of `pack`), `art` (a picture name,
  * distribution.ts ART_NAME), `chars` (characters of `pack`), rewards (unique ids, text, currency a
- * whole number 0 or more, title 1..EVENT_TITLE_MAX), the ranking (a run of `pack` with a `par`,
- * attempts 1..EVENT_ATTEMPTS_MAX, level 1..levelMax, title), `rerunOf` (an id, and not that of an
+ * whole number 0 or more, title 1..EVENT_TITLE_MAX), `rerunOf` (an id, and not that of an
  * event in `pack` that is itself a rerun: claims are saved under the original's id) and every
  * `requires` (as validatePack checks conditions, packCheck.ts). Unknown fields, and nodes of a
  * type this build does not know (eventNodes skips them), are not problems. Messages are `events.<id>.<field>: <problem>` and
  * name ids, never an event's text.
- * @example eventProblems(pack.events.winter, pack, tuning, 'winter') // []
+ * @example eventProblems(pack.events.winter, pack, 'winter') // []
  */
-export function eventProblems(ev: unknown, pack: ContentPack, tuning: Pick<Tuning, 'levelMax'>, key?: string): string[] {
+export function eventProblems(ev: unknown, pack: ContentPack, key?: string): string[] {
   const at = key ?? (isObj(ev) && typeof ev.id === 'string' ? ev.id : '?');
   const w = `events.${at}`;
   if (!isObj(ev)) return [`${w}: not an event`];
@@ -405,18 +400,6 @@ export function eventProblems(ev: unknown, pack: ContentPack, tuning: Pick<Tunin
       });
     }
   }
-
-  if (ev.ranking !== undefined) {
-    const r = ev.ranking, rw = `${w}.ranking`;
-    if (!isObj(r)) errs.push(`${rw}: not a ranking`);
-    else {
-      if (!has(pack.runs, r.run)) errs.push(`${rw}.run: unknown run '${String(r.run)}'`);
-      else if (!isWholeIn(pack.runs[r.run as string].par, 1, Number.MAX_SAFE_INTEGER)) errs.push(`${rw}.run: run '${String(r.run)}' has no par`);
-      if (!isWholeIn(r.attempts, 1, EVENT_ATTEMPTS_MAX)) errs.push(`${rw}.attempts: not a whole number 1 to ${EVENT_ATTEMPTS_MAX}`);
-      if (!isWholeIn(r.level, 1, tuning.levelMax)) errs.push(`${rw}.level: not a whole number 1 to ${tuning.levelMax}`);
-      if (r.title !== undefined && !isTitle(r.title)) errs.push(`${rw}.title: not 1 to ${EVENT_TITLE_MAX} characters`);
-    }
-  }
   return errs;
 }
 
@@ -425,16 +408,16 @@ export function eventProblems(ev: unknown, pack: ContentPack, tuning: Pick<Tunin
  * The rest of the pack is untouched (its other checks are validatePack's), so one bad event never
  * costs the player the whole pack. `events` that is not a set of events by id is emptied. Nothing
  * dropped: `pack` itself. `pack` is not mutated.
- * @example const { pack, warnings } = dropBadEvents(merged, tuning); if (warnings.length) console.warn(warnings);
+ * @example const { pack, warnings } = dropBadEvents(merged); if (warnings.length) console.warn(warnings);
  */
-export function dropBadEvents(pack: ContentPack, tuning: Pick<Tuning, 'levelMax'>): { pack: ContentPack; warnings: string[] } {
+export function dropBadEvents(pack: ContentPack): { pack: ContentPack; warnings: string[] } {
   const events: unknown = pack.events;
   if (events === undefined) return { pack, warnings: [] };
   if (!isObj(events)) return { pack: { ...pack, events: {} }, warnings: ['events: not a set of events by id; none are used'] };
   const kept: Record<string, EventDef> = {};
   const warnings: string[] = [];
   for (const [key, ev] of Object.entries(events)) {
-    const problems = eventProblems(ev, pack, tuning, key);
+    const problems = eventProblems(ev, pack, key);
     if (problems.length === 0) kept[key] = ev as EventDef;
     else warnings.push(...problems);
   }

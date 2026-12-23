@@ -1,6 +1,6 @@
 // How a pack's conditions are checked, shared by validatePack (content.ts) and the season events'
-// checks (events.ts eventProblems), so both judge a condition the same way. Pure and free of the
-// md scripts, like packMerge.ts, so the events' checks stay bundleable without content.ts.
+// checks (events.ts eventProblems), so both judge a condition the same way. Pure, and like
+// packMerge.ts free of content.ts, so events.ts needs nothing that reads the md scripts.
 import { STAT_KEYS } from './stats';
 import type { Condition, ContentPack } from './types';
 

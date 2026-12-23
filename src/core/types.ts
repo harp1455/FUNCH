@@ -258,21 +258,10 @@ export type EventReward = {
   title?: string;
 };
 
-/** A season's ranking: which run is scored, tries a day, and the fixed level everyone fights at. */
-export type EventRanking = {
-  /** The RunDef id; the run needs a `par`. */
-  run: string;
-  /** Tries a day: a whole number 1..10. */
-  attempts: number;
-  /** Every character's level in the ranking run: a whole number 1..levelMax. */
-  level: number;
-  /** The ranking's own name for its titles: 1..12 characters; absent: the event's title. */
-  title?: string;
-};
-
 /**
- * A season event (spec §2.1): a time window with story nodes, rewards and an optional ranking.
- * Times are ISO 8601 with an explicit offset ("2027-01-01T05:00:00+09:00").
+ * A season event (spec §2.1): a time window with story nodes and rewards, shipped in the content
+ * pack's `events` (or a season upload file, core/uploadSeasons.ts). Times are ISO 8601 with an
+ * explicit offset ("2027-01-01T05:00:00+09:00").
  */
 export type EventDef = {
   id: string;
@@ -294,7 +283,6 @@ export type EventDef = {
   rerunOf?: string;
   nodes: EventNode[];
   rewards?: EventReward[];
-  ranking?: EventRanking;
 };
 
 /** A complete content pack. Packs merge by id; later packs win. */

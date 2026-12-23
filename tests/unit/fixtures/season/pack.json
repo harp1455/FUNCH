@@ -94,8 +94,7 @@
         { "id": "r1", "text": "이야기 시작하기", "requires": [{ "kind": "sceneSeen", "id": "winter_story_1" }], "currency": 100 },
         { "id": "r2", "text": "눈길 토벌 이기기", "requires": [{ "kind": "quest", "id": "q_winter_hunt" }], "currency": 200, "title": "눈길 개척자" },
         { "id": "r3", "text": "송년회 끝까지 보기", "requires": [{ "kind": "sceneSeen", "id": "winter_story_2" }], "title": "송년회 손님" }
-      ],
-      "ranking": { "run": "winter_hunt", "attempts": 3, "level": 10, "title": "눈길 토벌" }
+      ]
     }
   }
 }

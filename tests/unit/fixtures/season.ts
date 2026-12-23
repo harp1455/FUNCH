@@ -6,7 +6,8 @@ import seasonPack from './season/pack.json';
  * an installed pack over the fixture pack (loadTestPack) as a season release would be. It holds
  * one event, `winter` (2027-01-01 05:00 to 2027-01-15 05:00, +09:00), with a limited character
  * (민호, joined by the flag `join_minho` that the event's first scene sets), two story scenes, a
- * stand-in adult scene and a ranking run (`winter_hunt`, par 8), none of them in any chapter.
+ * stand-in adult scene and a run (`winter_hunt`, which completes `q_winter_hunt`), none of them
+ * in any chapter.
  * Plain words only: the repository is public.
  */
 export function loadSeasonPack(): ContentPack {

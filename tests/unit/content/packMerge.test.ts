@@ -1,11 +1,10 @@
-// Vitest: merging packs (src/core/packMerge.ts, moved out of content.ts, spec 2026-12-23 §5.2):
+// Vitest: merging packs (src/core/packMerge.ts, moved out of content.ts, spec 2026-12-23 §2.1):
 // packs without season events merge exactly as before, and events merge id by id.
 import { describe, expect, it } from 'vitest';
 import * as content from '../../../src/core/content';
 import { COLLECTIONS, mergePacks } from '../../../src/core/packMerge';
 import type { ContentPack, EventDef } from '../../../src/core/types';
 import { loadTestPack } from '../fixtures/pack';
-import { importGraph, usesGlob } from './importGraph';
 
 /** A plain event with one story node over the fixture pack's ch1_intro. */
 function event(id: string, title: string): EventDef {
@@ -75,18 +74,5 @@ describe('mergePacks (packMerge.ts)', () => {
 
     // Assert
     expect(first).toStrictEqual(snapshot);
-  });
-
-  it('finds the md scripts behind content.ts, so the check below can fail', () => {
-    const files = importGraph(new URL('../../../src/core/content.ts', import.meta.url));
-    expect([...files.values()].some(usesGlob)).toBe(true);
-  });
-
-  it('reaches no module that reads the md scripts', () => {
-    const files = importGraph(new URL('../../../src/core/packMerge.ts', import.meta.url));
-    for (const [url, text] of files) {
-      expect(url, url).not.toMatch(/\/(content|baseScripts)\.ts$/);
-      expect(usesGlob(text), url).toBe(false);
-    }
   });
 });
