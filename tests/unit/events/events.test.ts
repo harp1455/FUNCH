@@ -272,9 +272,14 @@ describe('rewards', () => {
     expect(none.progress).toBe(all.progress);
   });
 
-  it('counts a reward claimed in the original event as claimed in its rerun', () => {
+  /** A rerun of the fixture's event, `id`, open from `opens` for two weeks. */
+  const rerunOf = (id: string, opens: string, of = 'winter'): EventDef => ({
+    ...structuredClone(ev), id, rerunOf: of, opens, closes: new Date(eventTime(opens) + 14 * DAY).toISOString(),
+  });
+
+  it('counts a reward claimed in the original event as claimed in its rerun, and saves the rerun\'s claims under the original\'s id', () => {
     // Arrange
-    const rerun: EventDef = { ...structuredClone(ev), id: 'winter2', rerunOf: 'winter', opens: '2028-01-01T05:00:00+09:00', closes: '2028-01-15T05:00:00+09:00' };
+    const rerun = rerunOf('winter2', '2028-01-01T05:00:00+09:00');
     const claimedFirst = claimReward(played, ev, 'r1', pack, MID, s);
     const inRerun = eventTime(rerun.opens) + DAY;
 
@@ -284,8 +289,47 @@ describe('rewards', () => {
     // Assert
     expect(rewardClaimed(claimedFirst, rerun, 'r1')).toBe(true);
     expect(result.claimed).toEqual(['r2']);
-    expect(result.progress.eventClaims).toEqual(['winter:r1', claimKey('winter2', 'r2')]);
+    expect(result.progress.eventClaims).toEqual(['winter:r1', claimKey('winter', 'r2')]);
     expect(rewardViews(rerun, pack, result.progress, inRerun, s).map((r) => r.state)).toEqual(['claimed', 'claimed', 'locked']);
+  });
+
+  it('pays a reward once over two reruns of one original: a claim in the first rerun is claimed in the second', () => {
+    // Arrange
+    const first = rerunOf('winter_r1', '2028-01-01T05:00:00+09:00');
+    const second = rerunOf('winter_r2', '2029-01-01T05:00:00+09:00');
+    const inFirst = eventTime(first.opens) + DAY, inSecond = eventTime(second.opens) + DAY;
+    const claimedInFirst = claimReward(played, first, 'r1', pack, inFirst, s);
+
+    // Act
+    const views = rewardViews(second, pack, claimedInFirst, inSecond, s).map((r) => r.state);
+    const result = claimAll(claimedInFirst, second, pack, inSecond, s);
+
+    // Assert
+    expect(views).toEqual(['claimed', 'ready', 'locked']);
+    expect(() => claimReward(claimedInFirst, second, 'r1', pack, inSecond, s)).toThrow(/claimed, not ready/);
+    expect(result.claimed).toEqual(['r2']);
+    expect(result.progress.currency).toBe(played.currency + 300);
+  });
+
+  it('counts a claim made in a rerun as claimed in the original while the original is still in its grace days', () => {
+    // Arrange: the rerun opens a day after the original closes, inside its grace days.
+    const rerun = rerunOf('winter2', '2027-01-16T05:00:00+09:00');
+    const now = eventTime(rerun.opens) + HOUR;
+    const claimedInRerun = claimReward(played, rerun, 'r1', pack, now, s);
+
+    // Act
+    const original = states(claimedInRerun, now);
+
+    // Assert
+    expect([eventPhase(ev, now), eventPhase(rerun, now)]).toEqual(['grace', 'open']);
+    expect(original).toEqual(['claimed', 'ready', 'locked']);
+    expect(() => claimReward(claimedInRerun, ev, 'r1', pack, now, s)).toThrow(/claimed, not ready/);
+    expect(claimAll(claimedInRerun, ev, pack, now, s).progress.currency).toBe(played.currency + 300);
+  });
+
+  it('still counts a claim saved under the rerun\'s own id', () => {
+    const rerun = rerunOf('winter2', '2028-01-01T05:00:00+09:00');
+    expect(rewardClaimed({ ...played, eventClaims: ['winter2:r1'] }, rerun, 'r1')).toBe(true);
   });
 });
 
@@ -453,6 +497,30 @@ describe('eventProblems', () => {
 
   it('reports a rerunOf that is not an event id', () => {
     expect(problems((ev) => { ev.rerunOf = 7; })).toEqual(['events.winter.rerunOf: not an event id']);
+  });
+
+  it('reports a rerunOf that names another rerun, and takes one naming the original or an event the pack no longer has', () => {
+    // Arrange
+    const pack = seasonGame();
+    pack.events!.winter_r1 = { ...structuredClone(pack.events!.winter), id: 'winter_r1', rerunOf: 'winter' };
+    const second = (of: string): EventDef => ({ ...structuredClone(pack.events!.winter), id: 'winter_r2', rerunOf: of });
+
+    // Act
+    const chained = eventProblems(second('winter_r1'), pack, tuning, 'winter_r2');
+    const toOriginal = eventProblems(second('winter'), pack, tuning, 'winter_r2');
+    const toGone = eventProblems(second('autumn'), pack, tuning, 'winter_r2');
+
+    // Assert
+    expect(chained).toEqual(["events.winter_r2.rerunOf: 'winter_r1' is a rerun of 'winter'; name the original"]);
+    expect(toOriginal).toEqual([]);
+    expect(toGone).toEqual([]);
+  });
+
+  it('takes a rerunOf naming an event whose own rerunOf names itself, which saves claims under that same id', () => {
+    const pack = seasonGame();
+    pack.events!.winter.rerunOf = 'winter';
+    const rerun: EventDef = { ...structuredClone(pack.events!.winter), id: 'winter2', rerunOf: 'winter' };
+    expect(eventProblems(rerun, pack, tuning, 'winter2')).toEqual([]);
   });
 });
 

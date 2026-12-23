@@ -151,7 +151,8 @@ export function eventNodes(
 }
 
 /**
- * The save's key for a claimed reward: "<eventId>:<rewardId>".
+ * The save's key for a claimed reward: "<eventId>:<rewardId>". claimReward passes the original
+ * event's id for a rerun, so the original and every rerun of it share one record.
  * @example claimKey('winter', 'r1') // 'winter:r1'
  */
 export function claimKey(eventId: string, rewardId: string): string {
@@ -159,14 +160,20 @@ export function claimKey(eventId: string, rewardId: string): string {
 }
 
 /**
- * True when the player has claimed reward `rewardId` of `ev`: in this event, or, for a rerun
- * (`rerunOf`), in the event it reruns.
- * @example rewardClaimed(progress, rerun, 'r1') // true when 'winter:r1' was claimed in the first run
+ * The event id `ev`'s claims are saved under: the original's (`rerunOf`) for a rerun, else its own.
+ * eventProblems refuses a rerunOf that names another rerun, so this is one step, never a chain.
+ */
+const claimRoot = (ev: Pick<EventDef, 'id' | 'rerunOf'>): string => ev.rerunOf ?? ev.id;
+
+/**
+ * True when the player has claimed reward `rewardId` of `ev` in the original event or in any rerun
+ * of it: the save holds "<original>:<rewardId>" (where claimReward saves every claim of the
+ * family) or "<ev.id>:<rewardId>".
+ * @example rewardClaimed(progress, rerun, 'r1') // true when 'winter:r1' was claimed in the first run or a rerun
  */
 export function rewardClaimed(p: Progress, ev: Pick<EventDef, 'id' | 'rerunOf'>, rewardId: string): boolean {
   const claims = p.eventClaims ?? [];
-  if (claims.includes(claimKey(ev.id, rewardId))) return true;
-  return ev.rerunOf !== undefined && claims.includes(claimKey(ev.rerunOf, rewardId));
+  return claims.includes(claimKey(claimRoot(ev), rewardId)) || claims.includes(claimKey(ev.id, rewardId));
 }
 
 /** A reward's state: claimed, claimable now, waiting on its conditions (or on the event to open), or past its days. */
@@ -211,8 +218,10 @@ export function rewardViews(
 
 /**
  * Progress after claiming reward `rewardId` of `ev`: its currency added, its claim key appended to
- * `eventClaims`, its title appended to `titles` unless already there. Throws an Error when the
- * event has no such reward or it is not 'ready' (rewardViews). `p` is not mutated.
+ * `eventClaims` (under the original event's id for a rerun, so neither the original, in its grace
+ * days, nor any other rerun pays it again), its title appended to `titles` unless already there.
+ * Throws an Error when the event has no such reward or it is not 'ready' (rewardViews). `p` is not
+ * mutated.
  * @example commitProgress(this, claimReward(progress, ev, 'r1', pack, now, statsOf))
  */
 export function claimReward(
@@ -225,7 +234,7 @@ export function claimReward(
   const out: Progress = {
     ...p,
     currency: p.currency + (reward.currency ?? 0),
-    eventClaims: [...(p.eventClaims ?? []), claimKey(ev.id, rewardId)],
+    eventClaims: [...(p.eventClaims ?? []), claimKey(claimRoot(ev), rewardId)],
   };
   const titles = p.titles ?? [];
   if (reward.title !== undefined) out.titles = titles.includes(reward.title) ? [...titles] : [...titles, reward.title];
@@ -307,9 +316,10 @@ const isCondList = (v: unknown): v is Condition[] => Array.isArray(v) && v.every
  * closes), node ids (unique) and refs (a scene or a run of `pack`), `art` (a picture name,
  * distribution.ts ART_NAME), `chars` (characters of `pack`), rewards (unique ids, text, currency a
  * whole number 0 or more, title 1..EVENT_TITLE_MAX), the ranking (a run of `pack` with a `par`,
- * attempts 1..EVENT_ATTEMPTS_MAX, level 1..levelMax, title) and every `requires` (as validatePack
- * checks conditions, packCheck.ts). Unknown fields, and nodes of a type this build does not know
- * (eventNodes skips them), are not problems. Messages are `events.<id>.<field>: <problem>` and
+ * attempts 1..EVENT_ATTEMPTS_MAX, level 1..levelMax, title), `rerunOf` (an id, and not that of an
+ * event in `pack` that is itself a rerun: claims are saved under the original's id) and every
+ * `requires` (as validatePack checks conditions, packCheck.ts). Unknown fields, and nodes of a
+ * type this build does not know (eventNodes skips them), are not problems. Messages are `events.<id>.<field>: <problem>` and
  * name ids, never an event's text.
  * @example eventProblems(pack.events.winter, pack, tuning, 'winter') // []
  */
@@ -345,7 +355,18 @@ export function eventProblems(ev: unknown, pack: ContentPack, tuning: Pick<Tunin
     if (!Array.isArray(ev.chars)) errs.push(`${w}.chars: not a list`);
     else for (const c of ev.chars) if (!has(pack.characters, c)) errs.push(`${w}.chars: unknown character '${String(c)}'`);
   }
-  if (ev.rerunOf !== undefined && !isText(ev.rerunOf)) errs.push(`${w}.rerunOf: not an event id`);
+  if (ev.rerunOf !== undefined) {
+    if (!isText(ev.rerunOf)) errs.push(`${w}.rerunOf: not an event id`);
+    else {
+      // A rerun of a rerun would save its claims under the middle event's id, where neither the
+      // original nor its other reruns look (claimRoot). An original the pack no longer has is fine,
+      // and so is one whose rerunOf names itself (its claims are saved under that same id).
+      const of: unknown = isObj(pack.events) && Object.hasOwn(pack.events, ev.rerunOf) ? pack.events[ev.rerunOf] : undefined;
+      if (isObj(of) && isText(of.rerunOf) && of.rerunOf !== ev.rerunOf) {
+        errs.push(`${w}.rerunOf: '${ev.rerunOf}' is a rerun of '${of.rerunOf}'; name the original`);
+      }
+    }
+  }
 
   if (!Array.isArray(ev.nodes)) errs.push(`${w}.nodes: not a list`);
   else {

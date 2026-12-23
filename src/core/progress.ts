@@ -35,8 +35,9 @@ export type Progress = {
   /** 케어 기회: care actions left until the next finished run refills them to tuning.careMax. */
   careLeft: number;
   /**
-   * Season rewards claimed, as "<eventId>:<rewardId>" (core/events.ts). Optional and absent on a
-   * new game: a save without it has claimed none (no save version change, spec §2.3).
+   * Season rewards claimed, as "<eventId>:<rewardId>" (core/events.ts); a rerun's claims are saved
+   * under the original event's id. Optional and absent on a new game: a save without it has
+   * claimed none (no save version change, spec §2.3).
    */
   eventClaims?: string[];
   /** Titles the player has earned (season rewards, ranking bands). Optional; absent means none. */

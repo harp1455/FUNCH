@@ -287,7 +287,10 @@ export type EventDef = {
   art?: string;
   /** The season's leading and limited characters, by id. */
   chars?: string[];
-  /** A rerun: the original event's id. Its rewards claimed there count as claimed here. */
+  /**
+   * A rerun: the original event's id, never another rerun's (eventProblems). A reward claimed in
+   * the original or in any rerun of it counts as claimed in all of them (core/events.ts).
+   */
   rerunOf?: string;
   nodes: EventNode[];
   rewards?: EventReward[];
