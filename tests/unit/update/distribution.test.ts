@@ -105,9 +105,10 @@ describe('buildRelease', () => {
         { name: 'art/Taeho Bust.webp', data: TAEHO }, { name: 'art/notes.txt', data: TAEHO },
         { name: 'art/sub/deep.webp', data: TAEHO }, { name: 'readme.md', data: TAEHO },
         { name: 'art/ok_one.webp', data: TAEHO }, { name: 'art/ok_one.png', data: IJUN },
+        { name: 'art/raw_mujin_beast_front.webp', data: TAEHO }, // an original still to be fitted
       ],
     });
-    expect(r.skipped).toEqual(['art/Taeho Bust.webp', 'art/notes.txt', 'art/sub/deep.webp', 'readme.md', 'art/ok_one.png']);
+    expect(r.skipped).toEqual(['art/Taeho Bust.webp', 'art/notes.txt', 'art/sub/deep.webp', 'readme.md', 'art/ok_one.png', 'art/raw_mujin_beast_front.webp']);
     expect(r.files.map(f => f.path).filter(p => p !== 'pack.json')).toHaveLength(1);
   });
 });
@@ -139,5 +140,7 @@ describe('packArt and installedArt', () => {
     store.files.set(installedPath(r.manifest, r.files[0].path), enc.encode('broken'));
     expect(await installedArt(store, 'adult')).toEqual({ files: new Map(), failed: ['title_key'] });
     expect(await installedArt(memStore(), 'adult')).toEqual({ files: new Map(), failed: [] });
+    // only what is asked for is read: a broken picture nobody wants is not even looked at
+    expect(await installedArt(store, 'adult', key => key !== 'title_key')).toEqual({ files: new Map(), failed: [] });
   });
 });

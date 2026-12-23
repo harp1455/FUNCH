@@ -207,6 +207,18 @@ describe('stageAt: the cast (spec 2026-12-21-lobby-care-overheat §6)', () => {
     expect(cast(p, 4)).toEqual([{ char: 'a', pos: 'left' }, { char: 'c', pos: 'center' }, { char: 'd', pos: 'right' }]);
   });
 
+  it('a look stays while he stands on stage, until another is given or he comes on anew', () => {
+    const look = (p: ContentPack, picks: number) => stageAt(walk(p, 't', Array(picks).fill(null)), p).portraits.find(c => c.char === 'a')?.pose;
+    const p = packWithScript([
+      said('a', '1'), said('a', '2', { portrait: [{ char: 'a', pose: 'beast_neutral', pos: 'center' }] }), said('b', '3'), said('a', '4'),
+      said('a', '5', { portrait: [{ char: 'a', pose: 'default_neutral', pos: 'center' }] }),
+      said('a', '6', { portrait: [{ char: 'a', pose: 'beast_neutral', pos: 'center' }] }), said('a', '7', { bg: 'bg_b' }),
+    ]);
+    expect([0, 1, 2, 3, 4, 5, 6].map(i => look(p, i))).toEqual([
+      undefined, 'beast_neutral', 'beast_neutral', 'beast_neutral', 'default_neutral', 'beast_neutral', undefined,
+    ]);
+  });
+
   it('exit takes one off (the rest close up) and "*" clears the stage', () => {
     const p = packWithScript([said('a', '1'), said('b', '2'), { text: '3', exit: ['a'] }, said('a', '4'), { text: '5', exit: ['*'] }]);
     expect(cast(p, 2)).toEqual([{ char: 'b', pos: 'center' }]);

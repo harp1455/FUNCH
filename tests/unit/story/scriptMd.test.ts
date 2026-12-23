@@ -410,3 +410,34 @@ describe('stage directives [등장] / [퇴장] (spec 2026-12-21-lobby-care-overh
     expect(err('지문.\n\n[퇴장: 태호]')).toMatch(/a directive with no line after it/);
   });
 });
+
+describe('pictures in the md: [CG: …] and [모습: …]', () => {
+  it('[CG: 키] opens the CG on the next line and [CG: 닫기] closes it; neither is a caption', () => {
+    const { lines } = parse('[CG: cg_taeho_gym_01]\n[연출: 열기]\n\n첫째.\n\n[CG: 닫기]\n\n둘째.');
+    expect(lines).toEqual([{ text: '첫째.', cg: 'cg_taeho_gym_01', direction: '열기' }, { text: '둘째.', cg: '' }]);
+  });
+
+  it('[모습: 이름 모습] gives the speaker his look, or brings the one it names on stage in it', () => {
+    const portrait = (md: string) => parse(md).lines[0].portrait;
+    expect(portrait('[모습: 무진 수인]\n\n**무진:** 크르르…')).toEqual([{ char: 'mujin', pos: 'center', pose: 'beast_neutral' }]);
+    expect(portrait('[모습: 무진 기본]\n\n털이 걷혔다.')).toEqual([{ char: 'mujin', pos: 'center', pose: 'default_neutral' }]);
+    expect(portrait('[등장: 태호, 무진]\n[모습: 무진 beast_smile, 태호 기본]\n\n**태호:** 왔어.')).toEqual([
+      { char: 'taeho', pos: 'center', pose: 'default_neutral' }, { char: 'mujin', pos: 'center', pose: 'beast_smile' },
+    ]);
+  });
+
+  it('a CG that is no picture key, an unknown name or look, or a look with nothing after it is an error', () => {
+    expect(err('[CG: 태호 운동]\n\n지문.')).toMatch(/^x\.md:7: \[CG: …\] takes a picture key/);
+    expect(err('[모습: 무지 수인]\n\n지문.')).toMatch(/unknown name '무지' in \[모습: …\]/);
+    expect(err('[모습: 무진 늑대]\n\n지문.')).toMatch(/unknown look '늑대'/);
+    expect(err('[모습: 무진]\n\n지문.')).toMatch(/takes a name and a look/);
+    expect(err('지문.\n\n[CG: 닫기]')).toMatch(/a directive with no line after it/);
+    expect(err('지문.\n\n[모습: 무진 수인]')).toMatch(/a directive with no line after it/);
+  });
+
+  it('two directives on one line are an error, so the second is never lost in the first one\'s text', () => {
+    expect(err('[배경: 숙소 공용실, 밤] [CG: cg_taeho_gym_01]\n\n지문.')).toMatch(/^x\.md:7: two directives on one line/);
+    expect(err('[연출: 열기][모습: 무진 수인]\n\n지문.')).toMatch(/two directives on one line/);
+    expect(parse('[연출: 표지판 [출입 금지] 앞]\n\n지문.').lines[0].direction).toBe('표지판 [출입 금지] 앞');
+  });
+});

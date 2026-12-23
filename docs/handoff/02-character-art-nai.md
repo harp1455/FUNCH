@@ -42,7 +42,7 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
 - **모든 캐릭터는 성인 남성이다.** 얼굴과 체격이 성인으로 읽혀야 한다. 미성년으로 보이게 하는 태그(`child`, `shota`, `aged down` 등)는 쓰지 않고 Undesired Content(제외 태그)에 넣는다.
 - **파일 이름은 `<char>_<pose>_<expr>.png`다.** 영문 소문자와 숫자만 쓰고, 칸은 `_`로 나눈다.
   - `char`: 데이터의 캐릭터 id. 지금은 `taeho` `ijun` `doyun` `mujin` `giseok`(`data/base/characters.json`)
-  - `pose`: `default`(기본 복장 스탠딩), 복장 id의 뒷부분(`kai_alt` → `alt`), `battle`(전투), `bust`(초상). 추가 포즈는 짧은 영어 한 단어(`arms` 등)
+  - `pose`: `default`(기본 복장 스탠딩), 복장 id의 뒷부분(`kai_alt` → `alt`), `battle`(전투), `bust`(초상), `beast`(수화한 모습, 무진). 추가 포즈는 짧은 영어 한 단어(`arms` 등)
   - `expr`: 기본 6종은 `neutral` `smile` `serious` `angry` `surprised` `embarrassed`. 더 필요하면 짧은 영어 한 단어
   - 예: `kai_default_smile.png`, `kai_alt_neutral.png`, `kai_battle_neutral.png`, `kai_bust_neutral.png`
 - **PNG 메타데이터**: NAI 그림 파일에는 생성 설정(프롬프트 포함)이 들어 있다. 저장소에 넣을 때 Claude가 지운다.
@@ -115,6 +115,24 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
 - 파일 이름: `cg_<장면id>_<두 자리 번호>.png`. 예: `cg_ch1_intro_01.png`. 같은 장면의 차분은 같은 캔버스, 같은 구도에서 번호만 올린다. 대본의 `cg` 값은 확장자를 뺀 파일 이름이다(`03-content-pack-format.md`).
 - 갤러리 썸네일(408×230)은 코드가 CG에서 만든다. 따로 만들지 않는다.
 - **배경**(`bg`)도 같은 2560×1440 규격이다. 인물 없이 만들고, 이름은 `bg_<장소>.png`(예: `bg_village.png`)로 한다.
+- **대본은 배경을 말로 적는다**(`[배경: 숙소 공용실, 밤 11시]`). 게임은 말을 쉼표와 마침표로 끊어 장소가 처음 나오는 토막을 그곳으로 보고(뒤에 붙은 창밖 풍경이나 소품은 보지 않는다), 아래 표(`data/backdrops.json`)의 위에서부터 맞고 그림이 있는 첫 줄을 고른다. 시간대는 말 어디에 있어도 된다. 새 배경 그림을 이야기에 쓰려면 이 파일에 한 줄 더하고 앱을 새로 만든다. 표에 없는 그림은 대본에 키를 그대로 적으면(`[배경: bg_village]`) 앱을 새로 만들지 않아도 나온다.
+
+| 그림 키 | 대본의 말 | 지금 나오는 장면 |
+|---|---|---|
+| `bg_hallway_day` | 복도 | `ch1_intro` |
+| `bg_boxing_gym_night` | 훈련실·체육관 문이나 입구, 복싱 | `ch1_overheat` 끝 (보류 중) |
+| `bg_highrise_gym_night` | 훈련실 | `ch1_overheat` (보류 중) |
+| `bg_records_room_day` | 지부장실, 자료실, 서류 더미 | `ch1_intro` |
+| `bg_office_day` | 사무실 | `ch1_mujin` 앞부분 |
+| `bg_penthouse_night` | 공용실·거실 + 저녁·밤·새벽·자정 | `ch1_overheat` (보류 중) |
+| `bg_penthouse_day` | 공용실·거실 (그 밖의 시간) | `ch1_intro` 태호·이준 첫 만남 |
+| `bg_redevelopment_dusk` | 재개발·폐허 + 해 질 녘·노을·저녁·밤·새벽·자정 | `ch1_mujin_join` |
+| `bg_redevelopment_day` | 재개발·폐허 (그 밖의 시간) | `ch1_mujin` 뒷부분 |
+| `bg_apartment_day` | 아파트나 3층 건물, 지부·숙소 앞 (저녁·밤·새벽은 빼고) | `ch1_intro` 첫 장면 |
+| `bg_city_burning_night` | 도시 전경 + 밤, 도시 야경, 불타는 도시 | `prologue_world` |
+
+- 아직 그림이 없는 장소: '머슬팩토리' 헬스장 앞(저녁·밤)과 붉은 아지랑이가 낀 헬스장 안. 그때까지 게임의 기본 배경이 나온다.
+- 대본에서 CG는 `[CG: cg_taeho_gym_01]`로 띄우고 `[CG: 닫기]`로 걷는다.
 
 ### 4.6 투명 배경 만들기와 가장자리 확인
 
@@ -137,7 +155,7 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
 필살기를 쓸 때 화면 전체에 크게 뜨는 인물 그림이다(2026-12-22 개편으로 사선 띠는 없어졌다).
 
 - **캐릭터당 1장, 투명 PNG.** 파일 이름은 `cutin_<char>.png`다(예: `cutin_kai.png`). 4.1의 `<char>_<pose>_<expr>` 규칙의 예외이고, 확장자를 뺀 `cutin_<char>`가 그림 키다.
-- **캔버스는 1920×840(가로로 긴 2.3:1)이다.** 게임은 싸우는 장소를 배경으로 깔고 그 위에 이 그림을 화면보다 크게 놓는다. 머리 위치는 `data/theme.json`의 `shape.taehoFocus`·`ijunFocus`처럼 캐릭터마다 캔버스 가로 비율로 적는다(없으면 가운데).
+- **캔버스는 1920×840(가로로 긴 2.3:1)이다.** 게임은 싸우는 장소를 배경으로 깔고 그 위에 이 그림을 화면보다 크게 놓는다. 머리 위치는 `data/theme.json`의 `shape.taehoFocus`·`ijunFocus`·`mujinFocus`처럼 캐릭터마다 캔버스 가로 비율로 적는다(없으면 가운데).
 - **구도**: 상반신, 역동적인 자세(주먹·무기를 앞으로 내지르는 순간, 몸을 비튼 자세 등). 가로로 길게 쓰고, 팔이나 무기가 캔버스 좌우 끝까지 뻗어도 된다. 머리·주먹이 위아래 끝을 조금 넘어 잘려도 괜찮다.
 - **얼굴은 화면 가운데 1/3 안**: 캔버스 x 320–1600(화면 x 640–1280), y 80–560 안에 둔다. 얼굴 반대쪽에 캐릭터 이름과 필살기 이름이 크게 놓인다(얼굴이 왼쪽에 있으면 오른쪽, 아니면 왼쪽).
 - 방향은 전투 그림(4.3)과 같이 **오른쪽(적 쪽)을 본다.**
@@ -172,6 +190,25 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
 | `bg_ultimate`, `bg_rally` | 필살기·전원 협공의 배경 | 2560×1440 | 싸우는 장소 |
 
 id는 `data/base/`의 `characters.json`, `enemies.json`, `augments.json`, `skills.json`, `scenes.json`에 있다.
+
+### 4.10 무진 그림의 원본과 자리
+
+2026-12-23에 받은 원본 13장 가운데 8장을 아홉 자리에 쓴다. 크기, 위치, 뒤집기 값은 `tools/art/characters.json`에 있다.
+
+| 그림 키 | 원본 | 자리 |
+|---|---|---|
+| `mujin_default_neutral` | 11919 `hood_above` | 이야기·로비·결과의 기본 스탠딩 |
+| `mujin_bust_neutral` | 11919 `hood_above` | 작은 얼굴 칩 |
+| `mujin_battle_neutral` | 11923 `hood_grin` | 전투 카드 |
+| `mujin_beast_neutral` | 11927 `beast_front` | 이야기의 수인 모습 (`[모습: 무진 수인]`) |
+| `cutin_mujin` | 11930 `beast_burst`, 좌우 뒤집음 | 필살기 '야성 해방' |
+| `enemy_mujin_rampage` | 11931 `beast_crouch` | 적 '폭주한 무진' |
+| `rally_mujin` | 11921 `hood_lean` | 전원 협공의 얼굴 |
+| `party_mujin` | 11918 `hood_pockets` | 편성 칸 |
+| `care_mujin` | 11924 `hood_sit` | 케어 화면 |
+
+- 무진의 흉터는 **왼쪽 눈**(보는 사람 쪽에서 오른쪽)이다. 11930만 반대라서 뒤집어 쓴다. 나머지는 뒤집지 않는다.
+- 남겨 둔 원본: 11922 `hood_stand`, 11928 `beast_turn`, 11929 `beast_lunge`, 11932 `beast_claw`, SD 11885 `chibi`(다섯 명이 모두 모이면 쓴다).
 
 ## 5. 완료 기준
 

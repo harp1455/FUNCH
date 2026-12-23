@@ -1,5 +1,5 @@
 {
-  "about": "How tools/art/prepare.py fit places each cut-out (docs/handoff/02-character-art-nai.md). src: the user's file (2026-12-21 upload, number only). scale, then at = where the scaled (and, with flip, mirrored) source's top-left goes on the canvas. Battle art faces right (the enemies' side); a character without <char>_battle_neutral fights with its standing. title_key is the title screen's figure until the real key art (guide 02 §4.8).",
+  "about": "How tools/art/prepare.py fit places each cut-out (docs/handoff/02-character-art-nai.md). src: the user's file (its number only; 태호·이준 from the 2026-12-21 upload, 무진 from 2026-12-23). scale, then at = where the scaled (and, with flip, mirrored) source's top-left goes on the canvas. Battle art faces right (the enemies' side); a character without <char>_battle_neutral fights with its standing. title_key is the title screen's figure until the real key art (guide 02 §4.8).",
   "outputs": [
     { "key": "taeho_default_neutral", "src": "11830.png", "canvas": [1024, 1536], "scale": 1, "at": [0, 0] },
     { "key": "taeho_bust_neutral", "src": "11828.png", "canvas": [512, 512], "scale": 0.826, "at": [-107, 0] },
@@ -8,6 +8,15 @@
     { "key": "ijun_battle_neutral", "src": "11838.png", "canvas": [560, 840], "scale": 0.673, "at": [0, 22], "flip": true },
     { "key": "ijun_bust_neutral", "src": "11839.png", "canvas": [512, 512], "scale": 1.089, "at": [-99, 0] },
     { "key": "cutin_ijun", "src": "11835.png", "canvas": [1920, 840], "scale": 1.2, "at": [768, -100], "flip": true },
-    { "key": "title_key", "src": "11833.png", "canvas": [1040, 1080], "scale": 0.625, "at": [-40, 0] }
+    { "key": "title_key", "src": "11833.png", "canvas": [1040, 1080], "scale": 0.625, "at": [-40, 0] },
+    { "key": "mujin_default_neutral", "src": "11919.png", "canvas": [1024, 1536], "scale": 1.25, "at": [-13, 16], "fade": { "top": 0.008 } },
+    { "key": "mujin_bust_neutral", "src": "11919.png", "canvas": [512, 512], "scale": 0.85, "at": [-101, 0], "fade": { "top": 0.008 } },
+    { "key": "mujin_battle_neutral", "src": "11923.png", "canvas": [560, 840], "scale": 0.673, "at": [0, 22] },
+    { "key": "mujin_beast_neutral", "src": "11927.png", "canvas": [1024, 1536], "scale": 1.35, "at": [-95, 0], "fade": { "top": 0.008 } },
+    { "key": "cutin_mujin", "src": "11930.png", "canvas": [1920, 840], "scale": 1.25, "at": [0, -60], "flip": true },
+    { "key": "enemy_mujin_rampage", "src": "11931.png", "canvas": [1536, 1024], "scale": 1, "at": [0, 0] },
+    { "key": "rally_mujin", "src": "11921.png", "canvas": [1920, 1800], "scale": 2.31, "at": [-10, 0] },
+    { "key": "care_mujin", "src": "11924.png", "canvas": [2400, 1080], "scale": 1.05, "at": [560, 5], "fade": { "left": 0.16, "top": 0.008 } },
+    { "key": "party_mujin", "src": "11918.png", "canvas": [832, 1216], "scale": 1, "at": [0, 0] }
   ]
 }

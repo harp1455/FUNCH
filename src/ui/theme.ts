@@ -59,7 +59,7 @@ export type SizeToken = (typeof SIZE_KEYS)[number];
  * (Task 13) is how far a standing who is not speaking is mixed toward the background colour.
  */
 export const SHAPE_TOKENS = [
-  'taehoFocus', 'ijunFocus', 'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
+  'taehoFocus', 'ijunFocus', 'mujinFocus', 'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
   'dialogueCut', 'dialogueAlpha', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
   'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim',
 ] as const;
@@ -68,7 +68,7 @@ export type ShapeToken = (typeof SHAPE_TOKENS)[number];
 
 /** Shape tokens that are alphas or scale factors, so must lie in 0..1. */
 const UNIT_SHAPE_TOKENS: readonly ShapeToken[] = [
-  'frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim', 'taehoFocus', 'ijunFocus',
+  'frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim', 'taehoFocus', 'ijunFocus', 'mujinFocus',
 ];
 
 /**

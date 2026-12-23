@@ -52,6 +52,16 @@ describe('checkForGame (the game md parser, b8556ea)', () => {
     expect(!r.ok && r.message).toContain('선택지 바로 앞');
   });
 
+  it('reads [CG: …] and [모습: …], and says in Korean what is wrong with one', () => {
+    const say = (body: string) => { const r = checkForGame(doc(body), DEFAULT_SETTINGS); return r.ok ? 'ok' : r.message; };
+    expect(say('[CG: cg_taeho_gym_01]\n지문.\n[CG: 닫기]\n[모습: 무진 수인]\n**무진:** 크르르…')).toBe('ok');
+    expect(say('[CG: 태호가 운동하는 그림]\n지문.')).toContain('cg_로 시작하는 그림 키');
+    expect(say('[모습: 무지 수인]\n지문.')).toContain('없는 이름이 있습니다: 무지');
+    expect(say('[모습: 무진 늑대]\n지문.')).toContain('모르는 모습이 있습니다: 늑대');
+    expect(say('[모습: 무진]\n지문.')).toContain('이름, 빈칸, 모습 순서');
+    expect(say('[배경: 숙소 공용실, 밤] [CG: cg_taeho_gym_01]\n지문.')).toContain('한 줄에 하나씩');
+  });
+
   it('names a header with no script id, pointing at no row', () => {
     const r = checkForGame(doc('지문.', '- 작성일: 오늘'), DEFAULT_SETTINGS);
     expect(!r.ok && r.message).toContain('스크립트 ID');

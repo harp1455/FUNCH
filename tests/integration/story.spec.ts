@@ -64,7 +64,8 @@ const FLIP_LINES = [
 const flipPack = {
   id: 'test_stage', version: '0.1.1',
   characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
-  scenes: { [FLIP]: { id: FLIP, kind: 'story', requires: [], script: FLIP, onComplete: {} } },
+  // adult: its CGs have no picture, and only an adult scene shows a placeholder for one
+  scenes: { [FLIP]: { id: FLIP, kind: 'adult', requires: [], script: FLIP, onComplete: {} } },
   scripts: { [FLIP]: FLIP_LINES },
 };
 

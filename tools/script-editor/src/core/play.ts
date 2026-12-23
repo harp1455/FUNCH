@@ -13,7 +13,7 @@ export type Cursor = {
   affection: Record<string, number>;
   /** Description of the current background (`[배경: …]`), null before any. */
   bg: string | null;
-  /** A `[연출: …]`-style direction just before the current line, shown with it only. */
+  /** The `[연출: …]`-style directions just before the current line, joined as the game joins them, shown with it only. */
   note: string | null;
   done: boolean;
 };
@@ -39,7 +39,7 @@ function settle(c: Cursor): Cursor {
     if (it.kind === 'flow' && isEndMarker(it.text)) return { ...c, stack, bg, note, done: true };
     if (it.kind === 'direction') {
       if (it.tag.trim() === '배경') bg = it.text;
-      else note = `${it.tag.trim()}: ${it.text}`;
+      else note = [note, `${it.tag.trim()}: ${it.text}`].filter(n => n !== null).join(' / ');
     }
     top.i += 1;
   }

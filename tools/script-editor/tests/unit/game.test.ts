@@ -38,6 +38,9 @@ describe('toGame (pack JSON = the game reader output)', () => {
     const plain = toGame(doc, settings());
     expect(plain.scripts.ch1_intro[0].bg).toBe('낡은 3층 건물 앞, 낮');
     expect(plain.warnings.some(w => w.code === 'noBgKey' && w.detail.includes('낡은 3층 건물 앞, 낮'))).toBe(true);
+    const own = toGame(md('[배경: bg_office_day]\n지문.'), settings()); // the script names the picture itself
+    expect(own.scripts.t[0].bg).toBe('bg_office_day');
+    expect(own.warnings).toEqual([]);
   });
 
   it('a portrait only on a known speaker, never carried to ??? or a terminal (review M-07)', () => {

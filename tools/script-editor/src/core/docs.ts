@@ -66,7 +66,7 @@ export function descriptionsIn(doc: ScriptDoc): { tag: string; text: string }[] 
   const seen = new Set<string>();
   const out: { tag: string; text: string }[] = [];
   for (const s of doc.scripts) walk(s.items, it => {
-    if (it.kind === 'direction' && it.tag !== '시스템' && !seen.has(it.text)) {
+    if (it.kind === 'direction' && ['배경', '연출'].includes(it.tag.trim()) && !seen.has(it.text)) {
       seen.add(it.text);
       out.push({ tag: it.tag, text: it.text });
     }
