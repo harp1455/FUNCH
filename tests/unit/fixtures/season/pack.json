@@ -1,0 +1,101 @@
+{
+  "id": "adult",
+  "version": "1.0.0",
+  "characters": {
+    "minho": {
+      "id": "minho",
+      "name": "민호",
+      "joins": [{ "kind": "flag", "id": "join_minho" }],
+      "base": { "hp": 95, "atk": 17, "def": 7, "spd": 11, "crit": 0.05, "reflect": 0 },
+      "skills": ["minho_strike"],
+      "ultimate": "minho_ult",
+      "outfits": [{ "id": "minho_default", "requires": [] }],
+      "portrait": "minho_portrait"
+    }
+  },
+  "skills": {
+    "minho_strike": { "id": "minho_strike", "name": "눈덩이 던지기", "target": "enemy", "power": 1, "kind": "damage", "cooldown": 0, "type": "strike" },
+    "minho_ult": { "id": "minho_ult", "name": "눈사태", "target": "allEnemies", "power": 2, "kind": "damage", "cooldown": 0, "pierce": true }
+  },
+  "enemies": {
+    "snowman": { "id": "snowman", "name": "눈사람", "base": { "hp": 50, "atk": 7, "def": 3, "spd": 5, "crit": 0, "reflect": 0 }, "pattern": ["e_bite"], "weak": ["strike"], "posture": 2 }
+  },
+  "augments": {},
+  "runs": {
+    "winter_hunt": {
+      "id": "winter_hunt",
+      "name": "눈길",
+      "battles": [["snowman"], ["snowman", "slime"]],
+      "augmentChoices": 2,
+      "par": 8,
+      "rewards": { "exp": 40, "currency": 50 },
+      "completesQuest": "q_winter_hunt"
+    }
+  },
+  "scenes": {
+    "winter_story_1": {
+      "id": "winter_story_1",
+      "kind": "story",
+      "char": "minho",
+      "title": "송년회 준비",
+      "requires": [],
+      "script": "winter_story_1",
+      "onComplete": { "setFlags": ["join_minho"] }
+    },
+    "winter_story_2": {
+      "id": "winter_story_2",
+      "kind": "story",
+      "char": "minho",
+      "title": "송년회 날",
+      "requires": [{ "kind": "quest", "id": "q_winter_hunt" }],
+      "script": "winter_story_2",
+      "onComplete": { "setFlags": ["winter_done"], "affection": { "char": "minho", "delta": 5 } }
+    },
+    "minho_adult_1": {
+      "id": "minho_adult_1",
+      "kind": "adult",
+      "char": "minho",
+      "stage": 5,
+      "requires": [{ "kind": "flag", "id": "winter_done" }],
+      "script": "minho_adult_1",
+      "onComplete": {}
+    }
+  },
+  "chapters": {},
+  "upgrades": [],
+  "scripts": {
+    "winter_story_1": [
+      { "text": "지부에 눈이 쌓였다." },
+      { "speaker": "민호", "text": "송년회 준비, 같이 할래?", "end": true }
+    ],
+    "winter_story_2": [
+      { "speaker": "민호", "text": "다들 모였네.", "end": true }
+    ],
+    "minho_adult_1": [
+      { "text": "[시즌 장면 더미]", "end": true }
+    ]
+  },
+  "events": {
+    "winter": {
+      "id": "winter",
+      "title": "겨울 지부 송년회",
+      "text": "눈 오는 날의 작은 잔치",
+      "opens": "2027-01-01T05:00:00+09:00",
+      "closes": "2027-01-15T05:00:00+09:00",
+      "art": "event_winter",
+      "chars": ["minho"],
+      "nodes": [
+        { "id": "n1", "type": "scene", "ref": "winter_story_1", "requires": [] },
+        { "id": "n2", "type": "run", "ref": "winter_hunt", "requires": [{ "kind": "sceneSeen", "id": "winter_story_1" }] },
+        { "id": "n3", "type": "scene", "ref": "winter_story_2", "requires": [] },
+        { "id": "n4", "type": "scene", "ref": "minho_adult_1", "requires": [], "title": "민호와 둘이서" }
+      ],
+      "rewards": [
+        { "id": "r1", "text": "이야기 시작하기", "requires": [{ "kind": "sceneSeen", "id": "winter_story_1" }], "currency": 100 },
+        { "id": "r2", "text": "눈길 토벌 이기기", "requires": [{ "kind": "quest", "id": "q_winter_hunt" }], "currency": 200, "title": "눈길 개척자" },
+        { "id": "r3", "text": "송년회 끝까지 보기", "requires": [{ "kind": "sceneSeen", "id": "winter_story_2" }], "title": "송년회 손님" }
+      ],
+      "ranking": { "run": "winter_hunt", "attempts": 3, "level": 10, "title": "눈길 토벌" }
+    }
+  }
+}

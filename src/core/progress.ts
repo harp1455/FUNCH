@@ -34,6 +34,13 @@ export type Progress = {
   fatigue: Record<string, number>;
   /** 케어 기회: care actions left until the next finished run refills them to tuning.careMax. */
   careLeft: number;
+  /**
+   * Season rewards claimed, as "<eventId>:<rewardId>" (core/events.ts). Optional and absent on a
+   * new game: a save without it has claimed none (no save version change, spec §2.3).
+   */
+  eventClaims?: string[];
+  /** Titles the player has earned (season rewards, ranking bands). Optional; absent means none. */
+  titles?: string[];
 };
 
 /** A character's base stats: the stats a join condition is judged on when the caller gives none. */
