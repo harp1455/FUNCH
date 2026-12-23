@@ -30,6 +30,7 @@
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
 import { fatigueOf, isOverheated, sortieParty } from '../core/care';
+import { galleryVisible } from '../core/eventViews';
 import { galleryEntries, newlyUnlocked } from '../core/gallery';
 import type { RunTally, Medal } from '../core/grade';
 import { medalsOf } from '../core/grade';
@@ -238,7 +239,9 @@ export class ResultScene extends Phaser.Scene {
     const rs = session.rs, before = ctx.progress;
     const after = finishRun(rs, before, ctx.pack, ctx.tuning);
     const stats = (p: Progress) => (char: string) => effectiveStats(char, p, ctx.pack);
-    const unlocked = newlyUnlocked(galleryEntries(ctx.pack, before, stats(before)), galleryEntries(ctx.pack, after, stats(after)));
+    // What the gallery will show (a season scene it leaves out now is not announced).
+    const shown = (p: Progress) => galleryVisible(galleryEntries(ctx.pack, p, stats(p)), ctx.pack, p, ctx.clock.now());
+    const unlocked = newlyUnlocked(shown(before), shown(after));
     setRun(this, null);
     void commitProgress(this, after);
     const exp = Object.fromEntries(rs.party.map(id => [id, (after.exp[id] ?? 0) - (before.exp[id] ?? 0)]));

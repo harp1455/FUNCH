@@ -8,8 +8,11 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             slot is an unlit frame with a cross and "비어 있음". The member shown in the detail
 //             panel has the gold edge. A slot tap shows that member there.
 //   owned     one 136x144 chip per roster character, his face over his name, his level in the
-//             corner (drag scrolls when the row overflows); a dark figure for each character who has
-//             not joined yet. A tap puts the character into the first empty slot, or takes a member
+//             corner (drag scrolls when the row overflows); a dark frame for each character who has
+//             not joined yet (core/eventViews.ts charactersToCome): no face, no name, except one a
+//             season brings, who comes first with "기간 한정" and his name while his event is coming,
+//             open or in its reward days, and is left out once it has closed (spec 2026-12-23 D8).
+//             A tap puts the character into the first empty slot, or takes a member
 //             out (the slots after it close up); either way the detail panel shows that character. A
 //             full party takes no one and says so. Members carry the verdigris "편성" tag.
 //   foes      headed for a run: its enemies beside the owned row, with their weaknesses — a mark is
@@ -31,6 +34,8 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 import * as Phaser from 'phaser';
 import { isOverheated } from '../core/care';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
+import { EVENT_LIMITED_TEXT } from '../core/events';
+import { charactersToCome, type CharacterToCome } from '../core/eventViews';
 import { levelOf, newlyLearned } from '../core/growth';
 import { ATTACK_TYPES, attackTypesOf, combatPower, isPartyValid, partyPower, runFoes, statRows, toggleMember } from '../core/party';
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
@@ -53,6 +58,7 @@ import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
+import { addPill, pillWidth } from './eventLook';
 import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
@@ -85,6 +91,8 @@ const NOTE = { x: 72, cy: 871 } as const;
 const CROSS = { arm: 34, stroke: 4 } as const;
 /** How dark the place behind the screen is. */
 const VEIL = 0.46;
+/** A season character's frame edge (ember, faint: the gold edge is the picked chip's). */
+const LIMITED_EDGE_ALPHA = 0.45;
 
 /** One party slot: its face (the member's picture), what is written on it, and the gold edge of the detail panel's member. */
 type SlotView = { box: Phaser.GameObjects.Container; content: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect; art: string | null };
@@ -109,6 +117,8 @@ export class PartyScene extends Phaser.Scene {
   private note = '';
   private slotViews: SlotView[] = [];
   private chips = new Map<string, ChipView>();
+  /** The characters still to come the owned row shows a dark frame for, in order. */
+  private toCome: CharacterToCome[] = [];
   private foeCells: FoeCell[] = [];
   private ownedW = 0;
   private row!: Phaser.GameObjects.Container;
@@ -138,6 +148,7 @@ export class PartyScene extends Phaser.Scene {
     this.confirm = null;
     this.slotViews = [];
     this.chips = new Map();
+    this.toCome = [];
     this.foeCells = [];
     this.input.enabled = true;
     this.max = ctx.tuning.partyMax;
@@ -266,14 +277,26 @@ export class PartyScene extends Phaser.Scene {
         if (p.getDistance() <= sp[4]) this.tapChip(id);
       });
     });
-    // Who is still to come: unlit frames, as many as fit the row (no name, no face: the story tells).
-    const room = Math.floor((this.ownedW + sp[4]) / pitch), away = Object.keys(ctx.pack.characters).length - roster.length;
-    for (let i = roster.length; i < Math.min(room, roster.length + away); i++) {
-      const g = this.add.graphics({ x: OWNED.x + i * pitch + CHIP.w / 2, y: OWNED.y + CHIP.h / 2 });
-      g.fillStyle(hexToInt(col.bg), 0.55).fillPoints(vecs(outline), true).lineStyle(t.shape.edge, hexToInt(col.panelEdge), 0.7).strokePoints(vecs(insetPolygon(outline, 1)), true, true);
+    // Who is still to come: unlit frames, as many as fit the row (no name, no face: the story tells),
+    // a season's character first with 기간 한정 and his name (charactersToCome).
+    const room = Math.floor((this.ownedW + sp[4]) / pitch);
+    this.toCome = charactersToCome(ctx.pack, ctx.progress, ctx.clock.now()).slice(0, Math.max(0, room - roster.length));
+    this.toCome.forEach((c, k) => {
+      const frame = this.add.container(OWNED.x + (roster.length + k) * pitch + CHIP.w / 2, OWNED.y + CHIP.h / 2);
+      const g = this.add.graphics();
+      g.fillStyle(hexToInt(col.bg), 0.55).fillPoints(vecs(outline), true)
+        .lineStyle(t.shape.edge, hexToInt(c.limited ? col.accent : col.panelEdge), c.limited ? LIMITED_EDGE_ALPHA : 0.7).strokePoints(vecs(insetPolygon(outline, 1)), true, true);
       drawLock(g, t, -15, -17, 30, mix(col.panelEdge, col.textDim, 0.4));
-      holder.add(g);
-    }
+      frame.add(g);
+      if (c.limited) {
+        const pill = addPill(this, t, 0, 0, EVENT_LIMITED_TEXT, col.accent, 'solid');
+        frame.add(pill.setPosition(-pillWidth(pill) / 2, top + sp[3]));
+        const name = addText(this, t, 'caption', '', col.textDim).setOrigin(0.5).setPosition(0, -top - 19);
+        fitText(name, characterName(ctx.pack, c.id), { w: CHIP.w - 2 * sp[2], h: 34 });
+        frame.add(name);
+      }
+      holder.add(frame);
+    });
 
     // Drag scrolls the row between its first and last chip; chips outside the row are hidden.
     const scrollMax = Math.max(0, roster.length * pitch - sp[4] - this.ownedW);
@@ -557,6 +580,7 @@ export class PartyScene extends Phaser.Scene {
       max: this.max,
       slots: Array.from({ length: this.max }, (_, i) => this.draft[i] ?? null),
       art: { slots: this.slotViews.map(v => v.art), chips: Object.fromEntries([...this.chips].map(([id, c]) => [id, c.art])) },
+      toCome: this.toCome.map(c => ({ ...c })),
       selected: this.selected,
       level: this.selected ? levelOf(ctx.progress, this.selected, ctx.tuning) : 0,
       detail: this.detail.view(),
