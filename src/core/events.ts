@@ -260,27 +260,33 @@ export function claimAll(
   return { progress, claimed };
 }
 
+/** Whole days in `ms`, rounded down: D-N always means at least N days, so 25 h is D-1, never D-2. */
+const wholeDays = (ms: number): number => Math.floor(ms / DAY_MS);
+
+/** `left` ms as the open phase says it: "D-12" from a day, "13시간 남음" under a day, "곧 종료" under an hour. */
+const leftText = (left: number): string => {
+  if (left < HOUR_MS) return '곧 종료';
+  if (left < DAY_MS) return `${Math.floor(left / HOUR_MS)}시간 남음`;
+  return `D-${wholeDays(left)}`;
+};
+
 /**
- * How long is left, in Korean, from durations alone. Open: "D-12" (whole days, rounded up) from a
- * day left, "13시간 남음" (whole hours, rounded down) under a day, "곧 종료" under an hour. Coming:
- * "시작 D-2" from a day before, "곧 시작" under a day. Grace: "보상 받기 D-3" (days rounded up).
- * Closed: "종료".
+ * How long is left, in Korean, from durations alone; days and hours are whole and rounded down.
+ * Open: "D-12" from a day left (24 to 47 h is "D-1"), "13시간 남음" under a day, "곧 종료" under
+ * an hour. Coming: "시작 D-2" from a day before, "곧 시작" under a day. Grace: the open phase's
+ * words for the claim days left after "보상 받기" ("보상 받기 D-3", "보상 받기 5시간 남음",
+ * "보상 받기 곧 종료"). Closed: "종료".
  * @example timeLeftText(ev, eventTime(ev.closes) - 13.5 * 3_600_000) // '13시간 남음'
  */
 export function timeLeftText(ev: Pick<EventDef, 'opens' | 'closes'>, now: number): string {
   const opens = eventTime(ev.opens), closes = eventTime(ev.closes);
   switch (eventPhase(ev, now)) {
-    case 'open': {
-      const left = closes - now;
-      if (left < HOUR_MS) return '곧 종료';
-      if (left < DAY_MS) return `${Math.floor(left / HOUR_MS)}시간 남음`;
-      return `D-${Math.ceil(left / DAY_MS)}`;
-    }
+    case 'open': return leftText(closes - now);
     case 'soon': {
       const left = opens - now;
-      return left < DAY_MS ? '곧 시작' : `시작 D-${Math.ceil(left / DAY_MS)}`;
+      return left < DAY_MS ? '곧 시작' : `시작 D-${wholeDays(left)}`;
     }
-    case 'grace': return `보상 받기 D-${Math.ceil((closes + GRACE_MS - now) / DAY_MS)}`;
+    case 'grace': return `보상 받기 ${leftText(closes + GRACE_MS - now)}`;
     case 'closed': return '종료';
   }
 }

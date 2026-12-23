@@ -337,9 +337,12 @@ describe('timeLeftText', () => {
   const ev = plainEvent('e', OPENS_ISO, CLOSES_ISO);
   const at = (now: number) => timeLeftText(ev, now);
 
-  it('counts whole days up while a day or more is left', () => {
+  it('counts whole days down while a day or more is left, so a day and some hours says D-1', () => {
     expect(at(CLOSES - 12 * DAY)).toBe('D-12');
-    expect(at(CLOSES - 11 * DAY - 1)).toBe('D-12');
+    expect(at(CLOSES - 13 * DAY + 1)).toBe('D-12');
+    expect(at(CLOSES - 2 * DAY)).toBe('D-2');
+    expect(at(CLOSES - 47 * HOUR)).toBe('D-1');
+    expect(at(CLOSES - 25 * HOUR)).toBe('D-1');
     expect(at(CLOSES - DAY)).toBe('D-1');
   });
 
@@ -351,16 +354,21 @@ describe('timeLeftText', () => {
     expect(at(CLOSES - 1)).toBe('곧 종료');
   });
 
-  it('counts days to the start, and says it starts soon under a day', () => {
+  it('counts whole days down to the start, and says it starts soon under a day', () => {
     expect(at(OPENS - 2 * DAY)).toBe('시작 D-2');
+    expect(at(OPENS - 47 * HOUR)).toBe('시작 D-1');
+    expect(at(OPENS - 25 * HOUR)).toBe('시작 D-1');
     expect(at(OPENS - DAY)).toBe('시작 D-1');
     expect(at(OPENS - DAY + 1)).toBe('곧 시작');
   });
 
-  it('counts the grace days left to claim, then says it is over', () => {
+  it('counts the grace days left as the open days are counted, then says it is over', () => {
     expect(at(CLOSES)).toBe('보상 받기 D-7');
     expect(at(CLOSES + 4 * DAY)).toBe('보상 받기 D-3');
-    expect(at(GRACE_END - 1)).toBe('보상 받기 D-1');
+    expect(at(GRACE_END - 47 * HOUR)).toBe('보상 받기 D-1');
+    expect(at(GRACE_END - 25 * HOUR)).toBe('보상 받기 D-1');
+    expect(at(GRACE_END - DAY + 1)).toBe('보상 받기 23시간 남음');
+    expect(at(GRACE_END - 1)).toBe('보상 받기 곧 종료');
     expect(at(GRACE_END)).toBe('종료');
   });
 });
