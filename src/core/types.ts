@@ -229,6 +229,71 @@ export type ScriptLine = {
   direction?: string;
 };
 
+/**
+ * One step of a season event's story (spec 2026-12-23-seasons-ranking-board §2.1): a scene to see or
+ * a run to win, like a chapter node. A node type this build does not know is skipped (core/events.ts).
+ */
+export type EventNode = {
+  id: string;
+  type: 'scene' | 'run';
+  /** The SceneDef or RunDef id. */
+  ref: string;
+  requires: Condition[];
+  /** Display title; absent: the scene's or run's own (labels.ts sceneTitle, runTitle). */
+  title?: string;
+};
+
+/**
+ * A season reward the player claims once: currency and/or a title, never a flag (an old build's
+ * validatePack rejects a flag that only a reward would set).
+ */
+export type EventReward = {
+  id: string;
+  /** What the reward row says, e.g. "이야기 끝까지 보기". */
+  text: string;
+  requires: Condition[];
+  /** Currency added on claiming: a whole number, 0 or more. */
+  currency?: number;
+  /** A title the player gets on claiming: 1..12 characters. */
+  title?: string;
+};
+
+/** A season's ranking: which run is scored, tries a day, and the fixed level everyone fights at. */
+export type EventRanking = {
+  /** The RunDef id; the run needs a `par`. */
+  run: string;
+  /** Tries a day: a whole number 1..10. */
+  attempts: number;
+  /** Every character's level in the ranking run: a whole number 1..levelMax. */
+  level: number;
+  /** The ranking's own name for its titles: 1..12 characters; absent: the event's title. */
+  title?: string;
+};
+
+/**
+ * A season event (spec §2.1): a time window with story nodes, rewards and an optional ranking.
+ * Times are ISO 8601 with an explicit offset ("2027-01-01T05:00:00+09:00").
+ */
+export type EventDef = {
+  id: string;
+  /** e.g. "겨울 지부 송년회". */
+  title: string;
+  /** One line under the title on the event hub. */
+  text?: string;
+  opens: string;
+  /** After `opens`. Rewards can still be claimed for EVENT_GRACE_DAYS after it (core/events.ts). */
+  closes: string;
+  /** The hub's big picture key (a picture name, distribution.ts ART_NAME). */
+  art?: string;
+  /** The season's leading and limited characters, by id. */
+  chars?: string[];
+  /** A rerun: the original event's id. Its rewards claimed there count as claimed here. */
+  rerunOf?: string;
+  nodes: EventNode[];
+  rewards?: EventReward[];
+  ranking?: EventRanking;
+};
+
 /** A complete content pack. Packs merge by id; later packs win. */
 export type ContentPack = {
   id: string;
@@ -242,4 +307,9 @@ export type ContentPack = {
   chapters: Record<string, ChapterDef>;
   upgrades: UpgradeDef[];
   scripts: Record<string, ScriptLine[]>;
+  /**
+   * Season events by id (spec §2.1). Optional: a pack without it has none, and an old build
+   * ignores it. A bad event is dropped at boot, not the pack (core/events.ts dropBadEvents).
+   */
+  events?: Record<string, EventDef>;
 };
