@@ -7,6 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import {
   EVIDENCE, arrive as arriveAt, build, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce,
   type Rect,
@@ -18,7 +19,10 @@ import type { Screens } from './screens';
 type Knob = { value: number };
 /** One game step with ?manual=1 (src/main.ts STEP), in ms. */
 const STEP_MS = 1000 / 60;
-const motion = (JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { motion: { panelIn: { ms: number } } }).motion;
+const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as {
+  motion: { panelIn: { ms: number } }; shape: Record<'dialogueAlpha' | 'cgVeilAlpha', number>;
+};
+const motion = theme.motion;
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'textSpeed' | 'autoWaitBaseMs' | 'autoWaitPerCharMs' | 'skipIntervalMs', Knob> & { meta: { playerTitle: string } };
 const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, { text: string }[]>;
@@ -68,6 +72,50 @@ const flipPack = {
   scenes: { [FLIP]: { id: FLIP, kind: 'adult', requires: [], script: FLIP, onComplete: {} } },
   scripts: { [FLIP]: FLIP_LINES },
 };
+
+/**
+ * A plain `w` x `h` PNG of soft colour bands (no figure in it): a test CG whose shape is the point.
+ * @example png(32, 18) // 16:9
+ */
+function png(w: number, h: number): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer): number => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const len = Buffer.alloc(4), sum = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    len.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([len, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head.set([8, 2, 0, 0, 0], 8); // 8-bit RGB
+  const rows = Buffer.alloc(h * (1 + 3 * w));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) rows.set([90 + Math.round(140 * x / w), 120 + Math.round(100 * y / h), 200], y * (1 + 3 * w) + 1 + 3 * x);
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** A test-only story with a 16:9 CG, a tall one, and the CG closed again. Plain dummy text. */
+const WHOLE = 'test_cg_whole';
+const wholePack = {
+  id: 'test_cg', version: '0.1.2',
+  characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
+  scenes: { [WHOLE]: { id: WHOLE, kind: 'story', requires: [], script: WHOLE, onComplete: {} } },
+  scripts: { [WHOLE]: [
+    { text: '[CG 시험 0]', bg: '지부 1층 사무실, 아침' },
+    { text: '[CG 시험 1]', cg: 'cg_test_wide' },
+    { text: '[CG 시험 2]', cg: 'cg_test_tall' },
+    { text: '[CG 시험 3]', cg: '' },
+    { text: '[CG 시험 끝]' },
+  ] },
+};
+const wholeArt = { 'cg_test_wide.png': { data: png(64, 36) }, 'cg_test_tall.png': { data: png(18, 32) } };
 
 type State = Screens;
 
@@ -460,3 +508,51 @@ test('@story an unknown scene id goes back to the lobby without an error', async
   await arrive(page, 'Lobby');
   expect(errors).toEqual([]);
 });
+
+for (const [w, h] of [[2340, 1080], [1920, 1440]]) {
+  test(`@story a CG is shown whole and the window goes sheer over it, then back (${w}x${h})`, async ({ page }) => {
+    // ui-direction §3.11: the man in a CG is seen from head to foot on every screen shape, and the
+    // window's night thins so the picture shows through the lines.
+    await seedPack(page, wholePack, wholeArt);
+    await seed(page, seedSave());
+    const errors = await open(page, `scene=Story&script=${WHOLE}`, w, h);
+    let s = (await arrive(page, 'Story')).story!;
+    expect(s.stage.cgArea).toBeNull();
+    expect(s.veil).toBe(theme.shape.dialogueAlpha);
+
+    await complete(page);
+    await next(page);
+    await expect.poll(async () => (await story(page)).veil).toBe(theme.shape.cgVeilAlpha);
+    s = await story(page);
+    // 16:9 on a wider or taller view: the whole picture on the safe area, the view round it its soft copy.
+    expect(s.stage).toMatchObject({ cg: 'cg_test_wide', cgArea: { x: 0, y: 0, w: 1920, h: 1080 }, layers: { cg: 1 } });
+    expect(await page.evaluate(() => window.__phaserGame!.textures.exists('cg_test_wide~soft'))).toBe(true);
+    await complete(page);
+    await settle(page);
+    expectInsideSafe(await state(page));
+    await page.screenshot({ path: `${EVIDENCE}/story-cg-whole-${w}x${h}.png` });
+
+    // A tall picture is not cut either: the view's whole height, centred.
+    await next(page);
+    await expect.poll(async () => (await story(page)).stage.cg).toBe('cg_test_tall');
+    const { view, story: { stage: { cgArea: tall } } } = await state(page) as State & { story: NonNullable<State['story']> };
+    expect(tall!.h).toBeCloseTo(view.h, 6);
+    expect(tall!.y).toBeCloseTo(view.y, 6);
+    expect(tall!.w).toBeCloseTo(view.h * 18 / 32, 6);
+    expect(tall!.x + tall!.w / 2).toBeCloseTo(960, 6);
+
+    // The CG closes: the usual window again.
+    await complete(page);
+    await next(page);
+    await expect.poll(async () => (await story(page)).veil).toBe(theme.shape.dialogueAlpha);
+    expect((await story(page)).stage).toMatchObject({ cg: null, cgArea: null });
+
+    // Leaving the story lets the CGs and their soft copies go.
+    await page.evaluate(() => { window.__phaserGame!.scene.getScene('Story').scene.start('Lobby'); });
+    await arrive(page, 'Lobby');
+    for (const key of ['cg_test_wide', 'cg_test_wide~soft', 'cg_test_tall~soft']) {
+      expect(await page.evaluate(k => window.__phaserGame!.textures.exists(k), key), key).toBe(false);
+    }
+    expect(errors).toEqual([]);
+  });
+}

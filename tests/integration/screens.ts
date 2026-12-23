@@ -131,7 +131,13 @@ export type StoryView = {
   choicesReady: boolean;
   backlog: { open: boolean; visible: boolean; lines: number; close: Rect };
   /** `backdrop`: the texture behind the page, null when it is dark. */
-  stage: { bg: string | null; backdrop: string | null; cg: string | null; direction: string | null; portraits: Portrait[]; layers: { bg: number; standings: number; cg: number } };
+  /** `cgArea`: where the CG lies whole (world px), null while none is up. */
+  stage: {
+    bg: string | null; backdrop: string | null; cg: string | null; direction: string | null; portraits: Portrait[];
+    layers: { bg: number; standings: number; cg: number }; cgArea: Rect | null;
+  };
+  /** How opaque the dialogue window's night is: theme dialogueAlpha, or cgVeilAlpha while a CG is up. */
+  veil: number;
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
   done: boolean;
 };

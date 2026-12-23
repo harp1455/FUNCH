@@ -31,6 +31,13 @@ describe('loadTheme', () => {
     expect([sizes.plateW, sizes.plateH]).toEqual([88, 64]);
   });
 
+  it('makes the dialogue window lighter while a CG is up, so the picture shows through (ui-direction §3.11)', () => {
+    const { shape } = loadTheme();
+    expect(shape.cgVeilAlpha).toBeLessThan(shape.dialogueAlpha);
+    expect(shape.cgVeilAlpha).toBeGreaterThan(0);
+    expect(shape.cgSurroundDim).toBeLessThanOrEqual(1);
+  });
+
   it('gives a fresh object each call, so a caller cannot change the shared theme', () => {
     const a = loadTheme();
     a.colors.accent = '#000000';
@@ -53,6 +60,11 @@ describe('parseTheme', () => {
 
   it('throws naming a missing font role', () => {
     expect(() => parseTheme(rawWith((t) => { delete t.fonts.number; }))).toThrow('fonts.number');
+  });
+
+  it('throws when a CG alpha is past 1', () => {
+    expect(() => parseTheme(rawWith((t) => { t.shape.cgVeilAlpha = 1.2; }))).toThrow('shape.cgVeilAlpha');
+    expect(() => parseTheme(rawWith((t) => { delete t.shape.cgSurroundDim; }))).toThrow('shape.cgSurroundDim');
   });
 
   it('throws on a malformed colour', () => {

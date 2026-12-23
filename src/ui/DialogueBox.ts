@@ -13,6 +13,8 @@
 // is out and then waits — no next mark, no auto, no skip, taps ignored — until show() is called.
 // setPaused(true) holds the box while an overlay (the backlog) covers it: typing, the auto wait
 // and skip stand still and taps are ignored until setPaused(false).
+// setSheer(true) while a CG is up: the window's night thins from dialogueAlpha to cgVeilAlpha so the
+// picture shows through; the name and the lines carry a shadow, so they read on it either way.
 import * as Phaser from 'phaser';
 import { vecs } from './draw';
 import { defaultTuning, type Tuning } from '../core/tuning';
@@ -63,6 +65,8 @@ export type DialogueBoxState = {
   skip: boolean;
   hidden: boolean;
   paused: boolean;
+  /** How opaque the window's night is now: theme dialogueAlpha, or cgVeilAlpha while sheer. */
+  veil: number;
 };
 
 /**
@@ -106,6 +110,8 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   private skipOn = false;
   private hiddenOn = false;
   private pausedOn = false;
+  /** 0: the usual window; 1: the sheer one over a CG (tweened between). */
+  private readonly sheer = { v: 0 };
 
   /** Makes the box (empty until show()) and adds it to the scene. */
   constructor(scene: Phaser.Scene, theme: Theme, opts: DialogueBoxOptions = {}) {
@@ -127,17 +133,19 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     this.frame = scene.add.graphics();
     this.drawFrame();
     scene.scale.on('resize', this.drawFrame, this);
-    this.once('destroy', () => scene.scale.off('resize', this.drawFrame, this));
+    this.once('destroy', () => { scene.scale.off('resize', this.drawFrame, this); scene.tweens.killTweensOf(this.sheer); });
 
     const p = s.nameplate;
     const plateG = scene.add.graphics();
     plateG.lineStyle(5, hexToInt(col.surge)).lineBetween(sp[4], p.h / 2 + 14, sp[4] + 8, p.h / 2 - 14);
-    this.speakerName = addText(scene, theme, 'nameplate', '', col.flare).setOrigin(0, 0.5).setPosition(sp[6], p.h / 2);
+    this.speakerName = addText(scene, theme, 'nameplate', '', col.flare).setOrigin(0, 0.5).setPosition(sp[6], p.h / 2)
+      .setShadow(1, 2, col.ink, 6);
     this.title = addText(scene, theme, 'caption', '', col.textDim).setOrigin(0, 0.5);
     this.plate = scene.add.container(p.x, p.y, [plateG, this.speakerName, this.title]).setVisible(false);
 
     const tx = s.dialogueText;
-    this.lineText = addText(scene, theme, 'dialogue', '', col.text, { wrapWidth: tx.w }).setPosition(tx.x, tx.y);
+    this.lineText = addText(scene, theme, 'dialogue', '', col.text, { wrapWidth: tx.w }).setPosition(tx.x, tx.y)
+      .setShadow(1, 2, col.ink, 6);
 
     this.mark = scene.add.graphics();
     const m = s.nextMark, cx = m.x + m.w / 2, cy = m.y + m.h / 2, arm = m.w;
@@ -197,6 +205,12 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   /** True while setPaused(true) holds the box. */
   get paused(): boolean { return this.pausedOn; }
 
+  /** How opaque the window's night is now (dialogueAlpha, or cgVeilAlpha while sheer). */
+  get veil(): number {
+    const sh = this.theme.shape;
+    return sh.dialogueAlpha + (sh.cgVeilAlpha - sh.dialogueAlpha) * this.sheer.v;
+  }
+
   /** True while the line's choices are up and the box waits for one to be picked. */
   get waiting(): boolean { return this.waitingChoice; }
 
@@ -211,6 +225,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
       skip: this.skipOn,
       hidden: this.hiddenOn,
       paused: this.pausedOn,
+      veil: this.veil,
     };
   }
 
@@ -277,6 +292,21 @@ export class DialogueBox extends Phaser.GameObjects.Container {
    */
   setPaused(on: boolean): this {
     this.pausedOn = on;
+    return this;
+  }
+
+  /**
+   * The sheer window over a CG (on) or the usual one: with `animate` the night thins (panelIn) or
+   * thickens (panelOut) as the picture fades; without it (skip, the first page) it changes at once.
+   * @example box.setSheer(stage.view?.cg !== null, !box.skip);
+   */
+  setSheer(on: boolean, animate: boolean): this {
+    const to = on ? 1 : 0, tw = this.scene.tweens, m = on ? this.theme.motion.panelIn : this.theme.motion.panelOut;
+    tw.killTweensOf(this.sheer);
+    if (this.sheer.v === to) return this;
+    if (animate) tw.add({ targets: this.sheer, v: to, duration: m.ms, ease: m.ease, onUpdate: () => this.drawFrame() });
+    else this.sheer.v = to;
+    this.drawFrame();
     return this;
   }
 
@@ -367,10 +397,10 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   }
 
   private drawFrame(): void {
-    const t = this.theme, sh = t.shape, col = t.colors;
+    const col = this.theme.colors, a = this.veil;
     const v = viewArea(this.scene), d = this.slot.dialogue;
     const night = hexToInt(col.bg), y = d.y - 204;
-    this.frame.clear().fillGradientStyle(night, night, night, night, 0, 0, sh.dialogueAlpha, sh.dialogueAlpha)
-      .fillRect(v.x, y, v.w, 260).fillStyle(night, sh.dialogueAlpha).fillRect(v.x, y + 260, v.w, v.h + v.y - y - 260);
+    this.frame.clear().fillGradientStyle(night, night, night, night, 0, 0, a, a)
+      .fillRect(v.x, y, v.w, 260).fillStyle(night, a).fillRect(v.x, y + 260, v.w, v.h + v.y - y - 260);
   }
 }

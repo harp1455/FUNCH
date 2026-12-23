@@ -57,10 +57,12 @@ export type SizeToken = (typeof SIZE_KEYS)[number];
  * (doc §3.2, §3.11, §7). The UI art kit (Task 17) replaces the drawn shapes; until then these
  * numbers are the look. Edges, cuts and bars are world px; `slantDeg` is degrees. `standingDim`
  * (Task 13) is how far a standing who is not speaking is mixed toward the background colour.
+ * While a CG is up the dialogue window is only `cgVeilAlpha` opaque (`dialogueAlpha` otherwise), and
+ * the blurred copy of the CG round the whole picture is covered with `bg` at `cgSurroundDim`.
  */
 export const SHAPE_TOKENS = [
   'taehoFocus', 'ijunFocus', 'mujinFocus', 'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
-  'dialogueCut', 'dialogueAlpha', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
+  'dialogueCut', 'dialogueAlpha', 'cgVeilAlpha', 'cgSurroundDim', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
   'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim',
 ] as const;
 /** One shape token name. */
@@ -68,7 +70,7 @@ export type ShapeToken = (typeof SHAPE_TOKENS)[number];
 
 /** Shape tokens that are alphas or scale factors, so must lie in 0..1. */
 const UNIT_SHAPE_TOKENS: readonly ShapeToken[] = [
-  'frameLineAlpha', 'dialogueAlpha', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim', 'taehoFocus', 'ijunFocus', 'mujinFocus',
+  'frameLineAlpha', 'dialogueAlpha', 'cgVeilAlpha', 'cgSurroundDim', 'scrimAlpha', 'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim', 'taehoFocus', 'ijunFocus', 'mujinFocus',
 ];
 
 /**

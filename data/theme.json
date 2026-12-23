@@ -54,6 +54,8 @@
     "frameLineAlpha": 0.22,
     "dialogueCut": 28,
     "dialogueAlpha": 0.94,
+    "cgVeilAlpha": 0.5,
+    "cgSurroundDim": 0.55,
     "scrimAlpha": 0.82,
     "ghostBarW": 26,
     "ghostBarH": 3,

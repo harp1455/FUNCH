@@ -7,7 +7,8 @@ import { addText, fitText } from '../ui/text';
 //             caller's question (the lobby and gallery offer only playable ones).
 //   stage     background, CG and up to three standings (StoryStage) from core stageAt(): bg and cg
 //             carry over until a line changes them; the speaker stands lit and in front. The
-//             script's own backgrounds and CGs load as the scene opens and leave with it.
+//             script's own backgrounds and CGs load as the scene opens and leave with it. A CG is
+//             shown whole, and the window goes sheer over it (cgVeilAlpha) so the picture shows.
 //   window    the DialogueBox with its controls (로그 / 오토 / 스킵 / 숨김) and the menu plate
 //             (disabled until a menu exists). A tap anywhere on the stage is a tap on the window.
 //   names     every line goes through personalizeLine() as it is shown: {{user}} becomes the
@@ -96,6 +97,8 @@ export class StoryScene extends Phaser.Scene {
   private sig = -1;
   /** The stage's layer counts last published (StoryStage.layerKey): a fade's end changes them between pages. */
   private stageSig = -1;
+  /** The window's veil last published: republished once a thinning or thickening has ended. */
+  private veilSig = -1;
 
   constructor() { super('Story'); }
 
@@ -111,6 +114,7 @@ export class StoryScene extends Phaser.Scene {
     this.shown = null;
     this.sig = -1;
     this.stageSig = -1;
+    this.veilSig = -1;
     this.gameMenu = null;
     this.input.enabled = true;
     centerCamera(this);
@@ -143,7 +147,8 @@ export class StoryScene extends Phaser.Scene {
     let open = true;
     this.events.once('shutdown', () => {
       open = false;
-      for (const key of keys) if (this.textures.exists(key)) this.textures.remove(key);
+      // A CG's soft copy (StoryStage) goes with it.
+      for (const key of keys) for (const k of [key, `${key}~soft`]) if (this.textures.exists(k)) this.textures.remove(k);
     });
     void this.loadPictures(keys, () => open).then(() => { if (open) this.build(def); });
   }
@@ -208,6 +213,7 @@ export class StoryScene extends Phaser.Scene {
 
     // The first page's stage is up under the wipe; its text starts once the screen is uncovered.
     this.stage.set(this.stageView(), false);
+    this.box.setSheer(this.stage.view!.cg !== null, false);
     this.namePlace();
     wipeIn(this, t, () => { this.ready = true; this.showLine(); });
     this.events.on('update', this.watch, this);
@@ -224,6 +230,7 @@ export class StoryScene extends Phaser.Scene {
     this.raw = current(this.cur, pack);
     this.shown = personalizeLine(this.raw, this.names);
     this.stage.set(this.stageView(), !this.box.skip);
+    this.box.setSheer(this.stage.view!.cg !== null, !this.box.skip);
     this.namePlace();
     this.box.show(this.shown);
     // Skip never carries the player out of a scene: it stops on the last page.
@@ -393,7 +400,8 @@ export class StoryScene extends Phaser.Scene {
     if (hidden && this.choiceDim.visible) this.choiceDim.setVisible(false);
     if (!hidden && !this.choiceDim.visible && this.choiceButtons.length > 0) this.choiceDim.setVisible(true);
     if (this.menu.visible === hidden) this.menu.setVisible(!hidden);
-    if (this.signature() !== this.sig || this.stage.layerKey !== this.stageSig) this.publish();
+    const veil = this.box.veil, sh = this.theme.shape, settled = veil === sh.dialogueAlpha || veil === sh.cgVeilAlpha;
+    if (this.signature() !== this.sig || this.stage.layerKey !== this.stageSig || (settled && veil !== this.veilSig)) this.publish();
   }
 
   /** What the checks watch, packed into one number so the per-frame comparison allocates nothing. */
@@ -407,6 +415,7 @@ export class StoryScene extends Phaser.Scene {
   private publish(): void {
     this.sig = this.signature();
     this.stageSig = this.stage.layerKey;
+    this.veilSig = this.box.veil;
     const b = this.box, st = b.status(), t = this.theme;
     const stage = this.stage.view;
     const rest = (i: number): Rect => ({ x: CHOICE.x, y: CHOICE.y + i * CHOICE.pitch, w: CHOICE.w, h: CHOICE.h });
@@ -429,7 +438,9 @@ export class StoryScene extends Phaser.Scene {
         bg: stage?.bg ?? null, backdrop: this.stage.backdrop, cg: stage?.cg ?? null, direction: stage?.direction ?? null,
         portraits: (stage?.portraits ?? []).map(p => ({ char: p.char, pose: p.pose, pos: p.pos, lit: p.lit })),
         layers: this.stage.layerCounts,
+        cgArea: this.stage.cgArea,
       },
+      veil: st.veil,
       targets: {
         dialogue: slots(t).dialogue,
         log: b.controlBounds('log'), auto: b.controlBounds('auto'), skip: b.controlBounds('skip'), hide: b.controlBounds('hide'),

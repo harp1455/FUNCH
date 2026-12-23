@@ -1,8 +1,12 @@
 // StoryStage: everything behind the dialogue window on the story screen (docs/ui/ui-direction.md
 // §3.11) — the background, up to three standing portraits and the CG — drawn from a StageView at
 // each page turn.
-//   background, CG  fill the whole view (they bleed past SAFE, §6 rule 2) and repaint on resize.
-//                   A CG covers the standings: a CG scene is the whole picture, no standing shows.
+//   background      fills the whole view (it bleeds past SAFE, §6 rule 2) and repaints on resize.
+//   CG              shown whole: as large as the view allows with nothing cut (art containRect), so the
+//                   man in it is seen from head to foot on every screen shape. Where the view is wider
+//                   or taller than the picture, a soft, darkened copy of it (cgSurroundDim) fills the
+//                   rest. A CG covers the standings: a CG scene is the whole picture, no standing shows.
+//                   (The story screen makes the dialogue window lighter over it, DialogueBox.setSheer.)
 //   standings       slots at centre x 520 / 960 / 1400, top y 80, 720 x 1000, the bottom running
 //                   off the screen; each breathes (idleBreath) from its feet. Two on stage stand
 //                   left and right, three across (core stageAt). When the speaker stands on
@@ -13,16 +17,16 @@
 // or went) slides over, and the dimming eases — all at once while skipping (animate off); a new
 // pose or expression swaps in place at once (the art's variants differ only in the face).
 // Pictures come through an ArtResolver (src/ui/art.ts). Until the art arrives each one is a
-// placeholder in theme colours that names what goes there: the CG as its 2560x1440 canvas with the
-// 1920x1080 safe centre marked at the corners and its key, and each standing as the drawn stand-in
+// placeholder in theme colours that names what goes there: the CG as its 2560x1440 canvas, shown whole
+// like the picture with its corners marked, and its key, and each standing as the drawn stand-in
 // with the character's name and pose on the chest. A background is the picture its words name
 // (ui/storyArt.ts backdropArt), else the drawing of that place (stagePaint placeOf, the street when
 // there is none), and '검은 화면' or '암전' is just dark.
 import * as Phaser from 'phaser';
-import { coverScale, portraitKey, type ArtResolver } from './art';
+import { containRect, coverScale, portraitKey, type ArtResolver } from './art';
 import { addBackdrop } from './backdrop';
 import { addFigure } from './bake';
-import { hexToInt, mix } from './color';
+import { hexToInt, mix, rgba } from './color';
 import { vecs } from './draw';
 import { SAFE, viewArea, type Rect } from './layout';
 import { stageTexture } from './stage';
@@ -68,9 +72,18 @@ const CHEST = 0.55;
 const CAPTION_Y = 84;
 /** The CG placeholder's canvas: `bg` mixed toward `panelEdge` by this much. */
 const CG_TONE = 0.24;
+/**
+ * The soft copy round a CG: the picture shrunk to SOFT.small px across, which loses its detail, then
+ * drawn back up to SOFT.w across with a blur of SOFT.blur px on top where the browser has canvas
+ * filters. Shown stretched over the view, it reads as the picture's own colours, out of focus.
+ */
+const SOFT = { small: 48, w: 320, blur: 6 } as const;
 
-/** A full-view picture (background or CG): its root and how to repaint it for the current view. */
-type Piece = { root: Phaser.GameObjects.Container; paint: () => void; tex: string | null; own: boolean };
+/**
+ * A full-view picture (background or CG): its root and how to repaint it for the current view; for a
+ * CG, `area` is where the whole picture (or its placeholder canvas) lies now.
+ */
+type Piece = { root: Phaser.GameObjects.Container; paint: () => void; tex: string | null; own: boolean; area: Rect | null };
 
 /** A standing on stage; `dim` is how far it is darkened now (0 lit .. 1 fully standingDim). */
 type Standing = {
@@ -135,6 +148,11 @@ export class StoryStage extends Phaser.GameObjects.Container {
   /** How many pictures each layer holds now, those still fading out included (published for the checks). */
   get layerCounts(): { bg: number; standings: number; cg: number } {
     return { bg: this.bgLayer.length, standings: this.standLayer.length, cg: this.cgLayer.length };
+  }
+
+  /** Where the CG lies whole now (world px), or null while no CG is up (published for the checks). */
+  get cgArea(): Rect | null {
+    return this.cg?.area ? { ...this.cg.area } : null;
   }
 
   /** layerCounts packed into one number (8 bits a layer), so a per-frame change check allocates nothing. */
@@ -238,9 +256,20 @@ export class StoryStage extends Phaser.GameObjects.Container {
     const scene = this.scene, t = this.theme, col = t.colors, sp = t.space;
     const root = scene.add.container(0, 0);
     let paint: () => void;
+    let area: Rect | null = null;
     const own = kind === 'bg' ? backdropArt(key, this.art) : this.art(key);
     const tex = own ?? (kind === 'bg' && !isDark(key) ? stageTexture(scene, placeOf(key) ?? 'redevelopment') : null);
-    if (tex) {
+    if (tex && kind === 'cg') {
+      // The soft copy fills the view; the picture lies whole on it.
+      const soft = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, this.softCopy(tex));
+      const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, tex);
+      root.add([soft, img]);
+      paint = () => {
+        const v = viewArea(scene), r = area = containRect(img.width, img.height, v);
+        img.setPosition(r.x + r.w / 2, r.y + r.h / 2).setScale(r.w / img.width);
+        soft.setPosition(v.x + v.w / 2, v.y + v.h / 2).setScale(Math.max(v.w / soft.width, v.h / soft.height));
+      };
+    } else if (tex) {
       const img = scene.add.image(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2, tex);
       root.add(img);
       paint = () => { img.setScale(coverScale(img.width, img.height, viewArea(scene))); };
@@ -249,14 +278,14 @@ export class StoryStage extends Phaser.GameObjects.Container {
       root.add(g);
       if (kind === 'cg') {
         const label = addText(scene, t, 'caption', `CG · ${key}`, col.gold).setPosition(sp[9], CAPTION_Y + sp[7]);
-        const size = addText(scene, t, 'numberSmall', `${CANVAS.w} × ${CANVAS.h}  ·  SAFE ${SAFE.w} × ${SAFE.h}`, col.textDim)
+        const size = addText(scene, t, 'numberSmall', `${CANVAS.w} × ${CANVAS.h}`, col.textDim)
           .setPosition(sp[9], label.y + label.height);
         root.add([label, size]);
       }
-      paint = () => (kind === 'bg' ? this.paintBg(g) : this.paintCg(g));
+      paint = () => { if (kind === 'bg') this.paintBg(g); else area = this.paintCg(g); };
     }
-    paint();
-    const piece = { root, paint, tex, own: own !== null };
+    const piece: Piece = { root, paint: () => { paint(); piece.area = area; }, tex, own: own !== null, area };
+    piece.paint();
     this.pieces.add(piece);
     return piece;
   }
@@ -267,20 +296,52 @@ export class StoryStage extends Phaser.GameObjects.Container {
     g.clear().fillStyle(hexToInt(col.ink)).fillRect(v.x, v.y, v.w, v.h);
   }
 
-  /** CG placeholder: the 2560x1440 canvas (clipped by the view), the safe centre's corners marked in gold. */
-  private paintCg(g: Phaser.GameObjects.Graphics): void {
+  /** CG placeholder: the 2560x1440 canvas shown whole as a CG is (containRect), its corners marked in gold. */
+  private paintCg(g: Phaser.GameObjects.Graphics): Rect {
     const v = viewArea(this.scene), t = this.theme, col = t.colors, sh = t.shape;
-    const canvas: Rect = { x: SAFE.x + (SAFE.w - CANVAS.w) / 2, y: SAFE.y + (SAFE.h - CANVAS.h) / 2, w: CANVAS.w, h: CANVAS.h };
+    const canvas: Rect = containRect(CANVAS.w, CANVAS.h, v);
     g.clear();
     g.fillStyle(hexToInt(col.bg)).fillRect(v.x, v.y, v.w, v.h);
     g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, CG_TONE))).fillRect(canvas.x, canvas.y, canvas.w, canvas.h);
-    // Corner marks of the safe centre, a gap in from the screen edge so they show on 16:9 too.
+    // Corner marks of the canvas, a gap in from its edge.
     const k = t.space[5], arm = t.space[6];
     g.lineStyle(sh.edge, hexToInt(col.gold), 1 - sh.frameLineAlpha);
-    const r = { x: SAFE.x + k, y: SAFE.y + k, w: SAFE.w - 2 * k, h: SAFE.h - 2 * k };
+    const r = { x: canvas.x + k, y: canvas.y + k, w: canvas.w - 2 * k, h: canvas.h - 2 * k };
     for (const [x, y, dx, dy] of [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x, r.y + r.h, 1, -1], [r.x + r.w, r.y + r.h, -1, -1]]) {
       g.strokePoints(vecs([{ x: x + dx * arm, y }, { x, y }, { x, y: y + dy * arm }]), false);
     }
+    return canvas;
+  }
+
+  /**
+   * The soft, darkened copy of CG `key` that fills the view round it (SOFT), painted once while the
+   * story is open and named `<key>~soft`; the scene that loaded the CG lets it go with the CG
+   * (StoryScene). Falls back to the plain night when the picture's pixels cannot be read.
+   */
+  private softCopy(key: string): string {
+    const name = `${key}~soft`, textures = this.scene.textures;
+    if (textures.exists(name)) return name;
+    const src = textures.get(key).getSourceImage() as CanvasImageSource & { width: number; height: number };
+    const w = src.width, h = src.height;
+    if (!(w > 0 && h > 0)) return '__DEFAULT';
+    const small = document.createElement('canvas'), big = document.createElement('canvas');
+    small.width = SOFT.small;
+    small.height = Math.max(1, Math.round((SOFT.small * h) / w));
+    big.width = SOFT.w;
+    big.height = Math.max(1, Math.round((SOFT.w * h) / w));
+    const sc = small.getContext('2d')!, bc = big.getContext('2d')!;
+    sc.imageSmoothingQuality = 'high';
+    sc.drawImage(src, 0, 0, small.width, small.height);
+    bc.imageSmoothingQuality = 'high';
+    bc.filter = `blur(${SOFT.blur}px)`;
+    // Drawn a little past the edges so the blur does not pull the night in at the sides.
+    const m = SOFT.blur * 2;
+    bc.drawImage(small, -m, -m, big.width + 2 * m, big.height + 2 * m);
+    bc.filter = 'none';
+    bc.fillStyle = rgba(this.theme.colors.bg, this.theme.shape.cgSurroundDim);
+    bc.fillRect(0, 0, big.width, big.height);
+    textures.addCanvas(name, big);
+    return name;
   }
 
   /** Repaints the full-view pictures for a new view size. */
