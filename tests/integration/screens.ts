@@ -2,6 +2,7 @@
 // Playwright specs read it: one shape per screen, shared by every spec that visits that screen.
 // Only the fields the checks read are listed; a scene may publish more.
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
+import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { UpdateView } from '../../src/scenes/updatePopup';
 import type { BaseState, Btn, Rect } from './game';
 
@@ -72,9 +73,10 @@ export type LobbyView = {
   /** `art`: the standing picture shown (null: the placeholder). */
   featured: { id: string; name: string; affection: number; art: string | null };
   nodes: NodeView[];
-  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string }>;
+  /** `fresh` and `total` (회상 only): the scenes its caption counts as new, and all it counts. */
+  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number }>;
   wallet: Rect;
-  modal: 'chapter' | 'update' | 'notice' | 'menu' | null;
+  modal: 'chapter' | 'update' | 'notice' | 'title' | 'menu' | null;
   /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
   fatigue: number;
   overheated: boolean;
@@ -95,6 +97,13 @@ export type LobbyView = {
   };
   /** The new-event notice while it is open. */
   notice: EventNoticeView | null;
+  /**
+   * The player plate: where a tap opens the title picker, the season title shown (core/titles.ts
+   * shownTitle), what its chip writes and where the chip is (null: no chip).
+   */
+  player: { rect: Rect; title: string | null; chip: string | null; chipRect: Rect | null } | null;
+  /** The title picker while it is open (src/scenes/titlePicker.ts TitlePickerView). */
+  titlePicker: TitlePickerView | null;
   /** The menu popup while it is open. */
   gameMenu: GameMenuView | null;
   /** The app update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
@@ -106,7 +115,8 @@ export type LobbyView = {
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {
   ready: boolean;
-  entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; missing: string[] }[];
+  /** `limited`: the card carries 기간 한정 (its season event is open or in its reward days). */
+  entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[] }[];
   /** Each card's rect on screen now (scrolled with the grid). */
   targets: { back: Rect; menu: Btn; wallet: Rect; cards: Record<string, Rect> };
   unlocked: number;
@@ -185,6 +195,8 @@ export type PartyView = {
   targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
   art: { slots: (string | null)[]; chips: Record<string, string | null> };
+  /** The dark frames after the owned chips, in order: who is still to come, and whether a season brings him (기간 한정). */
+  toCome: { id: string; limited: boolean }[];
 };
 
 /** The run hub between battles (Task 14b). */

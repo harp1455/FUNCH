@@ -4,7 +4,9 @@
 // seam window.__funchNow (src/env.d.ts), so every phase is reached without waiting for a date.
 // Covers the lobby's 이벤트 plate, banner and dots, the event hub (tabs, rows, CTA, the list of
 // past events, the empty state), the way back from a story and a hunt started there, claiming,
-// and the new-event notice.
+// the new-event notice, and the season's marks on the other screens: the title chip on the
+// player plate and the title picker (D7), the limited character among those still to come on
+// the party screen (D8), and the gallery's season scenes (D9).
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,7 +14,7 @@ import { EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedP
 import { playToResult } from './play';
 import type { Screens } from './screens';
 
-const arrive = (page: Page, scene: 'Lobby' | 'Event' | 'Story' | 'Party' | 'Run' | 'Result'): Promise<Screens> => arriveAt<Screens>(page, scene);
+const arrive = (page: Page, scene: 'Lobby' | 'Event' | 'Story' | 'Party' | 'Run' | 'Result' | 'Gallery'): Promise<Screens> => arriveAt<Screens>(page, scene);
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 
 /** The season fixture as the unit tests load it: one event "winter", 2027-01-01 05:00 to 2027-01-15 05:00 KST, reward days to 01-22 05:00. */
@@ -48,7 +50,7 @@ const PAST_OPENING = ['prologue_world'];
 const SEEN_KEY = 'funch.events.seen';
 
 type Start = {
-  scene?: 'Lobby' | 'Event' | 'Title';
+  scene?: 'Lobby' | 'Event' | 'Title' | 'Party' | 'Gallery';
   w?: number;
   h?: number;
   /** The save beyond the opening seen. */
@@ -317,8 +319,8 @@ test('@events claiming adds the currency and the title with a toast, 모두 받�
   // Act: the rest at once.
   await tap(page, e.claimAll!.rect);
 
-  // Assert
-  await expect.poll(async () => (await state(page)).event!.toast).toEqual(['+200', '칭호 「눈길 개척자」를 얻었어요', '칭호 「송년회 손님」을 얻었어요']);
+  // Assert: the first title goes on the name plate by itself (none was shown), and the toast says so.
+  await expect.poll(async () => (await state(page)).event!.toast).toEqual(['+200', '칭호 「눈길 개척자」를 얻어 이름판에 달았어요', '칭호 「송년회 손님」을 얻었어요']);
   e = (await state(page)).event!;
   expect(e.rewards.map(r => r.state)).toEqual(['claimed', 'claimed', 'claimed']);
   expect(e.claimAll).toMatchObject({ enabled: false });
@@ -332,10 +334,16 @@ test('@events claiming adds the currency and the title with a toast, 모두 받�
 
   // Assert: saved, so nothing can be claimed twice.
   expect(e.rewards.map(r => r.state)).toEqual(['claimed', 'claimed', 'claimed']);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('funch.save') ?? 'null') as { currency: number; titles?: string[]; eventClaims?: string[] });
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('funch.save') ?? 'null') as { currency: number; titles?: string[]; title?: string; eventClaims?: string[] });
   expect(saved.currency).toBe(300);
   expect(saved.titles).toEqual(['눈길 개척자', '송년회 손님']);
+  expect(saved.title).toBe('눈길 개척자');
   expect(saved.eventClaims).toEqual(['winter:r1', 'winter:r2', 'winter:r3']);
+
+  // The lobby's plate shows the title the toast named.
+  await tap(page, e.targets.back);
+  const l = (await arrive(page, 'Lobby')).lobby!;
+  expect(l.player).toMatchObject({ title: '눈길 개척자', chip: '눈길 개척자' });
   expect(errors).toEqual([]);
 });
 
@@ -560,5 +568,237 @@ test('@events the notice waits while the content note is up', async ({ page }) =
 
   // Assert
   await expect.poll(async () => (await state(page)).lobby!.notice?.eventId ?? null).toBe('winter');
+  expect(errors).toEqual([]);
+});
+
+// --- the season's marks on the other screens (D7-D9) ----------------------------------------------
+
+/** What the save holds now (localStorage on the web). */
+async function savedProgress(page: Page): Promise<{ titles?: string[]; title?: string }> {
+  return page.evaluate(() => JSON.parse(localStorage.getItem('funch.save') ?? 'null') as { titles?: string[]; title?: string });
+}
+
+/** Two titles earned, the first shown. */
+const TITLED: SaveOverrides = { titles: ['눈길 개척자', '송년회 손님'], title: '눈길 개척자', eventClaims: ['winter:r2', 'winter:r3'] };
+
+for (const [w, h] of [[1920, 1080], [2400, 1080], [1920, 1440]] as const) {
+  test(`@events the player plate shows the chosen title in a chip clear of every control (${w}x${h})`, async ({ page }) => {
+    // Arrange
+    const errors = await start(page, AT.open, { w, h, save: TITLED });
+
+    // Act
+    const l = (await arrive(page, 'Lobby')).lobby!;
+
+    // Assert
+    const p = l.player!;
+    expect(p).toMatchObject({ title: '눈길 개척자', chip: '눈길 개척자' });
+    expect(p.chipRect!.x).toBeGreaterThan(p.rect.x);
+    expect(p.chipRect!.x + p.chipRect!.w).toBeLessThanOrEqual(p.rect.x + p.rect.w);
+    for (const b of [...Object.values(l.buttons), l.events.entry]) expect(overlaps(p.rect, b.rect)).toBe(false);
+    for (const z of l.talkTargets) expect(overlaps(p.rect, z)).toBe(false);
+    expect(overlaps(p.rect, l.events.banner!.rect)).toBe(false);
+    expect(overlaps(p.rect, l.wallet)).toBe(false);
+    expectTouchable([p.rect]);
+    expectInsideSafe(await state(page));
+    if (h === 1080) {
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${EVIDENCE}/events-lobby-title-chip${w === 1920 ? '' : `-${w}x${h}`}.png` });
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const [w, h] of [[1920, 1080], [2400, 1080]] as const) {
+  test(`@events the title picker changes the shown title, and the choice stays after the game opens again (${w}x${h})`, async ({ page }) => {
+    test.setTimeout(60_000);
+    // Arrange
+    const errors = await start(page, AT.open, { w, h, save: TITLED });
+    let l = (await arrive(page, 'Lobby')).lobby!;
+
+    // Act: a tap on the plate opens the picker.
+    await tap(page, l.player!.rect);
+    await expect.poll(async () => (await state(page)).lobby!.modal).toBe('title');
+    await page.waitForTimeout(400);
+    let tp = (await state(page)).lobby!.titlePicker!;
+
+    // Assert: none, then the earned titles in order, the shown one current and picked; nothing to apply yet.
+    expect(tp.rows.map(r => [r.text, r.from, r.current, r.picked])).toEqual([
+      ['칭호 없음', null, false, false], ['눈길 개척자', '겨울 지부 송년회', true, true], ['송년회 손님', '겨울 지부 송년회', false, false],
+    ]);
+    expect(tp.preview).toBe('눈길 개척자');
+    expect(tp.apply.enabled).toBe(false);
+    expectTouchable([...tp.rows.map(r => r.rect), tp.apply.rect]);
+    expectInsideSafe(await state(page));
+
+    // Act: pick the other title.
+    await tap(page, tp.rows[2].rect);
+    await expect.poll(async () => (await state(page)).lobby!.titlePicker!.preview).toBe('송년회 손님');
+    tp = (await state(page)).lobby!.titlePicker!;
+    expect(tp.rows.map(r => r.picked)).toEqual([false, false, true]);
+    expect(tp.apply.enabled).toBe(true);
+    expect(l.player!.title).toBe('눈길 개척자');
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${EVIDENCE}/events-title-picker${w === 1920 ? '' : `-${w}x${h}`}.png` });
+
+    // Act: 적용.
+    await tap(page, tp.apply.rect);
+
+    // Assert: the plate shows it, the save holds it, and it is still there after the game opens again.
+    await expect.poll(async () => (await state(page)).lobby!.modal).toBeNull();
+    l = (await state(page)).lobby!;
+    expect(l.player).toMatchObject({ title: '송년회 손님', chip: '송년회 손님' });
+    await expect.poll(async () => (await savedProgress(page)).title).toBe('송년회 손님');
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+    l = (await arrive(page, 'Lobby')).lobby!;
+    expect(l.player).toMatchObject({ title: '송년회 손님', chip: '송년회 손님' });
+    expect(errors).toEqual([]);
+  });
+}
+
+test('@events choosing 칭호 없음 takes the chip away and the title out of the save', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open, { save: TITLED });
+  await tap(page, (await arrive(page, 'Lobby')).lobby!.player!.rect);
+  await expect.poll(async () => (await state(page)).lobby!.titlePicker?.rows.length ?? 0).toBe(3);
+  await page.waitForTimeout(400);
+
+  // Act
+  await tap(page, (await state(page)).lobby!.titlePicker!.rows[0].rect);
+  await expect.poll(async () => (await state(page)).lobby!.titlePicker!.preview).toBeNull();
+  await tap(page, (await state(page)).lobby!.titlePicker!.apply.rect);
+
+  // Assert
+  await expect.poll(async () => (await state(page)).lobby!.modal).toBeNull();
+  expect((await state(page)).lobby!.player).toMatchObject({ title: null, chip: null, chipRect: null });
+  await expect.poll(async () => 'title' in (await savedProgress(page))).toBe(false);
+  expect((await savedProgress(page)).titles).toEqual(['눈길 개척자', '송년회 손님']);
+  expect(errors).toEqual([]);
+});
+
+test('@events a chosen title the save does not hold among its earned ones shows no chip, and the picker marks none', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open, { save: { titles: ['눈길 개척자'], title: '송년회 손님' } });
+
+  // Act
+  const l = (await arrive(page, 'Lobby')).lobby!;
+
+  // Assert
+  expect(l.player).toMatchObject({ title: null, chip: null });
+  await tap(page, l.player!.rect);
+  await expect.poll(async () => (await state(page)).lobby!.titlePicker?.rows.length ?? 0).toBe(2);
+  const tp = (await state(page)).lobby!.titlePicker!;
+  expect(tp.rows.map(r => [r.text, r.current, r.picked])).toEqual([['칭호 없음', true, true], ['눈길 개척자', false, false]]);
+  expect(tp.preview).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@events with no title earned the picker offers only 칭호 없음 and 적용 stays off', async ({ page }) => {
+  // Arrange
+  const errors = await start(page, AT.open);
+
+  // Act
+  const l = (await arrive(page, 'Lobby')).lobby!;
+  expect(l.player).toMatchObject({ title: null, chip: null });
+  await tap(page, l.player!.rect);
+  await expect.poll(async () => (await state(page)).lobby!.titlePicker?.rows.length ?? 0).toBe(1);
+
+  // Assert
+  const tp = (await state(page)).lobby!.titlePicker!;
+  expect(tp.rows[0]).toMatchObject({ text: '칭호 없음', current: true, picked: true });
+  expect(tp.apply.enabled).toBe(false);
+  expectInsideSafe(await state(page));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${EVIDENCE}/events-title-picker-empty.png` });
+  await tap(page, tp.close!.rect);
+  await expect.poll(async () => (await state(page)).lobby!.modal).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@events the party screen tags the season\'s character among those still to come, and leaves him out once the season is over', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Arrange
+  const errors = await start(page, AT.open, { scene: 'Party' });
+
+  // Act
+  let p = (await arrive(page, 'Party')).party!;
+
+  // Assert: he comes first among the dark frames, tagged; the regular cast still to come follow.
+  expect(p.toCome[0]).toEqual({ id: 'minho', limited: true });
+  expect(p.toCome.slice(1).every(c => !c.limited && c.id !== 'minho')).toBe(true);
+  expect(Object.keys(p.targets.chips)).not.toContain('minho');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${EVIDENCE}/events-roster-limited.png` });
+
+  // Act: the season ends (and its reward days), and the party screen opens again.
+  await tap(page, p.targets.back);
+  await arrive(page, 'Lobby');
+  await moveClock(page, AT.closed);
+  await tap(page, (await state(page)).lobby!.buttons.party.rect);
+  p = (await arrive(page, 'Party')).party!;
+
+  // Assert
+  expect(p.toCome.map(c => c.id)).not.toContain('minho');
+  expect(p.toCome.every(c => !c.limited)).toBe(true);
+  expect(p.toCome.length).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test('@events a season character who joined stays on the party screen after the season', async ({ page }) => {
+  // Arrange: 민호 joined during the season.
+  const errors = await start(page, AT.closed, { scene: 'Party', save: { seenScenes: ['winter_story_1'], flags: ['join_minho'] } });
+
+  // Act
+  const p = (await arrive(page, 'Party')).party!;
+
+  // Assert
+  expect(Object.keys(p.targets.chips)).toContain('minho');
+  expect(p.toCome.map(c => c.id)).not.toContain('minho');
+  expect(errors).toEqual([]);
+});
+
+test('@events the gallery tags a season scene while its event is on, and leaves it out after unless it was seen', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Arrange: 민호 joined and the season's scene is unlocked.
+  const save: SaveOverrides = { seenScenes: ['winter_story_1', 'winter_story_2'], questsDone: ['q_winter_hunt'], flags: ['join_minho', 'winter_done'] };
+  const errors = await start(page, AT.open, { scene: 'Gallery', save });
+
+  // Act
+  let g = (await arrive(page, 'Gallery')).gallery!;
+
+  // Assert: open, tagged; the other scenes are not.
+  const scene = g.entries.find(e => e.id === 'minho_adult_1');
+  expect(scene).toMatchObject({ char: 'minho', state: 'new', limited: true });
+  expect(g.entries.filter(e => e.id !== 'minho_adult_1').every(e => !e.limited)).toBe(true);
+  expectInsideSafe(await state(page));
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${EVIDENCE}/events-gallery-limited.png` });
+
+  // Act: the season is over; the lobby's 회상 tile and the gallery count without the unseen scene.
+  await tap(page, g.targets.back);
+  let l = (await arrive(page, 'Lobby')).lobby!;
+  const before = { fresh: l.buttons.gallery.fresh!, total: l.buttons.gallery.total! };
+  await moveClock(page, AT.closed);
+  await tap(page, l.buttons.gallery.rect);
+  g = (await arrive(page, 'Gallery')).gallery!;
+
+  // Assert
+  expect(g.entries.map(e => e.id)).not.toContain('minho_adult_1');
+  await tap(page, g.targets.back);
+  l = (await arrive(page, 'Lobby')).lobby!;
+  expect(l.buttons.gallery).toMatchObject({ fresh: before.fresh - 1, total: before.total - 1 });
+  expect(errors).toEqual([]);
+});
+
+test('@events a season scene seen during its event stays in the gallery after it, without the tag', async ({ page }) => {
+  // Arrange
+  const save: SaveOverrides = { seenScenes: ['winter_story_1', 'winter_story_2', 'minho_adult_1'], questsDone: ['q_winter_hunt'], flags: ['join_minho', 'winter_done'] };
+  const errors = await start(page, AT.closed, { scene: 'Gallery', save });
+
+  // Act
+  const g = (await arrive(page, 'Gallery')).gallery!;
+
+  // Assert
+  expect(g.entries.find(e => e.id === 'minho_adult_1')).toMatchObject({ state: 'seen', limited: false });
   expect(errors).toEqual([]);
 });

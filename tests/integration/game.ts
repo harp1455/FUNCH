@@ -55,6 +55,10 @@ export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBo
   /** 피로도 by character and the care chances left (v4 fields; the 3→4 migration keeps them). */
   fatigue?: Record<string, number>;
   careLeft?: number;
+  /** The season fields (optional in every version; the migrations keep them): claimed rewards, earned titles and the one shown. */
+  eventClaims?: string[];
+  titles?: string[];
+  title?: string;
 };
 
 /** A whole v3 save (PROGRESS_VERSION 3 is the format under test) for the base pack, with overrides. */
