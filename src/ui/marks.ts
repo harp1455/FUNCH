@@ -1,7 +1,7 @@
 // Small drawn marks shared by the screens (docs/ui/ui-direction.md §3.5, §3.7-3.9, §3.12): the
-// ember NEW tag, the lock, the check, the progress diamond, the locked card's hatching, and the
-// run's line icons — sword (attack), shield (guard), cross (heal), crown (the boss node), the
-// augment crest and the dashed targeting line.
+// ember NEW tag, the lock, the check, the progress diamond, the coin, a title's medal, the locked
+// card's hatching, and the run's line icons — sword (attack), shield (guard), cross (heal), crown
+// (the boss node), the augment crest and the dashed targeting line.
 // They are flat shapes and 1-5px strokes, placeholders for the art kit's icon sheet (§7.3, Task
 // 17): when it arrives each function becomes one image, and callers stay the same.
 import type * as Phaser from 'phaser';
@@ -91,6 +91,20 @@ export function drawCoin(g: Phaser.GameObjects.Graphics, theme: Theme, cx: numbe
   const u = r / 14;
   g.lineStyle(Math.max(2, (theme.shape.edge + 1) * u), hexToInt(color)).strokeCircle(cx, cy, r);
   g.fillStyle(hexToInt(color)).fillRect(cx - 5 * u, cy - 8 * u, 4 * u, 16 * u).fillRect(cx - 5 * u, cy - 8 * u, 12 * u, 4 * u).fillRect(cx - 5 * u, cy - u, 9 * u, 4 * u);
+}
+
+/**
+ * A title's ribbon medal drawn around (cx, cy): a ring of radius `r` just above that point and two
+ * ribbon tails below it. The whole mark is about 2.9r tall and 1.7r wide. Used wherever a season
+ * title shows (a reward row, the name plate's chip, the title picker).
+ * @example drawMedal(g, theme, 132, 44, 14, theme.colors.gold)
+ */
+export function drawMedal(g: Phaser.GameObjects.Graphics, theme: Theme, cx: number, cy: number, r: number, color: string): void {
+  const u = r / 14, ink = hexToInt(color);
+  g.lineStyle(Math.max(2, theme.shape.chevronStroke * u), ink).strokeCircle(cx, cy - 4 * u, r);
+  g.fillStyle(ink)
+    .fillTriangle(cx - 12 * u, cy + 6 * u, cx - 2 * u, cy + 6 * u, cx - 10 * u, cy + 22 * u)
+    .fillTriangle(cx + 12 * u, cy + 6 * u, cx + 2 * u, cy + 6 * u, cx + 10 * u, cy + 22 * u);
 }
 
 /**

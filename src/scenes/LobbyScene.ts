@@ -17,6 +17,8 @@
 // the player plate (its picture, phase, time left, title and a dot), and a tap on the character
 // keeps clear of it. Both are worked out again every config eventRefreshMs and when the app comes
 // back to the front. An event that opened is announced once per device (eventNoticePopup.ts).
+// The player plate shows the season title the player chose beside his name (namePlate.ts); a tap
+// on it opens the title picker (titlePicker.ts), which saves the choice.
 // Like the title, the lobby applies a content release and offers a newer APK build the moment one
 // comes in while nothing is open (src/scenes/contentWatch.ts); the event notice comes after both.
 import * as Phaser from 'phaser';
@@ -24,7 +26,7 @@ import type { UpdateOffer } from '../core/appUpdate';
 import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
 import { PHASE_NAMES, hubSignature } from '../core/eventHub';
 import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
-import { eventAttention, eventsWaiting } from '../core/eventViews';
+import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
 import type { EventDef } from '../core/types';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
@@ -34,6 +36,7 @@ import { wordOf } from '../core/lines';
 import { runFoes } from '../core/party';
 import { canUpgrade } from '../core/stats';
 import { personalizeLine } from '../core/text';
+import { shownTitle } from '../core/titles';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
@@ -57,7 +60,9 @@ import { addEventCard, addPill, phaseColor, pillWidth } from './eventLook';
 import { EventNoticePopup } from './eventNoticePopup';
 import { GameMenu } from './GameMenu';
 import { LOBBY_CHAR_KEY, lobbyChar } from './lobbyChar';
+import { NAME_PLATE, addNamePlate, type NamePlate } from './namePlate';
 import { publishState } from './hookState';
+import { TitlePicker } from './titlePicker';
 import { uiBounds } from './uiBounds';
 import { UpdatePopup } from './updatePopup';
 
@@ -65,7 +70,7 @@ import { UpdatePopup } from './updatePopup';
 const STANDING = { x: 120, y: 40, w: 980, h: 1040 } as const;
 /** The standing picture's width on the lobby (world px): its head near the top of the slot, cut at the hips by the screen. */
 const STANDING_ART_W = 1150;
-const PLAYER_PLATE = { x: 72, y: 16, w: 400, h: 64 } as const;
+const PLAYER_PLATE = { x: 72, y: 16, ...NAME_PLATE } as const;
 const NAME_BAND = { y: 792, right: 780, h: 248 } as const;
 const EMBER_BAR = { x: 72, y: 792, w: 120, h: 6 } as const;
 const NAMEPLATE = { x: 72, y: 816 } as const;
@@ -85,8 +90,9 @@ const TEAM = { x: 1256, y: 382, w: 592, h: 222, chipW: 100, chipGap: 12, face: 8
 const TALK = { x: 640, y: 120, w: 600, holdMs: 4200 } as const;
 /** Draw order: the speech panel over the standing. */
 const DEPTH = { talk: 20 } as const;
-/** Where a tap on the featured character lands (above the name band, inside his slot). */
-const TAP = { x: STANDING.x + 120, y: STANDING.y + 40, w: STANDING.w - 240, h: NAME_BAND.y - STANDING.y - 40 } as const;
+/** Where a tap on the featured character lands: inside his slot, between the top band (the player plate's touch area ends at 92) and the name band. */
+const TAP_TOP = 96;
+const TAP = { x: STANDING.x + 120, y: TAP_TOP, w: STANDING.w - 240, h: NAME_BAND.y - TAP_TOP } as const;
 /** The season banner under the player plate, its inner margin, and the room a tap on the character keeps from it. */
 const BANNER = { x: PLAYER_PLATE.x, y: 96, w: PLAYER_PLATE.w, h: 168, pad: 16, gap: 24, titleScale: 0.8 } as const;
 /** The 이벤트 plate, left of the wallet. */
@@ -112,6 +118,8 @@ export class LobbyScene extends Phaser.Scene {
   private menu!: Button;
   /** The 케어 tile's caption as last set (published for the checks). */
   private careCaption = '';
+  /** The 회상 tile's counts as last set: scenes unlocked and not seen, and all it counts (published for the checks). */
+  private galleryCount = { fresh: 0, total: 0 };
   private newTag!: Phaser.GameObjects.Container;
   private affection!: { value: Phaser.GameObjects.Text; goal: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics };
   private fatigue!: { value: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container };
@@ -146,6 +154,10 @@ export class LobbyScene extends Phaser.Scene {
   private bannerSig: string | null = null;
   /** The zones a tap on the character lands in (one, or two around the banner). */
   private tapZones: Phaser.GameObjects.Zone[] = [];
+  /** The player plate as drawn now (it is drawn again when the shown title changes), in a box that presses from its middle, and its tap zone. */
+  private plate: { box: Phaser.GameObjects.Container; parts: NamePlate; hit: Phaser.GameObjects.Zone } | null = null;
+  /** The title picker, while it is open. */
+  private picker: TitlePicker | null = null;
 
   constructor() { super('Lobby'); }
 
@@ -159,6 +171,8 @@ export class LobbyScene extends Phaser.Scene {
     this.banner = null;
     this.bannerSig = null;
     this.tapZones = [];
+    this.plate = null;
+    this.picker = null;
     this.gameMenu = null;
     this.teamChips = new Map();
     this.talkText = '';
@@ -284,23 +298,47 @@ export class LobbyScene extends Phaser.Scene {
     this.setName(this.featured);
   }
 
-  /** The player plate (honorific, name, place), the wallet and the menu plate. */
+  /** The player plate, the wallet and the menu plate. */
   private drawTopBand(ctx: GameCtx): void {
-    const t = this.theme, col = t.colors, sp = t.space, r = PLAYER_PLATE;
-    this.add.graphics()
-      .fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(r.x, r.y, r.w, r.h)
-      .fillStyle(hexToInt(col.panelEdge)).fillRect(r.x, r.y + r.h - t.shape.edge, r.w, t.shape.edge);
-    const cy = r.y + (r.h - t.shape.edge) / 2;
-    const honor = addText(this, t, 'cue', 'FUNCH', col.paper).setOrigin(0, 0.5).setPosition(r.x + sp[4], cy);
-    const title = addText(this, t, 'caption', ctx.playerTitle, col.textDim).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
-    const x = honor.x + honor.width + sp[3];
-    const name = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(x, cy);
-    fitText(name, ctx.progress.playerName || '이름 없음', { w: title.x - title.width - sp[4] - x, h: r.h - sp[2] });
+    const t = this.theme;
+    this.paintPlate();
     this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t });
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {
       label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),
     }).setName('menu');
+  }
+
+  /**
+   * The player plate (namePlate.ts: name, honorific and the season title he shows), drawn again
+   * from progress; a tap on it (the plate and the title chip, at least touchMin tall) opens the
+   * title picker. It presses from its middle like the banner.
+   */
+  private paintPlate(): void {
+    const ctx = getCtx(this), t = this.theme, r = PLAYER_PLATE;
+    this.plate?.box.destroy();
+    const parts = addNamePlate(this, t, 0, 0, { name: ctx.progress.playerName, honor: ctx.playerTitle, title: shownTitle(ctx.progress) });
+    const { w, h } = parts.size, touchH = Math.max(h, t.sizes.touchMin);
+    parts.box.setPosition(-w / 2, -h / 2);
+    const box = this.add.container(r.x + w / 2, r.y + h / 2, [parts.box]);
+    const hit = this.add.zone(-w / 2, -touchH / 2, w, touchH).setOrigin(0).setInteractive({ useHandCursor: true }).setName('player-plate');
+    const press = (on: boolean): void => { box.setScale(on ? t.shape.pressScale + (1 - t.shape.pressScale) / 2 : 1); };
+    hit.on('pointerdown', () => press(true));
+    hit.on('pointerout', () => press(false));
+    hit.on('pointerup', () => { press(false); this.openTitles(); });
+    box.add(hit);
+    this.plate = { box, parts, hit };
+  }
+
+  /** Opens the title picker (a tap on the player plate) when nothing else is open. */
+  private openTitles(): void {
+    if (!this.ready || this.busy()) return;
+    const picker = this.picker = new TitlePicker(this, this.theme, () => { this.paintPlate(); this.publish(); }, () => this.publish(), () => {
+      if (this.picker === picker) this.picker = null;
+      this.publish();
+    });
+    this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
+    this.publish();
   }
 
   /** The 이벤트 plate left of the wallet (always there: the hub shows past events and an empty state) and its dot. */
@@ -473,11 +511,12 @@ export class LobbyScene extends Phaser.Scene {
     this.paintGoal(ctx);
 
     // Tiles.
-    const entries = galleryEntries(ctx.pack, p, statsOf(ctx));
+    const entries = galleryVisible(galleryEntries(ctx.pack, p, statsOf(ctx)), ctx.pack, p, ctx.clock.now());
     const fresh = entries.filter(e => e.state === 'new').length, unlocked = entries.filter(e => e.state !== 'locked').length;
     const partyReady = isImplemented('Party');
     this.tiles.party.setCaption(!partyReady ? '준비 중' : this.canGrow(ctx) ? '강화 가능' : `${p.party.length} / ${ctx.tuning.partyMax} 편성`).setDisabled(!partyReady);
     this.tiles.gallery.setCaption(fresh > 0 ? `새 장면 ${fresh}` : `해금 ${unlocked} / ${entries.length}`);
+    this.galleryCount = { fresh, total: entries.length };
     this.newTag.setVisible(galleryHasNew(entries));
     const chapterId = chapterIdOf(ctx.pack, p), chapter = ctx.pack.chapters[chapterId];
     this.tiles.story.setCaption(`${chapter?.title ?? chapterId} · ${main.filter(n => n.state === 'done').length} / ${main.length}`);
@@ -697,9 +736,9 @@ export class LobbyScene extends Phaser.Scene {
     }
   }
 
-  /** True while the lobby is leaving or something is open over it (a list, a popup, the menu). */
+  /** True while the lobby is leaving or something is open over it (a list, a popup, the menu, the title picker). */
   private busy(): boolean {
-    return this.leaving || this.list !== null || this.updatePopup !== null || this.notice !== null || this.gameMenu !== null;
+    return this.leaving || this.list !== null || this.updatePopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
   }
 
   /** Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here). */
@@ -709,6 +748,7 @@ export class LobbyScene extends Phaser.Scene {
     this.list?.modal.close();
     this.gameMenu?.close();
     if (this.notice && !this.notice.modal.closing) this.notice.modal.close();
+    if (this.picker && !this.picker.modal.closing) this.picker.modal.close();
     this.publish();
     wipeTo(this, this.theme, key, data);
   }
@@ -722,6 +762,12 @@ export class LobbyScene extends Phaser.Scene {
       this.publish();
     });
     this.publish();
+  }
+
+  /** Where a tap on the player plate lands, in world px. */
+  private plateRect(): Rect {
+    const z = this.plate!.hit, b = this.plate!.box;
+    return { x: b.x + z.x, y: b.y + z.y, w: z.width, h: z.height };
   }
 
   /** Where a tap on the character lands now, in world px (the zone over his face first). */
@@ -753,7 +799,7 @@ export class LobbyScene extends Phaser.Scene {
         missing: n.conditions.filter(c => !c.met).map(formatCondition),
       })),
       buttons: {
-        party: btn(this.tiles.party), gallery: { ...btn(this.tiles.gallery), isNew: this.newTag.visible },
+        party: btn(this.tiles.party), gallery: { ...btn(this.tiles.gallery), isNew: this.newTag.visible, ...this.galleryCount },
         story: btn(this.tiles.story), care: { ...btn(this.tiles.care), caption: this.careCaption }, sortie: { ...btn(this.sortie), sub: this.sortie.subText },
         menu: btn(this.menu),
       },
@@ -766,7 +812,7 @@ export class LobbyScene extends Phaser.Scene {
       talkTarget: this.tapRects()[0],
       talkTargets: this.tapRects(),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
-      modal: this.updatePopup ? 'update' : this.notice ? 'notice' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
+      modal: this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
       update: this.updatePopup?.view() ?? null,
       events: {
         entry: { ...btn(this.eventEntry), dot: this.eventDot.visible },
@@ -776,6 +822,11 @@ export class LobbyScene extends Phaser.Scene {
         } : null,
       },
       notice: this.notice?.view() ?? null,
+      player: this.plate ? {
+        rect: this.plateRect(), title: shownTitle(ctx.progress), chip: this.plate.parts.chipText,
+        chipRect: this.plate.parts.chip ? { ...this.plate.parts.chip, x: PLAYER_PLATE.x + this.plate.parts.chip.x, y: PLAYER_PLATE.y + this.plate.parts.chip.y } : null,
+      } : null,
+      titlePicker: this.picker?.view() ?? null,
       nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, btn(b)])) : {},
     });
     publishState(this, 'bounds', uiBounds(this));

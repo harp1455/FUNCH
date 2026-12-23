@@ -15,7 +15,9 @@
 //   cta       the next node to play ("다음 — <title>"), 보상 받기 (the 보상 tab) when only
 //             rewards wait, or off with the reason.
 //   claim     a reward claimed adds its currency and title (core/events.ts claimReward), is saved,
-//             counts the wallet up and shows a toast ("+120", "칭호 「…」을 얻었어요").
+//             counts the wallet up and shows a toast ("+120", "칭호 「…」을 얻었어요"). A player who
+//             showed no title gets the first one on his name plate (core/titles.ts titleAfterClaim),
+//             and its line says so ("칭호 「…」을 얻어 이름판에 달았어요").
 //   top band  the back plate (the lobby), the title, 지난 이벤트 (a list of the other open events and
 //             the past ones: opening one shows the hub for it), the wallet and the menu plate.
 //   time      every phase is worked out with ctx.clock.now(), again every config eventRefreshMs and
@@ -30,6 +32,7 @@ import {
 import { EVENT_LIMITED_TEXT, claimAll, claimReward, eventList, eventNodes, eventPhase, rewardViews, timeLeftText, type EventNodeView, type EventPhase, type RewardView } from '../core/events';
 import { eventAttention, eventPeriodText, limitedCharacters, pastEvents } from '../core/eventViews';
 import { characterName } from '../core/labels';
+import { shownTitle, titleAfterClaim } from '../core/titles';
 import type { EventDef } from '../core/types';
 import { isImplemented } from '../startup';
 import { addCoverArt } from '../ui/artImage';
@@ -37,7 +40,7 @@ import { addFigure } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
-import { drawCheck, drawCoin, drawDot, drawLock } from '../ui/marks';
+import { drawCheck, drawCoin, drawDot, drawLock, drawMedal } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
@@ -74,7 +77,7 @@ const INFO = { y: 124, gap: 28, titleLines: 2 } as const;
 const TAB = { w: 200, h: 64, gap: 12, claimW: 196 } as const;
 /** The list's foot (the CTA stands below it) and its rows. */
 const LIST = { bottom: 908, gap: 16 } as const;
-const ROW = { h: 88, kindW: 76, kindH: 32, textX: 112, btnW: 148, btnH: 60, pad: 20, lock: 28 } as const;
+const ROW = { h: 88, kindW: 76, kindH: 32, textX: 112, btnW: 148, btnH: 60, pad: 20, lock: 28, medal: 14 } as const;
 /** The season's characters at the art's foot. */
 const CHARS = { x: 72, y: 972, h: 64, gap: 12 } as const;
 /** The empty state's coming-event card height; its words and card stand centred between INFO.y and LIST.bottom. */
@@ -456,11 +459,8 @@ export class EventScene extends Phaser.Scene {
     const t = this.theme, col = t.colors, sp = t.space, r = rewards[i];
     const g = this.add.graphics(), cx = ROW.pad + ROW.kindW / 2, cy = y + ROW.h / 2, dim = r.state === 'claimed' || r.state === 'expired';
     const markColor = dim ? col.textDim : r.title !== undefined ? col.gold : col.flare;
-    if (r.title !== undefined && !(r.currency && r.currency > 0)) {
-      // A title: a ribbon medal.
-      g.lineStyle(t.shape.chevronStroke, hexToInt(markColor)).strokeCircle(cx, cy - 4, 14);
-      g.fillStyle(hexToInt(markColor)).fillTriangle(cx - 12, cy + 6, cx - 2, cy + 6, cx - 10, cy + 22).fillTriangle(cx + 12, cy + 6, cx + 2, cy + 6, cx + 10, cy + 22);
-    } else drawCoin(g, t, cx, cy, 16, markColor);
+    if (r.title !== undefined && !(r.currency && r.currency > 0)) drawMedal(g, t, cx, cy, ROW.medal, markColor);
+    else drawCoin(g, t, cx, cy, 16, markColor);
     const b = REWARD_BUTTONS[r.state];
     const room = COL.w - ROW.pad - ROW.btnW - sp[4] - ROW.textX;
     // What it gives, always; then why it waits, or that it was claimed or is past its days.
@@ -578,8 +578,11 @@ export class EventScene extends Phaser.Scene {
       console.warn('event: the reward could not be claimed', e);
     }
     if (claimed.length > 0) {
+      // A first title goes on the player's name plate by itself (titleAfterClaim), and the toast says so.
+      next = titleAfterClaim(ctx.progress, next);
+      const shown = shownTitle(next) !== shownTitle(ctx.progress) ? shownTitle(next) : null;
       void commitProgress(this, next);
-      const lines = claimToasts(ev, claimed, had).map(text => ({ text, coin: /^\+\d/.test(text) }));
+      const lines = claimToasts(ev, claimed, had, shown).map(text => ({ text, coin: /^\+\d/.test(text) }));
       if (lines.length > 0) showToast(this, this.theme, lines, ctx.tuning.eventToastMs);
       this.time.delayedCall(this.theme.motion.panelIn.ms + ctx.tuning.eventToastMs + this.theme.motion.panelOut.ms, () => this.publish());
     }
