@@ -145,3 +145,16 @@ export function fitText(text: Phaser.GameObjects.Text, full: string, room: { w: 
     if (text.width * minScale <= room.w) return;
   }
 }
+
+/**
+ * `full` as it fits one line `w` world px wide in style `token`: itself when it fits, else cut with
+ * "…" (fitText at full size). For a label a widget draws itself, such as a Button's.
+ * @example new Button(this, x, y, { label: ellipsize(this, theme, 'label', `다음 — ${title}`, 540), … })
+ */
+export function ellipsize(scene: Phaser.Scene, theme: Theme, token: TextStyleToken, full: string, w: number): string {
+  const probe = addText(scene, theme, token, full, theme.colors.text);
+  fitText(probe, full, { w, h: probe.height }, 1);
+  const out = probe.text;
+  probe.destroy();
+  return out;
+}

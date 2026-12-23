@@ -206,3 +206,13 @@ export function drawDashed(g: Phaser.GameObjects.Graphics, a: Pt, b: Pt, width: 
   g.lineStyle(width, hexToInt(color));
   for (const s of dashSegments(a, b, dash, gap)) g.lineBetween(s.a.x, s.a.y, s.b.x, s.b.y);
 }
+
+/**
+ * The dot that says something waits behind an entry (an event to play, a reward to claim): a filled
+ * circle of radius `r` in `accent`, ringed in `bg` so it reads over art and over a panel alike.
+ * @example drawDot(g, theme, 1530, 22, 9) // the lobby's 이벤트 entry, top-right corner
+ */
+export function drawDot(g: Phaser.GameObjects.Graphics, theme: Theme, cx: number, cy: number, r: number): void {
+  g.fillStyle(hexToInt(theme.colors.bg)).fillCircle(cx, cy, r + theme.shape.edge + 1);
+  g.fillStyle(hexToInt(theme.colors.accent)).fillCircle(cx, cy, r);
+}

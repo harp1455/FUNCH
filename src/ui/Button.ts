@@ -204,6 +204,11 @@ export class Button extends Phaser.GameObjects.Container {
     return this;
   }
 
+  /** The label as shown now. */
+  get labelText(): string {
+    return this.label.text;
+  }
+
   /** The note after the label, or null when the button has none. */
   get subText(): string | null {
     return this.sub?.text ?? null;
