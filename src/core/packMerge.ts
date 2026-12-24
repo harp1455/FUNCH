@@ -1,4 +1,4 @@
-// How content packs merge (moved out of content.ts, spec 2026-12-23-seasons-ranking-board §2.1):
+// How content packs merge (moved out of content.ts, spec 2026-12-23-season-events §2.1):
 // the season events' module (events.ts) and the boot (boot.ts) merge packs without depending on
 // content.ts, which reads the md scripts as it loads. content.ts re-exports both names.
 import type { ContentPack, UpgradeDef } from './types';

@@ -230,7 +230,7 @@ export type ScriptLine = {
 };
 
 /**
- * One step of a season event's story (spec 2026-12-23-seasons-ranking-board §2.1): a scene to see or
+ * One step of a season event's story (spec 2026-12-23-season-events §2.1): a scene to see or
  * a run to win, like a chapter node. A node type this build does not know is skipped (core/events.ts).
  */
 export type EventNode = {

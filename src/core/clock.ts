@@ -1,4 +1,4 @@
-// The season events' clock (spec 2026-12-23-seasons-ranking-board §2.4, without its server): the
+// The season events' clock (spec 2026-12-23-season-events §2.4, without its server): the
 // time a season opens and closes by is checked against the content server's HTTP Date, not taken
 // from the device alone. Each observation keeps `offset` = server - device, and `floor` = the
 // latest server time seen; the time is device + offset, never before the floor. So setting the

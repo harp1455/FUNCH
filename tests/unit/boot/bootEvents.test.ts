@@ -1,4 +1,4 @@
-// Vitest: booting with a season pack (spec 2026-12-23-seasons-ranking-board §2.1). A season event
+// Vitest: booting with a season pack (spec 2026-12-23-season-events §2.1). A season event
 // that fails its checks is left out with a warning and the rest of the installed pack is used;
 // packProblems keeps judging only what it judged before, so a bad event never blocks a download.
 import { describe, expect, it } from 'vitest';

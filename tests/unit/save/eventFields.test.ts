@@ -1,4 +1,4 @@
-// Vitest: the save's optional season fields (spec 2026-12-23-seasons-ranking-board §2.3): claimed
+// Vitest: the save's optional season fields (spec 2026-12-23-season-events §2.3): claimed
 // rewards, titles and the shown title load back as they were, a save without them loads unchanged (no version
 // change, so older builds keep reading it), and a wrong type there is unreadable like elsewhere.
 import { describe, expect, it } from 'vitest';

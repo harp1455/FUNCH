@@ -1,6 +1,6 @@
 // Vitest: a season pack as a season release brings it (tests/unit/fixtures/season) passes the
 // pack checks every build already has, so an APK without season events still takes the pack
-// (spec 2026-12-23-seasons-ranking-board §2.1): events, a limited character joined by a flag
+// (spec 2026-12-23-season-events §2.1): events, a limited character joined by a flag
 // that an event scene sets, and event scenes and a run that no chapter lists.
 import { describe, expect, it } from 'vitest';
 import { packProblems } from '../../../src/core/boot';

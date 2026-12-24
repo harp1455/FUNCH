@@ -3,7 +3,7 @@
 // Anything else — nothing installed, a malformed or invalid pack, a failing or slow loader —
 // boots with the base pack, so a bad download can never stop the game. A season event that does
 // not pass its own checks is left out of the merged pack with a warning, and the rest of the pack
-// is used (spec 2026-12-23-seasons-ranking-board §2.1). No Phaser.
+// is used (spec 2026-12-23-season-events §2.1). No Phaser.
 import { mergePacks, validatePack } from './content';
 import { dropBadEvents } from './events';
 import type { ContentPack } from './types';
