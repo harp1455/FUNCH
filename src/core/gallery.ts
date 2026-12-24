@@ -2,6 +2,7 @@
 // one of three states — seen (replay), unlocked but unseen (playable, NEW), locked (with each
 // condition and whether it is met). Pure: no Phaser.
 import { evaluate } from './conditions';
+import { seasonShut } from './events';
 import { describeCondition, sceneTitle, type ConditionView } from './labels';
 import type { Progress } from './progress';
 import type { ContentPack, SceneDef, StatBlock } from './types';
@@ -57,14 +58,17 @@ export function galleryHasNew(entries: readonly GalleryEntry[]): boolean {
 }
 
 /**
- * The lowest affection any scene asks of `char` above what the player has now, or null when
- * none asks for more. The lobby's affection bar fills toward it.
- * @example nextAffectionGoal(pack, progress, 'kai') // 10 on a new game
+ * The lowest affection any scene playable at `now` asks of `char` above what the player has now,
+ * or null when none asks for more. A season scene counts only while an event leading to it is
+ * open (events.ts seasonShut), so the bar never fills toward a scene that cannot be reached. The
+ * lobby's affection bar and the care room's fill toward it.
+ * @example nextAffectionGoal(pack, progress, 'kai', ctx.clock.now()) // 10 on a new game
  */
-export function nextAffectionGoal(pack: ContentPack, p: Progress, char: string): number | null {
-  const have = p.affection[char] ?? 0;
+export function nextAffectionGoal(pack: ContentPack, p: Progress, char: string, now: number): number | null {
+  const have = p.affection[char] ?? 0, shut = seasonShut(pack, now).scenes;
   let goal: number | null = null;
   for (const s of Object.values(pack.scenes)) {
+    if (shut.has(s.id)) continue;
     for (const c of s.requires) {
       if (c.kind === 'affection' && c.char === char && c.gte > have && (goal === null || c.gte < goal)) goal = c.gte;
     }

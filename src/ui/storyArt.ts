@@ -10,8 +10,7 @@ import { isDark } from './stagePaint';
 /** The rows of data/backdrops.json, their words ready to test. */
 const ROWS = table.rows.map(r => ({ key: r.key, place: new RegExp(r.place), time: r.time === undefined ? null : new RegExp(r.time) }));
 
-/** The backgrounds a place in words can get, in the table's order. */
-export const BACKDROP_KEYS: readonly string[] = ROWS.map(r => r.key);
+export { BACKDROP_KEYS, isStoryPicture } from '../core/storyPictures';
 
 /**
  * The installed picture for a background: the picture itself when the script names one, else the one
@@ -33,11 +32,6 @@ export function backdropArt(bg: string, art: ArtResolver): string | null {
     return null;
   }
   return null;
-}
-
-/** True for a picture only a story shows (a CG, or a background of the table): it is loaded when its story opens. */
-export function isStoryPicture(key: string): boolean {
-  return key.startsWith('cg_') || BACKDROP_KEYS.includes(key);
 }
 
 /**

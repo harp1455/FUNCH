@@ -1,4 +1,4 @@
-// Event — the season event hub (spec 2026-12-23-seasons-ranking-board §2.5, D5-D7). Started with
+// Event — the season event hub (spec 2026-12-23-season-events §2.5, D5-D7). Started with
 // `{ eventId?, tab? }` (eventRoute.ts EventData): the chosen event, else the lobby banner's (the open
 // event closing first, else the latest in its reward days), else the empty state.
 //   art       the event's picture fills the left of the screen and fades into the night on the
@@ -6,31 +6,35 @@
 //             with that character's drawn stand-in (ui/eventArt.ts). At its foot the season's
 //             characters, each with "기간 한정" while he can still only join through the season.
 //   info      on the right: the phase chip with the time left (core/events.ts timeLeftText), the
-//             title (two lines at most, else cut), the event's line and its period in Korean time.
-//   tabs      이야기 (its nodes: kind, title, 완료 / what it is / the first condition it waits on,
-//             "기간 한정" on those not seen yet, and 보기 / 다시 보기 / 출격 / 다시 토벌 or a lock)
-//             and 보상 (each reward: what it gives, 받기 / 받음 / 잠김 / 기간 종료, and 모두 받기).
-//             Each tab counts what is finished and carries a dot while something waits in it. Rows
-//             that do not fit page by drag or wheel (ui/RowPager.ts).
+//             title (two lines at most, broken inside a long word when it must, else cut), the
+//             event's line and its period in Korean time (with the year when it is not this one).
+//   tabs      이야기 (its nodes: kind, title, 완료 / 아직 보지 않았어요 or what a hunt is made of /
+//             the first condition it waits on, "기간 한정" on those not seen yet while the event is
+//             open, and 보기 / 다시 보기 / 출격 / 다시 토벌 or a lock; the button of a node to play
+//             next is lit) and 보상 (each reward: its text, what it gives, the condition it waits on,
+//             and 받기 / 받음 / 잠김 / 기간 종료; 모두 받기 while one can still be claimed). Each tab
+//             counts what is finished and carries a dot while something waits in it. Rows that do
+//             not fit page by drag or wheel (ui/RowPager.ts).
 //   cta       the next node to play ("다음 — <title>"), 보상 받기 (the 보상 tab) when only
 //             rewards wait, or off with the reason.
 //   claim     a reward claimed adds its currency and title (core/events.ts claimReward), is saved,
-//             counts the wallet up and shows a toast ("+120", "칭호 「…」을 얻었어요"). A player who
-//             showed no title gets the first one on his name plate (core/titles.ts titleAfterClaim),
-//             and its line says so ("칭호 「…」을 얻어 이름판에 달았어요").
+//             counts the wallet up and shows a toast over the CTA ("+1,200", "칭호 「…」을
+//             얻었어요"). A player who showed no title gets the first one on his name plate
+//             (core/titles.ts titleAfterClaim), and its line says so ("칭호 「…」을 얻어 이름판에 달았어요").
 //   top band  the back plate (the lobby), the title, 지난 이벤트 (a list of the other open events and
-//             the past ones: opening one shows the hub for it), the wallet and the menu plate.
+//             the past ones, each with its period and how much of its story is done: opening one
+//             shows the hub for it; off while there is none), the wallet and the menu plate.
 //   time      every phase is worked out with ctx.clock.now(), again every config eventRefreshMs and
 //             whenever the app comes back to the front; a phase that changed rebuilds the hub in
 //             place, otherwise only the time left is written again.
 // A story opened here and a hunt started here come back here (eventRoute.ts).
 import * as Phaser from 'phaser';
 import {
-  HUB_EMPTY_TEXT, HUB_TABS, HUB_TAB_NAMES, PHASE_NAMES, REWARD_BUTTONS, claimToasts, hubCall, hubEvent, hubEventList, hubSignature, nodeButton,
-  nodeLine, rewardGives, rewardLine, tabCounts, type HubCall, type HubTab, type ListedEvent,
+  HUB_EMPTY_TEXT, HUB_TABS, HUB_TAB_NAMES, PHASE_NAMES, REWARD_BUTTONS, claimToasts, hubCall, hubEvent, hubEventList, hubListRows, hubSignature, isNextNode,
+  nodeButton, nodeLine, rewardGives, rewardLine, tabCounts, type HubCall, type HubTab, type ListRow,
 } from '../core/eventHub';
 import { EVENT_LIMITED_TEXT, claimAll, claimReward, eventList, eventNodes, eventPhase, rewardViews, timeLeftText, type EventNodeView, type EventPhase, type RewardView } from '../core/events';
-import { eventAttention, eventPeriodText, limitedCharacters, pastEvents } from '../core/eventViews';
+import { eventAttention, eventPeriodText, limitedCharacters } from '../core/eventViews';
 import { characterName } from '../core/labels';
 import { shownTitle, titleAfterClaim } from '../core/titles';
 import type { EventDef } from '../core/types';
@@ -49,7 +53,7 @@ import { HAIRLINE } from '../ui/shapes';
 import { addStage } from '../ui/stage';
 import { addText, ellipsize, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
-import { showToast, toastLines } from '../ui/Toast';
+import { showToast, toastBounds, toastLines } from '../ui/Toast';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
 import { EVENT_PLACE, addPill, eventPick, phaseColor, pillWidth } from './eventLook';
@@ -77,17 +81,29 @@ const INFO = { y: 124, gap: 28, titleLines: 2 } as const;
 const TAB = { w: 200, h: 64, gap: 12, claimW: 196 } as const;
 /** The list's foot (the CTA stands below it) and its rows. */
 const LIST = { bottom: 908, gap: 16 } as const;
-const ROW = { h: 88, kindW: 76, kindH: 32, textX: 112, btnW: 148, btnH: 60, pad: 20, lock: 28, medal: 14 } as const;
+const ROW = { h: 88, kindW: 76, kindH: 32, textX: 112, btnW: 148, btnH: 60, pad: 20, lock: 28, medal: 14, coin: 16 } as const;
+/** A reward row is taller: its text, what it gives and (while locked) the condition it waits on, each on its own line. */
+const REWARD_ROW = { h: 112 } as const;
+/** A row's lines: the gap under the title, and each caption line's height (caption size x line height). */
+const LINES = { gap: 4 } as const;
 /** The season's characters at the art's foot. */
 const CHARS = { x: 72, y: 972, h: 64, gap: 12 } as const;
 /** The empty state's coming-event card height; its words and card stand centred between INFO.y and LIST.bottom. */
 const EMPTY = { cardH: 168 } as const;
+/** The empty state's line under its heading: with past events to look back on, and without. */
+const EMPTY_SUB = { past: '끝난 이벤트의 이야기는 지난 이벤트에서 다시 볼 수 있어요', none: '새 이벤트가 열리면 여기서 알려 드려요' } as const;
 /** The event list popup: its left edge and width, its row height and the most rows it shows at once. */
 const LIST_MODAL = { x: 400, w: 1120, rowH: 112, rows: 5, btnW: 148, btnH: 64 } as const;
 /** The dot's radius, and its inset from a tab's top-right corner. */
 const DOT = { r: 9, inset: 10 } as const;
 /** Draw order: the picture under the hub's content. */
 const DEPTH = { art: -1 } as const;
+
+/** A Phaser rectangle as the checks' plain rect. */
+const rectOf = (r: Phaser.Geom.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+
+/** What an event list row says under its title: the period, then its story done of all ("이야기 1/4"). */
+const listSub = (e: ListRow): string => `${e.period} · ${HUB_TAB_NAMES.story} ${e.story.done}/${e.story.total}`;
 
 /** The event hub. */
 export class EventScene extends Phaser.Scene {
@@ -113,12 +129,16 @@ export class EventScene extends Phaser.Scene {
   private listModal: Modal | null = null;
   private listPager: RowPager | null = null;
   private pager: RowPager | null = null;
+  /** The list's panel and its height, where the pager is built again for each tab's row height. */
+  private list: { panel: Panel; y: number; h: number } | null = null;
   private tabs = new Map<HubTab, Button>();
   private tabDots = new Map<HubTab, Phaser.GameObjects.Graphics>();
   private claimAllButton: Button | null = null;
   private cta: Button | null = null;
   private call: HubCall | null = null;
   private left: Phaser.GameObjects.Text | null = null;
+  /** The info block (phase chip, time left, title, line, period), for the checks; null in the empty state. */
+  private info: Phaser.GameObjects.Container | null = null;
   /** The coming event the empty state shows on its card, or null. */
   private coming: EventDef | null = null;
 
@@ -172,14 +192,17 @@ export class EventScene extends Phaser.Scene {
     this.sig = hubSignature(ctx.pack, now, this.eventId);
     this.body.removeAll(true);
     this.pager = null;
+    this.list = null;
     this.tabs = new Map();
     this.tabDots = new Map();
     this.claimAllButton = null;
     this.cta = null;
     this.left = null;
+    this.info = null;
     this.coming = null;
     this.paintArt();
     const parts = this.ev ? this.buildEvent(ctx, this.ev) : this.buildEmpty(ctx);
+    this.past.setDisabled(hubEventList(ctx.pack, now, this.ev?.id ?? null).length === 0);
     if (!enter) {
       this.ready = true;
       this.publish();
@@ -229,7 +252,7 @@ export class EventScene extends Phaser.Scene {
   /** The hub for `ev`: the characters' strip, the info block, the tabs and their list, the CTA. Returns the parts in entrance order. */
   private buildEvent(ctx: GameCtx, ev: EventDef): Phaser.GameObjects.Container[] {
     const t = this.theme, col = t.colors, sp = t.space, now = ctx.clock.now();
-    const info = this.add.container(0, 0), parts: Phaser.GameObjects.Container[] = [info];
+    const info = this.info = this.add.container(0, 0), parts: Phaser.GameObjects.Container[] = [info];
     this.body.add(info);
 
     // Phase chip and the time left.
@@ -245,7 +268,7 @@ export class EventScene extends Phaser.Scene {
     const titleY = INFO.y + chipH + sp[4];
     const line = Math.round(t.text.heading.size * t.text.heading.lineHeight);
     const title = addText(this, t, 'heading', '', col.text).setPosition(COL.x, titleY);
-    fitText(title, ev.title, { w: COL.w, h: line * INFO.titleLines });
+    fitText(title, ev.title, { w: COL.w, h: line * INFO.titleLines }, undefined, { breakWords: true });
     info.add(title);
     let y = titleY + title.displayHeight + sp[3];
     if (ev.text) {
@@ -253,7 +276,7 @@ export class EventScene extends Phaser.Scene {
       info.add(text);
       y += text.height + sp[1];
     }
-    const period = addText(this, t, 'caption', eventPeriodText(ev), col.textDim).setPosition(COL.x, y);
+    const period = addText(this, t, 'caption', eventPeriodText(ev, { now }), col.textDim).setPosition(COL.x, y);
     info.add(period);
     y += period.height + INFO.gap;
 
@@ -271,7 +294,8 @@ export class EventScene extends Phaser.Scene {
       this.tabs.set(tab, b);
       this.tabDots.set(tab, dot);
     });
-    this.claimAllButton = new Button(this, COL.x + COL.w - TAB.claimW, y, {
+    // 모두 받기 ends where the rows' buttons end.
+    this.claimAllButton = new Button(this, COL.x + COL.w - ROW.pad - TAB.claimW, y, {
       label: '모두 받기', variant: 'secondary', width: TAB.claimW, height: TAB.h, theme: t, onTap: () => this.claim(null),
     }).setName('claim-all');
     tabs.add(this.claimAllButton);
@@ -279,13 +303,8 @@ export class EventScene extends Phaser.Scene {
     const panel = new Panel(this, COL.x, listY, COL.w, listH, { variant: 'inset', theme: t });
     this.body.add(panel);
     parts.push(panel);
-    this.pager = new RowPager(this, panel, { x: 0, y: 0, w: COL.w, h: listH }, ROW.h, {
-      theme: t,
-      count: () => (this.tab === 'story' ? this.nodes().length : this.rewards().length),
-      render: (i, ry) => (this.tab === 'story' ? this.nodeRow(this.nodes(), i, ry) : this.rewardRow(this.rewards(), i, ry)),
-      blocked: () => this.listModal !== null || this.gameMenu !== null,
-      onScroll: () => this.publish(),
-    }, { x: COL.x, y: listY });
+    this.list = { panel, y: listY, h: listH };
+    this.makePager();
 
     const r = slots(t).cta;
     const cta = this.add.container(0, 0);
@@ -298,6 +317,24 @@ export class EventScene extends Phaser.Scene {
     if (strip) parts.unshift(strip);
     this.refresh();
     return parts;
+  }
+
+  /**
+   * The list's pager for the tab shown (its rows are as tall as the tab's: REWARD_ROW for 보상),
+   * built again in place of the one before. The hub's rows keep their full width when the bar
+   * shows: ROW.pad already clears it, and so the buttons line up with 모두 받기.
+   */
+  private makePager(): void {
+    if (!this.list) return;
+    this.pager?.destroy();
+    const { panel, y, h } = this.list;
+    this.pager = new RowPager(this, panel, { x: 0, y: 0, w: COL.w, h }, this.tab === 'story' ? ROW.h : REWARD_ROW.h, {
+      theme: this.theme,
+      count: () => (this.tab === 'story' ? this.nodes().length : this.rewards().length),
+      render: (i, ry) => (this.tab === 'story' ? this.nodeRow(this.nodes(), i, ry) : this.rewardRow(this.rewards(), i, ry)),
+      blocked: () => this.listModal !== null || this.gameMenu !== null,
+      onScroll: () => this.publish(),
+    }, { x: COL.x, y });
   }
 
   /** The season's characters at the art's foot, each with "기간 한정" (still joining only through the season) or "합류" (joined). */
@@ -328,14 +365,15 @@ export class EventScene extends Phaser.Scene {
     return strip;
   }
 
-  /** The empty state: no event open or in its reward days. A coming one is shown on a card; the CTA opens 지난 이벤트. */
+  /** The empty state: no event open or in its reward days. A coming one is shown on a card; the CTA opens 지난 이벤트 when there are past events. */
   private buildEmpty(ctx: GameCtx): Phaser.GameObjects.Container[] {
     const t = this.theme, col = t.colors, sp = t.space, now = ctx.clock.now();
     const box = this.add.container(0, 0);
     this.body.add(box);
     const soon = this.coming = this.comingEvent(ctx);
+    const any = hubEventList(ctx.pack, now, null).length > 0;
     const head = addText(this, t, 'subheading', HUB_EMPTY_TEXT, col.text);
-    const sub = addText(this, t, 'body', '끝난 이벤트의 이야기는 지난 이벤트에서 다시 볼 수 있어요', col.textDim, { wrapWidth: COL.w });
+    const sub = addText(this, t, 'body', any ? EMPTY_SUB.past : EMPTY_SUB.none, col.textDim, { wrapWidth: COL.w });
     const total = head.height + sp[4] + sub.height + (soon ? sp[7] + EMPTY.cardH : 0);
     head.setPosition(COL.x, Math.round((INFO.y + LIST.bottom - total) / 2));
     sub.setPosition(COL.x, head.y + head.height + sp[4]);
@@ -349,16 +387,18 @@ export class EventScene extends Phaser.Scene {
       const when = addText(this, t, 'numberStat', timeLeftText(soon, now), col.accent2).setOrigin(1, 0.5).setPosition(c.x + c.w, c.y + (eyebrow.getData('pillH') as number) / 2);
       const title = addText(this, t, 'labelSmall', '', col.text).setPosition(c.x, c.y + (eyebrow.getData('pillH') as number) + sp[4]);
       fitText(title, soon.title, { w: c.w, h: t.text.labelSmall.size * 1.2 }, 1);
-      const period = addText(this, t, 'caption', eventPeriodText(soon), col.textDim).setPosition(c.x, title.y + title.displayHeight + sp[3]);
+      const period = addText(this, t, 'caption', eventPeriodText(soon, { now }), col.textDim).setPosition(c.x, title.y + title.displayHeight + sp[3]);
       panel.add([eyebrow, when, title, period]);
       card.add(panel);
       this.body.add(card);
       parts.push(card);
     }
+    // The CTA opens the past events; with none yet there is nothing to offer, so there is none.
+    this.call = null;
+    if (!any) return parts;
     const r = slots(t).cta, cta = this.add.container(0, 0);
-    const any = hubEventList(ctx.pack, now, null).length > 0;
     this.cta = new Button(this, COL.x, r.y, {
-      label: '지난 이벤트', variant: 'primary', width: COL.w, height: r.h, theme: t, disabled: !any, onTap: () => this.openList(),
+      label: '지난 이벤트', variant: 'primary', width: COL.w, height: r.h, theme: t, onTap: () => this.openList(),
     }).setName('cta');
     this.call = { kind: 'none', label: '지난 이벤트' };
     cta.add(this.cta);
@@ -385,47 +425,59 @@ export class EventScene extends Phaser.Scene {
   }
 
   /**
-   * The parts every row has: the hairline under it (not the last), the title (cut to `room`) and
-   * the second line, its pieces one after another (each cut to what is left of the row's width
-   * before the button), after a check mark when the row is done.
+   * The parts every row has, `h` high: the hairline under it (not the last), the title (cut to
+   * `room`) and under it each line in `lines`, the block centred top to bottom. A line's pieces
+   * stand one after another (each cut to what is left of the row's width before the button),
+   * after a check mark when the line says something is done.
    */
   private rowBase(
-    y: number, last: boolean, title: string, titleColor: string, line: { text: string; color: string }[], done: boolean, room: number,
+    y: number, h: number, last: boolean, title: string, titleColor: string,
+    lines: { parts: { text: string; color: string }[]; done?: boolean }[], room: number,
   ): { items: Phaser.GameObjects.GameObject[]; title: Phaser.GameObjects.Text } {
     const t = this.theme, col = t.colors, sp = t.space;
     const g = this.add.graphics();
-    if (!last) g.fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha * 2).fillRect(ROW.pad, y + ROW.h - HAIRLINE, COL.w - 2 * ROW.pad, HAIRLINE);
-    const name = addText(this, t, 'labelSmall', title, titleColor).setOrigin(0, 0.5).setPosition(ROW.textX, y + ROW.h * 0.34);
+    if (!last) g.fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha * 2).fillRect(ROW.pad, y + h - HAIRLINE, COL.w - 2 * ROW.pad, HAIRLINE);
+    const titleH = t.text.labelSmall.size, lineH = Math.round(t.text.caption.size * t.text.caption.lineHeight);
+    const shown = lines.filter(l => l.parts.some(p => p.text !== ''));
+    const top = y + (h - (titleH + shown.length * (LINES.gap + lineH))) / 2;
+    const name = addText(this, t, 'labelSmall', title, titleColor).setOrigin(0, 0.5).setPosition(ROW.textX, top + titleH / 2);
     fitText(name, title, { w: room, h: name.height }, 1);
-    const lineY = y + ROW.h * 0.7, items: Phaser.GameObjects.GameObject[] = [g, name];
-    let x = ROW.textX;
-    if (done) {
-      const w = sp[4] + sp[1];
-      drawCheck(g, t, x, lineY - w * 0.35, w, col.accent2);
-      x += w + sp[2];
-    }
+    const items: Phaser.GameObjects.GameObject[] = [g, name];
     const right = COL.w - ROW.pad - ROW.btnW - sp[4];
-    for (const part of line.filter(p => p.text !== '')) {
-      if (right - x < t.text.caption.size) break;
-      const text = addText(this, t, 'caption', part.text, part.color).setOrigin(0, 0.5).setPosition(x, lineY);
-      fitText(text, part.text, { w: right - x, h: text.height }, 1);
-      items.push(text);
-      x += text.displayWidth + sp[3];
-    }
+    shown.forEach((l, k) => {
+      const lineY = top + titleH + LINES.gap + k * (LINES.gap + lineH) + lineH / 2;
+      let x = ROW.textX;
+      if (l.done) {
+        const w = sp[4] + sp[1];
+        drawCheck(g, t, x, lineY - w * 0.35, w, col.accent2);
+        x += w + sp[2];
+      }
+      for (const part of l.parts.filter(p => p.text !== '')) {
+        if (right - x < t.text.caption.size) break;
+        const text = addText(this, t, 'caption', part.text, part.color).setOrigin(0, 0.5).setPosition(x, lineY);
+        fitText(text, part.text, { w: right - x, h: text.height }, 1);
+        items.push(text);
+        x += text.displayWidth + sp[3];
+      }
+    });
     return { items, title: name };
   }
 
-  /** A row's button at the right, or null. */
-  private rowButton(y: number, label: string, enabled: boolean, ready: boolean, name: string, onTap: () => void): Button {
+  /** A row `h` high's button at the right; `ready` lights it (a reward to claim, a node to play next). */
+  private rowButton(y: number, h: number, label: string, enabled: boolean, ready: boolean, name: string, onTap: () => void): Button {
     const t = this.theme;
-    const b = new Button(this, COL.w - ROW.pad - ROW.btnW, y + (ROW.h - ROW.btnH) / 2, {
+    const b = new Button(this, COL.w - ROW.pad - ROW.btnW, y + (h - ROW.btnH) / 2, {
       label, variant: 'secondary', width: ROW.btnW, height: ROW.btnH, theme: t, disabled: !enabled, onTap,
     }).setName(name);
     if (ready) b.setSelected(true);
     return b;
   }
 
-  /** Node row `i`: kind chip, title (+ 기간 한정), second line, and its button or a lock. */
+  /**
+   * Node row `i`: kind chip, title (+ 기간 한정 while the event is open), second line, and its
+   * button (lit for a node to play next), a lock while it is locked, or nothing (a hunt done, once
+   * its event is over: no replay then).
+   */
   private nodeRow(nodes: EventNodeView[], i: number, y: number): Phaser.GameObjects.GameObject[] {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, n = nodes[i];
     const kindColor = n.type === 'run' ? col.accent : n.kind === '회상' ? col.gold : col.paper;
@@ -439,14 +491,15 @@ export class EventScene extends Phaser.Scene {
     const room = COL.w - ROW.pad - ROW.btnW - sp[4] - ROW.textX - (pill ? pillWidth(pill) + sp[3] : 0);
     const line = nodeLine(n, n.type === 'run' ? ctx.pack.runs[n.ref] : undefined);
     const tone = line.tone === 'done' ? col.accent2 : col.textDim;
-    const base = this.rowBase(y, i === nodes.length - 1, n.title, n.state === 'locked' ? col.textDim : col.text, [{ text: line.text, color: tone }], line.tone === 'done', room);
+    const base = this.rowBase(y, ROW.h, i === nodes.length - 1, n.title, n.state === 'locked' ? col.textDim : col.text,
+      [{ parts: [{ text: line.text, color: tone }], done: line.tone === 'done' }], room);
     const items: Phaser.GameObjects.GameObject[] = [chip, kind, ...base.items];
     if (pill) {
       pill.setPosition(ROW.textX + base.title.displayWidth + sp[3], base.title.y - (pill.getData('pillH') as number) / 2);
       items.push(pill);
     }
-    if (action) items.push(this.rowButton(y, action.label, this.canPlay(n), false, `node-${n.id}`, () => this.playNode(n)));
-    else {
+    if (action) items.push(this.rowButton(y, ROW.h, action.label, this.canPlay(n), isNextNode(n), `node-${n.id}`, () => this.playNode(n)));
+    else if (n.state === 'locked') {
       const g = this.add.graphics();
       drawLock(g, t, COL.w - ROW.pad - ROW.btnW / 2 - ROW.lock / 2, y + (ROW.h - ROW.lock) / 2, ROW.lock, col.textDim);
       items.push(g);
@@ -454,20 +507,26 @@ export class EventScene extends Phaser.Scene {
     return items;
   }
 
-  /** Reward row `i`: its mark (the coin, or a medal for a title), text, what it gives, and its button. */
+  /**
+   * Reward row `i`, REWARD_ROW high: its mark (the coin, or a medal for a title), its text, what it
+   * gives (after a check once claimed; dim once claimed or past its days), the condition a locked
+   * one waits on on a line of its own, and its button (받기 / 받음 / 잠김 / 기간 종료 say the rest).
+   */
   private rewardRow(rewards: RewardView[], i: number, y: number): Phaser.GameObjects.GameObject[] {
-    const t = this.theme, col = t.colors, sp = t.space, r = rewards[i];
-    const g = this.add.graphics(), cx = ROW.pad + ROW.kindW / 2, cy = y + ROW.h / 2, dim = r.state === 'claimed' || r.state === 'expired';
+    const t = this.theme, col = t.colors, sp = t.space, r = rewards[i], h = REWARD_ROW.h;
+    const g = this.add.graphics(), cx = ROW.pad + ROW.kindW / 2, cy = y + h / 2, dim = r.state === 'claimed' || r.state === 'expired';
     const markColor = dim ? col.textDim : r.title !== undefined ? col.gold : col.flare;
     if (r.title !== undefined && !(r.currency && r.currency > 0)) drawMedal(g, t, cx, cy, ROW.medal, markColor);
-    else drawCoin(g, t, cx, cy, 16, markColor);
+    else drawCoin(g, t, cx, cy, ROW.coin, markColor);
     const b = REWARD_BUTTONS[r.state];
     const room = COL.w - ROW.pad - ROW.btnW - sp[4] - ROW.textX;
-    // What it gives, always; then why it waits, or that it was claimed or is past its days.
-    const gives = rewardGives(r), status = r.state === 'ready' ? '' : rewardLine(r, this.phase).text;
-    const parts = [{ text: gives, color: dim ? col.textDim : r.state === 'ready' ? col.flare : col.gold }, { text: status, color: r.state === 'claimed' ? col.accent2 : col.textDim }];
-    const base = this.rowBase(y, i === rewards.length - 1, r.text, dim ? col.textDim : col.text, parts, false, room);
-    const button = this.rowButton(y, b.label, b.enabled, r.state === 'ready', `reward-${r.id}`, () => this.claim(r.id));
+    const why = rewardLine(r, this.phase);
+    const lines = [
+      { parts: [{ text: rewardGives(r), color: dim ? col.textDim : r.state === 'ready' ? col.flare : col.gold }], done: r.state === 'claimed' },
+      ...(why ? [{ parts: [{ text: why.text, color: col.textDim }] }] : []),
+    ];
+    const base = this.rowBase(y, h, i === rewards.length - 1, r.text, dim ? col.textDim : col.text, lines, room);
+    const button = this.rowButton(y, h, b.label, b.enabled, r.state === 'ready', `reward-${r.id}`, () => this.claim(r.id));
     return [g, ...base.items, button];
   }
 
@@ -489,8 +548,9 @@ export class EventScene extends Phaser.Scene {
       b.setLabel(`${HUB_TAB_NAMES[tab]} ${counts[tab].done}/${counts[tab].total}`).setSelected(tab === this.tab);
       this.tabDots.get(tab)?.setVisible(tab === 'story' ? attention.unseenOpen > 0 : attention.claimable > 0);
     }
-    const ready = rewards.some(r => r.state === 'ready');
-    this.claimAllButton?.setVisible(this.tab === 'rewards').setDisabled(!ready).setSelected(ready);
+    // 모두 받기 while a reward can still be claimed (ready, or waiting on its conditions); hidden once all are claimed or past their days.
+    const ready = rewards.some(r => r.state === 'ready'), left = rewards.some(r => r.state === 'ready' || r.state === 'locked');
+    this.claimAllButton?.setVisible(this.tab === 'rewards' && left).setDisabled(!ready).setSelected(ready);
     this.pager?.refresh();
     this.call = hubCall(this.phase, nodes, rewards);
     const label = this.call.kind === 'none' ? this.call.label : ellipsize(this, t, 'label', this.call.label, COL.w - 2 * t.space[6] - 3 * t.space[6]);
@@ -539,7 +599,7 @@ export class EventScene extends Phaser.Scene {
   private setTab(tab: HubTab): void {
     if (this.busy() || tab === this.tab) return;
     this.tab = tab;
-    if (this.pager) this.pager.first = 0;
+    this.makePager();
     this.refresh();
     this.publish();
   }
@@ -553,7 +613,7 @@ export class EventScene extends Phaser.Scene {
 
   /** A node's button: a scene plays in Story, a run opens its party screen; both come back here. */
   private playNode(n: EventNodeView): void {
-    if (this.busy() || !this.ev || n.state === 'locked' || !this.canPlay(n)) return;
+    if (this.busy() || !this.ev || !n.playable || !this.canPlay(n)) return;
     const back = { from: 'Event' as const, eventId: this.ev.id };
     if (n.type === 'scene') this.go('Story', { sceneId: n.ref, ...back });
     else this.go('Party', { runId: n.ref, ...back });
@@ -583,18 +643,19 @@ export class EventScene extends Phaser.Scene {
       const shown = shownTitle(next) !== shownTitle(ctx.progress) ? shownTitle(next) : null;
       void commitProgress(this, next);
       const lines = claimToasts(ev, claimed, had, shown).map(text => ({ text, coin: /^\+\d/.test(text) }));
-      if (lines.length > 0) showToast(this, this.theme, lines, ctx.tuning.eventToastMs);
+      // Over the right column's foot, just above the CTA: clear of the phase chip and the title the player reads.
+      const sp = this.theme.space, place = { cx: COL.x + COL.w / 2, within: { x: SAFE.x, w: COL.x + COL.w - SAFE.x }, bottom: slots(this.theme).cta.y - sp[5] };
+      if (lines.length > 0) showToast(this, this.theme, lines, ctx.tuning.eventToastMs, place);
       this.time.delayedCall(this.theme.motion.panelIn.ms + ctx.tuning.eventToastMs + this.theme.motion.panelOut.ms, () => this.publish());
     }
     this.tick();
   }
 
-  /** The list of the other open events and the past ones; a row opens the hub for that event. */
+  /** The list of the other open events and the past ones (not the one shown); a row opens the hub for that event. */
   private openList(): void {
     if (this.busy()) return;
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, now = ctx.clock.now();
-    const list = hubEventList(ctx.pack, now, this.ev?.id ?? null);
-    const seen = new Map(pastEvents(ctx.pack, ctx.progress, now).map(p => [p.event.id, p]));
+    const list = hubListRows(ctx.pack, ctx.progress, now, this.ev?.id ?? null);
     const line = (k: 'caption' | 'subheading'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
     const head = 2 * sp[6] + line('caption') + sp[2] + line('subheading') + sp[5];
     const shown = Math.max(1, Math.min(LIST_MODAL.rows, list.length));
@@ -612,7 +673,7 @@ export class EventScene extends Phaser.Scene {
       const area = { x: c.x, y: c.y, w: c.w, h: shown * LIST_MODAL.rowH };
       this.listPager = new RowPager(this, modal.panel, area, LIST_MODAL.rowH, {
         theme: t, count: () => list.length,
-        render: (i, ry) => this.listRow(list[i], seen.get(list[i].event.id), area, ry, i === list.length - 1),
+        render: (i, ry, w) => this.listRow(list[i], w, ry, i === list.length - 1),
         onScroll: () => this.publish(),
       }, { x: rect.x + area.x, y: rect.y + area.y });
     }
@@ -620,9 +681,12 @@ export class EventScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** One row of the event list: phase pill, title, period and the scenes seen, and a 보기 button. */
-  private listRow(e: ListedEvent, past: { seen: number; total: number } | undefined, area: Rect, y: number, last: boolean): Phaser.GameObjects.GameObject[] {
-    const t = this.theme, col = t.colors, sp = t.space, w = area.w, h = LIST_MODAL.rowH;
+  /**
+   * One row of the event list, `w` wide (less the scroll bar's gutter while the list pages): phase
+   * pill, title, the period and its story done of all (as the hub's 이야기 tab counts), and a 보기 button.
+   */
+  private listRow(e: ListRow, w: number, y: number, last: boolean): Phaser.GameObjects.GameObject[] {
+    const t = this.theme, col = t.colors, sp = t.space, h = LIST_MODAL.rowH;
     const g = this.add.graphics();
     if (!last) g.fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha * 2).fillRect(0, y + h - HAIRLINE, w, HAIRLINE);
     const pill = addPill(this, t, 0, 0, PHASE_NAMES[e.phase], phaseColor(t, e.phase), e.phase === 'closed' ? 'line' : 'solid');
@@ -630,8 +694,8 @@ export class EventScene extends Phaser.Scene {
     const { btnW, btnH } = LIST_MODAL, x0 = pillWidth(pill) + sp[4];
     const title = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(x0, y + h * 0.32);
     fitText(title, e.event.title, { w: w - x0 - btnW - sp[5], h: t.text.labelSmall.size * 1.2 }, 1);
-    const count = past ? ` · 장면 ${past.seen}/${past.total}` : '';
-    const sub = addText(this, t, 'caption', `${eventPeriodText(e.event)}${count}`, col.textDim).setOrigin(0, 0.5).setPosition(0, y + h * 0.7);
+    const sub = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(0, y + h * 0.7);
+    fitText(sub, listSub(e), { w: w - btnW - sp[5], h: sub.height }, 1);
     const b = new Button(this, w - btnW, y + (h - btnH) / 2, {
       label: '보기', variant: 'secondary', width: btnW, height: btnH, theme: t, onTap: () => this.showEvent(e.event.id),
     }).setName(`list-${e.event.id}`);
@@ -675,9 +739,9 @@ export class EventScene extends Phaser.Scene {
     };
     walk(this.body.list);
     if (this.listModal) walk(this.listModal.list);
-    const rowBtn = (name: string): { rect: Rect; enabled: boolean; label: string } | null => {
+    const rowBtn = (name: string): { rect: Rect; enabled: boolean; label: string; lit: boolean } | null => {
       const b = buttons.get(name);
-      return b ? { ...btn(b), label: b.labelText } : null;
+      return b ? { ...btn(b), label: b.labelText, lit: b.selected } : null;
     };
     const nodes = ev ? this.nodes() : [], rewards = ev ? this.rewards() : [];
     const attention = ev ? eventAttention(ev, ctx.pack, ctx.progress, now, statsOf(ctx)) : { unseenOpen: 0, claimable: 0 };
@@ -686,7 +750,7 @@ export class EventScene extends Phaser.Scene {
       eventId: ev?.id ?? null,
       phase: ev ? this.phase : null,
       title: ev?.title ?? null,
-      period: ev ? eventPeriodText(ev) : null,
+      period: ev ? eventPeriodText(ev, { now }) : null,
       left: this.left?.text ?? null,
       empty: ev === null,
       emptyText: ev === null ? HUB_EMPTY_TEXT : null,
@@ -696,20 +760,22 @@ export class EventScene extends Phaser.Scene {
       tabs: Object.fromEntries([...this.tabs].map(([k, b]) => [k, { ...btn(b), label: rowBtn(`tab-${k}`)?.label ?? '', dot: this.tabDots.get(k)?.visible ?? false }])),
       attention,
       nodes: nodes.map(n => ({
-        id: n.id, type: n.type, ref: n.ref, kind: n.kind, title: n.title, state: n.state, limited: n.limited,
+        id: n.id, type: n.type, ref: n.ref, kind: n.kind, title: n.title, state: n.state, limited: n.limited, playable: n.playable,
         line: nodeLine(n).text, button: rowBtn(`node-${n.id}`),
       })),
       rewards: rewards.map(r => ({
         id: r.id, text: r.text, state: r.state, currency: r.currency ?? null, title: r.title ?? null,
-        gives: rewardGives(r), line: rewardLine(r, this.phase).text, button: rowBtn(`reward-${r.id}`),
+        gives: rewardGives(r), line: rewardLine(r, this.phase)?.text ?? null, button: rowBtn(`reward-${r.id}`),
       })),
       claimAll: this.claimAllButton?.visible ? btn(this.claimAllButton) : null,
       scroll: this.pager ? { first: this.pager.first, fit: this.pager.fit, total: this.tab === 'story' ? nodes.length : rewards.length } : null,
       cta: this.cta ? { ...btn(this.cta), label: this.call?.label ?? '', kind: this.call?.kind ?? 'none' } : null,
       toast: toastLines(this),
+      toastRect: toastBounds(this),
+      info: this.info ? rectOf(this.info.getBounds()) : null,
       list: this.listModal ? {
-        rows: (this.listPager ? hubEventList(ctx.pack, now, ev?.id ?? null).slice(this.listPager.first, this.listPager.first + this.listPager.fit) : [])
-          .map(e => ({ id: e.event.id, title: e.event.title, phase: e.phase, open: rowBtn(`list-${e.event.id}`) })),
+        rows: (this.listPager ? hubListRows(ctx.pack, ctx.progress, now, ev?.id ?? null).slice(this.listPager.first, this.listPager.first + this.listPager.fit) : [])
+          .map(e => ({ id: e.event.id, title: e.event.title, phase: e.phase, sub: listSub(e), open: rowBtn(`list-${e.event.id}`) })),
         total: hubEventList(ctx.pack, now, ev?.id ?? null).length,
         close: this.listModal.closeButton ? btn(this.listModal.closeButton) : null,
       } : null,

@@ -1,12 +1,12 @@
-// Vitest: season events (src/core/events.ts, spec 2026-12-23-seasons-ranking-board §2.1-§2.2):
+// Vitest: season events (src/core/events.ts, spec 2026-12-23-season-events §2.1-§2.2):
 // phases and their boundaries, the hub's lists, nodes and rewards, claiming (with reruns), the
 // time-left line, the gallery's hidden scenes, and the checks that drop only a bad event.
 // Deterministic: every moment is computed from the fixture's own times.
 import { describe, expect, it } from 'vitest';
 import {
-  EVENT_GRACE_DAYS, EVENT_LIMITED_TEXT, bannerEvent, claimAll, claimKey, claimReward, dropBadEvents,
-  eventList, eventNodes, eventPhase, eventProblems, eventTime, galleryHidden, rewardClaimed, rewardViews,
-  timeLeftText,
+  EVENT_GRACE_DAYS, EVENT_SHUT_TEXT, bannerEvent, claimAll, claimKey, claimReward, dropBadEvents,
+  eventList, eventNodes, eventPhase, eventProblems, eventTime, galleryHidden, nodeDone, rewardClaimed, rewardViews,
+  seasonContent, seasonShut, timeLeftText,
 } from '../../../src/core/events';
 import { mergePacks } from '../../../src/core/packMerge';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
@@ -169,7 +169,7 @@ describe('eventNodes', () => {
     ]);
   });
 
-  it('after the event opens only seen scenes, as replays, and locks the rest with one period line', () => {
+  it('after the event opens only seen scenes, as replays, keeps a won hunt done, and locks the rest saying the period is over', () => {
     // Arrange
     const pack = seasonGame();
     const p = withQuests(seen(pack, fresh(pack), 'winter_story_1'), 'q_winter_hunt');
@@ -179,17 +179,45 @@ describe('eventNodes', () => {
       const nodes = eventNodes(pack.events!.winter, pack, p, now, statsOf(pack));
 
       // Assert
-      expect(nodes.map((n) => [n.id, n.state, n.limited])).toEqual([
-        ['n1', 'open', false], ['n2', 'locked', true], ['n3', 'locked', true], ['n4', 'locked', true],
+      expect(nodes.map((n) => [n.id, n.state, n.limited, n.playable])).toEqual([
+        ['n1', 'open', false, true], ['n2', 'done', true, false], ['n3', 'locked', true, false], ['n4', 'locked', true, false],
       ]);
-      expect(nodes[1].conditions).toEqual([{ text: EVENT_LIMITED_TEXT, met: false }]);
+      expect(nodes[1].conditions.every((c) => c.met)).toBe(true);
+      expect(nodes[2].conditions).toEqual([{ text: EVENT_SHUT_TEXT.over.scene, met: false }]);
     }
   });
 
-  it('locks every unseen node with the period line before the event opens', () => {
+  it('says a hunt not won before the close can no longer be started', () => {
+    // Arrange
     const pack = seasonGame();
+    const p = seen(pack, fresh(pack), 'winter_story_1');
+
+    // Act
+    const hunt = eventNodes(pack.events!.winter, pack, p, CLOSES + DAY, statsOf(pack))[1];
+
+    // Assert
+    expect(hunt).toMatchObject({ id: 'n2', state: 'locked', playable: false, conditions: [{ text: EVENT_SHUT_TEXT.over.run, met: false }] });
+  });
+
+  it('locks every unseen node with the line for a coming event before the event opens', () => {
+    // Arrange
+    const pack = seasonGame();
+
+    // Act
     const nodes = eventNodes(pack.events!.winter, pack, fresh(pack), OPENS - 1, statsOf(pack));
-    expect(nodes.every((n) => n.state === 'locked' && n.conditions.length === 1 && n.conditions[0].text === EVENT_LIMITED_TEXT)).toBe(true);
+
+    // Assert
+    expect(nodes.every((n) => n.state === 'locked' && !n.playable && n.conditions.length === 1)).toBe(true);
+    expect(nodes.map((n) => n.conditions[0].text)).toEqual([
+      EVENT_SHUT_TEXT.soon.scene, EVENT_SHUT_TEXT.soon.run, EVENT_SHUT_TEXT.soon.scene, EVENT_SHUT_TEXT.soon.scene,
+    ]);
+  });
+
+  it('lets every node not locked be played while the event is open', () => {
+    const pack = seasonGame();
+    const p = withQuests(seen(pack, fresh(pack), 'winter_story_1'), 'q_winter_hunt');
+    const nodes = eventNodes(pack.events!.winter, pack, p, MID, statsOf(pack));
+    expect(nodes.map((n) => [n.state, n.playable])).toEqual([['done', true], ['done', true], ['open', true], ['locked', false]]);
   });
 
   it('leaves out a node of a type this build does not know', () => {
@@ -360,13 +388,14 @@ describe('timeLeftText', () => {
     expect(at(OPENS - DAY + 1)).toBe('곧 시작');
   });
 
-  it('counts the grace days left as the open days are counted, then says it is over', () => {
-    expect(at(CLOSES)).toBe('보상 받기 D-7');
-    expect(at(CLOSES + 4 * DAY)).toBe('보상 받기 D-3');
-    expect(at(GRACE_END - 47 * HOUR)).toBe('보상 받기 D-1');
-    expect(at(GRACE_END - 25 * HOUR)).toBe('보상 받기 D-1');
-    expect(at(GRACE_END - DAY + 1)).toBe('보상 받기 23시간 남음');
-    expect(at(GRACE_END - 1)).toBe('보상 받기 곧 종료');
+  it('counts the claim days left to the deadline without saying 보상 again, then says it is over', () => {
+    expect(at(CLOSES)).toBe('마감 D-7');
+    expect(at(CLOSES + 4 * DAY)).toBe('마감 D-3');
+    expect(at(GRACE_END - 47 * HOUR)).toBe('마감 D-1');
+    expect(at(GRACE_END - 25 * HOUR)).toBe('마감 D-1');
+    expect(at(GRACE_END - DAY + 1)).toBe('마감 23시간 전');
+    expect(at(GRACE_END - HOUR)).toBe('마감 1시간 전');
+    expect(at(GRACE_END - 1)).toBe('곧 마감');
     expect(at(GRACE_END)).toBe('종료');
   });
 });
@@ -396,6 +425,118 @@ describe('galleryHidden', () => {
     const rerun: EventDef = { ...structuredClone(pack.events!.winter), id: 'winter2', rerunOf: 'winter', opens: '2028-01-01T05:00:00+09:00', closes: '2028-01-15T05:00:00+09:00' };
     pack.events!.winter2 = rerun;
     expect(galleryHidden(pack, fresh(pack), eventTime(rerun.opens)).size).toBe(0);
+  });
+
+  it('hides a season scene reached only through a chain from an event\'s scene or hunt, before the event and after it', () => {
+    // Arrange: a story chains on to one stand-in scene, the hunt to another; no node lists either.
+    const pack = withChains();
+
+    for (const now of [OPENS - DAY, GRACE_END + DAY]) {
+      // Act
+      const hidden = galleryHidden(pack, fresh(pack), now);
+
+      // Assert
+      expect(hidden.has('minho_adult_2')).toBe(true);
+      expect(hidden.has('minho_adult_3')).toBe(true);
+    }
+    expect(galleryHidden(pack, fresh(pack), MID).size).toBe(0);
+  });
+
+  it('keeps a chapter\'s scene that an event also lists, before and after that event', () => {
+    // Arrange: the event features the chapter's first adult scene.
+    const pack = seasonGame();
+    pack.events!.winter.nodes.push({ id: 'n5', type: 'scene', ref: 'kai_adult_1', requires: [] });
+
+    // Act + Assert
+    for (const now of [OPENS - DAY, GRACE_END + DAY]) expect(galleryHidden(pack, fresh(pack), now).has('kai_adult_1')).toBe(false);
+  });
+});
+
+/** The season game with chains: winter_story_2 leads on to minho_adult_2, the hunt to minho_adult_3 (stand-ins, no conditions). */
+function withChains(): ContentPack {
+  const pack = seasonGame();
+  for (const id of ['minho_adult_2', 'minho_adult_3']) {
+    pack.scenes[id] = { id, kind: 'adult', char: 'minho', stage: 6, requires: [], script: 'minho_adult_1', onComplete: {} };
+  }
+  pack.scenes.winter_story_2.next = { scene: 'minho_adult_2' };
+  pack.runs.winter_hunt.next = { scene: 'minho_adult_3' };
+  return pack;
+}
+
+describe('seasonContent and seasonShut', () => {
+  it('counts what an event\'s nodes lead to through scene and hunt chains, each with its events', () => {
+    // Arrange
+    const pack = withChains();
+
+    // Act
+    const season = seasonContent(pack);
+
+    // Assert
+    expect([...season.scenes.keys()].sort()).toEqual(['minho_adult_1', 'minho_adult_2', 'minho_adult_3', 'winter_story_1', 'winter_story_2']);
+    expect([...season.runs.keys()]).toEqual(['winter_hunt']);
+    expect(season.scenes.get('minho_adult_3')).toEqual(['winter']);
+  });
+
+  it('leaves out what a chapter leads to, chains included, though an event lists it', () => {
+    // Arrange: the event lists the chapter's story, whose chain reaches the chapter's adult scene.
+    const pack = seasonGame();
+    pack.scenes.ch1_intro.next = { scene: 'kai_adult_2' };
+    pack.events!.winter.nodes.push({ id: 'n5', type: 'scene', ref: 'ch1_intro', requires: [] }, { id: 'n6', type: 'run', ref: 'ch1_hunt1', requires: [] });
+
+    // Act
+    const season = seasonContent(pack);
+
+    // Assert
+    for (const id of ['ch1_intro', 'kai_adult_1', 'kai_adult_2']) expect(season.scenes.has(id)).toBe(false);
+    expect(season.runs.has('ch1_hunt1')).toBe(false);
+  });
+
+  it('follows a story that leads on to a hunt, and ends a loop of links', () => {
+    // Arrange: winter_story_1 → the hunt → winter_story_1 again.
+    const pack = seasonGame();
+    pack.events!.winter.nodes = [{ id: 'n1', type: 'scene', ref: 'winter_story_1', requires: [] }];
+    pack.scenes.winter_story_1.next = { run: 'winter_hunt' };
+    pack.runs.winter_hunt.next = { scene: 'winter_story_1' };
+
+    // Act
+    const season = seasonContent(pack);
+
+    // Assert
+    expect([...season.scenes.keys()]).toEqual(['winter_story_1']);
+    expect([...season.runs.keys()]).toEqual(['winter_hunt']);
+  });
+
+  it('shuts the season\'s scenes and hunt outside the open days, and opens them with a rerun', () => {
+    // Arrange
+    const pack = withChains();
+    const rerun: EventDef = { ...structuredClone(pack.events!.winter), id: 'winter2', rerunOf: 'winter', opens: '2028-01-01T05:00:00+09:00', closes: '2028-01-15T05:00:00+09:00' };
+
+    // Act
+    const before = seasonShut(pack, OPENS - 1), open = seasonShut(pack, MID), grace = seasonShut(pack, CLOSES);
+    pack.events!.winter2 = rerun;
+    const again = seasonShut(pack, eventTime(rerun.opens));
+
+    // Assert
+    expect(before.runs.has('winter_hunt') && before.scenes.has('minho_adult_3')).toBe(true);
+    expect(open.scenes.size + open.runs.size).toBe(0);
+    expect(grace.runs.has('winter_hunt') && grace.scenes.has('winter_story_1')).toBe(true);
+    expect(again.scenes.size + again.runs.size).toBe(0);
+  });
+
+  it('shuts nothing in a pack without events', () => {
+    const shut = seasonShut(loadTestPack(), MID);
+    expect(shut.scenes.size + shut.runs.size).toBe(0);
+  });
+});
+
+describe('nodeDone', () => {
+  it('is a seen scene, or a hunt whose quest is done', () => {
+    const pack = seasonGame();
+    const p = withQuests(seen(pack, fresh(pack), 'winter_story_1'), 'q_winter_hunt');
+    expect(nodeDone({ type: 'scene', ref: 'winter_story_1' }, pack, p)).toBe(true);
+    expect(nodeDone({ type: 'scene', ref: 'winter_story_2' }, pack, p)).toBe(false);
+    expect(nodeDone({ type: 'run', ref: 'winter_hunt' }, pack, p)).toBe(true);
+    expect(nodeDone({ type: 'run', ref: 'winter_hunt' }, pack, fresh(pack))).toBe(false);
   });
 });
 
@@ -445,6 +586,25 @@ describe('eventProblems', () => {
 
   it('reports art that is not a picture name', () => {
     expect(problems((ev) => { ev.art = 'Event Winter.png'; })).toEqual(['events.winter.art: not a picture name']);
+  });
+
+  it('reports art that only a story shows, a CG or a background, which boot does not load for the lobby or the hub', () => {
+    const story = 'events.winter.art: a story picture (cg_ or a background), which only a story loads; name another picture';
+    expect(problems((ev) => { ev.art = 'cg_winter_party'; })).toEqual([story]);
+    expect(problems((ev) => { ev.art = 'bg_office_day'; })).toEqual([story]);
+    expect(problems((ev) => { ev.art = 'event_winter'; })).toEqual([]);
+  });
+
+  it('reports a hunt node whose run completes no quest, which the hub could never mark done', () => {
+    // Arrange
+    const pack = seasonGame();
+    delete pack.runs.winter_hunt.completesQuest;
+
+    // Act
+    const found = eventProblems(pack.events!.winter, pack, 'winter');
+
+    // Assert: the node, and the reward that waits on the quest it no longer completes.
+    expect(found).toEqual(["events.winter.nodes.n2.ref: run 'winter_hunt' completes no quest", "events.winter.rewards.r2.requires: unknown quest 'q_winter_hunt'"]);
   });
 
   it('reports a character the pack does not have', () => {

@@ -1,7 +1,10 @@
 // Vitest: plain-Korean condition text (docs/ui/ui-direction.md §3.12) and the gallery's three
 // states (R11): seen, unlocked-but-unseen (NEW), locked with the missing conditions listed.
 import { describe, expect, it } from 'vitest';
+import { eventTime } from '../../../src/core/events';
+import { mergePacks } from '../../../src/core/packMerge';
 import { loadTestPack } from '../fixtures/pack';
+import { loadSeasonPack } from '../fixtures/season';
 import { evaluate } from '../../../src/core/conditions';
 import { galleryEntries, galleryHasNew, newlyUnlocked, nextAffectionGoal } from '../../../src/core/gallery';
 import { describeCondition, formatCondition, modsLine, questTitle, runSummary, sceneTitle, skillEffect, tagName } from '../../../src/core/labels';
@@ -10,6 +13,8 @@ import { effectiveStats } from '../../../src/core/stats';
 import type { Condition, ContentPack, StatBlock } from '../../../src/core/types';
 
 const pack = loadTestPack();
+/** The event clock's moment for a pack with no season events: any moment reads the same. */
+const NO_EVENTS_NOW = Date.UTC(2027, 0, 1);
 const statsFor = (pk: ContentPack, p: Progress) => (char: string) => effectiveStats(char, p, pk);
 const describe1 = (c: Condition, p: Progress = newProgress(pack), pk: ContentPack = pack) =>
   describeCondition(c, pk, p, statsFor(pk, p));
@@ -169,14 +174,34 @@ describe('galleryEntries', () => {
 describe('nextAffectionGoal', () => {
   it('is the lowest affection threshold above the current value', () => {
     const p = newProgress(pack);
-    expect(nextAffectionGoal(pack, p, 'kai')).toBe(10);
+    expect(nextAffectionGoal(pack, p, 'kai', NO_EVENTS_NOW)).toBe(10);
   });
 
   it('is null when no scene asks for more affection', () => {
     const base = newProgress(pack);
     const p = { ...base, affection: { ...base.affection, kai: 10 } };
-    expect(nextAffectionGoal(pack, p, 'kai')).toBeNull();
-    expect(nextAffectionGoal(pack, base, 'ren')).toBeNull();
+    expect(nextAffectionGoal(pack, p, 'kai', NO_EVENTS_NOW)).toBeNull();
+    expect(nextAffectionGoal(pack, base, 'ren', NO_EVENTS_NOW)).toBeNull();
+  });
+
+  it('counts a season scene\'s threshold only while its event is open', () => {
+    // Arrange: the season's adult scene asks kai's affection 99; the player has 50 (past every regular threshold).
+    const season = mergePacks([loadTestPack(), loadSeasonPack()]);
+    season.scenes.minho_adult_1.requires = [{ kind: 'affection', char: 'kai', gte: 99 }];
+    const base = newProgress(season);
+    const p = { ...base, affection: { ...base.affection, kai: 50 } };
+    const opens = eventTime(season.events!.winter.opens), closes = eventTime(season.events!.winter.closes);
+    const day = 86_400_000;
+
+    // Act
+    const during = nextAffectionGoal(season, p, 'kai', opens + day);
+    const before = nextAffectionGoal(season, p, 'kai', opens - day);
+    const after = nextAffectionGoal(season, p, 'kai', closes + 30 * day);
+
+    // Assert
+    expect(during).toBe(99);
+    expect(before).toBeNull();
+    expect(after).toBeNull();
   });
 });
 

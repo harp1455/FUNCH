@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { EVENT_GRACE_DAYS, claimReward, eventTime } from '../../../src/core/events';
 import {
   KST_OFFSET_MS, charactersToCome, eventAttention, eventPeriodText, eventsWaiting, galleryVisible, hiddenCharacters, limitedCharacters,
-  limitedScene, pastEvents,
+  limitedScene, limitedScenes, pastEvents, storyCount,
 } from '../../../src/core/eventViews';
 import { galleryEntries } from '../../../src/core/gallery';
 import { mergePacks } from '../../../src/core/packMerge';
@@ -57,6 +57,23 @@ describe('eventPeriodText', () => {
 
   it('uses a fixed nine-hour offset', () => {
     expect(KST_OFFSET_MS).toBe(9 * HOUR);
+  });
+
+  it('writes the year of each end that is not the clock\'s year, of both ends when asked, of neither by default', () => {
+    // Arrange
+    const ev = { opens: '2027-12-25T05:00:00+09:00', closes: '2028-01-05T05:00:00+09:00' };
+
+    // Act + Assert
+    expect(eventPeriodText(ev)).toBe('12월 25일 05:00 ~ 1월 5일 05:00');
+    expect(eventPeriodText(ev, { now: eventTime('2027-12-30T12:00:00+09:00') })).toBe('12월 25일 05:00 ~ 2028년 1월 5일 05:00');
+    expect(eventPeriodText(ev, { now: eventTime('2029-02-01T12:00:00+09:00') })).toBe('2027년 12월 25일 05:00 ~ 2028년 1월 5일 05:00');
+    expect(eventPeriodText(ev, 'always')).toBe('2027년 12월 25일 05:00 ~ 2028년 1월 5일 05:00');
+  });
+
+  it('takes the year in Korean time, not in UTC', () => {
+    // 2027-12-31 20:00 UTC is already 2028 in Korea.
+    expect(eventPeriodText({ opens: '2027-12-31T20:00:00Z', closes: '2028-01-10T00:00:00+09:00' }, { now: eventTime('2028-01-02T00:00:00+09:00') }))
+      .toBe('1월 1일 05:00 ~ 1월 10일 00:00');
   });
 });
 
@@ -182,6 +199,29 @@ describe('limitedCharacters and hiddenCharacters', () => {
     expect(limitedCharacters(byQuest, newProgress(byQuest), MID)).toEqual([{ id: 'minho', state: 'limited' }]);
   });
 
+  it('counts a join flag set by a scene the event\'s story chains on to, and hides him after the season', () => {
+    // Arrange: the first story leads on to a scene no node lists, and only that scene lets him join.
+    const pack = seasonGame();
+    pack.scenes.winter_story_1.onComplete = {};
+    pack.scenes.winter_join = { id: 'winter_join', kind: 'story', char: 'minho', requires: [], script: 'winter_story_2', onComplete: { setFlags: ['join_minho'] } };
+    pack.scenes.winter_story_1.next = { scene: 'winter_join' };
+
+    // Act + Assert
+    expect(limitedCharacters(pack, newProgress(pack), MID)).toEqual([{ id: 'minho', state: 'limited' }]);
+    expect(charactersToCome(pack, newProgress(pack), GRACE_END).map((c) => c.id)).not.toContain('minho');
+  });
+
+  it('counts a join quest completed by a hunt the event\'s story chains on to', () => {
+    // Arrange: the hunt is no node; the first story leads on to it.
+    const pack = seasonGame();
+    pack.characters.minho.joins = [{ kind: 'quest', id: 'q_winter_hunt' }];
+    pack.events!.winter.nodes = pack.events!.winter.nodes.filter((n) => n.type !== 'run');
+    pack.scenes.winter_story_1.next = { run: 'winter_hunt' };
+
+    // Act + Assert
+    expect(hiddenCharacters(pack, newProgress(pack), GRACE_END)).toEqual(new Set(['minho']));
+  });
+
   it('is empty for a pack without events', () => {
     const pack = loadTestPack();
     expect(limitedCharacters(pack, newProgress(pack), MID)).toEqual([]);
@@ -249,6 +289,32 @@ describe('galleryVisible', () => {
     const entries = galleryEntries(pack, p, statsOf(pack));
     expect(galleryVisible(entries, pack, p, MID)).toEqual(entries);
   });
+
+  it('leaves out a season scene that only a chain from the event leads to, before and after the event, though it is unlocked', () => {
+    // Arrange: the second story and the hunt each lead on to a stand-in scene with no conditions.
+    const pack = seasonGame();
+    for (const id of ['minho_adult_2', 'minho_adult_3']) pack.scenes[id] = { id, kind: 'adult', char: 'minho', stage: 6, requires: [], script: 'minho_adult_1', onComplete: {} };
+    pack.scenes.winter_story_2.next = { scene: 'minho_adult_2' };
+    pack.runs.winter_hunt.next = { scene: 'minho_adult_3' };
+    const p = newProgress(pack);
+    const entries = galleryEntries(pack, p, statsOf(pack));
+
+    // Act
+    const ids = (now: number): string[] => galleryVisible(entries, pack, p, now).map((e) => e.id);
+
+    // Assert
+    expect(entries.filter((e) => e.state === 'new').map((e) => e.id)).toEqual(expect.arrayContaining(['minho_adult_2', 'minho_adult_3']));
+    for (const now of [OPENS - DAY, GRACE_END + DAY]) expect(ids(now)).not.toEqual(expect.arrayContaining(['minho_adult_2']));
+    for (const now of [OPENS - DAY, GRACE_END + DAY]) expect(ids(now)).not.toEqual(expect.arrayContaining(['minho_adult_3']));
+    expect(ids(MID)).toEqual(expect.arrayContaining(['minho_adult_2', 'minho_adult_3']));
+  });
+
+  it('keeps a chapter\'s scene that an event features, after the event', () => {
+    const pack = seasonGame();
+    pack.events!.winter.nodes.push({ id: 'n5', type: 'scene', ref: 'kai_adult_1', requires: [] });
+    const p = newProgress(pack);
+    expect(galleryVisible(galleryEntries(pack, p, statsOf(pack)), pack, p, GRACE_END + DAY).map((e) => e.id)).toContain('kai_adult_1');
+  });
 });
 
 describe('limitedScene', () => {
@@ -260,6 +326,22 @@ describe('limitedScene', () => {
     expect(limitedScene(pack, GRACE_END, 'minho_adult_1')).toBe(false);
     expect(limitedScene(pack, MID, 'kai_adult_1')).toBe(false);
   });
+
+  it('tags a scene the event\'s story chains on to, but not a chapter\'s scene the event features', () => {
+    // Arrange
+    const pack = seasonGame();
+    pack.scenes.minho_adult_2 = { id: 'minho_adult_2', kind: 'adult', char: 'minho', stage: 6, requires: [], script: 'minho_adult_1', onComplete: {} };
+    pack.scenes.winter_story_2.next = { scene: 'minho_adult_2' };
+    pack.events!.winter.nodes.push({ id: 'n5', type: 'scene', ref: 'kai_adult_1', requires: [] });
+
+    // Act
+    const tagged = limitedScenes(pack, MID);
+
+    // Assert
+    expect(tagged.has('minho_adult_2')).toBe(true);
+    expect(limitedScene(pack, MID, 'minho_adult_2')).toBe(true);
+    expect(tagged.has('kai_adult_1')).toBe(false);
+  });
 });
 
 describe('pastEvents', () => {
@@ -268,7 +350,7 @@ describe('pastEvents', () => {
     expect(pastEvents(pack, newProgress(pack), MID)).toEqual([]);
   });
 
-  it('lists the grace ones before the closed ones, most recently closed first, with the scenes seen', () => {
+  it('lists the grace ones before the closed ones, most recently closed first, with their story done', () => {
     // Arrange
     const pack = seasonGame();
     pack.events!.autumn = copyOf(pack, 'autumn', '2026-10-01T05:00:00+09:00', '2026-10-15T05:00:00+09:00');
@@ -279,14 +361,24 @@ describe('pastEvents', () => {
     const list = pastEvents(pack, p, IN_GRACE);
 
     // Assert
-    expect(list.map((e) => [e.event.id, e.phase, e.seen, e.total])).toEqual([
-      ['winter', 'grace', 1, 3], ['autumn', 'closed', 1, 3], ['summer', 'closed', 1, 3],
+    expect(list.map((e) => [e.event.id, e.phase, e.done, e.total])).toEqual([
+      ['winter', 'grace', 1, 4], ['autumn', 'closed', 1, 4], ['summer', 'closed', 1, 4],
     ]);
   });
+});
 
-  it('counts a scene two nodes point at once', () => {
+describe('storyCount', () => {
+  it('counts every scene and hunt node as the hub\'s 이야기 tab does: seen scenes and won hunts of all', () => {
     const pack = seasonGame();
-    pack.events!.winter.nodes.push({ id: 'n5', type: 'scene', ref: 'winter_story_1', requires: [] });
-    expect(pastEvents(pack, newProgress(pack), GRACE_END).map((e) => [e.phase, e.seen, e.total])).toEqual([['closed', 0, 3]]);
+    const p = { ...seen(pack, newProgress(pack), 'winter_story_1'), questsDone: ['q_winter_hunt'] };
+    expect(storyCount(pack.events!.winter, pack, p)).toEqual({ done: 2, total: 4 });
+    expect(storyCount(pack.events!.winter, pack, newProgress(pack))).toEqual({ done: 0, total: 4 });
+  });
+
+  it('leaves out a node of a type this build does not know', () => {
+    const pack = seasonGame();
+    const ev = structuredClone(pack.events!.winter);
+    ev.nodes.push({ id: 'quiz', type: 'quiz', ref: 'x', requires: [] } as unknown as EventDef['nodes'][number]);
+    expect(storyCount(ev, pack, newProgress(pack)).total).toBe(4);
   });
 });

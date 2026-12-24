@@ -1,9 +1,9 @@
 // What the season-event screens show beyond one event's nodes and rewards (events.ts): the period
 // in Korean time, the dots that say something is waiting, the limited characters and scenes, and
-// the list of past events (spec 2026-12-23-seasons-ranking-board §2.5). Pure: every function takes
+// the list of past events (spec 2026-12-23-season-events §2.5). Pure: every function takes
 // `now` (ctx.clock.now() in the game); Korean time is worked out with a fixed +9 h, never the
 // device's time zone. No Phaser.
-import { eventList, eventNodes, eventPhase, eventTime, galleryHidden, rewardViews, type EventPhase } from './events';
+import { eventList, eventNodes, eventPhase, eventTime, galleryHidden, nodeDone, rewardViews, seasonContent, type EventPhase } from './events';
 import type { Progress } from './progress';
 import type { Condition, ContentPack, EventDef, StatBlock } from './types';
 
@@ -13,22 +13,32 @@ export const KST_OFFSET_MS = 9 * 3_600_000;
 /** Two digits: 5 → "05". */
 const two = (n: number): string => String(n).padStart(2, '0');
 
-/** `ms` as Korean time reads it: "1월 31일 23:59". */
-function kstText(ms: number): string {
+/** The year `ms` falls in, in Korean time. */
+const kstYear = (ms: number): number => new Date(ms + KST_OFFSET_MS).getUTCFullYear();
+
+/** `ms` as Korean time reads it: "1월 31일 23:59", or with `year` "2027년 1월 31일 23:59". */
+function kstText(ms: number, year: boolean): string {
   const d = new Date(ms + KST_OFFSET_MS);
-  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+  return `${year ? `${d.getUTCFullYear()}년 ` : ''}${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
 }
 
+/** When eventPeriodText writes the year: never, always, or only when it is not the year of moment `now`. */
+export type PeriodYear = 'never' | 'always' | { now: number };
+
 /**
- * The event's period in Korean time (KST, +09:00 whatever the device's zone), without the year:
- * "1월 1일 05:00 ~ 1월 31일 23:59". Hours are 00..23 and minutes zero-padded. '' when a time does
- * not read (eventTime NaN; eventProblems keeps such an event out of the game).
+ * The event's period in Korean time (KST, +09:00 whatever the device's zone): "1월 1일 05:00 ~ 1월
+ * 31일 23:59". Hours are 00..23 and minutes zero-padded. The year goes before each end whose year
+ * is not that of `year.now` (an event of another year, a rerun beside its original), on both ends
+ * with 'always', on neither with 'never' (the default). '' when a time does not read (eventTime
+ * NaN; eventProblems keeps such an event out of the game).
  * @example eventPeriodText({ opens: '2027-01-01T05:00:00+09:00', closes: '2027-01-31T23:59:00+09:00' }) // '1월 1일 05:00 ~ 1월 31일 23:59'
+ * @example eventPeriodText(ev2027, { now: Date.parse('2028-01-05T00:00:00+09:00') }) // '2027년 1월 1일 05:00 ~ 2027년 1월 15일 05:00'
  */
-export function eventPeriodText(ev: Pick<EventDef, 'opens' | 'closes'>): string {
+export function eventPeriodText(ev: Pick<EventDef, 'opens' | 'closes'>, year: PeriodYear = 'never'): string {
   const opens = eventTime(ev.opens), closes = eventTime(ev.closes);
   if (Number.isNaN(opens) || Number.isNaN(closes)) return '';
-  return `${kstText(opens)} ~ ${kstText(closes)}`;
+  const writes = (ms: number): boolean => (year === 'never' ? false : year === 'always' ? true : kstYear(ms) !== kstYear(year.now));
+  return `${kstText(opens, writes(opens))} ~ ${kstText(closes, writes(closes))}`;
 }
 
 /** What waits in one event: the reason for its dot. */
@@ -69,34 +79,20 @@ export function eventsWaiting(pack: ContentPack, p: Progress, now: number, stats
   });
 }
 
-/** The scenes and runs a chapter lists, and the ones only events list. */
-function seasonContent(pack: ContentPack): { scene: (id: string) => boolean; run: (id: string) => boolean } {
-  const inChapter = { scene: new Set<string>(), run: new Set<string>() };
-  const inEvent = { scene: new Set<string>(), run: new Set<string>() };
-  for (const ch of Object.values(pack.chapters)) {
-    for (const n of ch.nodes) if (n.type === 'scene' || n.type === 'run') inChapter[n.type].add(n.ref);
-  }
-  for (const ev of Object.values(pack.events ?? {})) {
-    for (const n of ev.nodes) if (n.type === 'scene' || n.type === 'run') inEvent[n.type].add(n.ref);
-  }
-  return {
-    scene: (id) => inEvent.scene.has(id) && !inChapter.scene.has(id),
-    run: (id) => inEvent.run.has(id) && !inChapter.run.has(id),
-  };
-}
-
 /**
  * The characters a season brings to join: listed in some event's `chars`, with a `joins`
- * condition that only season content can meet — a flag that only event scenes set (by their
- * onComplete or a choice in their script), a scene only events list, or a quest only runs that
- * only events list complete. A regular character an event features (one that a chapter brings)
- * is not one, so he is never hidden when the season ends.
+ * condition that only season content can meet — a flag that only season scenes set (by their
+ * onComplete or a choice in their script), a season scene, or a quest only season runs complete.
+ * Season scenes and runs are those only events lead to, with what they chain on to (events.ts
+ * seasonContent). A regular character an event features (one that a chapter brings) is not one,
+ * so he is never hidden when the season ends.
  */
 function seasonCharacters(pack: ContentPack): Set<string> {
   const listed = new Set<string>();
   for (const ev of Object.values(pack.events ?? {})) for (const c of ev.chars ?? []) listed.add(c);
   if (listed.size === 0) return listed;
-  const only = seasonContent(pack);
+  const season = seasonContent(pack);
+  const only = { scene: (id: string): boolean => season.scenes.has(id), run: (id: string): boolean => season.runs.has(id) };
   const setters = new Map<string, string[]>();
   const sets = (flag: string, scene: string): void => {
     setters.set(flag, [...(setters.get(flag) ?? []), scene]);
@@ -196,16 +192,38 @@ export function galleryVisible<E extends { id: string }>(entries: readonly E[], 
 }
 
 /**
- * True when the gallery tags scene `sceneId` EVENT_LIMITED_TEXT at `now`: an event that is open or
- * in its grace days has a scene node for it. (Scenes of other events that the player has not seen
- * are not listed at all: events.ts galleryHidden.)
+ * The scenes the gallery tags EVENT_LIMITED_TEXT at `now`: season scenes (events.ts
+ * seasonContent: only events lead to them, directly or by a chain) with an event leading to them
+ * that is open or in its grace days. A regular scene an event features is not tagged. (Season
+ * scenes shut at `now` that the player has not seen are not listed at all: events.ts galleryHidden.)
+ * @example const tagged = limitedScenes(pack, now); card.setTag(tagged.has(entry.id) ? EVENT_LIMITED_TEXT : null);
+ */
+export function limitedScenes(pack: ContentPack, now: number): Set<string> {
+  const events = pack.events ?? {};
+  const live = (id: string): boolean => {
+    const phase = eventPhase(events[id], now);
+    return phase === 'open' || phase === 'grace';
+  };
+  return new Set([...seasonContent(pack).scenes].filter(([, ids]) => ids.some(live)).map(([id]) => id));
+}
+
+/**
+ * True when the gallery tags scene `sceneId` EVENT_LIMITED_TEXT at `now` (limitedScenes).
  * @example card.setTag(limitedScene(pack, now, entry.id) ? EVENT_LIMITED_TEXT : null);
  */
 export function limitedScene(pack: ContentPack, now: number, sceneId: string): boolean {
-  return Object.values(pack.events ?? {}).some((ev) => {
-    const phase = eventPhase(ev, now);
-    return (phase === 'open' || phase === 'grace') && ev.nodes.some((n) => n.type === 'scene' && n.ref === sceneId);
-  });
+  return limitedScenes(pack, now).has(sceneId);
+}
+
+/**
+ * How much of event `ev`'s story the player has finished, counted as the hub's 이야기 tab counts it
+ * (eventHub.ts tabCounts): its scene and run nodes (of the types this build knows) done — a scene
+ * seen, a run whose quest is done (events.ts nodeDone) — of all of them.
+ * @example storyCount(ev, pack, p) // { done: 1, total: 4 }
+ */
+export function storyCount(ev: Pick<EventDef, 'nodes'>, pack: ContentPack, p: Progress): { done: number; total: number } {
+  const nodes = ev.nodes.filter((n) => n.type === 'scene' || n.type === 'run');
+  return { done: nodes.filter((n) => nodeDone(n, pack, p)).length, total: nodes.length };
 }
 
 /** An event the 지난 이벤트 list shows. */
@@ -213,21 +231,19 @@ export type PastEvent = {
   event: EventDef;
   /** 'grace': its rewards can still be claimed; 'closed': only its seen scenes replay. */
   phase: Extract<EventPhase, 'grace' | 'closed'>;
-  /** Its scenes (scene nodes, each scene once) the player has seen, and how many it has. */
-  seen: number;
+  /** Its story nodes the player has finished, and how many it has (storyCount, as the hub's 이야기 tab counts). */
+  done: number;
   total: number;
 };
 
 /**
  * The events that have closed at `now`, most recently closed first (those in their grace days come
- * before the closed ones, as they closed later), each with how many of its scenes the player saw.
- * @example pastEvents(pack, p, now).map(e => `${e.event.title} · ${e.seen}/${e.total}`)
+ * before the closed ones, as they closed later), each with how much of its story the player
+ * finished (storyCount).
+ * @example pastEvents(pack, p, now).map(e => `${e.event.title} · 이야기 ${e.done}/${e.total}`)
  */
 export function pastEvents(pack: ContentPack, p: Progress, now: number): PastEvent[] {
   const lists = eventList(pack, now);
-  const view = (event: EventDef, phase: PastEvent['phase']): PastEvent => {
-    const scenes = [...new Set(event.nodes.filter((n) => n.type === 'scene').map((n) => n.ref))];
-    return { event, phase, seen: scenes.filter((id) => p.seenScenes.includes(id)).length, total: scenes.length };
-  };
+  const view = (event: EventDef, phase: PastEvent['phase']): PastEvent => ({ event, phase, ...storyCount(event, pack, p) });
   return [...lists.grace.map((ev) => view(ev, 'grace')), ...lists.closed.map((ev) => view(ev, 'closed'))];
 }

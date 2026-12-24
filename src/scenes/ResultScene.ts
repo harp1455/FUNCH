@@ -24,12 +24,15 @@
 //             care room); a note at the board's foot names who the overheat keeps out (review G-05).
 //             A hunt started from the event hub (its run session's `back`, eventRoute.ts) has
 //             이벤트로 instead of 로비로, and 다시 토벌 / 편성으로 and a story it leads on to keep that way back.
+//             A season hunt whose events are all past their open days (core/events.ts seasonShut, at
+//             ctx.clock.now()) cannot be started again: 다시 토벌 stays off with a note saying so.
 //   rhythm    bannerSlash → exp rows (stagger + countUp) → LearnCall → medals and currency countUp →
 //             unlock card rewardReveal → the buttons wake. A tap after skipGuard jumps to the end
 //             of the part playing.
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
 import { fatigueOf, isOverheated, sortieParty } from '../core/care';
+import { seasonShut } from '../core/events';
 import { galleryVisible } from '../core/eventViews';
 import { galleryEntries, newlyUnlocked } from '../core/gallery';
 import type { RunTally, Medal } from '../core/grade';
@@ -110,8 +113,14 @@ type Rewards = {
 /** A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in. */
 type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained: number) => void };
 
-/** The secondary button: the same run again, or (nobody can go) the party screen or the care room. */
-type RetryWay = { to: 'Run' | 'Party' | 'Care'; label: string; note: string | null; char: string | null };
+/** The secondary button: the same run again, or (nobody can go) the party screen or the care room; `to` null keeps it off. */
+type RetryWay = { to: 'Run' | 'Party' | 'Care' | null; label: string; note: string | null; char: string | null };
+
+/** True when run `runId` is a season hunt that no open event leads to at ctx.clock.now() (core/events.ts seasonShut). */
+const huntShut = (ctx: GameCtx, runId: string): boolean => seasonShut(ctx.pack, ctx.clock.now()).runs.has(runId);
+
+/** 다시 토벌 for a season hunt whose events have all closed: off, and the note says why. */
+const SHUT_RETRY: RetryWay = { to: null, label: '다시 토벌', note: '이벤트 기간이 끝나 다시 토벌할 수 없어요', char: null };
 
 /** The result screen. */
 export class ResultScene extends Phaser.Scene {
@@ -213,7 +222,7 @@ export class ResultScene extends Phaser.Scene {
 
     const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
     this.retry = new Button(this, sec.x, sec.y, { label: rewards.retry.label, variant: 'secondary', disabled: true, theme: t, onTap: () => this.again() }).setName('retry');
-    if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, col.danger).setOrigin(0, 0.5).setPosition(c.x, y + HOT_NOTE_H / 2));
+    if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, rewards.retry.to === null ? col.textDim : col.danger).setOrigin(0, 0.5).setPosition(c.x, y + HOT_NOTE_H / 2));
     // A won run with a `next` scene goes on to that story (e.g. 무진's join after his rampage); else the lobby (or the event hub).
     this.cta = new Button(this, ctaR.x, ctaR.y, {
       label: this.ctaLabel(), variant: 'primary', disabled: true, theme: t,
@@ -260,7 +269,7 @@ export class ResultScene extends Phaser.Scene {
       learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
       medals: medalsOf(rs, ctx.pack, ctx.tuning), medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
       tally: rs.tally ?? null, dealt: { ...dealt },
-      retry: this.retryWay(ctx, after),
+      retry: this.retryWay(ctx, after, rs.runId),
       back: session.back ?? null,
     };
   }
@@ -269,8 +278,10 @@ export class ResultScene extends Phaser.Scene {
    * Review G-05: 다시 토벌 starts the run with the saved party minus the overheated (core
    * sortieParty). When that leaves nobody, the button goes where the player can fix it: the party
    * screen while another roster member can go, else the care room (his overheated first member).
+   * A season hunt no open event leads to any more is not started again (SHUT_RETRY).
    */
-  private retryWay(ctx: GameCtx, p: Progress): RetryWay {
+  private retryWay(ctx: GameCtx, p: Progress, runId: string): RetryWay {
+    if (huntShut(ctx, runId)) return SHUT_RETRY;
     const party = p.party.filter(id => id in ctx.pack.characters);
     const hot = party.filter(id => isOverheated(p, id, ctx.tuning));
     const names = hot.map(id => characterName(ctx.pack, id)).join(' · ');
@@ -487,16 +498,25 @@ export class ResultScene extends Phaser.Scene {
     this.revealed = true;
     this.ready = true;
     this.cta.setDisabled(false);
-    this.retry.setDisabled(false);
+    this.retry.setDisabled(this.rewards.retry.to === null);
     this.publish();
   }
 
-  /** 다시 토벌: the same run again with the saved party; 편성으로 / 케어로 when nobody in it can go. */
+  /**
+   * 다시 토벌: the same run again with the saved party; 편성으로 / 케어로 when nobody in it can go.
+   * A season hunt whose event closed while this screen was up is not started: the button turns off.
+   */
   private again(): void {
+    if (this.rewards.retry.to !== null && huntShut(getCtx(this), this.rewards.runId)) {
+      this.rewards.retry = SHUT_RETRY;
+      this.retry.setDisabled(true);
+      this.publish();
+      return;
+    }
     const { to, char } = this.rewards.retry, back = carry(this.rewards.back);
     if (to === 'Run') this.go('Run', { runId: this.rewards.runId, ...back });
     else if (to === 'Party') this.go('Party', { runId: this.rewards.runId, ...back });
-    else this.go('Care', char ? { char } : undefined);
+    else if (to === 'Care') this.go('Care', char ? { char } : undefined);
   }
 
   /** The primary: on to the story the run leads to, else back to the event hub or the lobby. */

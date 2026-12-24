@@ -11,13 +11,14 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, the wallet and the menu plate
 // (GameMenu: settings and help). Only members who have joined (the roster) get a tab and cards, so
 // the gallery spoils no one before he arrives; an open card shows his bust where the scene's
-// thumbnail will go (spec 2026-12-21-lobby-care-overheat §3). Season scenes (spec 2026-12-23 D9):
-// one the player has not seen is left out while its event is not open (core/eventViews.ts
-// galleryVisible), and one whose event is open or in its reward days carries "기간 한정" after its
-// title (core/eventViews.ts limitedScene), as of ctx.clock.now() when the gallery opens.
+// thumbnail will go (spec 2026-12-21-lobby-care-overheat §3). Season scenes (spec 2026-12-23 D9;
+// those only events lead to, chained ones included, core/events.ts seasonContent): one the player
+// has not seen is left out while its event is not open (core/eventViews.ts galleryVisible), and one
+// whose event is open or in its reward days carries "기간 한정" after its title (core/eventViews.ts
+// limitedScenes), as of ctx.clock.now() when the gallery opens.
 import * as Phaser from 'phaser';
 import { EVENT_LIMITED_TEXT } from '../core/events';
-import { galleryVisible, limitedScene } from '../core/eventViews';
+import { galleryVisible, limitedScenes } from '../core/eventViews';
 import { galleryEntries, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
 import { isImplemented } from '../startup';
@@ -93,7 +94,8 @@ export class GalleryScene extends Phaser.Scene {
     const now = ctx.clock.now();
     this.entries = galleryVisible(galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.pack, ctx.progress, now)
       .filter(e => e.char === null || ctx.progress.roster.includes(e.char));
-    this.limited = new Set(this.entries.filter(e => limitedScene(ctx.pack, now, e.id)).map(e => e.id));
+    const tagged = limitedScenes(ctx.pack, now);
+    this.limited = new Set(this.entries.filter(e => tagged.has(e.id)).map(e => e.id));
     centerCamera(this);
     addVeiledStage(this, t, this.textures.exists('bg_gallery') ? 'gallery' : 'dorm', 0.68);
 

@@ -1,6 +1,8 @@
-// Season events (spec 2026-12-23-seasons-ranking-board §2): when an event is open, its story nodes
-// and rewards as the event hub shows them, claiming rewards, the time-left line, the gallery's
-// hidden scenes, and the checks that keep a bad event out of the game without rejecting its pack.
+// Season events (spec 2026-12-23-season-events §2): when an event is open, its story nodes
+// and rewards as the event hub shows them, claiming rewards, the time-left line, the season's own
+// scenes and runs (those only events lead to, with the scenes and runs they chain on to) and which
+// of them are shut, the gallery's hidden scenes, and the checks that keep a bad event out of the
+// game without rejecting its pack.
 // Pure: every function takes `now` (ms since the epoch; the game passes its server-checked clock,
 // ctx.clock) and works on durations, never on the device's wall clock or time zone. No Phaser, and
 // nothing that reads the md scripts (content.ts): boot.ts and tools/content/publish.mjs share it.
@@ -10,7 +12,8 @@ import { ART_NAME } from './distribution';
 import { describeCondition, runTitle, sceneTitle, type ConditionView } from './labels';
 import { conditionChecker } from './packCheck';
 import type { Progress } from './progress';
-import type { Condition, ContentPack, EventDef, EventReward, StatBlock } from './types';
+import { isStoryPicture } from './storyPictures';
+import type { Condition, ContentPack, EventDef, EventNode, EventReward, StatBlock } from './types';
 
 /** Days after an event closes in which its rewards can still be claimed (the 'grace' phase). */
 export const EVENT_GRACE_DAYS = 7;
@@ -18,8 +21,17 @@ export const EVENT_GRACE_DAYS = 7;
 /** The most characters a reward's title may have (string length, UTF-16 code units). */
 export const EVENT_TITLE_MAX = 12;
 
-/** What a node says when only the event's period keeps it shut. */
+/** The tag on what only an open event lets the player play or recruit (the hub, the gallery, the party screen). */
 export const EVENT_LIMITED_TEXT = '기간 한정';
+
+/**
+ * What a node says when only the event's period keeps it shut, by phase and node type: before the
+ * event opens, or after it closed (its reward days included).
+ */
+export const EVENT_SHUT_TEXT: Readonly<Record<'soon' | 'over', Readonly<Record<EventNode['type'], string>>>> = {
+  soon: { scene: '이벤트가 열리면 볼 수 있어요', run: '이벤트가 열리면 출격할 수 있어요' },
+  over: { scene: '기간이 끝나 볼 수 없어요', run: '기간이 끝나 출격할 수 없어요' },
+};
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -106,28 +118,40 @@ export function bannerEvent(pack: ContentPack, now: number): EventDef | null {
 /**
  * One event node as the event hub lists it: chapter.ts NodeView, plus whether only the event's
  * period lets the player play it (`limited`: every node but a scene already seen, which stays
- * open for replay after the event).
+ * open for replay after the event), and whether it can be started now (`playable`: while the
+ * event is open every node not locked; at any other time only a scene already seen, a replay).
  */
-export type EventNodeView = NodeView & { limited: boolean };
+export type EventNodeView = NodeView & { limited: boolean; playable: boolean };
+
+/**
+ * True when the player has finished node `n`: seen its scene, or done the quest its run completes
+ * (a run that completes none is never done; eventProblems refuses such a node).
+ * @example nodeDone({ type: 'run', ref: 'winter_hunt' }, pack, progress) // true once q_winter_hunt is done
+ */
+export function nodeDone(n: Pick<EventNode, 'type' | 'ref'>, pack: ContentPack, p: Progress): boolean {
+  if (n.type === 'scene') return p.seenScenes.includes(n.ref);
+  const quest = Object.hasOwn(pack.runs, n.ref) ? pack.runs[n.ref].completesQuest : undefined;
+  return quest !== undefined && p.questsDone.includes(quest);
+}
 
 /**
  * The event's nodes as the hub lists them, in order. While the event is open they are judged as
  * chapterNodes judges a chapter's: a seen scene or a run whose quest is done is 'done', else
  * 'open' when the node's `requires` plus a scene's own are met, else 'locked'. At any other time
- * a seen scene is 'open' (a replay) and every other node 'locked', with the one condition
- * EVENT_LIMITED_TEXT. A node type this build does not know is left out (a newer pack's).
+ * a seen scene is 'open' (a replay), a run whose quest is done stays 'done' (not playable: no hunt
+ * after the period), and every other node is 'locked' with the one condition EVENT_SHUT_TEXT says
+ * for the phase and node type. A node type this build does not know is left out (a newer pack's).
  * @example eventNodes(ev, pack, progress, now, c => effectiveStats(c, progress, pack))
  */
 export function eventNodes(
   ev: EventDef, pack: ContentPack, p: Progress, now: number, statsOf: (char: string) => StatBlock,
 ): EventNodeView[] {
-  const open = eventPhase(ev, now) === 'open';
+  const phase = eventPhase(ev, now), open = phase === 'open';
   return ev.nodes.filter((n) => n.type === 'scene' || n.type === 'run').map((n) => {
     const scene = n.type === 'scene' ? pack.scenes[n.ref] : undefined;
     const conds: Condition[] = [...n.requires, ...(scene?.requires ?? [])];
     const seen = n.type === 'scene' && p.seenScenes.includes(n.ref);
-    const quest = n.type === 'run' ? pack.runs[n.ref]?.completesQuest : undefined;
-    const done = seen || (quest !== undefined && p.questsDone.includes(quest));
+    const done = nodeDone(n, pack, p);
     const describe = (): ConditionView[] => conds.map((c) => describeCondition(c, pack, p, statsOf));
     let state: NodeState, conditions: ConditionView[];
     if (open) {
@@ -136,13 +160,17 @@ export function eventNodes(
     } else if (seen) {
       state = 'open';
       conditions = describe();
+    } else if (done) {
+      state = 'done';
+      conditions = describe();
     } else {
       state = 'locked';
-      conditions = [{ text: EVENT_LIMITED_TEXT, met: false }];
+      conditions = [{ text: EVENT_SHUT_TEXT[phase === 'soon' ? 'soon' : 'over'][n.type], met: false }];
     }
     const kind = n.type === 'run' ? '토벌' : scene?.kind === 'adult' ? '회상' : '이야기';
     const title = n.title ?? (n.type === 'run' ? runTitle(pack, n.ref) : sceneTitle(pack, n.ref));
-    return { id: n.id, type: n.type, ref: n.ref, kind, title, state, conditions, limited: !seen };
+    const playable = open ? state !== 'locked' : seen;
+    return { id: n.id, type: n.type, ref: n.ref, kind, title, state, conditions, limited: !seen, playable };
   });
 }
 
@@ -266,12 +294,19 @@ const leftText = (left: number): string => {
   return `D-${wholeDays(left)}`;
 };
 
+/** `left` ms of the claim days as the grace phase says it: "마감 D-3" from a day, "마감 5시간 전" under a day, "곧 마감" under an hour. */
+const claimLeftText = (left: number): string => {
+  if (left < HOUR_MS) return '곧 마감';
+  if (left < DAY_MS) return `마감 ${Math.floor(left / HOUR_MS)}시간 전`;
+  return `마감 D-${wholeDays(left)}`;
+};
+
 /**
  * How long is left, in Korean, from durations alone; days and hours are whole and rounded down.
  * Open: "D-12" from a day left (24 to 47 h is "D-1"), "13시간 남음" under a day, "곧 종료" under
- * an hour. Coming: "시작 D-2" from a day before, "곧 시작" under a day. Grace: the open phase's
- * words for the claim days left after "보상 받기" ("보상 받기 D-3", "보상 받기 5시간 남음",
- * "보상 받기 곧 종료"). Closed: "종료".
+ * an hour. Coming: "시작 D-2" from a day before, "곧 시작" under a day. Grace (it stands after the
+ * phase's "보상 기간", so it does not say 보상 again): the claim days left, "마감 D-3", "마감 5시간
+ * 전" under a day, "곧 마감" under an hour. Closed: "종료".
  * @example timeLeftText(ev, eventTime(ev.closes) - 13.5 * 3_600_000) // '13시간 남음'
  */
 export function timeLeftText(ev: Pick<EventDef, 'opens' | 'closes'>, now: number): string {
@@ -282,26 +317,90 @@ export function timeLeftText(ev: Pick<EventDef, 'opens' | 'closes'>, now: number
       const left = opens - now;
       return left < DAY_MS ? '곧 시작' : `시작 D-${wholeDays(left)}`;
     }
-    case 'grace': return `보상 받기 ${leftText(closes + GRACE_MS - now)}`;
+    case 'grace': return claimLeftText(closes + GRACE_MS - now);
     case 'closed': return '종료';
   }
 }
 
+/** A scene or a run, as a node or a `next` link names it. */
+type ContentRef = { type: 'scene' | 'run'; id: string };
+
+/** The scenes and runs a node list starts from (the node types that name one). */
+const nodeRefs = (nodes: readonly { type: string; ref: string }[]): ContentRef[] =>
+  nodes.flatMap((n) => (n.type === 'scene' || n.type === 'run' ? [{ type: n.type, id: n.ref }] : []));
+
 /**
- * The scenes the gallery leaves out at `now` (gallery.ts lists scenes by SceneDef id): those a
- * scene node of an event that is not open points at, which the player has not seen. A scene that
- * an open event also lists (a rerun) stays in.
+ * Every scene and run of `pack` reached from `starts`, they included, by following each scene's
+ * `next` (a scene or a run) and each run's `next` (a scene). Ids the pack does not have are left
+ * out; a loop of links ends where it began.
+ */
+function reachable(pack: ContentPack, starts: readonly ContentRef[]): { scene: Set<string>; run: Set<string> } {
+  const out = { scene: new Set<string>(), run: new Set<string>() };
+  const todo = [...starts];
+  for (let r = todo.pop(); r !== undefined; r = todo.pop()) {
+    if (out[r.type].has(r.id)) continue;
+    const def = r.type === 'scene' ? (Object.hasOwn(pack.scenes, r.id) ? pack.scenes[r.id] : undefined) : (Object.hasOwn(pack.runs, r.id) ? pack.runs[r.id] : undefined);
+    if (!def) continue;
+    out[r.type].add(r.id);
+    const next: unknown = def.next;
+    if (typeof next !== 'object' || next === null) continue;
+    if ('scene' in next && typeof next.scene === 'string') todo.push({ type: 'scene', id: next.scene });
+    else if ('run' in next && typeof next.run === 'string') todo.push({ type: 'run', id: next.run });
+  }
+  return out;
+}
+
+/**
+ * The season's own scenes and runs (seasonContent): each with the ids of the events that lead to
+ * it, in pack order.
+ */
+export type SeasonContent = {
+  scenes: ReadonlyMap<string, readonly string[]>;
+  runs: ReadonlyMap<string, readonly string[]>;
+};
+
+/**
+ * The scenes and runs only season events lead to: those an event's scene and run nodes name, and
+ * every scene and run they chain on to (SceneDef.next, RunDef.next), less any a chapter leads to
+ * the same way (a regular scene an event features stays regular). Each comes with the ids of the
+ * events that lead to it, so it is open while one of them is (a rerun opens its original's).
+ * @example seasonContent(pack).scenes.get('minho_adult_1') // ['winter']
+ */
+export function seasonContent(pack: ContentPack): SeasonContent {
+  const regular = reachable(pack, Object.values(pack.chapters).flatMap((ch) => nodeRefs(ch.nodes)));
+  const scenes = new Map<string, string[]>(), runs = new Map<string, string[]>();
+  const add = (into: Map<string, string[]>, id: string, ev: string): void => { into.set(id, [...(into.get(id) ?? []), ev]); };
+  for (const [key, ev] of Object.entries(pack.events ?? {})) {
+    const got = reachable(pack, nodeRefs(ev.nodes));
+    for (const id of got.scene) if (!regular.scene.has(id)) add(scenes, id, key);
+    for (const id of got.run) if (!regular.run.has(id)) add(runs, id, key);
+  }
+  return { scenes, runs };
+}
+
+/**
+ * The season scenes and runs (seasonContent) that cannot be played at `now`: none of the events
+ * that lead to them is open. Nothing may start them then — the gallery, the care room's 과열 진정
+ * and a hunt's 다시 토벌 leave them out — and the gallery and the affection bar do not count them.
+ * A scene or a run already started before the close still ends normally (spec D6).
+ * @example seasonShut(pack, now).runs.has('winter_hunt') // true before and after the winter event
+ */
+export function seasonShut(pack: ContentPack, now: number): { scenes: Set<string>; runs: Set<string> } {
+  const season = seasonContent(pack), events = pack.events ?? {};
+  const open = (ids: readonly string[]): boolean => ids.some((id) => eventPhase(events[id], now) === 'open');
+  const shut = (of: ReadonlyMap<string, readonly string[]>): Set<string> => new Set([...of].filter(([, ids]) => !open(ids)).map(([id]) => id));
+  return { scenes: shut(season.scenes), runs: shut(season.runs) };
+}
+
+/**
+ * The scenes the gallery leaves out at `now` (gallery.ts lists scenes by SceneDef id): the season
+ * scenes shut at `now` (seasonShut: before their event and after it, chained ones included) that
+ * the player has not seen. A scene an open event also leads to (a rerun) stays in, and so does a
+ * scene a chapter leads to, though an event features it.
  * @example galleryEntries(pack, p, statsOf).filter(e => !galleryHidden(pack, p, now).has(e.id))
  */
 export function galleryHidden(pack: ContentPack, p: Progress, now: number): Set<string> {
-  const inOpen = new Set<string>(), shut = new Set<string>();
-  for (const ev of Object.values(pack.events ?? {})) {
-    const into = eventPhase(ev, now) === 'open' ? inOpen : shut;
-    for (const n of ev.nodes) if (n.type === 'scene') into.add(n.ref);
-  }
-  const hidden = new Set<string>();
-  for (const id of shut) if (!inOpen.has(id) && !p.seenScenes.includes(id)) hidden.add(id);
-  return hidden;
+  return new Set([...seasonShut(pack, now).scenes].filter((id) => !p.seenScenes.includes(id)));
 }
 
 type Obj = Record<string, unknown>;
@@ -315,8 +414,10 @@ const isCondList = (v: unknown): v is Condition[] => Array.isArray(v) && v.every
 /**
  * Why the game would leave event `ev` out (spec §2.1); empty means it is good. `key` is its key in
  * `pack.events`, which its id must equal. Checks: id, title (text), times (eventTime, opens before
- * closes), node ids (unique) and refs (a scene or a run of `pack`), `art` (a picture name,
- * distribution.ts ART_NAME), `chars` (characters of `pack`), rewards (unique ids, text, currency a
+ * closes), node ids (unique) and refs (a scene or a run of `pack`; a run that completes a quest,
+ * the only way the hub can mark it done), `art` (a picture name, distribution.ts ART_NAME, and not
+ * a story's picture, storyPictures.ts isStoryPicture: boot does not load those, so the lobby, the
+ * hub and the notice could not show it), `chars` (characters of `pack`), rewards (unique ids, text, currency a
  * whole number 0 or more, title 1..EVENT_TITLE_MAX), `rerunOf` (an id, and not that of an
  * event in `pack` that is itself a rerun: claims are saved under the original's id) and every
  * `requires` (as validatePack checks conditions, packCheck.ts). Unknown fields, and nodes of a
@@ -352,6 +453,7 @@ export function eventProblems(ev: unknown, pack: ContentPack, key?: string): str
   if (Number.isNaN(closes)) errs.push(`${w}.closes: not an ISO 8601 time with an offset`);
   if (!Number.isNaN(opens) && !Number.isNaN(closes) && !(opens < closes)) errs.push(`${w}.closes: not after opens`);
   if (ev.art !== undefined && !(typeof ev.art === 'string' && ART_NAME.test(ev.art))) errs.push(`${w}.art: not a picture name`);
+  else if (typeof ev.art === 'string' && isStoryPicture(ev.art)) errs.push(`${w}.art: a story picture (cg_ or a background), which only a story loads; name another picture`);
   if (ev.chars !== undefined) {
     if (!Array.isArray(ev.chars)) errs.push(`${w}.chars: not a list`);
     else for (const c of ev.chars) if (!has(pack.characters, c)) errs.push(`${w}.chars: unknown character '${String(c)}'`);
@@ -380,6 +482,8 @@ export function eventProblems(ev: unknown, pack: ContentPack, key?: string): str
       if (n.type !== 'scene' && n.type !== 'run') return;
       if (n.type === 'scene' && !has(pack.scenes, n.ref)) errs.push(`${nw}.ref: unknown scene '${String(n.ref)}'`);
       if (n.type === 'run' && !has(pack.runs, n.ref)) errs.push(`${nw}.ref: unknown run '${String(n.ref)}'`);
+      // eventNodes counts a run done by its quest: without one the node would wait (and keep the lobby's dot) forever.
+      else if (n.type === 'run' && pack.runs[n.ref as string].completesQuest === undefined) errs.push(`${nw}.ref: run '${String(n.ref)}' completes no quest`);
       if (n.title !== undefined && typeof n.title !== 'string') errs.push(`${nw}.title: not a text`);
       conds(nw, n.requires);
     });

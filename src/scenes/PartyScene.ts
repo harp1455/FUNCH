@@ -30,11 +30,13 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             lobby's 편성 tile, ?scene=Party) it is 편성 완료.
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
 //             here are already saved. Opened for an event's hunt (`from: 'Event'`, eventRoute.ts) it
-//             returns to the event hub instead, and 출격 carries that way back into the run.
+//             returns to the event hub instead, and 출격 carries that way back into the run. A
+//             season hunt no open event leads to any more (core/events.ts seasonShut at
+//             ctx.clock.now(): the event closed meanwhile) is not started: the primary reads 기간 종료, off.
 import * as Phaser from 'phaser';
 import { isOverheated } from '../core/care';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
-import { EVENT_LIMITED_TEXT } from '../core/events';
+import { EVENT_LIMITED_TEXT, seasonShut } from '../core/events';
 import { charactersToCome, type CharacterToCome } from '../core/eventViews';
 import { levelOf, newlyLearned } from '../core/growth';
 import { ATTACK_TYPES, attackTypesOf, combatPower, isPartyValid, partyPower, runFoes, statRows, toggleMember } from '../core/party';
@@ -74,6 +76,8 @@ export type PartyData = { runId?: string; from?: 'Event'; eventId?: string };
 
 // §3.1 / §3.6 layout (world px).
 const BACK = { x: 72, y: 16 } as const;
+/** The primary's label for a season hunt whose event is over. */
+const SHUT_LABEL = '기간 종료';
 const TITLE = { x: 184, cy: 48 } as const;
 /** The party row: partyMax slots share this width, gutters of space[5] between them. */
 const SLOTS = { x: 72, y: 182, w: 1060, h: 472 } as const;
@@ -130,6 +134,8 @@ export class PartyScene extends Phaser.Scene {
   private cta!: Button;
   private ctaLabel = '';
   private ctaSub = '';
+  /** True when the run is a season hunt no open event leads to now: 출격 is off (see the file comment). */
+  private shut = false;
   private back!: Button;
   private menu!: Button;
   private wallet!: ResourceBar;
@@ -370,12 +376,19 @@ export class PartyScene extends Phaser.Scene {
     return panel;
   }
 
-  /** The primary button: 출격 for a run once Run exists, else 편성 완료 (see the file comment). */
+  /** True when this screen's run is a season hunt that no open event leads to at ctx.clock.now(). */
+  private runShut(): boolean {
+    const ctx = getCtx(this);
+    return this.runId !== null && seasonShut(ctx.pack, ctx.clock.now()).runs.has(this.runId);
+  }
+
+  /** The primary button: 출격 for a run once Run exists, else 편성 완료; 기간 종료 for a season hunt that closed (see the file comment). */
   private makeCta(): Button {
     const t = this.theme, r = slots(t).cta;
     const sortie = this.runId !== null && isImplemented('Run');
-    this.ctaLabel = sortie ? '출격' : '편성 완료';
-    this.ctaSub = this.runId !== null && !sortie ? '출격 준비 중' : '';
+    this.shut = this.runShut();
+    this.ctaLabel = this.shut ? SHUT_LABEL : sortie ? '출격' : '편성 완료';
+    this.ctaSub = this.runId !== null && !sortie && !this.shut ? '출격 준비 중' : '';
     this.cta = new Button(this, r.x, r.y, {
       label: this.ctaLabel, variant: 'primary', sub: this.ctaSub || undefined, theme: t, onTap: () => this.complete(),
     }).setName('cta');
@@ -415,7 +428,7 @@ export class PartyScene extends Phaser.Scene {
       const d = sp[3];
       s.dot.fillStyle(hexToInt(empty ? col.danger : col.textDim)).fillCircle(NOTE.x + d / 2, NOTE.cy, d / 2);
     }
-    this.cta.setDisabled(!isPartyValid(this.draft, this.max));
+    this.cta.setDisabled(this.shut || !isPartyValid(this.draft, this.max));
     this.wallet.setCurrency(ctx.progress.currency);
   }
 
@@ -536,7 +549,15 @@ export class PartyScene extends Phaser.Scene {
 
   /** The primary: saves the draft as progress.party, then 출격 (Run) or back to the lobby. */
   private complete(): void {
-    if (this.leaving || this.modal || this.gameMenu || !isPartyValid(this.draft, this.max)) return;
+    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max)) return;
+    if (this.runShut()) {
+      // The season closed while the screen was up: no new hunt.
+      this.shut = true;
+      this.ctaLabel = SHUT_LABEL;
+      this.cta.setLabel(SHUT_LABEL).setDisabled(true);
+      this.publish();
+      return;
+    }
     const ctx = getCtx(this);
     void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
     if (this.runId !== null && isImplemented('Run')) this.go('Run', { runId: this.runId, ...carry(this.hub) });

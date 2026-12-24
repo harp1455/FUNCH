@@ -3,10 +3,10 @@
 // action, the tabs' counts, the claim toasts and the event list. Deterministic: every moment comes
 // from the season fixture's own times (winter: 2027-01-01 05:00 to 2027-01-15 05:00, +09:00).
 import { describe, expect, it } from 'vitest';
-import { EVENT_GRACE_DAYS, EVENT_LIMITED_TEXT, claimReward, eventNodes, eventTime, rewardViews } from '../../../src/core/events';
+import { EVENT_GRACE_DAYS, EVENT_SHUT_TEXT, claimReward, eventNodes, eventTime, rewardViews } from '../../../src/core/events';
 import {
-  HUB_TABS, PHASE_NAMES, REWARD_BUTTONS, claimToasts, hubCall, hubEvent, hubEventList, hubSignature, nextEventNode, nodeButton,
-  nodeLine, rewardGives, rewardLine, tabCounts,
+  HUB_TABS, NODE_UNSEEN_TEXT, PHASE_NAMES, REWARD_BUTTONS, claimToasts, currencyText, hubCall, hubEvent, hubEventList, hubListRows, hubSignature, isNextNode,
+  nextEventNode, nodeButton, nodeLine, rewardGives, rewardLine, tabCounts,
 } from '../../../src/core/eventHub';
 import { mergePacks } from '../../../src/core/packMerge';
 import { completeScene, newProgress, withJoined, type Progress } from '../../../src/core/progress';
@@ -76,7 +76,8 @@ describe('node rows', () => {
 
     // Assert
     expect(nodes.map(nodeButton)).toEqual([{ label: '보기' }, null, null, null]);
-    expect(nodeLine(nodes[0])).toEqual({ text: '이야기 장면', tone: 'open' });
+    expect(nodeLine(nodes[0])).toEqual({ text: NODE_UNSEEN_TEXT, tone: 'open' });
+    expect(nodeLine(nodes[0]).text).not.toContain(nodes[0].kind);
     expect(nodeLine(nodes[1]).tone).toBe('locked');
     expect(nodeLine(nodes[1]).text).toContain('송년회 준비');
   });
@@ -99,11 +100,28 @@ describe('node rows', () => {
     expect(nodeLine(nodes[1]).tone).toBe('done');
   });
 
-  it('after the event replays only the seen scene; the rest say they were for the period only', () => {
+  it('after the event replays only the seen scene; the rest say the period is over', () => {
     const pack = seasonGame();
     const { nodes } = views(pack, seen(pack, newProgress(pack), 'winter_story_1'), AFTER);
     expect(nodes.map(nodeButton)).toEqual([{ label: '다시 보기' }, null, null, null]);
-    expect(nodes.slice(1).map(n => nodeLine(n).text)).toEqual([EVENT_LIMITED_TEXT, EVENT_LIMITED_TEXT, EVENT_LIMITED_TEXT]);
+    expect(nodes.slice(1).map(n => nodeLine(n).text)).toEqual([EVENT_SHUT_TEXT.over.run, EVENT_SHUT_TEXT.over.scene, EVENT_SHUT_TEXT.over.scene]);
+  });
+
+  it('keeps a hunt won before the close done after it, with 완료 and no button to start it again', () => {
+    // Arrange
+    const pack = seasonGame();
+    const p = { ...seen(pack, newProgress(pack), 'winter_story_1'), questsDone: ['q_winter_hunt'] };
+
+    for (const now of [IN_GRACE, AFTER]) {
+      // Act
+      const { nodes, rewards } = views(pack, p, now);
+
+      // Assert
+      expect(nodes[1].state).toBe('done');
+      expect(nodeButton(nodes[1])).toBeNull();
+      expect(nodeLine(nodes[1])).toEqual({ text: '완료', tone: 'done' });
+      expect(tabCounts(nodes, rewards).story).toEqual({ done: 2, total: 4 });
+    }
   });
 });
 
@@ -119,6 +137,19 @@ describe('nextEventNode and hubCall', () => {
     // Assert
     expect(nextEventNode(nodes)?.id).toBe('n1');
     expect(call).toMatchObject({ kind: 'play', label: '다음 — 송년회 준비' });
+  });
+
+  it('lights the rows to play next: an unseen open scene and a hunt not won, never a replay or a locked node', () => {
+    // Arrange
+    const pack = seasonGame();
+    const p = seen(pack, newProgress(pack), 'winter_story_1');
+
+    // Act
+    const open = views(pack, p, MID).nodes, grace = views(pack, p, IN_GRACE).nodes;
+
+    // Assert
+    expect(open.map(isNextNode)).toEqual([false, true, false, false]);
+    expect(grace.map(isNextNode)).toEqual([false, false, false, false]);
   });
 
   it('goes on to the run once the first scene is seen', () => {
@@ -160,7 +191,14 @@ describe('reward rows', () => {
     expect(rewardGives({ currency: 0 })).toBe('');
   });
 
-  it('shows a ready reward\'s gift, a locked one\'s first missing condition, then 받았어요 and 기간이 끝났어요', () => {
+  it('groups the digits of an amount, on the row and in the toast', () => {
+    expect(rewardGives({ currency: 1200, title: '눈길 개척자' })).toBe('+1,200 · 칭호 「눈길 개척자」');
+    expect(currencyText(1_234_567)).toBe('+1,234,567');
+    const ev: Pick<EventDef, 'rewards'> = { rewards: [{ id: 'big', text: '큰 보상', requires: [], currency: 1400 }] };
+    expect(claimToasts(ev, ['big'], [])).toEqual(['+1,400']);
+  });
+
+  it('says a locked reward\'s first missing condition, and nothing more where the button says it (받기, 받음, 기간 종료)', () => {
     // Arrange
     const pack = seasonGame(), ev = pack.events!.winter;
     const p = seen(pack, newProgress(pack), 'winter_story_1');
@@ -172,11 +210,10 @@ describe('reward rows', () => {
     const before = views(pack, p, BEFORE).rewards;
 
     // Assert
-    expect(rewardLine(open[0], 'open')).toEqual({ text: '+100', tone: 'open' });
-    expect(rewardLine(open[1], 'open').tone).toBe('locked');
-    expect(rewardLine(open[1], 'open').text).toContain('눈길');
-    expect(rewardLine(claimed[0], 'open')).toEqual({ text: '받았어요', tone: 'done' });
-    expect(rewardLine(after[0], 'closed')).toEqual({ text: '기간이 끝났어요', tone: 'locked' });
+    expect(rewardLine(open[0], 'open')).toBeNull();
+    expect(rewardLine(open[1], 'open')).toEqual({ text: '퀘스트: 눈길 토벌 완료', tone: 'locked' });
+    expect(rewardLine(claimed[0], 'open')).toBeNull();
+    expect(rewardLine(after[0], 'closed')).toBeNull();
     expect(rewardLine(before[0], 'soon')).toEqual({ text: '이벤트가 열리면 받을 수 있어요', tone: 'locked' });
   });
 });
@@ -241,6 +278,57 @@ describe('hubEventList', () => {
   it('does not list a coming event', () => {
     const pack = seasonGame();
     expect(hubEventList(pack, BEFORE, null)).toEqual([]);
+  });
+
+  it('leaves out the event shown in its reward days or after them', () => {
+    const pack = seasonGame();
+    expect(hubEventList(pack, IN_GRACE, 'winter')).toEqual([]);
+    expect(hubEventList(pack, AFTER, 'winter')).toEqual([]);
+    expect(hubEventList(pack, AFTER, null).map(e => [e.event.id, e.phase])).toEqual([['winter', 'closed']]);
+  });
+});
+
+describe('hubListRows', () => {
+  it('writes the year for an event of another year, and tells a rerun from its original', () => {
+    // Arrange: the 2028 rerun is open; its original closed in 2027, on the same dates.
+    const pack = seasonGame();
+    pack.events!.w2028 = { ...copyOf(pack, 'w2028', '2028-01-01T05:00:00+09:00', '2028-01-15T05:00:00+09:00'), rerunOf: 'winter' };
+    const now = eventTime('2028-01-03T12:00:00+09:00');
+
+    // Act
+    const rows = hubListRows(pack, newProgress(pack), now, null);
+
+    // Assert
+    expect(rows.map(r => [r.event.id, r.period])).toEqual([
+      ['w2028', '1월 1일 05:00 ~ 1월 15일 05:00'], ['winter', '2027년 1월 1일 05:00 ~ 2027년 1월 15일 05:00'],
+    ]);
+    expect(new Set(rows.map(r => `${r.event.title} ${r.period}`)).size).toBe(rows.length);
+  });
+
+  it('writes both years when two rows of this year would otherwise read the same', () => {
+    // Arrange: two events with the same title and dates in the clock's year (another copy of the fixture).
+    const pack = seasonGame();
+    pack.events!.twin = copyOf(pack, 'twin', '2027-01-01T05:00:00+09:00', '2027-01-15T05:00:00+09:00');
+
+    // Act
+    const rows = hubListRows(pack, newProgress(pack), IN_GRACE, null);
+
+    // Assert
+    expect(rows.map(r => r.period)).toEqual(['2027년 1월 1일 05:00 ~ 2027년 1월 15일 05:00', '2027년 1월 1일 05:00 ~ 2027년 1월 15일 05:00']);
+  });
+
+  it('counts each event\'s story as the hub\'s 이야기 tab does, hunts included', () => {
+    // Arrange
+    const pack = seasonGame();
+    const p = { ...seen(pack, newProgress(pack), 'winter_story_1'), questsDone: ['q_winter_hunt'] };
+
+    // Act
+    const [row] = hubListRows(pack, p, AFTER, null);
+    const { nodes, rewards } = views(pack, p, AFTER);
+
+    // Assert
+    expect(row.story).toEqual({ done: 2, total: 4 });
+    expect(row.story).toEqual(tabCounts(nodes, rewards).story);
   });
 });
 

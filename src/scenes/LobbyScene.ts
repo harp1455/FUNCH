@@ -484,7 +484,7 @@ export class LobbyScene extends Phaser.Scene {
   private refresh(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, p = ctx.progress;
     // Affection: the value, and the bar toward the next threshold a scene asks for.
-    const have = p.affection[this.featured] ?? 0, target = nextAffectionGoal(ctx.pack, p, this.featured);
+    const have = p.affection[this.featured] ?? 0, target = nextAffectionGoal(ctx.pack, p, this.featured, ctx.clock.now());
     const a = this.affection;
     a.value.setText(String(have));
     const barX = a.value.x + Math.max(a.value.width, t.text.numberStat.size) + sp[4];

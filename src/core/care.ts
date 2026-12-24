@@ -6,14 +6,16 @@
 //   care      the care actions of data/care_actions.json, each spending one 케어 기회 (careLeft; a
 //             finished run refills it to tuning.careMax): affection up, fatigue up or down.
 //   calm      과열 진정 spends no chance: fatigue back to 0, overheatAffection more affection, and the
-//             first adult scene of his that is unlocked and not yet seen plays (bondScene); when there
-//             is none the scene is passed and only the affection changes.
+//             first adult scene of his that is unlocked and not yet seen plays (bondScene; a season
+//             scene only while its event is open); when there is none the scene is passed and only
+//             the affection changes.
 // The story's own 과열 / 폭주 (an episode, e.g. 무진's) is not this gauge: scenes set flags and the
 // chapter plays the episode's runs (spec §5). Pure: no Phaser.
 import actionsFile from '../../data/care_actions.json';
 import type { BattleState } from './battle';
 import { chapterNodes } from './chapter';
 import { evaluate } from './conditions';
+import { seasonShut } from './events';
 import type { ConditionView } from './labels';
 import { addAffection, type Progress } from './progress';
 import type { Tuning } from './tuning';
@@ -118,14 +120,17 @@ export function calmOverheat(p: Progress, char: string, tuning: Pick<Tuning, 'ov
 }
 
 /**
- * The adult scene calming `char` plays: his first adult scene by stage that is unlocked and not yet
- * seen, or null — then the scene is passed and only affection changes (the user's rule: an
- * already unlocked and seen scene is not played again here; the gallery replays it).
- * @example const scene = bondScene(pack, p, statsOf(ctx), 'taeho');
+ * The adult scene calming `char` plays at `now`: his first adult scene by stage that is unlocked
+ * and not yet seen, or null — then the scene is passed and only affection changes (the user's
+ * rule: an already unlocked and seen scene is not played again here; the gallery replays it). A
+ * season scene plays only while an event leading to it is open (events.ts seasonShut: the pack
+ * may ship it before its event, and after the event it is gone with it).
+ * @example const scene = bondScene(pack, p, statsOf(ctx), 'taeho', ctx.clock.now());
  */
-export function bondScene(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, char: string): SceneDef | null {
+export function bondScene(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, char: string, now: number): SceneDef | null {
+  const shut = seasonShut(pack, now).scenes;
   const mine = Object.values(pack.scenes)
-    .filter((s) => s.kind === 'adult' && s.char === char && !p.seenScenes.includes(s.id))
+    .filter((s) => s.kind === 'adult' && s.char === char && !p.seenScenes.includes(s.id) && !shut.has(s.id))
     .sort((a, b) => (a.stage ?? 0) - (b.stage ?? 0));
   return mine.find((s) => evaluate(s.requires, p, statsOf).ok) ?? null;
 }

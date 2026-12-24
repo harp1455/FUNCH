@@ -4,8 +4,10 @@
 // and the toasts a claim shows. Pure: every time decision takes `now` (ctx.clock.now() in the
 // game). No Phaser.
 import { bannerEvent, eventList, eventPhase, type EventNodeView, type EventPhase, type RewardView } from './events';
-import { formatCondition, runSummary } from './labels';
+import { eventPeriodText, storyCount } from './eventViews';
+import { formatCondition, formatNumber, runSummary } from './labels';
 import { titleGainedText, titleShownText } from './titles';
+import type { Progress } from './progress';
 import type { ContentPack, EventDef, RunDef } from './types';
 
 /** The hub's two tabs: the story nodes and the rewards. */
@@ -42,11 +44,12 @@ export type RowButton = { label: string };
 
 /**
  * A node row's button: a scene the player has seen '다시 보기' (also after the event, as a replay),
- * one he has not '보기'; a run whose quest is done '다시 토벌', else '출격'. A locked node has none.
+ * one he has not '보기'; a run whose quest is done '다시 토벌', else '출격'. A node that cannot be
+ * started now has none: a locked one, and a hunt done once its event is over (no replay then).
  * @example nodeButton(view)?.label // '보기'
  */
 export function nodeButton(n: EventNodeView): RowButton | null {
-  if (n.state === 'locked') return null;
+  if (!n.playable) return null;
   if (n.type === 'scene') return { label: n.limited ? '보기' : '다시 보기' };
   return { label: n.state === 'done' ? '다시 토벌' : '출격' };
 }
@@ -54,11 +57,14 @@ export function nodeButton(n: EventNodeView): RowButton | null {
 /** A row's second line: what it says, and how (met, waiting, or still to do). */
 export type RowLine = { text: string; tone: 'done' | 'locked' | 'open' };
 
+/** What an open scene the player has not seen says on its second line (its kind is on the chip beside it). */
+export const NODE_UNSEEN_TEXT = '아직 보지 않았어요';
+
 /**
  * A node row's second line: '완료' for a node done (a scene seen, a run whose quest is done), the
- * first condition it still waits on for a locked one (core/events.ts gives EVENT_LIMITED_TEXT
- * when only the period keeps it shut), else what it is: '이야기 장면' or '회상 장면', and for a
- * run what `run` is made of (labels.ts runSummary; '토벌' without it).
+ * first condition it still waits on for a locked one (core/events.ts gives EVENT_SHUT_TEXT when
+ * only the period keeps it shut), else for a scene NODE_UNSEEN_TEXT and for a run what `run` is
+ * made of (labels.ts runSummary; '토벌' without it).
  * @example nodeLine(view) // { text: '이야기: 송년회 준비 열람', tone: 'locked' }
  * @example nodeLine(runView, pack.runs[runView.ref]) // { text: '토벌 2판 · 판 사이 증강', tone: 'open' }
  */
@@ -69,16 +75,25 @@ export function nodeLine(n: EventNodeView, run?: Pick<RunDef, 'battles' | 'augme
     return { text: first ? formatCondition(first) : '잠김', tone: 'locked' };
   }
   if (n.type === 'run') return { text: run ? runSummary(run) : '토벌', tone: 'open' };
-  return { text: `${n.kind} 장면`, tone: 'open' };
+  return { text: NODE_UNSEEN_TEXT, tone: 'open' };
 }
 
 /**
- * The node the hub's call to action plays: the first one the player can play now and has not
- * finished (state 'open' and not a seen scene), or null.
+ * True when node `n` is one to play next: the player can play it now and has not finished it
+ * (state 'open' and not a seen scene). The hub's row lights its button for it, and the call to
+ * action plays the first one (nextEventNode).
+ * @example rowButton(label, { ready: isNextNode(n) })
+ */
+export function isNextNode(n: EventNodeView): boolean {
+  return n.state === 'open' && n.playable && (n.type === 'run' || n.limited);
+}
+
+/**
+ * The node the hub's call to action plays: the first one to play next (isNextNode), or null.
  * @example nextEventNode(eventNodes(ev, pack, p, now, statsOf))?.title
  */
 export function nextEventNode(nodes: readonly EventNodeView[]): EventNodeView | null {
-  return nodes.find((n) => n.state === 'open' && (n.type === 'run' || n.limited)) ?? null;
+  return nodes.find(isNextNode) ?? null;
 }
 
 /** A reward row's button: its label and whether it takes a tap. */
@@ -92,35 +107,33 @@ export const REWARD_BUTTONS: Readonly<Record<RewardView['state'], RewardButton>>
   expired: { label: '기간 종료', enabled: false },
 };
 
+/** A currency amount as rows and toasts write it: "+1,200" (digits grouped, docs/ui/ui-direction.md §4.4). */
+export const currencyText = (n: number): string => `+${formatNumber(n)}`;
+
 /**
- * What a reward gives, as its row says it: "+120" for currency, "칭호 「…」" for a title, both
- * joined with " · ". Empty for a reward that gives neither.
+ * What a reward gives, as its row says it: "+1,200" for currency (digits grouped), "칭호 「…」"
+ * for a title, both joined with " · ". Empty for a reward that gives neither.
  * @example rewardGives({ currency: 200, title: '눈길 개척자' }) // '+200 · 칭호 「눈길 개척자」'
  */
 export function rewardGives(r: Pick<RewardView, 'currency' | 'title'>): string {
   const parts: string[] = [];
-  if (r.currency !== undefined && r.currency > 0) parts.push(`+${r.currency}`);
+  if (r.currency !== undefined && r.currency > 0) parts.push(currencyText(r.currency));
   if (r.title !== undefined) parts.push(`칭호 「${r.title}」`);
   return parts.join(' · ');
 }
 
 /**
- * A reward row's second line: the first condition a locked reward still waits on (before the
- * event opens: '이벤트가 열리면 받을 수 있어요'), '받았어요' once claimed, '기간이 끝났어요' past
- * its days, else what it gives (rewardGives).
- * @example rewardLine(view, 'open') // { text: '+100', tone: 'open' }
+ * What a reward row says under what it gives, or null when its button says it all ('받기',
+ * '받음', '기간 종료'): for a locked reward, the first condition it still waits on (before the
+ * event opens: '이벤트가 열리면 받을 수 있어요'; '잠김' when every condition is met but the
+ * reward still waits).
+ * @example rewardLine(view, 'open') // { text: '퀘스트: 눈길 토벌 완료', tone: 'locked' }
  */
-export function rewardLine(r: RewardView, phase: EventPhase): RowLine {
-  switch (r.state) {
-    case 'claimed': return { text: '받았어요', tone: 'done' };
-    case 'expired': return { text: '기간이 끝났어요', tone: 'locked' };
-    case 'ready': return { text: rewardGives(r), tone: 'open' };
-    case 'locked': {
-      if (phase === 'soon') return { text: '이벤트가 열리면 받을 수 있어요', tone: 'locked' };
-      const first = r.conditions.find((c) => !c.met);
-      return { text: first ? formatCondition(first) : '잠김', tone: 'locked' };
-    }
-  }
+export function rewardLine(r: RewardView, phase: EventPhase): RowLine | null {
+  if (r.state !== 'locked') return null;
+  if (phase === 'soon') return { text: '이벤트가 열리면 받을 수 있어요', tone: 'locked' };
+  const first = r.conditions.find((c) => !c.met);
+  return { text: first ? formatCondition(first) : '잠김', tone: 'locked' };
 }
 
 /** How many of a tab's rows are finished, of how many. */
@@ -167,7 +180,7 @@ export function hubCall(phase: EventPhase, nodes: readonly EventNodeView[], rewa
 }
 
 /**
- * The toasts a claim shows, in order: the currency the claimed rewards add together ("+300"), when
+ * The toasts a claim shows, in order: the currency the claimed rewards add together ("+1,300"), when
  * any, then each title they give that the player did not have before (core/titles.ts
  * titleGainedText), or, for the title the claim put on his name plate (`shown`, core/titles.ts
  * titleAfterClaim), that it is there now (titleShownText). `had` is the player's titles before
@@ -177,7 +190,7 @@ export function hubCall(phase: EventPhase, nodes: readonly EventNodeView[], rewa
 export function claimToasts(ev: Pick<EventDef, 'rewards'>, claimed: readonly string[], had: readonly string[], shown: string | null = null): string[] {
   const rewards = (ev.rewards ?? []).filter((r) => claimed.includes(r.id));
   const sum = rewards.reduce((n, r) => n + (r.currency ?? 0), 0);
-  const out: string[] = sum > 0 ? [`+${sum}`] : [];
+  const out: string[] = sum > 0 ? [currencyText(sum)] : [];
   const seen = new Set(had);
   for (const r of rewards) {
     if (r.title === undefined || seen.has(r.title)) continue;
@@ -191,19 +204,37 @@ export function claimToasts(ev: Pick<EventDef, 'rewards'>, claimed: readonly str
 export type ListedEvent = { event: EventDef; phase: EventPhase };
 
 /**
- * The events the hub's 지난 이벤트 list offers besides `shownId`: the other open events (closing
- * soonest first), then those in their reward days, then the closed ones (each most recently
- * closed first). Coming events are not listed: nothing in them can be played yet.
+ * The events the hub's 지난 이벤트 list offers besides `shownId` (whatever its phase): the other
+ * open events (closing soonest first), then those in their reward days, then the closed ones
+ * (each most recently closed first). Coming events are not listed: nothing in them can be played
+ * yet.
  * @example hubEventList(pack, now, ev.id).map(e => e.event.title)
  */
 export function hubEventList(pack: ContentPack, now: number, shownId: string | null): ListedEvent[] {
   const lists = eventList(pack, now);
   const of = (phase: EventPhase) => (event: EventDef): ListedEvent => ({ event, phase });
-  return [
-    ...lists.open.filter((e) => e.id !== shownId).map(of('open')),
-    ...lists.grace.map(of('grace')),
-    ...lists.closed.map(of('closed')),
-  ];
+  return [...lists.open.map(of('open')), ...lists.grace.map(of('grace')), ...lists.closed.map(of('closed'))]
+    .filter((e) => e.event.id !== shownId);
+}
+
+/** One row of the hub's event list: the event and its phase, its period as the row writes it, and how much of its story is done. */
+export type ListRow = ListedEvent & { period: string; story: TabCount };
+
+/**
+ * The hub's event list (hubEventList) as its rows write it: each event's period in Korean time,
+ * with the year where it is not the year of `now` (a past year's event, a rerun's original), and
+ * on both ends of rows that would still read the same (same title and dates in the same year); and its
+ * story done of all, counted as the hub's 이야기 tab counts it (eventViews.ts storyCount).
+ * @example hubListRows(pack, p, now, ev.id).map(r => `${r.period} · 이야기 ${r.story.done}/${r.story.total}`)
+ */
+export function hubListRows(pack: ContentPack, p: Progress, now: number, shownId: string | null): ListRow[] {
+  const list = hubEventList(pack, now, shownId);
+  const periods = list.map((e) => eventPeriodText(e.event, { now }));
+  const reads = list.map((e, i) => `${e.event.title}\n${periods[i]}`);
+  return list.map((e, i) => {
+    const twin = reads.some((r, j) => j !== i && r === reads[i]);
+    return { ...e, period: twin ? eventPeriodText(e.event, 'always') : periods[i], story: storyCount(e.event, pack, p) };
+  });
 }
 
 /**
