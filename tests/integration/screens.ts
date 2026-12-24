@@ -323,7 +323,8 @@ export type ResultView = {
   /** 이야기 계속 (story), 이벤트로 (a hunt started from the event hub) or 로비로. */
   cta: Btn & { label: string };
   /** 다시 토벌, or 편성으로 / 케어로 when nobody in the saved party can go; the board's overheat note. */
-  retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care'; note: string | null };
+  /** The secondary: where it goes (null: off, a season hunt whose event is over), and the note at the board's foot. */
+  retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
   /** A run given up before its first battle: it paid nothing. */
   forfeit: boolean;
   /** 피로도 the run added per member, where it stands, and whether he overheated. */
@@ -332,10 +333,10 @@ export type ResultView = {
   story: string | null;
 };
 
-/** A row button of the event hub: what it says and whether it can be pressed. */
-export type EventRowButton = Btn & { label: string };
+/** A row button of the event hub: what it says, whether it can be pressed, and whether it is lit (a reward to claim, a node to play next). */
+export type EventRowButton = Btn & { label: string; lit: boolean };
 
-/** The season event hub (spec 2026-12-23-seasons-ranking-board §2.5, D5-D7). */
+/** The season event hub (spec 2026-12-23-season-events §2.5, D5-D7). */
 export type EventView = {
   ready: boolean;
   /** The event shown, or null for the empty state. */
@@ -354,18 +355,21 @@ export type EventView = {
   tab: 'story' | 'rewards';
   tabs: Record<'story' | 'rewards', Btn & { label: string; dot: boolean }>;
   attention: { unseenOpen: number; claimable: number };
-  /** Every node; `button` is null while the row is scrolled away or locked. */
-  nodes: { id: string; type: 'scene' | 'run'; ref: string; kind: string; title: string; state: 'done' | 'open' | 'locked'; limited: boolean; line: string; button: EventRowButton | null }[];
-  /** Every reward; `gives` is what it adds ("+100 · 칭호 「…」"), `line` its state in words. */
-  rewards: { id: string; text: string; state: 'claimed' | 'ready' | 'locked' | 'expired'; currency: number | null; title: string | null; gives: string; line: string; button: EventRowButton | null }[];
+  /** Every node; `button` is null while the row is scrolled away, and for a node that cannot be started now (`playable` false: locked, or a hunt done once its event is over). */
+  nodes: { id: string; type: 'scene' | 'run'; ref: string; kind: string; title: string; state: 'done' | 'open' | 'locked'; limited: boolean; playable: boolean; line: string; button: EventRowButton | null }[];
+  /** Every reward; `gives` is what it adds ("+1,200 · 칭호 「…」"), `line` the condition a locked one waits on (null otherwise: the button says it). */
+  rewards: { id: string; text: string; state: 'claimed' | 'ready' | 'locked' | 'expired'; currency: number | null; title: string | null; gives: string; line: string | null; button: EventRowButton | null }[];
   /** 모두 받기 while the 보상 tab is up, else null. */
   claimAll: Btn | null;
   scroll: { first: number; fit: number; total: number } | null;
   cta: (Btn & { label: string; kind: 'play' | 'rewards' | 'none' }) | null;
-  /** The toast's lines while it is up. */
+  /** The toast's lines while it is up, and where it stands. */
   toast: string[] | null;
-  /** The event list popup while it is open. */
-  list: { rows: { id: string; title: string; phase: string; open: EventRowButton | null }[]; total: number; close: Btn | null } | null;
+  toastRect: Rect | null;
+  /** The info block on the right (phase chip, time left, title, line, period), or null in the empty state. */
+  info: Rect | null;
+  /** The event list popup while it is open; each row's `sub` is its period and story count ("… · 이야기 1/4"). */
+  list: { rows: { id: string; title: string; phase: string; sub: string; open: EventRowButton | null }[]; total: number; close: Btn | null } | null;
   targets: { back: Rect; past: Btn; menu: Btn; wallet: Rect };
   modal: 'list' | 'menu' | null;
   gameMenu: GameMenuView | null;
