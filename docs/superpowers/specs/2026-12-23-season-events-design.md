@@ -185,14 +185,14 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 
 ## 3. 콘텐츠 배포와 검사
 
-배포 작업은 06 문서 4절 그대로이고, `publish.mjs`가 다음을 더 한다.
+배포 작업은 06 문서 4절 그대로이고, `publish.mjs`가 다음을 더 한다. 네 단계는 `src/core/publishCheck.ts`의 `checkUpload`에 이 순서로 있고, 먼저 틀린 단계에서 멈춘다(그 단계의 머리줄과 처음 20개 문제).
 
 1. `withUploadSeasons`: `seasons/*.json`을 이름 순서로 `pack.json`에 더한다(`pack.json`이 없으면 빈 팩에서 시작).
 2. `withUploadScripts`: md 대본을 읽어 같은 id의 대본을 덮는다. 시즌 캐릭터도 화자로 알아본다.
 3. `packProblems`: 기본 팩과 합친 팩이 `validatePack`을 통과하는지(게임 부팅과 같은 검사).
 4. `dropBadEvents(mergePacks([base, pack])).warnings`가 비어 있어야 한다. 게임이 빼 버릴 이벤트가 있는 배포는 내보내지 않는다.
 
-어느 단계든 틀리면 exit 1, 아무것도 올리지 않는다. 기록은 공개라 수와 id만 찍는다: `release 1.0.N: … pictures, K season files, M scripts from md, …, E season events, … KB`. 실수별 오류 문장은 09 지침서 9절에 있다.
+어느 단계든 틀리면 exit 1, 아무것도 올리지 않는다. 기록은 공개라 수와 id만 찍는다: `release 1.0.N: … pictures, K season files, M scripts from md, …, E season events, … KB`. 실수별 오류 문장은 09 지침서 9절에 있고, `tests/unit/content/seasonGuide.test.ts`가 그 표를 `checkUpload`에 대어 본다(5절 예를 줄마다 틀려 돌림). 앞 단계가 먼저 멈추므로, 장면이 조건으로 쓰는 퀘스트를 토벌에서 빼면 이벤트 검사의 `completes no quest`가 아니라 부팅 검사의 `unknown quest`가 먼저 찍힌다.
 
 ## 4. 호환
 
@@ -204,7 +204,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 
 ## 5. 테스트
 
-- 단위(Vitest, `tests/unit/`): `events/events.test.ts`(단계 경계, grace, 끝난 뒤 다시 보기, 받기·모두 받기·복각 받음, 남은 시간, 회상 숨김, 검사), `events/eventViews.test.ts`(기간 문구, 점, 한정 캐릭터 규칙, 지난 이벤트), `events/eventHub.test.ts`(줄·버튼·CTA·토스트 문구, 다른 이벤트의 단계와 해 바뀜에 바뀌는 `hubSignature`), `events/eventNotice.test.ts`, `events/titles.test.ts`, `events/season.test.ts`(시즌 고정 팩), `clock/clock.test.ts`, `platform/serverClock.test.ts`, `platform/nativeFetch.test.ts`, `content/uploadSeasons.test.ts`, `content/packMerge.test.ts`, `content/packCheck.test.ts`, `content/basePack.test.ts`, `boot/bootEvents.test.ts`, `save/eventFields.test.ts`, `scenes/eventRoute.test.ts`, `ui/eventArt.test.ts`(한정 캐릭터가 먼저). 시간은 모두 넣어 주고(`now`), 기기 시계를 읽지 않는다.
+- 단위(Vitest, `tests/unit/`): `events/events.test.ts`(단계 경계, grace, 끝난 뒤 다시 보기, 받기·모두 받기·복각 받음, 남은 시간, 회상 숨김, 검사), `events/eventViews.test.ts`(기간 문구, 점, 한정 캐릭터 규칙, 지난 이벤트), `events/eventHub.test.ts`(줄·버튼·CTA·토스트 문구, 다른 이벤트의 단계와 해 바뀜에 바뀌는 `hubSignature`), `events/eventNotice.test.ts`, `events/titles.test.ts`, `events/season.test.ts`(시즌 고정 팩), `clock/clock.test.ts`, `platform/serverClock.test.ts`, `platform/nativeFetch.test.ts`, `content/uploadSeasons.test.ts`, `content/publishCheck.test.ts`(배포 검사의 단계 순서와 머리줄), `content/seasonGuide.test.ts`(09 지침서 5절 예와 9.1 표를 배포 검사에 대어 봄), `content/packMerge.test.ts`, `content/packCheck.test.ts`, `content/basePack.test.ts`, `boot/bootEvents.test.ts`, `save/eventFields.test.ts`, `scenes/eventRoute.test.ts`, `ui/eventArt.test.ts`(한정 캐릭터가 먼저). 시간은 모두 넣어 주고(`now`), 기기 시계를 읽지 않는다.
 - 고정 팩: `tests/unit/fixtures/season/pack.json`(이벤트 `winter`, 한정 캐릭터 민호, 이야기 둘, 더미 회상 하나, 토벌 하나). 수위 없는 말만 쓴다.
 - e2e(Playwright, `tests/integration/events.spec.ts`, 태그 `@events`): 배너 위치(세 화면비), 점, 허브 진입과 돌아오기, 이야기·토벌 왕복, 포기 후 다시 토벌, 받기와 모두 받기(토스트 위치), 빈 화면과 끝난 이벤트, 단계가 화면에서 바뀜(앱 복귀, 안드로이드 `resume`, 허브 타이머만으로), 허브를 연 채 다른 이벤트가 열리거나 보상 기간에 들어감(지난 이벤트 판과 창), 빈 화면 다음 이벤트 카드의 남은 시간, 그림 없는 이벤트의 한정 캐릭터 얼굴, 알림 한 번과 기다리는 조건, 20자 제목(빈칸 있음·없음), 닫히기 전에 시작한 이야기, 장면→장면·토벌→장면으로 이어져도 허브로 돌아옴, 닫힌 뒤 이긴 토벌이 완료로 남고 다시 토벌·출격이 꺼짐, grace 허브의 지난 이벤트, 칭호 칩과 고르기(넘치는 목록), 한정 캐릭터 칸, 회상 태그와 숨김. `tests/integration/clock.spec.ts`(태그 `@flow`): 시험 틈이 시계를 고정하고 움직임, 틈 없이 웹은 기기 시계. e2e는 고정 팩 사본의 없는 적 `slime`을 `snowman`으로 바꿔 쓴다.
 - 실행: `npx vitest run`, `npm run test:e2e`(전체) 또는 `npm run build:single && npx playwright test --grep @events`.

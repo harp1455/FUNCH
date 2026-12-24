@@ -309,7 +309,7 @@
 
 ## 9. 배포 오류
 
-배포 기록(공개)에 찍히는 문장이다. 파일은 정렬 순서의 번호로만 말한다(`uploaded season 1 of 2`). 아래 문장은 5절 예를 하나씩 틀려 실제로 돌려 얻었다.
+배포 기록(공개)에 찍히는 문장이다. 파일은 정렬 순서의 번호로만 말한다(`uploaded season 1 of 2`). 아래 문장은 5절 예를 하나씩 틀려 실제로 돌려 얻었다. 검사는 아래 머리줄의 순서로 돌고, 먼저 틀린 단계에서 멈춘다. 그래서 한 실수가 앞 단계의 다른 문장으로 먼저 보일 수 있다(아래 `completesQuest` 줄). 단위 시험 `tests/unit/content/seasonGuide.test.ts`가 5절 예를 표의 줄마다 틀려 배포 검사(`src/core/publishCheck.ts`, `publish.mjs`가 쓰는 것)에 돌리고, 줄에 적힌 문장이 모두 찍히는지와 처음 찍히는 문장이 그 가운데 있는지 본다. 표를 고치면 그 시험의 경우도 함께 고친다.
 
 문장 앞에는 단계마다 머리줄이 붙는다.
 
@@ -334,7 +334,7 @@
 | `art`에 이야기 그림(`cg_…`, 배경 키) | `events.spring_2027.art: a story picture (cg_ or a background), which only a story loads; name another picture` |
 | `chars`에 없는 캐릭터 | `events.spring_2027.chars: unknown character 'sunwoo'` |
 | 노드 `ref` 오타 | `events.spring_2027.nodes.n1.ref: unknown scene 'spring_story1'` / `….nodes.n2.ref: unknown run 'spring_aley'` |
-| 토벌 노드의 토벌에 `completesQuest` 없음 | `events.spring_2027.nodes.n2.ref: run 'spring_alley' completes no quest` (그 퀘스트를 조건으로 쓰는 보상에는 `events.spring_2027.rewards.r2.requires: unknown quest 'q_spring_alley'`도) |
+| 토벌 노드의 토벌에 `completesQuest` 없음 | 그 퀘스트를 조건으로 쓰는 장면이 있으면(5절의 `spring_story_2`) 부팅 검사가 먼저 멈춘다: `scenes.spring_story_2.requires: unknown quest 'q_spring_alley'`. 그런 장면이 없으면 이벤트 검사에서 `events.spring_2027.nodes.n2.ref: run 'spring_alley' completes no quest` (그 퀘스트를 조건으로 쓰는 보상에는 `events.spring_2027.rewards.r2.requires: unknown quest 'q_spring_alley'`도) |
 | 노드 id 중복 | `events.spring_2027.nodes.n1.id: used twice` |
 | 어디서도 켜지 않는 플래그 | `events.spring_2027.nodes.n3.requires: unknown flag 'spring_dnoe'` |
 | 보상 `requires` 빠짐 | `events.spring_2027.rewards.r1.requires: not a list of conditions` |
