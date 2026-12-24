@@ -6,6 +6,7 @@
 //                       core loop marked (loop()), events too
 //   window.GAME_CLOCK   a clock a check may inject before the game starts
 //   window.GAME_AUDIO   an AudioContext a check may inject
+//   window.__funchNow   the season events' time a check may pin or move (src/env.d.ts, ctx.clock)
 //   ?manual=1           the loop does not run; only step() moves the game
 //   ?scene=<name>       start in that scene
 //   ?battle=<n>         with ?scene=Battle, the run's n-th battle (src/scenes/runSession.ts sessionFor)

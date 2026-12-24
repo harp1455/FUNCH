@@ -6,6 +6,16 @@ import { conditionMet } from './conditions';
 import type { Progress } from './progress';
 import type { AttackType, AugmentDef, Condition, ContentPack, Element, PerkKey, RunDef, SkillDef, StatBlock } from './types';
 
+/**
+ * A whole number with thousands grouped by commas (docs/ui/ui-direction.md §4.4: "12,480"), rounded
+ * to the nearest whole. Locale-independent.
+ * @example formatNumber(12480) // '12,480'
+ */
+export function formatNumber(n: number): string {
+  const s = Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return n < 0 && Math.round(n) !== 0 ? `-${s}` : s;
+}
+
 /** Korean stat names as the conditions print them. */
 export const STAT_NAMES: Record<keyof StatBlock, string> = {
   hp: '최대 체력', atk: '공격력', def: '방어력', spd: '속도', crit: '치명타율', reflect: '반사율',

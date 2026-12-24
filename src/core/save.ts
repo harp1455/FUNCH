@@ -47,7 +47,12 @@ const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFin
 /** An upgrade level: a whole number, 0 or more. */
 const isLevel = (x: unknown): boolean => isNum(x) && Number.isInteger(x) && x >= 0;
 
-/** True when every Progress field has the right shape. */
+/**
+ * True when every Progress field has the right shape. The optional season fields (eventClaims,
+ * titles, title; spec 2026-12-23-season-events §2.3) may be absent, as in every older save
+ * and a new game, but when present they are lists of text like the other lists (title: a text):
+ * anything else makes the save unreadable, as a wrong type in any field does.
+ */
 function isProgress(v: Raw): v is Progress {
   return (
     v.version === SAVE_VERSION &&
@@ -66,7 +71,10 @@ function isProgress(v: Raw): v is Progress {
     isNum(v.currency) &&
     typeof v.playerName === 'string' &&
     isRecordOf(v.fatigue, isNum) &&
-    isNum(v.careLeft)
+    isNum(v.careLeft) &&
+    (v.eventClaims === undefined || isStrArr(v.eventClaims)) &&
+    (v.titles === undefined || isStrArr(v.titles)) &&
+    (v.title === undefined || typeof v.title === 'string')
   );
 }
 

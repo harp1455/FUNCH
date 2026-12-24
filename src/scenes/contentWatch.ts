@@ -4,9 +4,17 @@
 //   then reloads the page once and the game comes back to this screen);
 // - a newer app (APK) build the repeated checks found (src/core/updateWatch.ts): the update popup
 //   opens, once per build; a content release waiting to be applied goes first.
+// - a season event that opened (the lobby only, spec D10): its notice, once per event on a device,
+//   after the release and the app update and never while the content note is up or while the
+//   opening story is still due (the first-run flow).
 // Never on a battle, a run or a story.
 import type * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
+import { eventToAnnounce } from '../core/eventNotice';
+import { openingDue } from '../core/story';
+import type { EventDef } from '../core/types';
+import { contentNoteShowing } from '../platform/contentNote';
+import { loadSeenEvents, type SeenEvents } from '../platform/eventsSeen';
 import { getCtx, type GameCtx } from './ctx';
 
 /** How often a safe screen looks again (ms), so a release waits only until a popup closes. Not gameplay. */
@@ -52,6 +60,46 @@ export function offerAppUpdateWhenSafe(
   const timer = scene.time.addEvent({ delay: LOOK_MS, loop: true, callback: look });
   scene.events.once('shutdown', () => {
     off();
+    timer.remove();
+  });
+}
+
+/** The registry key the announced events are kept under for the game (read from the store once a launch). */
+const SEEN_EVENTS_KEY = 'eventsSeen';
+
+/** The announced events (platform/eventsSeen.ts), read from the store the first time a launch asks. */
+function seenEvents(scene: Phaser.Scene): Promise<SeenEvents> {
+  const had = scene.registry.get(SEEN_EVENTS_KEY) as Promise<SeenEvents> | undefined;
+  if (had) return had;
+  const loading = loadSeenEvents(getCtx(scene).store, (...args: unknown[]) => console.warn(...args));
+  scene.registry.set(SEEN_EVENTS_KEY, loading);
+  return loading;
+}
+
+/**
+ * Announces a season event that opened while `scene` is up and `safe()` is true: every LOOK_MS,
+ * the open event closing first that this device has not announced yet (core/eventNotice.ts
+ * eventToAnnounce at ctx.clock.now()) is marked announced and `open` is called with it. Waits
+ * while a content release or an app update is waiting, while the content note is up and while the
+ * opening story is still due.
+ * @example announceEventWhenSafe(this, () => this.ready && this.notice === null, ev => this.openNotice(ev));
+ */
+export function announceEventWhenSafe(scene: Phaser.Scene, safe: () => boolean, open: (ev: EventDef) => void): void {
+  let seen: SeenEvents | null = null;
+  let live = true;
+  void seenEvents(scene).then((s) => { if (live) seen = s; });
+  const look = (): void => {
+    const ctx = getCtx(scene);
+    if (seen === null || !safe() || ctx.content.pending !== null || ctx.appUpdate?.offers.waiting) return;
+    if (contentNoteShowing() || openingDue(ctx.progress, ctx.tuning.openingScene)) return;
+    const ev = eventToAnnounce(ctx.pack, ctx.clock.now(), seen.ids());
+    if (!ev) return;
+    seen.add(ev.id);
+    open(ev);
+  };
+  const timer = scene.time.addEvent({ delay: LOOK_MS, loop: true, callback: look });
+  scene.events.once('shutdown', () => {
+    live = false;
     timer.remove();
   });
 }

@@ -12,10 +12,15 @@ import { effectiveStats } from '../../../src/core/stats';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { BattleState } from '../../../src/core/battle';
 import type { ContentPack, ScriptLine } from '../../../src/core/types';
+import { eventTime } from '../../../src/core/events';
+import { mergePacks } from '../../../src/core/packMerge';
 import { loadTestPack } from '../fixtures/pack';
+import { loadSeasonPack } from '../fixtures/season';
 
 const T: Tuning = { ...defaultTuning, overheatAt: 100, fatigueBattle: 12, fatigueUlt: 6, fatigueKo: 10, careMax: 3, overheatAffection: 6, partyMax: 5 };
 const pack = loadTestPack();
+/** The event clock's moment for a pack with no season events: any moment reads the same. */
+const NO_EVENTS_NOW = Date.UTC(2027, 0, 1);
 const fresh = (): Progress => newProgress(pack, T);
 const stats = (p: Progress) => (c: string) => effectiveStats(c, p, pack);
 const unit = (uid: string, defId: string, side: 'ally' | 'enemy', hp: number) => ({
@@ -114,11 +119,71 @@ describe('과열 진정', () => {
 
   it('plays his first unlocked adult scene not yet seen; once seen (or none unlocked) the scene is passed', () => {
     const locked = fresh();
-    expect(bondScene(pack, locked, stats(locked), 'kai')).toBeNull();
+    expect(bondScene(pack, locked, stats(locked), 'kai', NO_EVENTS_NOW)).toBeNull();
     const open = { ...fresh(), questsDone: ['q_ch1_hunt1'], affection: { ...fresh().affection, kai: 10 } };
-    expect(bondScene(pack, open, stats(open), 'kai')?.id).toBe('kai_adult_1');
+    expect(bondScene(pack, open, stats(open), 'kai', NO_EVENTS_NOW)?.id).toBe('kai_adult_1');
     const seen = completeScene(open, pack.scenes.kai_adult_1);
-    expect(bondScene(pack, seen, stats(seen), 'kai')).toBeNull(); // stage 2 asks atk 25: passed
+    expect(bondScene(pack, seen, stats(seen), 'kai', NO_EVENTS_NOW)).toBeNull(); // stage 2 asks atk 25: passed
+  });
+});
+
+describe('과열 진정 and the season\'s scenes', () => {
+  /** The season fixture's period (winter: 2027-01-01 05:00 to 2027-01-15 05:00 KST) and the reward days after it. */
+  const OPENS = eventTime('2027-01-01T05:00:00+09:00'), CLOSES = eventTime('2027-01-15T05:00:00+09:00');
+  const DAY = 86_400_000, MID = OPENS + 3 * DAY, LONG_AFTER = CLOSES + 8 * DAY;
+
+  /**
+   * The test pack with the season over it, plus a season scene of kai's (an adult stand-in the
+   * event lists, asking affection 5), and a player who saw the season's stories (민호 joined, his
+   * season scene unlocked) and has kai at affection 10.
+   */
+  function seasonCare(): { season: ContentPack; p: Progress } {
+    const season = mergePacks([loadTestPack(), loadSeasonPack()]);
+    season.scenes.kai_winter = { id: 'kai_winter', kind: 'adult', char: 'kai', stage: 9, requires: [{ kind: 'affection', char: 'kai', gte: 5 }], script: 'minho_adult_1', onComplete: {} };
+    season.events!.winter.nodes.push({ id: 'n5', type: 'scene', ref: 'kai_winter', requires: [] });
+    const base = newProgress(season, T);
+    const seen = ['winter_story_1', 'winter_story_2'].reduce((q, id) => completeScene(q, season.scenes[id]), base);
+    return { season, p: { ...seen, roster: [...seen.roster, 'minho'], affection: { ...seen.affection, kai: 10 } } };
+  }
+  const seasonStats = (season: ContentPack, p: Progress) => (c: string) => effectiveStats(c, p, season);
+
+  it('plays a season adult scene while its event is open', () => {
+    // Arrange
+    const { season, p } = seasonCare();
+
+    // Act
+    const minho = bondScene(season, p, seasonStats(season, p), 'minho', MID);
+    const kai = bondScene(season, p, seasonStats(season, p), 'kai', MID);
+
+    // Assert
+    expect(minho?.id).toBe('minho_adult_1');
+    expect(kai?.id).toBe('kai_winter');
+  });
+
+  it('passes a season adult scene once its event has closed, so it is not played outside the season', () => {
+    // Arrange
+    const { season, p } = seasonCare();
+
+    // Act
+    const scene = bondScene(season, p, seasonStats(season, p), 'minho', LONG_AFTER);
+
+    // Assert
+    expect(scene).toBeNull();
+  });
+
+  it('passes a season adult scene the pack ships before its event opens, and plays an unlocked regular one instead', () => {
+    // Arrange: the season scene comes first by stage; kai's regular first scene is unlocked only in `q` (its hunt done).
+    const { season, p } = seasonCare();
+    season.scenes.kai_winter.stage = 0;
+    const q = { ...p, questsDone: [...p.questsDone, 'q_ch1_hunt1'] };
+
+    // Act
+    const alone = bondScene(season, p, seasonStats(season, p), 'kai', OPENS - DAY);
+    const withRegular = bondScene(season, q, seasonStats(season, q), 'kai', OPENS - DAY);
+
+    // Assert
+    expect(alone).toBeNull();
+    expect(withRegular?.id).toBe('kai_adult_1');
   });
 });
 

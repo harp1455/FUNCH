@@ -84,13 +84,45 @@ export async function installedArt(
   return { files, failed };
 }
 
-/** A pack with nothing in it, for a release that only brings pictures. */
+/** A pack with nothing in it (no season events either), for a release that only brings pictures. */
 export function emptyPack(id: string, version: string): ContentPack {
-  return { id, version, characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, scenes: {}, chapters: {}, upgrades: [], scripts: {} };
+  return { id, version, characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, scenes: {}, chapters: {}, upgrades: [], scripts: {}, events: {} };
 }
 
 /** A file of the upload folder: its name there (e.g. `art/taeho_default_neutral.webp`) and its bytes. */
 export type UploadFile = { name: string; data: Uint8Array };
+
+/**
+ * An error about the upload folder whose message the public release log may print
+ * (tools/content/publish.mjs): it names a file by its place in the sorted list and an entry by its
+ * part and id, never a file's name or its text. The upload readers (uploadPack, uploadSeasons.ts,
+ * uploadScripts.ts) throw it; publishCheck.ts prints any other error by its kind alone, because an
+ * engine's own message (JSON.parse's, a TypeError's) can quote the bytes it stopped on.
+ * @example throw new UploadError('pack.json is not JSON');
+ */
+export class UploadError extends Error {
+  override name = 'UploadError';
+}
+
+/**
+ * The upload folder's `pack.json` as an object (each collection as the file has it, unchecked), or
+ * an empty pack `packId` / `version` when there is none. Throws UploadError 'pack.json is not
+ * JSON' or 'pack.json is not a pack' (JSON that is not an object): never the parser's message,
+ * which quotes the file.
+ * @example const pack = uploadPack(upload, { packId: 'adult', version: '1.0.9' });
+ */
+export function uploadPack(upload: readonly UploadFile[], opts: { packId: string; version: string }): Record<string, unknown> {
+  const file = upload.find((f) => f.name === 'pack.json');
+  if (!file) return emptyPack(opts.packId, opts.version) as unknown as Record<string, unknown>;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(file.data));
+  } catch {
+    throw new UploadError('pack.json is not JSON');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new UploadError('pack.json is not a pack');
+  return parsed as Record<string, unknown>;
+}
 
 /** A release to publish: the manifest (written last) and every other file by its path. */
 export type Release = { manifest: Manifest; files: { path: string; data: Uint8Array }[]; skipped: string[] };

@@ -5,12 +5,12 @@
 /** The key of a scene, used by `?scene=` and by `window.game.scene`. */
 export type SceneKey =
   | 'Boot' | 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Story' | 'Party'
-  | 'Run' | 'Battle' | 'Augment' | 'Result' | 'Gallery'
+  | 'Run' | 'Battle' | 'Augment' | 'Result' | 'Gallery' | 'Event'
   | 'UiKit';
 
 /** All scene keys, in the order a play-through reaches them; last, the dev gallery (`?scene=UiKit`). */
 export const SCENE_KEYS: readonly SceneKey[] = [
-  'Boot', 'Title', 'Greet', 'Lobby', 'Care', 'Story', 'Party', 'Run', 'Battle', 'Augment', 'Result', 'Gallery', 'UiKit',
+  'Boot', 'Title', 'Greet', 'Lobby', 'Care', 'Story', 'Party', 'Run', 'Battle', 'Augment', 'Result', 'Gallery', 'Event', 'UiKit',
 ];
 
 /** True when the text is a SceneKey. */

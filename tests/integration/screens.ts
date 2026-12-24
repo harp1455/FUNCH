@@ -1,6 +1,8 @@
 // What each screen publishes in window.game.state (the scenes' publish() in src/scenes/), as the
 // Playwright specs read it: one shape per screen, shared by every spec that visits that screen.
 // Only the fields the checks read are listed; a scene may publish more.
+import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
+import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { UpdateView } from '../../src/scenes/updatePopup';
 import type { BaseState, Btn, Rect } from './game';
 
@@ -71,9 +73,10 @@ export type LobbyView = {
   /** `art`: the standing picture shown (null: the placeholder). */
   featured: { id: string; name: string; affection: number; art: string | null };
   nodes: NodeView[];
-  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string }>;
+  /** `fresh` and `total` (회상 only): the scenes its caption counts as new, and all it counts. */
+  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number }>;
   wallet: Rect;
-  modal: 'chapter' | 'update' | 'menu' | null;
+  modal: 'chapter' | 'update' | 'notice' | 'title' | 'menu' | null;
   /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
   fatigue: number;
   overheated: boolean;
@@ -82,6 +85,25 @@ export type LobbyView = {
   /** The featured member's word while his speech bubble is up, and where a tap on him lands. */
   talk: string | null;
   talkTarget: Rect;
+  /** Every zone a tap on him lands in (two around the event banner while it shows). */
+  talkTargets: Rect[];
+  /**
+   * Season events: the 이벤트 plate (always there) with its dot, and the banner under the player
+   * plate while an event is open or in its reward days (null otherwise).
+   */
+  events: {
+    entry: Btn & { dot: boolean };
+    banner: { rect: Rect; eventId: string; phase: 'open' | 'grace'; title: string; left: string; dot: boolean } | null;
+  };
+  /** The new-event notice while it is open. */
+  notice: EventNoticeView | null;
+  /**
+   * The player plate: where a tap opens the title picker, the season title shown (core/titles.ts
+   * shownTitle), what its chip writes and where the chip is (null: no chip).
+   */
+  player: { rect: Rect; title: string | null; chip: string | null; chipRect: Rect | null } | null;
+  /** The title picker while it is open (src/scenes/titlePicker.ts TitlePickerView). */
+  titlePicker: TitlePickerView | null;
   /** The menu popup while it is open. */
   gameMenu: GameMenuView | null;
   /** The app update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
@@ -93,7 +115,8 @@ export type LobbyView = {
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {
   ready: boolean;
-  entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; missing: string[] }[];
+  /** `limited`: the card carries 기간 한정 (its season event is open or in its reward days). */
+  entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[] }[];
   /** Each card's rect on screen now (scrolled with the grid). */
   targets: { back: Rect; menu: Btn; wallet: Rect; cards: Record<string, Rect> };
   unlocked: number;
@@ -114,7 +137,7 @@ export type StoryView = {
   ready: boolean;
   sceneId: string;
   kind: 'story' | 'adult';
-  from: 'Lobby' | 'Gallery';
+  from: 'Lobby' | 'Gallery' | 'Care' | 'Event';
   replay: boolean;
   line: number;
   speaker: string | null;
@@ -172,6 +195,8 @@ export type PartyView = {
   targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
   art: { slots: (string | null)[]; chips: Record<string, string | null> };
+  /** The dark frames after the owned chips, in order: who is still to come, and whether a season brings him (기간 한정). */
+  toCome: { id: string; limited: boolean }[];
 };
 
 /** The run hub between battles (Task 14b). */
@@ -295,15 +320,61 @@ export type ResultView = {
   unlocked: string[];
   /** Each member's picture in the party art (null: the placeholder bust). */
   art: Record<string, string | null>;
+  /** 이야기 계속 (story), 이벤트로 (a hunt started from the event hub) or 로비로. */
   cta: Btn & { label: string };
   /** 다시 토벌, or 편성으로 / 케어로 when nobody in the saved party can go; the board's overheat note. */
-  retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care'; note: string | null };
+  /** The secondary: where it goes (null: off, a season hunt whose event is over), and the note at the board's foot. */
+  retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
   /** A run given up before its first battle: it paid nothing. */
   forfeit: boolean;
   /** 피로도 the run added per member, where it stands, and whether he overheated. */
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */
   story: string | null;
+};
+
+/** A row button of the event hub: what it says, whether it can be pressed, and whether it is lit (a reward to claim, a node to play next). */
+export type EventRowButton = Btn & { label: string; lit: boolean };
+
+/** The season event hub (spec 2026-12-23-season-events §2.5, D5-D7). */
+export type EventView = {
+  ready: boolean;
+  /** The event shown, or null for the empty state. */
+  eventId: string | null;
+  phase: 'soon' | 'open' | 'grace' | 'closed' | null;
+  title: string | null;
+  period: string | null;
+  /** The time left beside the phase chip ('' once the event is over). */
+  left: string | null;
+  empty: boolean;
+  emptyText: string | null;
+  /** The coming event the empty state shows on its card (title and "시작 D-n"), or null. */
+  coming: { id: string; title: string; left: string } | null;
+  /** The picture on the left: the event's art, a character's standing, or the drawn stand-in. */
+  art: 'art' | 'char' | 'none';
+  /** The character the picture shows (his standing, or his drawn stand-in; a limited one before the others the event features), or null. */
+  artChar: string | null;
+  tab: 'story' | 'rewards';
+  tabs: Record<'story' | 'rewards', Btn & { label: string; dot: boolean }>;
+  attention: { unseenOpen: number; claimable: number };
+  /** Every node; `button` is null while the row is scrolled away, and for a node that cannot be started now (`playable` false: locked, or a hunt done once its event is over). */
+  nodes: { id: string; type: 'scene' | 'run'; ref: string; kind: string; title: string; state: 'done' | 'open' | 'locked'; limited: boolean; playable: boolean; line: string; button: EventRowButton | null }[];
+  /** Every reward; `gives` is what it adds ("+1,200 · 칭호 「…」"), `line` the condition a locked one waits on (null otherwise: the button says it). */
+  rewards: { id: string; text: string; state: 'claimed' | 'ready' | 'locked' | 'expired'; currency: number | null; title: string | null; gives: string; line: string | null; button: EventRowButton | null }[];
+  /** 모두 받기 while the 보상 tab is up, else null. */
+  claimAll: Btn | null;
+  scroll: { first: number; fit: number; total: number } | null;
+  cta: (Btn & { label: string; kind: 'play' | 'rewards' | 'none' }) | null;
+  /** The toast's lines while it is up, and where it stands. */
+  toast: string[] | null;
+  toastRect: Rect | null;
+  /** The info block on the right (phase chip, time left, title, line, period), or null in the empty state. */
+  info: Rect | null;
+  /** The event list popup while it is open; each row's `sub` is its period and story count ("… · 이야기 1/4"). */
+  list: { rows: { id: string; title: string; phase: string; sub: string; open: EventRowButton | null }[]; total: number; close: Btn | null } | null;
+  targets: { back: Rect; past: Btn; menu: Btn; wallet: Rect };
+  modal: 'list' | 'menu' | null;
+  gameMenu: GameMenuView | null;
 };
 
 /** window.game.state with every screen's summary (each present while its scene is up). */
@@ -319,7 +390,8 @@ export type Screens = BaseState & {
   battle?: BattleView;
   augment?: AugmentView;
   result?: ResultView;
+  event?: EventView;
 };
 
 /** A screen's scene key. */
-export type Screen = 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Gallery' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result';
+export type Screen = 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Gallery' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result' | 'Event';

@@ -10,6 +10,7 @@ import { chapterNodes, sortieRun } from '../core/chapter';
 import { pickAugment, startRun, type RunState } from '../core/run';
 import { params } from '../hook';
 import { getCtx, statsOf, type GameCtx } from './ctx';
+import type { EventReturn } from './eventRoute';
 
 /** The registry key of the current RunSession. */
 export const RUN_KEY = 'run';
@@ -23,6 +24,11 @@ export type RunSession = {
   fast: boolean;
   /** Damage dealt so far in this run, by character id (hits and reflected damage). */
   dealt: Record<string, number>;
+  /**
+   * The event hub the run was started from (an event's hunt, eventRoute.ts): the result goes back
+   * there instead of the lobby, and 다시 토벌 keeps it. Absent for every other run.
+   */
+  back?: EventReturn;
 };
 
 /** The run in progress, or null when there is none. */
@@ -38,11 +44,11 @@ export function setRun(scene: Phaser.Scene, session: RunSession | null): void {
 /**
  * Starts run `runId` with the saved party (members the pack knows and who are not overheated, at
  * most partyMax: core sortieParty) and makes it the run in progress; AUTO and 2× carry over from
- * the last run. Null (with a console warning) when the run cannot start: an unknown run or an
- * empty party.
+ * the last run. `back` is the event hub to return to after it (a hunt opened from the hub). Null
+ * (with a console warning) when the run cannot start: an unknown run or an empty party.
  * @example const session = beginRun(this, 'ch1_hunt1');
  */
-export function beginRun(scene: Phaser.Scene, runId: string): RunSession | null {
+export function beginRun(scene: Phaser.Scene, runId: string, back: EventReturn | null = null): RunSession | null {
   const ctx = getCtx(scene), prev = getRun(scene);
   const party = sortieParty(ctx.progress, ctx.pack, ctx.tuning);
   let rs: RunState;
@@ -52,7 +58,7 @@ export function beginRun(scene: Phaser.Scene, runId: string): RunSession | null 
     console.warn(`run: cannot start '${runId}': ${(e as Error).message}`);
     return null;
   }
-  const session: RunSession = { rs, auto: prev?.auto ?? false, fast: prev?.fast ?? false, dealt: {} };
+  const session: RunSession = { rs, auto: prev?.auto ?? false, fast: prev?.fast ?? false, dealt: {}, ...(back ? { back } : {}) };
   setRun(scene, session);
   return session;
 }

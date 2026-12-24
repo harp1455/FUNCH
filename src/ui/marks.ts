@@ -1,7 +1,7 @@
 // Small drawn marks shared by the screens (docs/ui/ui-direction.md §3.5, §3.7-3.9, §3.12): the
-// ember NEW tag, the lock, the check, the progress diamond, the locked card's hatching, and the
-// run's line icons — sword (attack), shield (guard), cross (heal), crown (the boss node), the
-// augment crest and the dashed targeting line.
+// ember NEW tag, the lock, the check, the progress diamond, the coin, a title's medal, the locked
+// card's hatching, and the run's line icons — sword (attack), shield (guard), cross (heal), crown
+// (the boss node), the augment crest and the dashed targeting line.
 // They are flat shapes and 1-5px strokes, placeholders for the art kit's icon sheet (§7.3, Task
 // 17): when it arrives each function becomes one image, and callers stay the same.
 import type * as Phaser from 'phaser';
@@ -94,6 +94,20 @@ export function drawCoin(g: Phaser.GameObjects.Graphics, theme: Theme, cx: numbe
 }
 
 /**
+ * A title's ribbon medal drawn around (cx, cy): a ring of radius `r` just above that point and two
+ * ribbon tails below it. The whole mark is about 2.9r tall and 1.7r wide. Used wherever a season
+ * title shows (a reward row, the name plate's chip, the title picker).
+ * @example drawMedal(g, theme, 132, 44, 14, theme.colors.gold)
+ */
+export function drawMedal(g: Phaser.GameObjects.Graphics, theme: Theme, cx: number, cy: number, r: number, color: string): void {
+  const u = r / 14, ink = hexToInt(color);
+  g.lineStyle(Math.max(2, theme.shape.chevronStroke * u), ink).strokeCircle(cx, cy - 4 * u, r);
+  g.fillStyle(ink)
+    .fillTriangle(cx - 12 * u, cy + 6 * u, cx - 2 * u, cy + 6 * u, cx - 10 * u, cy + 22 * u)
+    .fillTriangle(cx + 12 * u, cy + 6 * u, cx + 2 * u, cy + 6 * u, cx + 10 * u, cy + 22 * u);
+}
+
+/**
  * Faint diagonal hatching over a rect (the locked gallery card, §3.12), every `pitch` px.
  * @example drawHatch(g, theme, { x: 0, y: 0, w: 408, h: 230 }, theme.space[3])
  */
@@ -114,12 +128,12 @@ export function drawBar(g: Phaser.GameObjects.Graphics, theme: Theme, r: Rect, r
 }
 
 /** The line icons of the run screens (§7.3 placeholders: square-ended strokes, one colour). */
-export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown' | 'squad' | 'film' | 'book' | 'care';
+export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown' | 'squad' | 'film' | 'book' | 'care' | 'calendar';
 
 /**
  * A line icon `size` px square centred at (cx, cy), stroked `chevronStroke` wide in `color`:
  * sword = attack, shield = guard, cross = heal, crown = the boss (doc §3.7, §3.8); squad, film, book and
- * care = the lobby's tiles (§3.5).
+ * care = the lobby's tiles (§3.5); calendar = the season events (the lobby's 이벤트 plate).
  * @example drawIcon(g, theme, 'sword', 1124, 252, 32, theme.colors.danger)
  */
 export function drawIcon(g: Phaser.GameObjects.Graphics, theme: Theme, icon: LineIcon, cx: number, cy: number, size: number, color: string): void {
@@ -182,6 +196,16 @@ export function drawIcon(g: Phaser.GameObjects.Graphics, theme: Theme, icon: Lin
       g.fillRect(P(-0.1, 0).x, P(0, -0.3).y, 0.2 * h, 0.72 * h);
       g.fillRect(P(-0.36, 0).x, P(0, -0.04).y, 0.72 * h, 0.2 * h);
       break;
+    case 'calendar': {
+      // A desk calendar: its page, the two rings over its top, the header rule and one day marked.
+      const page = P(-0.85, -0.62);
+      g.strokeRoundedRect(page.x, page.y, 1.7 * h, 1.52 * h, 0.2 * h);
+      for (const x of [-0.42, 0.42]) g.lineBetween(P(x, -0.95).x, P(x, -0.95).y, P(x, -0.4).x, P(x, -0.4).y);
+      g.lineBetween(P(-0.85, -0.16).x, P(-0.85, -0.16).y, P(0.85, -0.16).x, P(0.85, -0.16).y);
+      const day = P(0.08, 0.2);
+      g.fillRect(day.x, day.y, 0.46 * h, 0.38 * h);
+      break;
+    }
   }
 }
 
@@ -205,4 +229,14 @@ export function drawCrest(g: Phaser.GameObjects.Graphics, theme: Theme, x: numbe
 export function drawDashed(g: Phaser.GameObjects.Graphics, a: Pt, b: Pt, width: number, dash: number, gap: number, color: string): void {
   g.lineStyle(width, hexToInt(color));
   for (const s of dashSegments(a, b, dash, gap)) g.lineBetween(s.a.x, s.a.y, s.b.x, s.b.y);
+}
+
+/**
+ * The dot that says something waits behind an entry (an event to play, a reward to claim): a filled
+ * circle of radius `r` in `accent`, ringed in `bg` so it reads over art and over a panel alike.
+ * @example drawDot(g, theme, 1530, 22, 9) // the lobby's 이벤트 entry, top-right corner
+ */
+export function drawDot(g: Phaser.GameObjects.Graphics, theme: Theme, cx: number, cy: number, r: number): void {
+  g.fillStyle(hexToInt(theme.colors.bg)).fillCircle(cx, cy, r + theme.shape.edge + 1);
+  g.fillStyle(hexToInt(theme.colors.accent)).fillCircle(cx, cy, r);
 }

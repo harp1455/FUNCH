@@ -5,7 +5,7 @@ import { isSceneKey, type SceneKey } from './scenes/keys';
 
 /** Scenes that have a class registered in main.ts (every scene of the skeleton, Task 14b). */
 export const IMPLEMENTED_SCENES: readonly SceneKey[] = [
-  'Boot', 'Title', 'Greet', 'Lobby', 'Care', 'Story', 'Party', 'Run', 'Battle', 'Augment', 'Result', 'Gallery', 'UiKit',
+  'Boot', 'Title', 'Greet', 'Lobby', 'Care', 'Story', 'Party', 'Run', 'Battle', 'Augment', 'Result', 'Gallery', 'Event', 'UiKit',
 ];
 
 /**

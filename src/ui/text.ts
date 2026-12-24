@@ -81,14 +81,8 @@ export function addText(
   return t;
 }
 
-/**
- * A whole number with thousands grouped by commas (§4.4: "12,480"). Locale-independent.
- * @example formatNumber(12480) // '12,480'
- */
-export function formatNumber(n: number): string {
-  const s = Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return n < 0 && Math.round(n) !== 0 ? `-${s}` : s;
-}
+/** A whole number with thousands grouped by commas (§4.4: "12,480"); it lives in core (labels.ts) so pure rules can write amounts too. */
+export { formatNumber } from '../core/labels';
 
 /**
  * Sets a text's colour only when it differs. Phaser's `setColor` re-renders the text's canvas and
@@ -115,13 +109,55 @@ export function splitTwoLines(full: string): string | null {
   return best === null ? null : `${chars.slice(0, best).join('')}\n${chars.slice(best + 1).join('')}`;
 }
 
+/** How fitText may fit a text beyond its defaults. */
+export type FitOptions = {
+  /**
+   * Before cutting with "…", fill two lines, breaking at the last space that fits or, inside a word
+   * too long for a line, between two characters (Korean reads fine broken anywhere). For a title
+   * of a few long words, such as an event's; never for a name (§4.4).
+   */
+  breakWords?: boolean;
+};
+
+/**
+ * `full` on two lines `w` world px wide each as `text` measures them at scale 1: broken at the last
+ * space that fits when the rest then fits the second line, else the first line filled as far as
+ * it goes and broken between two characters; the second line cut with "…" when it still does not
+ * fit. Null when not even one character fits the first line.
+ */
+function wrapTwoLines(text: Phaser.GameObjects.Text, full: string, w: number): string | null {
+  const fits = (line: string): boolean => text.setText(line).width <= w;
+  const chars = [...full];
+  const lines = (cut: number): [string, string] => [chars.slice(0, cut).join('').trimEnd(), chars.slice(cut).join('').trimStart()];
+  let n = 0;
+  while (n < chars.length && fits(chars.slice(0, n + 1).join(''))) n++;
+  if (n === 0) return null;
+  if (n === chars.length) return full;
+  const space = chars.slice(0, n + 1).lastIndexOf(' ');
+  if (space > 0) {
+    const [first, rest] = lines(space);
+    if (fits(rest)) return `${first}\n${rest}`;
+  }
+  const [first, rest] = lines(n);
+  if (fits(rest)) return `${first}\n${rest}`;
+  const tail = [...rest];
+  for (let k = tail.length - 1; k >= 1; k--) {
+    const line = `${tail.slice(0, k).join('').trimEnd()}…`;
+    if (fits(line)) return `${first}\n${line}`;
+  }
+  return `${first}\n…`;
+}
+
 /**
  * Fits a one-line name into `room` (world px) by, in turn: full size; shrunk to the room, down to
- * `minScale`; two lines at a space (shrunk to fit, down to `minScale`); cut with "…" at
- * `minScale`. Starts from `full` every time, so a larger room shows more of it.
+ * `minScale`; two lines at a space (shrunk to fit, down to `minScale`); with `opts.breakWords`,
+ * two lines filled as far as they go (wrapTwoLines), at the scale two lines fit the room's height
+ * (at least `minScale`); cut with "…" at `minScale`. Starts from `full` every time, so a larger
+ * room shows more of it.
  * @example fitText(chip.label, '폭주 러닝머신', { w: 88, h: 50 }) // two lines, about 0.8 scale
+ * @example fitText(title, '겨울지부송년회와눈길토벌대작전', { w: 420, h: 84 }, 0.8, { breakWords: true }) // two lines, broken inside the word
  */
-export function fitText(text: Phaser.GameObjects.Text, full: string, room: { w: number; h: number }, minScale = 0.75): void {
+export function fitText(text: Phaser.GameObjects.Text, full: string, room: { w: number; h: number }, minScale = 0.75, opts: FitOptions = {}): void {
   const scaleFor = (): number => Math.min(1, room.w / text.width, room.h / text.height);
   text.setText(full);
   let s = scaleFor();
@@ -138,10 +174,32 @@ export function fitText(text: Phaser.GameObjects.Text, full: string, room: { w: 
       return;
     }
   }
+  if (opts.breakWords) {
+    const twoH = text.setText('가\n가').height;
+    const at = Math.max(minScale, Math.min(1, room.h / twoH));
+    const wrapped = wrapTwoLines(text, full, room.w / at);
+    if (wrapped !== null) {
+      text.setText(wrapped).setScale(at);
+      return;
+    }
+  }
   const chars = [...full];
   text.setScale(minScale);
   for (let n = chars.length - 1; n >= 1; n--) {
     text.setText(`${chars.slice(0, n).join('').trimEnd()}…`);
     if (text.width * minScale <= room.w) return;
   }
+}
+
+/**
+ * `full` as it fits one line `w` world px wide in style `token`: itself when it fits, else cut with
+ * "…" (fitText at full size). For a label a widget draws itself, such as a Button's.
+ * @example new Button(this, x, y, { label: ellipsize(this, theme, 'label', `다음 — ${title}`, 540), … })
+ */
+export function ellipsize(scene: Phaser.Scene, theme: Theme, token: TextStyleToken, full: string, w: number): string {
+  const probe = addText(scene, theme, token, full, theme.colors.text);
+  fitText(probe, full, { w, h: probe.height }, 1);
+  const out = probe.text;
+  probe.destroy();
+  return out;
 }

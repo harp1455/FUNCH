@@ -135,6 +135,43 @@ describe('fitText', () => {
     expect(t.scale).toBe(0.75);
   });
 
+  it('with breakWords fills two lines, breaking inside a word too long for one, rather than cut it short', () => {
+    // Arrange: 20 characters with no space, a room of 10 characters by two lines.
+    const t = fakeText(), title = '겨울지부송년회와눈길토벌대작전개막축제야';
+
+    // Act
+    fitText(t, title, { w: 200, h: 60 }, 0.8, { breakWords: true });
+
+    // Assert
+    expect(t.text).toBe('겨울지부송년회와눈길\n토벌대작전개막축제야');
+    expect(t.width * t.scale).toBeLessThanOrEqual(200);
+    expect(t.height * t.scale).toBeLessThanOrEqual(60);
+  });
+
+  it('with breakWords breaks at a space when the rest fits the second line, and inside the long word when it would not', () => {
+    const t = fakeText();
+    fitText(t, '눈 내리는 지부송년회와토벌대', { w: 200, h: 60 }, 0.8, { breakWords: true });
+    expect(t.text).toBe('눈 내리는\n지부송년회와토벌대');
+    fitText(t, '겨울 지부송년회와눈길토벌대작전', { w: 200, h: 60 }, 0.8, { breakWords: true });
+    expect(t.text).toBe('겨울 지부송년회와눈\n길토벌대작전');
+  });
+
+  it('with breakWords cuts the second line with … when two lines are not enough', () => {
+    const t = fakeText();
+    fitText(t, '가나다라마바사아자차카타파하가나다라마바사아자차카타', { w: 200, h: 60 }, 0.8, { breakWords: true });
+    const [first, second] = t.text.split('\n');
+    expect(first).toBe('가나다라마바사아자차');
+    expect(second.endsWith('…')).toBe(true);
+    expect(t.width * t.scale).toBeLessThanOrEqual(200);
+  });
+
+  it('without breakWords still never breaks a name inside a word', () => {
+    const t = fakeText();
+    fitText(t, '겨울지부송년회와눈길토벌대작전개막축제야', { w: 200, h: 60 }, 0.8);
+    expect(t.text.includes('\n')).toBe(false);
+    expect(t.text.endsWith('…')).toBe(true);
+  });
+
   it('starts again from the full name each time (a chip that grows shows more)', () => {
     const t = fakeText();
     fitText(t, '아주아주아주긴이름', { w: 88, h: 50 }, 0.75);

@@ -11,8 +11,14 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, the wallet and the menu plate
 // (GameMenu: settings and help). Only members who have joined (the roster) get a tab and cards, so
 // the gallery spoils no one before he arrives; an open card shows his bust where the scene's
-// thumbnail will go (spec 2026-12-21-lobby-care-overheat §3).
+// thumbnail will go (spec 2026-12-21-lobby-care-overheat §3). Season scenes (spec 2026-12-23 D9;
+// those only events lead to, chained ones included, core/events.ts seasonContent): one the player
+// has not seen is left out while its event is not open (core/eventViews.ts galleryVisible), and one
+// whose event is open or in its reward days carries "기간 한정" after its title (core/eventViews.ts
+// limitedScenes), as of ctx.clock.now() when the gallery opens.
 import * as Phaser from 'phaser';
+import { EVENT_LIMITED_TEXT } from '../core/events';
+import { galleryVisible, limitedScenes } from '../core/eventViews';
 import { galleryEntries, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
 import { isImplemented } from '../startup';
@@ -25,10 +31,11 @@ import { addNewTag, drawBar, drawCheck, drawHatch, drawLock } from '../ui/marks'
 import { Modal } from '../ui/Modal';
 import { ResourceBar } from '../ui/ResourceBar';
 import { addVeiledStage } from '../ui/stage';
-import { addText } from '../ui/text';
+import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { getCtx, statsOf } from './ctx';
+import { addPill, pillWidth } from './eventLook';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
@@ -56,6 +63,8 @@ export class GalleryScene extends Phaser.Scene {
   private leaving = false;
   private filter = 'all';
   private entries: GalleryEntry[] = [];
+  /** The entries tagged 기간 한정 (their event is open or in its reward days). */
+  private limited = new Set<string>();
   private grid!: Phaser.GameObjects.Container;
   private cards = new Map<string, Rect>();
   private tabs = new Map<string, Button>();
@@ -82,7 +91,11 @@ export class GalleryScene extends Phaser.Scene {
     this.picker = null;
     this.scrollMax = 0;
     this.input.enabled = true;
-    this.entries = galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)).filter(e => e.char === null || ctx.progress.roster.includes(e.char));
+    const now = ctx.clock.now();
+    this.entries = galleryVisible(galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.pack, ctx.progress, now)
+      .filter(e => e.char === null || ctx.progress.roster.includes(e.char));
+    const tagged = limitedScenes(ctx.pack, now);
+    this.limited = new Set(this.entries.filter(e => tagged.has(e.id)).map(e => e.id));
     centerCamera(this);
     addVeiledStage(this, t, this.textures.exists('bg_gallery') ? 'gallery' : 'dorm', 0.68);
 
@@ -204,13 +217,19 @@ export class GalleryScene extends Phaser.Scene {
       this.lockedFace(card, g, e);
     }
 
-    // Name row: title, then a check (seen) or 미열람 (new) on the right.
+    // Name row: title (with 기간 한정 after it for a season scene), then a check (seen) or 미열람 (new) on the right.
     const nameY = CARD.thumbH + (CARD.h - CARD.thumbH) / 2;
     const pad = e.state === 'new' ? sp[4] : 0;
-    card.add(addText(this, t, 'labelSmall', e.title, playable ? col.text : col.textDim).setOrigin(0, 0.5).setPosition(pad, nameY));
+    const unread = e.state === 'new' ? addText(this, t, 'caption', '미열람', col.accent).setOrigin(1, 0.5).setPosition(CARD.w - sp[4], nameY) : null;
+    const end = e.state === 'seen' ? CARD.w - sp[4] - sp[6] - sp[4] : unread ? unread.x - unread.width - sp[4] : CARD.w;
+    const tag = this.limited.has(e.id) ? addPill(this, t, 0, 0, EVENT_LIMITED_TEXT, col.accent, 'solid') : null;
+    const title = addText(this, t, 'labelSmall', '', playable ? col.text : col.textDim).setOrigin(0, 0.5).setPosition(pad, nameY);
+    fitText(title, e.title, { w: end - pad - (tag ? pillWidth(tag) + sp[3] : 0), h: CARD.h - CARD.thumbH }, 1);
+    card.add(title);
+    if (tag) card.add(tag.setPosition(pad + title.displayWidth + sp[3], nameY - (tag.getData('pillH') as number) / 2));
     if (e.state === 'seen') drawCheck(g, t, CARD.w - sp[4] - sp[6], nameY - sp[3], sp[6], col.gold);
-    if (e.state === 'new') {
-      card.add(addText(this, t, 'caption', '미열람', col.accent).setOrigin(1, 0.5).setPosition(CARD.w - sp[4], nameY));
+    if (unread) {
+      card.add(unread);
       card.add(addNewTag(this, t, { x: 0, y: 0, ...NEW_TAG }));
       // The gold frame flashes in once (rewardReveal), then stays.
       const frame = this.add.graphics().lineStyle(t.shape.edge, hexToInt(col.gold)).strokeRect(0, 0, CARD.w, CARD.h).setAlpha(0);
@@ -343,7 +362,7 @@ export class GalleryScene extends Phaser.Scene {
       ready: this.ready && !this.leaving,
       filter: this.filter,
       entries: this.entries.map(e => ({
-        id: e.id, char: e.char, title: e.title, state: e.state,
+        id: e.id, char: e.char, title: e.title, state: e.state, limited: this.limited.has(e.id),
         missing: e.conditions.filter(c => !c.met).map(formatCondition),
       })),
       unlocked: this.entries.filter(e => e.state !== 'locked').length,

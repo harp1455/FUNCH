@@ -1,6 +1,6 @@
 // What every scene shares, kept in the game's registry under 'ctx' (BootScene puts it there):
-// the merged content pack, the player's progress, the save store, the theme and tuning, and the
-// seeded random stream.
+// the merged content pack, the player's progress, the save store, the theme and tuning, the
+// seeded random stream, and the clock season events are timed by.
 // Scenes read it with getCtx() and change progress only through commitProgress(), which swaps
 // the registry copy and saves — a failed save is logged once, shown by the save notice and
 // retried, and play goes on.
@@ -14,6 +14,7 @@ import { effectiveStats } from '../core/stats';
 import type { Tuning } from '../core/tuning';
 import type { ContentPack, StatBlock } from '../core/types';
 import type { Updater } from '../platform/appUpdate';
+import type { ServerClock } from '../platform/serverClock';
 import type { Theme } from '../ui/theme';
 
 /** The registry key of the GameCtx. */
@@ -81,6 +82,14 @@ export type GameCtx = {
   content: ContentApply;
   /** The pictures only stories show (ui/storyArt.ts isStoryPicture): StoryScene reads those its script needs as it opens. */
   storyArt: StoryArt;
+  /**
+   * The time season events go by (platform/serverClock.ts): `clock.now()` is ms since the epoch,
+   * the device's clock checked against the content server's HTTP Date (core/clock.ts), so setting
+   * the phone's clock back does not reopen a season. Every screen passes it as core/events.ts
+   * `now`; never Date.now() for an event. A check pins it with window.__funchNow (src/env.d.ts).
+   * @example eventPhase(ev, ctx.clock.now())
+   */
+  clock: ServerClock;
 };
 
 /** A summary of progress for window.game.state (plain data, copied). */

@@ -28,7 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * latest.json (and content-server files, fetchBytes), downloads the APK into the cache checking
  * its SHA-256, and opens Android's installer on it. Android asks the player to confirm every
  * install; nothing installs silently. Only https addresses are fetched. Downloads run on their
- * own thread, never the UI thread.
+ * own thread, never the UI thread. fetchText and fetchBytes also hand over the answer's HTTP Date
+ * ("date", ms since the epoch, 0 when it had none): the game's clock for season events learns the
+ * server's time from it (src/platform/serverClock.ts).
  */
 @CapacitorPlugin(name = "AppUpdate")
 public class AppUpdatePlugin extends Plugin {
@@ -93,7 +95,8 @@ public class AppUpdatePlugin extends Plugin {
 
     /**
      * Fetches a content-server file (src/core/update.ts checks it against the manifest) and hands
-     * it over as base64, outside the WebView so the server needs no CORS rules.
+     * it over as base64 ("data"), outside the WebView so the server needs no CORS rules, with the
+     * answer's HTTP Date ("date", 0 when it had none).
      */
     @PluginMethod
     public void fetchBytes(PluginCall call) {
@@ -117,6 +120,7 @@ public class AppUpdatePlugin extends Plugin {
                 }
                 JSObject r = new JSObject();
                 r.put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                r.put("date", c.getDate());
                 call.resolve(r);
             } catch (Exception e) {
                 call.reject("could not fetch " + address + ": " + e.getMessage(), e);
@@ -126,6 +130,7 @@ public class AppUpdatePlugin extends Plugin {
         }).start();
     }
 
+    /** Fetches a small text file (latest.json): its UTF-8 text ("text") and HTTP Date ("date", 0 when none). */
     @PluginMethod
     public void fetchText(PluginCall call) {
         String address = call.getString("url");
@@ -148,6 +153,7 @@ public class AppUpdatePlugin extends Plugin {
                 }
                 JSObject r = new JSObject();
                 r.put("text", new String(out.toByteArray(), StandardCharsets.UTF_8));
+                r.put("date", c.getDate());
                 call.resolve(r);
             } catch (Exception e) {
                 call.reject("could not fetch " + address + ": " + e.getMessage(), e);

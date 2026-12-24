@@ -1,9 +1,11 @@
 import { scriptSources } from './baseScripts';
 import { poolIds } from './lines';
+import { conditionChecker } from './packCheck';
+import { COLLECTIONS } from './packMerge';
 import { PERK_KEYS } from './perks';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
 import { STAT_KEYS } from './stats';
-import type { AugmentDef, ChapterDef, Condition, ContentPack, ScriptLine, SkillDef, UpgradeDef } from './types';
+import type { AugmentDef, ChapterDef, Condition, ContentPack, ScriptLine, SkillDef } from './types';
 import manifest from '../../data/base/manifest.json';
 import characters from '../../data/base/characters.json';
 import skills from '../../data/base/skills.json';
@@ -14,6 +16,10 @@ import upgrades from '../../data/base/upgrades.json';
 import scenes from '../../data/base/scenes.json';
 import chapters from '../../data/base/chapters.json';
 import scripts from '../../data/base/scripts.json';
+
+// Moved to packMerge.ts, which events.ts and boot.ts share without this module's md scripts;
+// every import from here keeps working.
+export { COLLECTIONS, mergePacks } from './packMerge';
 
 /**
  * Each character's `name` and `aka` entries mapped to its id: how a script's speaker label (the
@@ -70,27 +76,6 @@ export function loadBasePack(): ContentPack {
   const wanted = new Set([...Object.values(pack.scenes).map((scene) => scene.script), ...poolIds(Object.keys(pack.characters))]);
   Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast));
   return pack;
-}
-
-const COLLECTIONS = ['characters', 'skills', 'enemies', 'augments', 'runs', 'scenes', 'chapters', 'scripts'] as const;
-
-/**
- * Merges packs in order: a later pack overrides an earlier one by id in each
- * collection; `upgrades` replace by `stat`; id/version come from the last pack.
- * Inputs are not mutated.
- */
-export function mergePacks(packs: ContentPack[]): ContentPack {
-  if (packs.length === 0) throw new Error('mergePacks: no packs');
-  const last = packs[packs.length - 1];
-  const out = structuredClone({ ...last, upgrades: [] as UpgradeDef[] }) as ContentPack;
-  for (const c of COLLECTIONS) out[c] = {} as never;
-  const ups = new Map<string, UpgradeDef>();
-  for (const p of packs) {
-    for (const c of COLLECTIONS) Object.assign(out[c], structuredClone(p[c]));
-    for (const u of p.upgrades) ups.set(u.stat, structuredClone(u));
-  }
-  out.upgrades = [...ups.values()];
-  return out;
 }
 
 /**
@@ -179,8 +164,9 @@ export function validatePack(p: ContentPack): string[] {
 
   // Review P-04: every id, flag and quest below is kept in the save as text; one that is not text
   // (flags [1]) makes the next launch unable to read the save (save.ts isProgress), so it starts over.
+  // Season events are checked apart (events.ts eventProblems): a bad one is dropped, not the pack.
   for (const c of COLLECTIONS) {
-    if (c === 'scripts') continue;
+    if (c === 'scripts' || c === 'events') continue;
     for (const [key, rec] of Object.entries(p[c] as Record<string, unknown>)) {
       if (!isObj(rec) || rec.id !== key) errs.push(`${c}.${key}.id: not '${key}'`);
     }
@@ -195,33 +181,9 @@ export function validatePack(p: ContentPack): string[] {
     if (!ch.outfits.every((o) => isObj(o) && typeof o.id === 'string')) errs.push(`characters.${ch.id}.outfits: an outfit id is not text`);
   }
 
-  const quests = new Set<string>();
-  for (const r of Object.values(p.runs)) if (typeof r.completesQuest === 'string' && r.completesQuest) quests.add(r.completesQuest);
-  const flags = new Set<string>();
-  for (const s of Object.values(p.scenes)) if (isStrList(s.onComplete.setFlags)) for (const f of s.onComplete.setFlags) flags.add(f);
-  for (const lines of Object.values(p.scripts)) {
-    if (!Array.isArray(lines)) continue; // reported below
-    for (const l of lines) {
-      if (!isObj(l) || !Array.isArray(l.choice)) continue;
-      for (const c of l.choice) if (isObj(c) && isStrList(c.set)) for (const f of c.set) flags.add(f);
-    }
-  }
-
+  const conditionErrs = conditionChecker(p);
   const checkConds = (where: string, conds: Condition[]) => {
-    for (const c of conds) {
-      switch (c.kind) {
-        case 'quest': if (!quests.has(c.id)) unknown(where, 'quest', c.id); break;
-        case 'stat': case 'affection':
-          need(where, 'character', c.char, p.characters);
-          if (!isNum(c.gte)) errs.push(`${where}: '${c.kind}' gte is not a number`);
-          if (c.kind === 'stat' && !isStat(c.stat)) errs.push(`${where}: unknown stat '${c.stat}'`);
-          break;
-        case 'flag': if (!flags.has(c.id)) unknown(where, 'flag', c.id); break;
-        case 'sceneSeen': need(where, 'scene', c.id, p.scenes); break;
-        // evaluate() would read a kind it does not know as never met: a lock nobody can open.
-        default: errs.push(`${where}: unknown condition '${(c as { kind: unknown }).kind}'`);
-      }
-    }
+    errs.push(...conditionErrs(where, conds));
   };
   // The battle adds and multiplies these: a "100" joins as text ("1000" hp), a missing one is NaN
   // (a fight won or lost at once). `hp` above 0, or the unit falls before the first turn.

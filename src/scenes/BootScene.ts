@@ -9,7 +9,9 @@
 //      soon as the title or the lobby is up with nothing open (ctx.content: save, then one page
 //      reload; a note says so after it). The Android app fetches through its plugin (no CORS).
 //      In the Android app, also a background check for a newer APK (config meta.appUpdateUrl),
-//      repeated the same way, that the title or the lobby offers once per build (ctx.appUpdate);
+//      repeated the same way, that the title or the lobby offers once per build (ctx.appUpdate).
+//      The Android fetches tell the season events' clock the server's time (ctx.clock: their HTTP
+//      Date; src/platform/serverClock.ts), which is kept apart from the save;
 //   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
 //      cannot be read at all, or not backed up, is never written over this launch (ctx.saveLocked);
 //   4. the character art as textures: the bundled pictures (assets/characters/) and the installed
@@ -39,6 +41,7 @@ import { loadInstalledPack, readLocalManifest, updateContent, type FileStore } f
 import { createAppOffers, releaseTries, repeatTask, type Repeater } from '../core/updateWatch';
 import { appUpdater, nativeFetchBytes } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
+import { loadServerClock } from '../platform/serverClock';
 import { defaultStore } from '../platform/storage';
 import { params } from '../hook';
 import { startSceneFromAddress } from '../startup';
@@ -129,6 +132,12 @@ export class BootScene extends Phaser.Scene {
     });
     const showContent = (): void => publishGlobalState(this.registry, 'content', { pending: content.pending });
     content.onChange(showContent);
+    const store = defaultStore();
+    // Before the first check below: the fetches report the server's Date to it.
+    const clock = await loadServerClock({
+      store, saveDriftMs: tuning.clockSaveDriftMs, saveFloorMs: tuning.clockSaveFloorMs,
+      pinned: () => window.__funchNow?.(), warn: (...args) => console.warn(...args),
+    });
     const base = loadBasePack();
     const pack = await loadContent({
       base,
@@ -149,7 +158,7 @@ export class BootScene extends Phaser.Scene {
         let offered = '';
         // P-02: a new version replaces the installed one only if the game could boot with it.
         const result = await updateContent({
-          baseUrl: server, appVersion, fetchBytes: seam?.fetchBytes ?? nativeFetchBytes() ?? fetchBytes, store: files, localPackId: contentPackId,
+          baseUrl: server, appVersion, fetchBytes: seam?.fetchBytes ?? nativeFetchBytes(clock.observe) ?? fetchBytes, store: files, localPackId: contentPackId,
           check: installed => packProblems(base, installed),
           skip: version => {
             offered = version;
@@ -164,7 +173,7 @@ export class BootScene extends Phaser.Scene {
       };
       repeats.push(repeat(checkContent, tuning.contentCheckMs));
     }
-    const updater = appUpdater();
+    const updater = appUpdater(clock.observe);
     let appUpdate: GameCtx['appUpdate'] = null;
     if (updater && appUpdateUrl !== '') {
       const offers = createAppOffers(sessionStore());
@@ -181,7 +190,6 @@ export class BootScene extends Phaser.Scene {
     };
     document.addEventListener('visibilitychange', back);
     document.addEventListener('resume', back);
-    const store = defaultStore();
     const { progress, recovered, locked } = await loadSave(store, pack);
     if (locked) console.warn('save: the save could not be read or backed up; this launch starts a new game and never writes over it');
     else if (recovered) console.warn('save: the save could not be read; it was backed up and a new game started');
@@ -208,7 +216,7 @@ export class BootScene extends Phaser.Scene {
     const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
-      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt,
+      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
     };
     this.registry.set(CTX_KEY, ctx);
     // After a reload for a new content release: say so, and come back to the screen it left.

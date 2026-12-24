@@ -8,8 +8,11 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             slot is an unlit frame with a cross and "비어 있음". The member shown in the detail
 //             panel has the gold edge. A slot tap shows that member there.
 //   owned     one 136x144 chip per roster character, his face over his name, his level in the
-//             corner (drag scrolls when the row overflows); a dark figure for each character who has
-//             not joined yet. A tap puts the character into the first empty slot, or takes a member
+//             corner (drag scrolls when the row overflows); a dark frame for each character who has
+//             not joined yet (core/eventViews.ts charactersToCome): no face, no name, except one a
+//             season brings, who comes first with "기간 한정" and his name while his event is coming,
+//             open or in its reward days, and is left out once it has closed (spec 2026-12-23 D8).
+//             A tap puts the character into the first empty slot, or takes a member
 //             out (the slots after it close up); either way the detail panel shows that character. A
 //             full party takes no one and says so. Members carry the verdigris "편성" tag.
 //   foes      headed for a run: its enemies beside the owned row, with their weaknesses — a mark is
@@ -26,10 +29,15 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             back to the lobby) with "출격 준비 중" beside the label. Opened without a run (the
 //             lobby's 편성 tile, ?scene=Party) it is 편성 완료.
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
-//             here are already saved.
+//             here are already saved. Opened for an event's hunt (`from: 'Event'`, eventRoute.ts) it
+//             returns to the event hub instead, and 출격 carries that way back into the run. A
+//             season hunt no open event leads to any more (core/events.ts seasonShut at
+//             ctx.clock.now(): the event closed meanwhile) is not started: the primary reads 기간 종료, off.
 import * as Phaser from 'phaser';
 import { isOverheated } from '../core/care';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
+import { EVENT_LIMITED_TEXT, seasonShut } from '../core/events';
+import { charactersToCome, type CharacterToCome } from '../core/eventViews';
 import { levelOf, newlyLearned } from '../core/growth';
 import { ATTACK_TYPES, attackTypesOf, combatPower, isPartyValid, partyPower, runFoes, statRows, toggleMember } from '../core/party';
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
@@ -52,17 +60,24 @@ import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
+import { addPill, pillWidth } from './eventLook';
+import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { PartyDetail, openUpgrade } from './PartyDetail';
 import { uiBounds } from './uiBounds';
 
-/** What starts the party screen: the run the lobby's 출격 heads for, if any. */
-export type PartyData = { runId?: string };
+/**
+ * What starts the party screen: the run the lobby's 출격 heads for, if any; from the event hub, the
+ * way back to it (eventRoute.ts).
+ */
+export type PartyData = { runId?: string; from?: 'Event'; eventId?: string };
 
 // §3.1 / §3.6 layout (world px).
 const BACK = { x: 72, y: 16 } as const;
+/** The primary's label for a season hunt whose event is over. */
+const SHUT_LABEL = '기간 종료';
 const TITLE = { x: 184, cy: 48 } as const;
 /** The party row: partyMax slots share this width, gutters of space[5] between them. */
 const SLOTS = { x: 72, y: 182, w: 1060, h: 472 } as const;
@@ -80,6 +95,8 @@ const NOTE = { x: 72, cy: 871 } as const;
 const CROSS = { arm: 34, stroke: 4 } as const;
 /** How dark the place behind the screen is. */
 const VEIL = 0.46;
+/** A season character's frame edge (ember, faint: the gold edge is the picked chip's). */
+const LIMITED_EDGE_ALPHA = 0.45;
 
 /** One party slot: its face (the member's picture), what is written on it, and the gold edge of the detail panel's member. */
 type SlotView = { box: Phaser.GameObjects.Container; content: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect; art: string | null };
@@ -94,6 +111,8 @@ export class PartyScene extends Phaser.Scene {
   private ready = false;
   private leaving = false;
   private runId: string | null = null;
+  /** The event hub to go back to (a hunt opened from it), else null for the lobby. */
+  private hub: EventReturn | null = null;
   private max = 0;
   /** The party being edited; saved as progress.party only by the primary button. */
   private draft: string[] = [];
@@ -102,6 +121,8 @@ export class PartyScene extends Phaser.Scene {
   private note = '';
   private slotViews: SlotView[] = [];
   private chips = new Map<string, ChipView>();
+  /** The characters still to come the owned row shows a dark frame for, in order. */
+  private toCome: CharacterToCome[] = [];
   private foeCells: FoeCell[] = [];
   private ownedW = 0;
   private row!: Phaser.GameObjects.Container;
@@ -113,6 +134,8 @@ export class PartyScene extends Phaser.Scene {
   private cta!: Button;
   private ctaLabel = '';
   private ctaSub = '';
+  /** True when the run is a season hunt no open event leads to now: 출격 is off (see the file comment). */
+  private shut = false;
   private back!: Button;
   private menu!: Button;
   private wallet!: ResourceBar;
@@ -131,10 +154,12 @@ export class PartyScene extends Phaser.Scene {
     this.confirm = null;
     this.slotViews = [];
     this.chips = new Map();
+    this.toCome = [];
     this.foeCells = [];
     this.input.enabled = true;
     this.max = ctx.tuning.partyMax;
     this.runId = data?.runId && ctx.pack.runs[data.runId] ? data.runId : null;
+    this.hub = this.runId ? eventReturnOf(data) : null;
     if (data?.runId && !this.runId) console.warn(`party: unknown run '${data.runId}'; editing the party only`);
     const roster = this.roster(ctx);
     // 과열 (spec 2026-12-21-lobby-care-overheat §2): an overheated member cannot sortie, so a draft for a
@@ -146,7 +171,7 @@ export class PartyScene extends Phaser.Scene {
     addVeiledStage(this, t, 'garage', VEIL);
 
     // Top band (§3.1): back plate, title, wallet, menu plate (GameMenu: settings and help).
-    this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.go('Lobby') }).setName('back');
+    this.back = new Button(this, BACK.x, BACK.y, { label: '뒤로', variant: 'plate', icon: 'back', theme: t, onTap: () => this.leave() }).setName('back');
     const title = addText(this, t, 'subheading', '편성', col.text).setOrigin(0, 0.5).setPosition(TITLE.x, TITLE.cy);
     if (this.runId) {
       // Which hunt this party is for, after the title.
@@ -258,14 +283,26 @@ export class PartyScene extends Phaser.Scene {
         if (p.getDistance() <= sp[4]) this.tapChip(id);
       });
     });
-    // Who is still to come: unlit frames, as many as fit the row (no name, no face: the story tells).
-    const room = Math.floor((this.ownedW + sp[4]) / pitch), away = Object.keys(ctx.pack.characters).length - roster.length;
-    for (let i = roster.length; i < Math.min(room, roster.length + away); i++) {
-      const g = this.add.graphics({ x: OWNED.x + i * pitch + CHIP.w / 2, y: OWNED.y + CHIP.h / 2 });
-      g.fillStyle(hexToInt(col.bg), 0.55).fillPoints(vecs(outline), true).lineStyle(t.shape.edge, hexToInt(col.panelEdge), 0.7).strokePoints(vecs(insetPolygon(outline, 1)), true, true);
+    // Who is still to come: unlit frames, as many as fit the row (no name, no face: the story tells),
+    // a season's character first with 기간 한정 and his name (charactersToCome).
+    const room = Math.floor((this.ownedW + sp[4]) / pitch);
+    this.toCome = charactersToCome(ctx.pack, ctx.progress, ctx.clock.now()).slice(0, Math.max(0, room - roster.length));
+    this.toCome.forEach((c, k) => {
+      const frame = this.add.container(OWNED.x + (roster.length + k) * pitch + CHIP.w / 2, OWNED.y + CHIP.h / 2);
+      const g = this.add.graphics();
+      g.fillStyle(hexToInt(col.bg), 0.55).fillPoints(vecs(outline), true)
+        .lineStyle(t.shape.edge, hexToInt(c.limited ? col.accent : col.panelEdge), c.limited ? LIMITED_EDGE_ALPHA : 0.7).strokePoints(vecs(insetPolygon(outline, 1)), true, true);
       drawLock(g, t, -15, -17, 30, mix(col.panelEdge, col.textDim, 0.4));
-      holder.add(g);
-    }
+      frame.add(g);
+      if (c.limited) {
+        const pill = addPill(this, t, 0, 0, EVENT_LIMITED_TEXT, col.accent, 'solid');
+        frame.add(pill.setPosition(-pillWidth(pill) / 2, top + sp[3]));
+        const name = addText(this, t, 'caption', '', col.textDim).setOrigin(0.5).setPosition(0, -top - 19);
+        fitText(name, characterName(ctx.pack, c.id), { w: CHIP.w - 2 * sp[2], h: 34 });
+        frame.add(name);
+      }
+      holder.add(frame);
+    });
 
     // Drag scrolls the row between its first and last chip; chips outside the row are hidden.
     const scrollMax = Math.max(0, roster.length * pitch - sp[4] - this.ownedW);
@@ -339,12 +376,19 @@ export class PartyScene extends Phaser.Scene {
     return panel;
   }
 
-  /** The primary button: 출격 for a run once Run exists, else 편성 완료 (see the file comment). */
+  /** True when this screen's run is a season hunt that no open event leads to at ctx.clock.now(). */
+  private runShut(): boolean {
+    const ctx = getCtx(this);
+    return this.runId !== null && seasonShut(ctx.pack, ctx.clock.now()).runs.has(this.runId);
+  }
+
+  /** The primary button: 출격 for a run once Run exists, else 편성 완료; 기간 종료 for a season hunt that closed (see the file comment). */
   private makeCta(): Button {
     const t = this.theme, r = slots(t).cta;
     const sortie = this.runId !== null && isImplemented('Run');
-    this.ctaLabel = sortie ? '출격' : '편성 완료';
-    this.ctaSub = this.runId !== null && !sortie ? '출격 준비 중' : '';
+    this.shut = this.runShut();
+    this.ctaLabel = this.shut ? SHUT_LABEL : sortie ? '출격' : '편성 완료';
+    this.ctaSub = this.runId !== null && !sortie && !this.shut ? '출격 준비 중' : '';
     this.cta = new Button(this, r.x, r.y, {
       label: this.ctaLabel, variant: 'primary', sub: this.ctaSub || undefined, theme: t, onTap: () => this.complete(),
     }).setName('cta');
@@ -384,7 +428,7 @@ export class PartyScene extends Phaser.Scene {
       const d = sp[3];
       s.dot.fillStyle(hexToInt(empty ? col.danger : col.textDim)).fillCircle(NOTE.x + d / 2, NOTE.cy, d / 2);
     }
-    this.cta.setDisabled(!isPartyValid(this.draft, this.max));
+    this.cta.setDisabled(this.shut || !isPartyValid(this.draft, this.max));
     this.wallet.setCurrency(ctx.progress.currency);
   }
 
@@ -505,10 +549,24 @@ export class PartyScene extends Phaser.Scene {
 
   /** The primary: saves the draft as progress.party, then 출격 (Run) or back to the lobby. */
   private complete(): void {
-    if (this.leaving || this.modal || this.gameMenu || !isPartyValid(this.draft, this.max)) return;
+    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max)) return;
+    if (this.runShut()) {
+      // The season closed while the screen was up: no new hunt.
+      this.shut = true;
+      this.ctaLabel = SHUT_LABEL;
+      this.cta.setLabel(SHUT_LABEL).setDisabled(true);
+      this.publish();
+      return;
+    }
     const ctx = getCtx(this);
     void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
-    if (this.runId !== null && isImplemented('Run')) this.go('Run', { runId: this.runId });
+    if (this.runId !== null && isImplemented('Run')) this.go('Run', { runId: this.runId, ...carry(this.hub) });
+    else this.leave();
+  }
+
+  /** Back where the screen came from: the event hub for an event's hunt, else the lobby. */
+  private leave(): void {
+    if (this.hub) this.go('Event', hubData(this.hub));
     else this.go('Lobby');
   }
 
@@ -520,7 +578,7 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  private go(key: 'Lobby' | 'Run', data?: object): void {
+  private go(key: 'Lobby' | 'Run' | 'Event', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.modal?.close();
@@ -543,6 +601,7 @@ export class PartyScene extends Phaser.Scene {
       max: this.max,
       slots: Array.from({ length: this.max }, (_, i) => this.draft[i] ?? null),
       art: { slots: this.slotViews.map(v => v.art), chips: Object.fromEntries([...this.chips].map(([id, c]) => [id, c.art])) },
+      toCome: this.toCome.map(c => ({ ...c })),
       selected: this.selected,
       level: this.selected ? levelOf(ctx.progress, this.selected, ctx.tuning) : 0,
       detail: this.detail.view(),

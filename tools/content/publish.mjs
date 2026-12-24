@@ -1,12 +1,20 @@
 // Builds a content release from a copy of the server's upload folder (docs/handoff/06-distribution.md).
 //   node tools/content/publish.mjs <upload dir> <out dir> <version>
-// Reads <upload dir>/pack.json (optional), <upload dir>/art/*.webp|png and the script server's
+// Reads <upload dir>/pack.json (optional), <upload dir>/art/*.webp|png, the author's season files
+// <upload dir>/seasons/*.json (each a part of a pack, added to pack.json by src/core/uploadSeasons.ts;
+// an id pack.json or another season file already has stops the release) and the script server's
 // <upload dir>/scripts/*.md (read into the pack by src/core/uploadScripts.ts, over pack.json's
-// scripts of the same id), builds the release with src/core/distribution.ts buildRelease (pack id and minimum app version from data/config.json
-// meta), checks the pack the game would boot with (boot.ts packProblems over the base pack), and
-// writes every file to <out dir> under its release path, manifest.json last. The workflow
-// (.github/workflows/content.yml) uploads <out dir>. Its log is public: it prints counts, never
-// file contents or names. Exit 1 when a script md cannot be read or the pack would not boot.
+// scripts of the same id, with the season files' characters among the speakers), builds the release with src/core/distribution.ts buildRelease (pack id and minimum app version from data/config.json
+// meta), checks the pack the game would boot with (boot.ts packProblems over the base pack) and
+// its season events (events.ts eventProblems: the game would leave a bad one out, so the author
+// fixes it first), and writes every file to <out dir> under its release path, manifest.json last.
+// The checks and the lines a failed one prints are src/core/publishCheck.ts checkUpload, which
+// the unit tests run too (tests/unit/content/seasonGuide.test.ts holds the 09 guide's §9 to them).
+// The workflow (.github/workflows/content.yml) uploads <out dir>. Its log is public: it prints
+// counts and content ids, never file contents or names: checkUpload prints only the lines its checks
+// write, never an engine's error message (JSON.parse's quotes the file). Exit 1 when pack.json is
+// not JSON, a season file or a script md cannot be read, the pack would not boot, or a season
+// event has a problem.
 import { register } from 'node:module';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -14,9 +22,8 @@ import { dirname, join, relative, sep } from 'node:path';
 register('../balance/core-loader.mjs', import.meta.url);
 const core = (p) => import(new URL(`../../src/core/${p}.ts`, import.meta.url).href);
 const { buildRelease } = await core('distribution');
-const { packProblems } = await core('boot');
 const { loadBasePack } = await core('content');
-const { withUploadScripts } = await core('uploadScripts');
+const { checkUpload } = await core('publishCheck');
 
 const [uploadDir, outDir, version] = process.argv.slice(2);
 if (!uploadDir || !outDir || !/^\d+\.\d+\.\d+$/.test(version ?? '')) {
@@ -40,27 +47,14 @@ function walk(dir) {
 }
 
 const files = walk(uploadDir).map((name) => ({ name, data: new Uint8Array(readFileSync(join(uploadDir, name))) }));
-let upload, scripts;
-try {
-  ({ upload, scripts } = withUploadScripts(loadBasePack(), files, { packId: meta.contentPackId, version }));
-} catch (e) {
-  // The message names the file by its place in the list and the line, never its name or text.
-  console.error(`the uploaded scripts could not be read: ${e instanceof Error ? e.message : String(e)}`);
+const check = checkUpload(loadBasePack, files, { packId: meta.contentPackId, version });
+if (!check.ok) {
+  // The lines name content ids and a file's place in the list, never a file's name or its text.
+  console.error(check.log.join('\n'));
   process.exit(1);
 }
+const { upload, seasons, scripts, pack: installed } = check;
 const release = await buildRelease({ packId: meta.contentPackId, version, minAppVersion: meta.appVersion, upload });
-const packFile = release.files.find((f) => f.path === 'pack.json');
-let problems;
-try {
-  problems = packProblems(loadBasePack(), JSON.parse(new TextDecoder().decode(packFile.data)));
-} catch (e) {
-  problems = [`pack.json: ${e instanceof Error ? e.message : String(e)}`];
-}
-if (problems.length > 0) {
-  // The problems name content ids, not content text.
-  console.error(`pack.json would not boot (${problems.length} problems):\n${problems.slice(0, 20).join('\n')}`);
-  process.exit(1);
-}
 for (const f of release.files) {
   const p = join(outDir, ...f.path.split('/'));
   mkdirSync(dirname(p), { recursive: true });
@@ -69,5 +63,5 @@ for (const f of release.files) {
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(release.manifest, null, 2));
 const pictures = release.files.filter((f) => f.path.startsWith('art/')).length;
 const bytes = release.files.reduce((n, f) => n + f.data.length, 0);
-const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts > 0 ? 'made for the scripts' : '(empty)';
-console.log(`release ${version}: ${pictures} pictures, ${scripts} scripts from md, pack.json ${packFrom}, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, and names that are not pictures)`);
+const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts + seasons > 0 ? 'made for the season files and scripts' : '(empty)';
+console.log(`release ${version}: ${pictures} pictures, ${seasons} season files, ${scripts} scripts from md, pack.json ${packFrom}, ${Object.keys(installed.events ?? {}).length} season events, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, and names that are not pictures)`);

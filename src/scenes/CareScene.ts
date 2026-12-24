@@ -11,8 +11,9 @@ import { openRoster } from './RosterPicker';
 //             adds affection and moves 피로도; closed with no chance left, while his chapter care node
 //             is locked (careLock), or while he is overheated.
 //   과열 진정  for an overheated member the actions give way to a note and the primary 과열 진정
-//             (calmOverheat, no chance spent): when a new adult scene of his is unlocked (bondScene)
-//             it plays and the story comes back here; otherwise the scene is passed, his calm_<char>
+//             (calmOverheat, no chance spent): when a new adult scene of his is unlocked (bondScene;
+//             a season scene only while its event is open, at ctx.clock.now()) it plays and the
+//             story comes back here; otherwise the scene is passed, his calm_<char>
 //             line is shown and only the affection rises.
 //   answer    after an action his reaction (care_<action>_<char>) types out in the dialogue window
 //             over a dim; a tap finishes it, the next closes it. The gain pops off the readouts.
@@ -270,7 +271,7 @@ export class CareScene extends Phaser.Scene {
     const s = this.status, max = ctx.tuning.overheatAt, f = fatigueOf(p, id), hot = isOverheated(p, id, ctx.tuning);
     s.name.setText(characterName(ctx.pack, id));
     s.state.setText(hot ? '과열' : f >= max * TIRED ? '피곤함' : '양호').setColor(hot ? col.danger : f >= max * TIRED ? col.accent : col.accent2);
-    const have = p.affection[id] ?? 0, goal = nextAffectionGoal(ctx.pack, p, id);
+    const have = p.affection[id] ?? 0, goal = nextAffectionGoal(ctx.pack, p, id, ctx.clock.now());
     s.affection.setText(String(have));
     s.affectionGoal.setText(goal === null ? '' : `다음 결속 ${goal}`);
     s.fatigue.setText(`${f} / ${max}`).setColor(hot ? col.danger : col.text);
@@ -329,7 +330,7 @@ export class CareScene extends Phaser.Scene {
     if (!isOverheated(ctx.progress, id, ctx.tuning)) return;
     const next = calmOverheat(ctx.progress, id, ctx.tuning);
     void commitProgress(this, next);
-    const scene = bondScene(ctx.pack, getCtx(this).progress, statsOf(getCtx(this)), id);
+    const scene = bondScene(ctx.pack, getCtx(this).progress, statsOf(getCtx(this)), id, ctx.clock.now());
     if (scene) {
       this.go('Story', { sceneId: scene.id, from: 'Care', char: id });
       return;

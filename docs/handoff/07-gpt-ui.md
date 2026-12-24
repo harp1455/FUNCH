@@ -102,7 +102,7 @@ npm run build:single
 node tools/ui-shots/shots.mjs after       # 고친 뒤
 ```
 
-30초쯤 걸리고 화면 12장, 전투 27장, 결과 1장이 나온다. 같은 순간을 같은 프레임에서 찍어 `.scratch/ui-shots/<이름>/`에 둔다(git에 올라가지 않는다). 1단계에서 볼 것은 `22-break`, `23-rally-button`, `24-rally`, `25-block-ring`, `26-block-perfect`, `28-ultimate`다. `--only battle`을 붙이면 전투만 찍는다. 그림을 새로 넣었을 때는 `--only traits`(다섯 명의 스킬 · 특성)와 `--only augments`(증강 카드 22장)로 본다. 크기는 휴대폰과 같은 2400×1080이 기본이고 `--size 1920x1080`으로 바꾼다.
+30초쯤 걸리고 화면 12장, 시즌 이벤트 7장, 전투 27장, 결과 1장이 나온다. 같은 순간을 같은 프레임에서 찍어 `.scratch/ui-shots/<이름>/`에 둔다(git에 올라가지 않는다). 1단계에서 볼 것은 `22-break`, `23-rally-button`, `24-rally`, `25-block-ring`, `26-block-perfect`, `28-ultimate`다. `--only battle`을 붙이면 전투만 찍는다. `--only events`는 시즌 이벤트 화면만 찍는다: 이벤트가 없을 때의 허브(`14-event-none`), 새 이벤트 알림(`15-event-notice`), 로비 배너와 칭호 칩(`16-lobby-event`), 칭호 고르기(`17-title-picker`), 허브의 이야기·보상 탭(`18-event-story`, `18-event-rewards`), 시즌이 끝난 뒤의 지난 이벤트 창(`19-event-past`). 시즌 고정 팩(`tests/unit/fixtures/season/pack.json`)을 내려받은 콘텐츠처럼 깔고 이벤트 시계를 `window.__funchNow`로 고정해 찍는다. 그림을 새로 넣었을 때는 `--only traits`(다섯 명의 스킬 · 특성)와 `--only augments`(증강 카드 22장)로 본다. 크기는 휴대폰과 같은 2400×1080이 기본이고 `--size 1920x1080`으로 바꾼다.
 
 **찍은 그림을 직접 열어 보고 판단한다.** 테스트가 통과해도 보기 좋다는 뜻은 아니다. 연출은 한 장이 아니라 이어지는 장면(`24-rally-1`부터 `-7`)으로 본다.
 

@@ -1,7 +1,7 @@
 import { addText, fitText } from '../ui/text';
 // Story — the visual-novel screen (docs/ui/ui-direction.md §3.11, Task 13). Story scenes and adult
 // scenes (the repo holds dummy text only) play here alike, one SceneDef at a time:
-//   start     `{ sceneId, from? }` from the lobby's chapter list or the gallery; with no data, the
+//   start     `{ sceneId, from? }` from the lobby's chapter list, the gallery or the event hub; with no data, the
 //             address's `?script=<SceneDef id>` (R12). A scene that cannot play warns on the console
 //             and the lobby opens instead — never a crash. Whether a scene is unlocked is the
 //             caller's question (the lobby and gallery offer only playable ones).
@@ -24,7 +24,9 @@ import { addText, fitText } from '../ui/text';
 //   end       the first time a scene ends, its choices' flags and affection and its onComplete
 //             (bonus, flags) go into progress and are saved (finishStory); a replay changes
 //             nothing. Then back to the screen it came from, or on to the scene's `next` (another story
-//             that keeps the same `from`, or a run's party screen) on a first play only.
+//             that keeps the same `from`, or a run's party screen) on a first play only. Opened from
+//             the event hub (`from: 'Event'`, with its `eventId`), it goes back to the hub showing
+//             that event, and a chain into a run carries the way back to it (eventRoute.ts).
 import * as Phaser from 'phaser';
 import { withTimeout } from '../core/boot';
 import { castOf } from '../core/content';
@@ -45,18 +47,20 @@ import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx } from './ctx';
+import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
 
 /** The screens a story returns to. */
-export type StoryFrom = 'Lobby' | 'Gallery' | 'Care';
+export type StoryFrom = 'Lobby' | 'Gallery' | 'Care' | 'Event';
 
 /**
  * What starts a story: the SceneDef to play and where to go after it (the lobby by default); from
- * the care room, the member to select there again (a 과열 진정 scene).
+ * the care room, the member to select there again (a 과열 진정 scene); from the event hub, the
+ * event it showed (eventRoute.ts).
  */
-export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string };
+export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string; eventId?: string };
 
 /** §3.11 choices: left edge, first row, row pitch, size. */
 const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
@@ -71,6 +75,8 @@ export class StoryScene extends Phaser.Scene {
   private from: StoryFrom = 'Lobby';
   /** The care room's member to come back to (from 'Care'). */
   private char: string | undefined;
+  /** The event hub's event to come back to (from 'Event'). */
+  private back: EventReturn | null = null;
   private names: PlayerNames = { name: '', title: '' };
   private replay = false;
   private ready = false;
@@ -134,7 +140,8 @@ export class StoryScene extends Phaser.Scene {
     }
     this.def = def;
     this.cur = cur;
-    this.from = data?.from === 'Gallery' || data?.from === 'Care' ? data.from : 'Lobby';
+    this.back = eventReturnOf(data);
+    this.from = data?.from === 'Gallery' || data?.from === 'Care' ? data.from : this.back ? 'Event' : 'Lobby';
     this.char = data?.char;
     this.replay = ctx.progress.seenScenes.includes(def.id);
     this.names = { name: ctx.progress.playerName, title: ctx.playerTitle };
@@ -360,7 +367,13 @@ export class StoryScene extends Phaser.Scene {
     if (this.finished) return;
     this.finished = true;
     this.publish();
-    wipeTo(this, this.theme, this.from, this.from === 'Care' ? { char: this.char } : undefined);
+    this.goBack();
+  }
+
+  /** Back to the screen the story came from: the care room on its member, the hub on its event. */
+  private goBack(): void {
+    if (this.back) wipeTo(this, this.theme, 'Event', hubData(this.back));
+    else wipeTo(this, this.theme, this.from, this.from === 'Care' ? { char: this.char } : undefined);
   }
 
   // --- backlog and end -----------------------------------------------------------------------
@@ -384,9 +397,9 @@ export class StoryScene extends Phaser.Scene {
     if (next !== ctx.progress) void commitProgress(this, next);
     this.publish();
     const chain = afterScene(this.def, this.replay);
-    if (!chain) wipeTo(this, this.theme, this.from, this.from === 'Care' ? { char: this.char } : undefined);
-    else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char });
-    else wipeTo(this, this.theme, 'Party', { runId: chain.run });
+    if (!chain) this.goBack();
+    else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char, ...carry(this.back) });
+    else wipeTo(this, this.theme, 'Party', { runId: chain.run, ...carry(this.back) });
   }
 
   // --- checks --------------------------------------------------------------------------------

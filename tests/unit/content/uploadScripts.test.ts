@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
-import type { UploadFile } from '../../../src/core/distribution';
+import { UploadError, type UploadFile } from '../../../src/core/distribution';
 import { withUploadScripts } from '../../../src/core/uploadScripts';
 import type { ContentPack } from '../../../src/core/types';
 
@@ -60,6 +60,28 @@ describe('withUploadScripts', () => {
     try { withUploadScripts(loadBasePack(), upload, OPTS); } catch (e) { message = (e as Error).message; }
     expect(message).toMatch(/^uploaded script 2 of 2, line 7 cannot be read/);
     expect(message).not.toMatch(/secret|비밀/);
+  });
+
+  it('says a pack.json that is not JSON, or not a pack, in a fixed line that never quotes the file', () => {
+    // Arrange: a pack.json broken in the middle of a line of dialogue, and one that is a list.
+    const secret = '비밀 대사 조각';
+    const script = file('scripts/a.md', md('up_a', '창밖이 어둡다.', '[장면 끝]'));
+    const failure = (pack: string): unknown => {
+      try {
+        withUploadScripts(loadBasePack(), [file('pack.json', pack), script], OPTS);
+        return null;
+      } catch (e) {
+        return e;
+      }
+    };
+
+    // Act
+    const notJson = failure(`{"id":"adult","scenes":{"x": ${secret} 여기`), list = failure('["비밀"]');
+
+    // Assert
+    expect(notJson).toBeInstanceOf(UploadError);
+    expect((notJson as Error).message).toBe('pack.json is not JSON');
+    expect((list as Error).message).toBe('pack.json is not a pack');
   });
 
   it('stops when two files hold the same script id', () => {

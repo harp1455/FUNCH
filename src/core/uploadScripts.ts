@@ -1,5 +1,5 @@
 import { castOf, mergePacks } from './content';
-import { emptyPack, type UploadFile } from './distribution';
+import { UploadError, uploadPack, type UploadFile } from './distribution';
 import { ScriptMdError, parseScriptsMd } from './scriptMd';
 import type { ContentPack, ScriptLine } from './types';
 
@@ -16,7 +16,8 @@ export const UPLOAD_SCRIPT = /^scripts\/[^/]+\.md$/;
  *
  * The publish log is public, so errors name the file by its place in the sorted list and the line,
  * never its name or text: `uploaded script 2 of 3, line 14 cannot be read`. Throws as well when two
- * files hold the same script id.
+ * files hold the same script id, and when pack.json is not JSON or not a pack (distribution.ts
+ * uploadPack). Each of these is an UploadError.
  * @example withUploadScripts(loadBasePack(), upload, { packId: 'adult', version: '1.0.9' })
  */
 export function withUploadScripts(
@@ -24,8 +25,8 @@ export function withUploadScripts(
 ): { upload: UploadFile[]; scripts: number } {
   const md = upload.filter((f) => UPLOAD_SCRIPT.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (md.length === 0) return { upload: [...upload], scripts: 0 };
-  const packFile = upload.find((f) => f.name === 'pack.json');
-  const pack = (packFile ? JSON.parse(new TextDecoder().decode(packFile.data)) : emptyPack(opts.packId, opts.version)) as ContentPack;
+  // 'pack.json is not JSON' / 'is not a pack', never the parser's message: it quotes the file, and the log is public.
+  const pack = uploadPack(upload, opts) as unknown as ContentPack;
   const cast = castOf(mergePacks([base, pack]));
   const scripts: Record<string, ScriptLine[]> = {};
   const from: Record<string, number> = {};
@@ -37,10 +38,10 @@ export function withUploadScripts(
     } catch (e) {
       if (!(e instanceof ScriptMdError)) throw e;
       const line = /^.*:(\d+): /.exec(e.message)?.[1] ?? '?';
-      throw new Error(`${label}, line ${line} cannot be read (the script editor's 게임 검사 shows why)`);
+      throw new UploadError(`${label}, line ${line} cannot be read (the script editor's 게임 검사 shows why)`);
     }
     for (const s of parsed) {
-      if (from[s.id] !== undefined) throw new Error(`script id '${s.id}' is in uploaded scripts ${from[s.id]} and ${k + 1} of ${md.length}`);
+      if (from[s.id] !== undefined) throw new UploadError(`script id '${s.id}' is in uploaded scripts ${from[s.id]} and ${k + 1} of ${md.length}`);
       from[s.id] = k + 1;
       scripts[s.id] = s.lines;
     }
