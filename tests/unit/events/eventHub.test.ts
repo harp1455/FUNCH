@@ -3,9 +3,9 @@
 // action, the tabs' counts, the claim toasts and the event list. Deterministic: every moment comes
 // from the season fixture's own times (winter: 2027-01-01 05:00 to 2027-01-15 05:00, +09:00).
 import { describe, expect, it } from 'vitest';
-import { EVENT_GRACE_DAYS, EVENT_SHUT_TEXT, claimReward, eventNodes, eventTime, rewardViews } from '../../../src/core/events';
+import { EVENT_GRACE_DAYS, EVENT_SHUT_TEXT, claimAll, claimReward, eventNodes, eventTime, rewardViews } from '../../../src/core/events';
 import {
-  HUB_TABS, NODE_UNSEEN_TEXT, PHASE_NAMES, REWARD_BUTTONS, claimToasts, currencyText, hubCall, hubEvent, hubEventList, hubListRows, hubSignature, isNextNode,
+  HUB_CALL_OFF, HUB_TABS, NODE_UNSEEN_TEXT, PHASE_NAMES, REWARD_BUTTONS, claimToasts, currencyText, hubCall, hubEvent, hubEventList, hubListRows, hubSignature, isNextNode,
   nextEventNode, nodeButton, nodeLine, rewardGives, rewardLine, tabCounts,
 } from '../../../src/core/eventHub';
 import { eventPeriodText } from '../../../src/core/eventViews';
@@ -173,7 +173,71 @@ describe('nextEventNode and hubCall', () => {
     const before = views(pack, fresh, BEFORE), after = views(pack, fresh, AFTER);
     expect(hubCall('soon', before.nodes, before.rewards)).toEqual({ kind: 'none', label: '곧 시작해요' });
     expect(hubCall('closed', after.nodes, after.rewards)).toEqual({ kind: 'none', label: '기간이 끝났어요' });
-    expect(hubCall('open', [], [])).toEqual({ kind: 'none', label: '모두 마쳤어요' });
+    expect(hubCall('open', [], [])).toEqual({ kind: 'none', label: HUB_CALL_OFF.done });
+  });
+
+  it('says all is done in an open event only once every row is done and every reward claimed', () => {
+    // Arrange
+    const pack = seasonGame();
+    const ev = pack.events!.winter;
+    const played = { ...seen(pack, newProgress(pack), 'winter_story_1', 'winter_story_2', 'minho_adult_1'), questsDone: ['q_winter_hunt'] };
+    const p = claimAll(played, ev, pack, MID, statsOf(pack)).progress;
+
+    // Act
+    const { nodes, rewards } = views(pack, p, MID);
+
+    // Assert
+    expect(nodes.map(n => n.state)).toEqual(['done', 'done', 'done', 'done']);
+    expect(rewards.map(r => r.state)).toEqual(['claimed', 'claimed', 'claimed']);
+    expect(hubCall('open', nodes, rewards)).toEqual({ kind: 'none', label: '모두 마쳤어요' });
+  });
+
+  it('says rows open on their conditions, not all done, while an open event still has a locked row and nothing to play', () => {
+    // Arrange: the winter event with only its hunt, which waits on a scene the new player has not seen
+    const pack = seasonGame();
+    const ev: EventDef = { ...pack.events!.winter, nodes: pack.events!.winter.nodes.filter(n => n.id === 'n2'), rewards: [] };
+    const p = newProgress(pack);
+
+    // Act
+    const nodes = eventNodes(ev, pack, p, MID, statsOf(pack));
+    const call = hubCall('open', nodes, []);
+
+    // Assert
+    expect(nodes.map(n => n.state)).toEqual(['locked']);
+    expect(call).toEqual({ kind: 'none', label: '조건을 채우면 열려요' });
+    expect(call.label).not.toBe(HUB_CALL_OFF.done);
+  });
+
+  it('says rows open on their conditions, not all done, when every node is done but a reward still waits on its condition', () => {
+    // Arrange: winter with a reward gated on affection the player does not have; every node is done
+    const pack = seasonGame();
+    const base = pack.events!.winter;
+    const ev: EventDef = { ...base, rewards: [{ id: 'r9', text: '민호와 친해지기', requires: [{ kind: 'affection', char: 'minho', gte: 999 }], currency: 50 }] };
+    const p = { ...seen(pack, newProgress(pack), 'winter_story_1', 'winter_story_2', 'minho_adult_1'), questsDone: ['q_winter_hunt'] };
+
+    // Act
+    const nodes = eventNodes(ev, pack, p, MID, statsOf(pack)), rewards = rewardViews(ev, pack, p, MID, statsOf(pack));
+
+    // Assert
+    expect(nodes.every(n => n.state === 'done')).toBe(true);
+    expect(rewards.map(r => r.state)).toEqual(['locked']);
+    expect(hubCall('open', nodes, rewards)).toEqual({ kind: 'none', label: HUB_CALL_OFF.locked });
+  });
+
+  it('says rows open on their conditions when the rows done so far leave only locked ones', () => {
+    // Arrange: winter with a fourth row gated on affection the player does not have; the other three are done
+    const pack = seasonGame();
+    const base = pack.events!.winter;
+    const gated = { ...base.nodes[3], requires: [{ kind: 'affection' as const, char: 'minho', gte: 999 }] };
+    const ev: EventDef = { ...base, nodes: [...base.nodes.slice(0, 3), gated], rewards: [] };
+    const p = { ...seen(pack, newProgress(pack), 'winter_story_1', 'winter_story_2'), questsDone: ['q_winter_hunt'] };
+
+    // Act
+    const nodes = eventNodes(ev, pack, p, MID, statsOf(pack));
+
+    // Assert
+    expect(nodes.map(n => n.state)).toEqual(['done', 'done', 'done', 'locked']);
+    expect(hubCall('open', nodes, [])).toEqual({ kind: 'none', label: HUB_CALL_OFF.locked });
   });
 });
 

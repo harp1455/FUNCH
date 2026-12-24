@@ -224,6 +224,30 @@ test('@events the hub opens from the banner and from the 이벤트 plate, and it
   expect(errors).toEqual([]);
 });
 
+/** The season with its hunt row also waiting on 민호's affection (progress outside the event's own rows). */
+function seasonGatedHunt(): SeasonPack {
+  const pack = JSON.parse(JSON.stringify(season)) as SeasonPack & { events: Record<string, { nodes: { requires: unknown[] }[] }> };
+  pack.events.winter.nodes[1].requires.push({ kind: 'affection', char: 'minho', gte: 30 });
+  return pack;
+}
+
+test('@events an open event whose rows left wait on outside progress says they open on their conditions, not all done', async ({ page }) => {
+  // Arrange: the first story seen and its reward claimed; the hunt waits on 민호's affection, the rest on the hunt.
+  const errors = await start(page, AT.open, { scene: 'Event', pack: seasonGatedHunt(), save: { seenScenes: ['winter_story_1'], eventClaims: ['winter:r1'] } });
+
+  // Act
+  const e = (await arrive(page, 'Event')).event!;
+
+  // Assert
+  expect(e.nodes.map(n => n.state)).toEqual(['done', 'locked', 'locked', 'locked']);
+  expect(e.nodes[1]).toMatchObject({ line: '민호 호감도 30 이상 (현재 0)', button: null });
+  expect(e.rewards.map(r => r.state)).toEqual(['claimed', 'locked', 'locked']);
+  expect(e.cta).toMatchObject({ kind: 'none', label: '조건을 채우면 열려요', enabled: false });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${EVIDENCE}/events-hub-locked.png` });
+  expect(errors).toEqual([]);
+});
+
 /** The season with the regular 도윤 named before the season's 민호 in the event's characters. */
 function seasonFacing(): SeasonPack {
   const pack = JSON.parse(JSON.stringify(season)) as SeasonPack & { events: Record<string, { chars?: string[] }> };

@@ -162,20 +162,35 @@ export type HubCall =
   | { kind: 'none'; label: string };
 
 /**
+ * What the call to action says while it is off: before the event opens (`soon`); in an open event
+ * whose every row is done (`done`: every node done, every reward claimed); in an open event with
+ * nothing to play or claim now but a row still waiting on its conditions (`locked`: a locked node
+ * or reward; the row itself says which condition); after the event (`over`).
+ */
+export const HUB_CALL_OFF = {
+  soon: '곧 시작해요', done: '모두 마쳤어요', locked: '조건을 채우면 열려요', over: '기간이 끝났어요',
+} as const satisfies Record<string, string>;
+
+/**
  * The call to action for an event in `phase`: while it is open, the next node to play
  * (nextEventNode, "다음 — <title>"); else, when rewards are ready (open or in the reward days),
- * '보상 받기'; else off: '곧 시작해요' before it opens, '모두 마쳤어요' when it is open and
- * nothing is left, '기간이 끝났어요' after it.
+ * '보상 받기'; else off (HUB_CALL_OFF): '곧 시작해요' before it opens; while it is open,
+ * '조건을 채우면 열려요' when a node or a reward is still locked, and '모두 마쳤어요' only when
+ * every node is done and every reward claimed; '기간이 끝났어요' after it.
  * @example hubCall('open', nodes, rewards) // { kind: 'play', label: '다음 — 송년회 준비', node }
+ * @example hubCall('open', [lockedHunt], []) // { kind: 'none', label: '조건을 채우면 열려요' }
  */
 export function hubCall(phase: EventPhase, nodes: readonly EventNodeView[], rewards: readonly RewardView[]): HubCall {
   const next = phase === 'open' ? nextEventNode(nodes) : null;
   if (next) return { kind: 'play', label: `다음 — ${next.title}`, node: next };
   if (rewards.some((r) => r.state === 'ready')) return { kind: 'rewards', label: '보상 받기' };
   switch (phase) {
-    case 'soon': return { kind: 'none', label: '곧 시작해요' };
-    case 'open': return { kind: 'none', label: '모두 마쳤어요' };
-    default: return { kind: 'none', label: '기간이 끝났어요' };
+    case 'soon': return { kind: 'none', label: HUB_CALL_OFF.soon };
+    case 'open': {
+      const waiting = nodes.some((n) => n.state === 'locked') || rewards.some((r) => r.state === 'locked');
+      return { kind: 'none', label: waiting ? HUB_CALL_OFF.locked : HUB_CALL_OFF.done };
+    }
+    default: return { kind: 'none', label: HUB_CALL_OFF.over };
   }
 }
 
