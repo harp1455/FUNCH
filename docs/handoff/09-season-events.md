@@ -376,8 +376,8 @@
 - 알림 창은 기기마다 이벤트 하나에 한 번이다. 새 배포본 적용, 앱 업데이트, 콘텐츠 안내, 첫 이야기(오프닝)가 먼저다.
 - 받으면 토스트: `+300`, `칭호 「등불 지기」를 얻었어요`. 칭호를 단 적 없는 사람은 첫 칭호가 이름판에 저절로 달린다(`…를 얻어 이름판에 달았어요`). 이름판을 누르면 칭호를 고른다.
 - 닫히기 전에 시작한 이야기와 토벌은 닫힌 뒤에도 끝까지 정상으로 끝난다(합류, 플래그, 퀘스트 포함). 그러나 닫힌 뒤에는 시즌 토벌을 새로 시작하지 않는다: 결과 화면의 "다시 토벌"이 꺼지고("이벤트 기간이 끝나 다시 토벌할 수 없어요"), 미리 열어 둔 편성 화면의 출격은 "기간 종료"로 꺼진다.
-- 지난 이벤트 창은 지금 보는 이벤트를 넣지 않고, 줄마다 "기간 · 이야기 n/m"을 적는다. 보일 이벤트가 없으면 지난 이벤트 판이 꺼진다.
-- 스크린샷(`production/qa/evidence/`, 예시 이벤트 「겨울 지부 송년회」): 로비 `events-lobby-banner-1920x1080.png`(2400×1080, 1920×1440판도 있음), 빈칸 없는 제목 `events-lobby-banner-nospace.png`, 허브 `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-nospace.png`, 그림이 없는 이벤트(한정 캐릭터를 그린 인물) `events-hub-no-art.png`, 보상 기간에 마친 토벌 `events-hub-grace-hunt-done.png`, 닫힌 뒤 토벌 결과 `events-result-hunt-after-close.png`, 끝난 이벤트 `events-hub-closed.png`, 지난 이벤트 `events-past-list.png`, 빈 화면 `events-empty.png`·`events-empty-before.png`, 알림 `events-notice.png`, 칭호 `events-lobby-title-chip.png`, `events-title-picker.png`, `events-title-picker-many.png`, 편성 칸 `events-roster-limited.png`, 회상 `events-gallery-limited.png`.
+- 지난 이벤트 창은 지금 보는 이벤트를 넣지 않고, 줄마다 "기간 · 이야기 n/m"을 적는다. 보일 이벤트가 없으면 지난 이벤트 판이 꺼진다. 허브를 연 채 다른 이벤트가 열리면 판이 그 자리에서 켜지고, 창이 떠 있으면 줄의 단계도 바로 바뀐다.
+- 스크린샷(`production/qa/evidence/`, 예시 이벤트 「겨울 지부 송년회」): 로비 `events-lobby-banner-1920x1080.png`(2400×1080, 1920×1440판도 있음), 빈칸 없는 제목 `events-lobby-banner-nospace.png`, 허브 `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-nospace.png`, 그림이 없는 이벤트(한정 캐릭터를 그린 인물) `events-hub-no-art.png`, 보상 기간에 마친 토벌 `events-hub-grace-hunt-done.png`, 닫힌 뒤 토벌 결과 `events-result-hunt-after-close.png`, 끝난 이벤트 `events-hub-closed.png`, 지난 이벤트 `events-past-list.png`, 빈 화면 `events-empty.png`·`events-empty-before.png`·`events-empty-soon.png`(하루 안으로 다가와 `곧 시작`), 알림 `events-notice.png`, 칭호 `events-lobby-title-chip.png`, `events-title-picker.png`, `events-title-picker-many.png`, 편성 칸 `events-roster-limited.png`, 회상 `events-gallery-limited.png`.
 
 ## 12. 한정 캐릭터, 칭호, 회상 — 알아 둘 것
 

@@ -26,8 +26,10 @@
 //             the past ones, each with its period and how much of its story is done: opening one
 //             shows the hub for it; off while there is none), the wallet and the menu plate.
 //   time      every phase is worked out with ctx.clock.now(), again every config eventRefreshMs and
-//             whenever the app comes back to the front; a phase that changed rebuilds the hub in
-//             place, otherwise only the time left is written again.
+//             whenever the app comes back to the front; a phase that changed, the shown event's or
+//             another's (core/eventHub.ts hubSignature), rebuilds the hub in place, otherwise only
+//             the time left (the shown event's, or the coming card's) is written again. The event
+//             list, while it is up, is worked out again each time.
 // A story opened here and a hunt started here come back here (eventRoute.ts).
 import * as Phaser from 'phaser';
 import {
@@ -144,6 +146,12 @@ export class EventScene extends Phaser.Scene {
   private info: Phaser.GameObjects.Container | null = null;
   /** The coming event the empty state shows on its card, or null. */
   private coming: EventDef | null = null;
+  /** The coming card's time left ("시작 D-2", "곧 시작"), written again with the hub's; null without the card. */
+  private comingLeft: Phaser.GameObjects.Text | null = null;
+  /** The shown event's period in Korean time; null in the empty state. */
+  private period: Phaser.GameObjects.Text | null = null;
+  /** The rows of the event list while it is up (hubListRows), worked out again with the hub. */
+  private listRows: ListRow[] = [];
 
   constructor() { super('Event'); }
 
@@ -203,6 +211,8 @@ export class EventScene extends Phaser.Scene {
     this.left = null;
     this.info = null;
     this.coming = null;
+    this.comingLeft = null;
+    this.period = null;
     this.paintArt();
     const parts = this.ev ? this.buildEvent(ctx, this.ev) : this.buildEmpty(ctx);
     this.past.setDisabled(hubEventList(ctx.pack, now, this.ev?.id ?? null).length === 0);
@@ -282,7 +292,7 @@ export class EventScene extends Phaser.Scene {
       info.add(text);
       y += text.height + sp[1];
     }
-    const period = addText(this, t, 'caption', eventPeriodText(ev, { now }), col.textDim).setPosition(COL.x, y);
+    const period = this.period = addText(this, t, 'caption', eventPeriodText(ev, { now }), col.textDim).setPosition(COL.x, y);
     info.add(period);
     y += period.height + INFO.gap;
 
@@ -390,7 +400,7 @@ export class EventScene extends Phaser.Scene {
       const panel = new Panel(this, 0, 0, COL.w, EMPTY.cardH, { variant: 'default', theme: t });
       const c = panel.content();
       const eyebrow = addPill(this, t, c.x, c.y, '다음 이벤트', col.accent2, 'line');
-      const when = addText(this, t, 'numberStat', timeLeftText(soon, now), col.accent2).setOrigin(1, 0.5).setPosition(c.x + c.w, c.y + (eyebrow.getData('pillH') as number) / 2);
+      const when = this.comingLeft = addText(this, t, 'numberStat', timeLeftText(soon, now), col.accent2).setOrigin(1, 0.5).setPosition(c.x + c.w, c.y + (eyebrow.getData('pillH') as number) / 2);
       const title = addText(this, t, 'labelSmall', '', col.text).setPosition(c.x, c.y + (eyebrow.getData('pillH') as number) + sp[4]);
       fitText(title, soon.title, { w: c.w, h: t.text.labelSmall.size * 1.2 }, 1);
       const period = addText(this, t, 'caption', eventPeriodText(soon, { now }), col.textDim).setPosition(c.x, title.y + title.displayHeight + sp[3]);
@@ -538,10 +548,10 @@ export class EventScene extends Phaser.Scene {
 
   // --- state ---------------------------------------------------------------------------------
 
-  /** Writes the time left (the phase chip's neighbour). */
+  /** Writes the time left again: the shown event's (the phase chip's neighbour), or the empty state's coming card's. */
   private writeTimeLeft(now: number): void {
-    if (!this.ev || !this.left) return;
-    this.left.setText(this.phase === 'closed' ? '' : timeLeftText(this.ev, now));
+    if (this.ev && this.left) this.left.setText(this.phase === 'closed' ? '' : timeLeftText(this.ev, now));
+    if (this.coming && this.comingLeft) this.comingLeft.setText(timeLeftText(this.coming, now));
   }
 
   /** Re-reads progress and time into the tabs, the list, 모두 받기, the dots and the CTA. */
@@ -569,16 +579,23 @@ export class EventScene extends Phaser.Scene {
     return isImplemented(n.type === 'scene' ? 'Story' : 'Party');
   }
 
-  /** Works out the phases again: a change rebuilds the hub, else only the time left is written. */
+  /**
+   * Works out the phases again: a change hubSignature sees (the event shown, any event's phase, the
+   * year in Korean time) rebuilds the hub, else the time left is written again and the rows
+   * re-read; the event list, while it is up, is worked out again either way.
+   */
   private tick(): void {
     if (this.leaving) return;
     const ctx = getCtx(this), now = ctx.clock.now();
-    if (hubSignature(ctx.pack, now, this.eventId) !== this.sig) {
-      this.build();
-      return;
+    if (hubSignature(ctx.pack, now, this.eventId) !== this.sig) this.build();
+    else {
+      this.writeTimeLeft(now);
+      this.refresh();
     }
-    this.writeTimeLeft(now);
-    this.refresh();
+    if (this.listPager) {
+      this.listRows = hubListRows(ctx.pack, ctx.progress, now, this.ev?.id ?? null);
+      this.listPager.refresh();
+    }
     this.publish();
   }
 
@@ -661,7 +678,7 @@ export class EventScene extends Phaser.Scene {
   private openList(): void {
     if (this.busy()) return;
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, now = ctx.clock.now();
-    const list = hubListRows(ctx.pack, ctx.progress, now, this.ev?.id ?? null);
+    const list = this.listRows = hubListRows(ctx.pack, ctx.progress, now, this.ev?.id ?? null);
     const line = (k: 'caption' | 'subheading'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
     const head = 2 * sp[6] + line('caption') + sp[2] + line('subheading') + sp[5];
     const shown = Math.max(1, Math.min(LIST_MODAL.rows, list.length));
@@ -669,7 +686,7 @@ export class EventScene extends Phaser.Scene {
     const rect = { x: LIST_MODAL.x, y: Math.round((SAFE.h - h) / 2), w: LIST_MODAL.w, h };
     const modal = this.listModal = new Modal(this, rect, {
       title: '지난 이벤트', eyebrow: '이벤트 목록', theme: t,
-      onClose: () => { this.listModal = null; this.listPager = null; this.publish(); },
+      onClose: () => { this.listModal = null; this.listPager = null; this.listRows = []; this.publish(); },
     });
     modal.closeButton?.setName('list-close');
     const c = modal.contentRect();
@@ -678,8 +695,8 @@ export class EventScene extends Phaser.Scene {
     } else {
       const area = { x: c.x, y: c.y, w: c.w, h: shown * LIST_MODAL.rowH };
       this.listPager = new RowPager(this, modal.panel, area, LIST_MODAL.rowH, {
-        theme: t, count: () => list.length,
-        render: (i, ry, w) => this.listRow(list[i], w, ry, i === list.length - 1),
+        theme: t, count: () => this.listRows.length,
+        render: (i, ry, w) => this.listRow(this.listRows[i], w, ry, i === this.listRows.length - 1),
         onScroll: () => this.publish(),
       }, { x: rect.x + area.x, y: rect.y + area.y });
     }
@@ -756,11 +773,11 @@ export class EventScene extends Phaser.Scene {
       eventId: ev?.id ?? null,
       phase: ev ? this.phase : null,
       title: ev?.title ?? null,
-      period: ev ? eventPeriodText(ev, { now }) : null,
+      period: this.period?.text ?? null,
       left: this.left?.text ?? null,
       empty: ev === null,
       emptyText: ev === null ? HUB_EMPTY_TEXT : null,
-      coming: this.coming ? { id: this.coming.id, title: this.coming.title, left: timeLeftText(this.coming, now) } : null,
+      coming: this.coming ? { id: this.coming.id, title: this.coming.title, left: this.comingLeft?.text ?? '' } : null,
       art: this.artKind,
       artChar: this.artChar,
       tab: this.tab,
@@ -781,9 +798,9 @@ export class EventScene extends Phaser.Scene {
       toastRect: toastBounds(this),
       info: this.info ? rectOf(this.info.getBounds()) : null,
       list: this.listModal ? {
-        rows: (this.listPager ? hubListRows(ctx.pack, ctx.progress, now, ev?.id ?? null).slice(this.listPager.first, this.listPager.first + this.listPager.fit) : [])
+        rows: (this.listPager ? this.listRows.slice(this.listPager.first, this.listPager.first + this.listPager.fit) : [])
           .map(e => ({ id: e.event.id, title: e.event.title, phase: e.phase, sub: listSub(e), open: rowBtn(`list-${e.event.id}`) })),
-        total: hubEventList(ctx.pack, now, ev?.id ?? null).length,
+        total: this.listRows.length,
         close: this.listModal.closeButton ? btn(this.listModal.closeButton) : null,
       } : null,
       targets: { back: this.back.bounds(), past: btn(this.past), menu: btn(this.menu), wallet: this.wallet.bounds() },

@@ -55,19 +55,20 @@ type Start = {
   h?: number;
   /** The save beyond the opening seen. */
   save?: SaveOverrides;
-  /** Whether the notice has announced the event already on this device (default: yes, so it stays out of the way). */
+  /** Whether the notice has announced the pack's events already on this device (default: yes, so it stays out of the way). */
   announced?: boolean;
   pack?: SeasonPack;
   /** The pictures installed with the pack (default: the event's art, seasonArt). */
   art?: Record<string, { data: Buffer }>;
 };
 
-/** Installs the season, a save and (unless `announced` is false) the announced list, pins the clock at `t` and opens `scene`. */
+/** Installs the season, a save and (unless `announced` is false) the announced list of its events, pins the clock at `t` and opens `scene`. */
 async function start(page: Page, t: number, opts: Start = {}): Promise<string[]> {
-  await seedPack(page, opts.pack ?? season, opts.art ?? seasonArt);
+  const pack = opts.pack ?? season;
+  await seedPack(page, pack, opts.art ?? seasonArt);
   const save = opts.save ?? {};
   await seed(page, seedSave({ ...save, seenScenes: [...PAST_OPENING, ...(save.seenScenes ?? [])] }));
-  if (opts.announced !== false) await page.evaluate(k => localStorage.setItem(k, '["winter"]'), SEEN_KEY);
+  if (opts.announced !== false) await page.evaluate(([k, ids]) => localStorage.setItem(k, JSON.stringify(ids)), [SEEN_KEY, Object.keys(pack.events)] as const);
   await page.addInitScript((at) => { window.__funchNow = () => at; }, t);
   return open(page, `scene=${opts.scene ?? 'Lobby'}`, opts.w, opts.h);
 }
@@ -486,6 +487,70 @@ test('@events the hub turns to the reward days in place when the event closes wh
   expect(e.nodes.map(n => n.state)).toEqual(['open', 'locked', 'locked', 'locked']);
   expect(e.rewards.map(r => r.state)).toEqual(['ready', 'locked', 'locked']);
   expect(e.cta).toMatchObject({ label: '보상 받기', kind: 'rewards', enabled: true });
+  expect(errors).toEqual([]);
+});
+
+/** The season with a second event `id` (a copy of the first under another title and period), for what one event's phase does to the hub of another. */
+function seasonAnd(id: string, title: string, opens: string, closes: string): SeasonPack {
+  const pack = JSON.parse(JSON.stringify(season)) as SeasonPack;
+  pack.events[id] = { ...JSON.parse(JSON.stringify(season.events.winter)), id, title, opens, closes };
+  return pack;
+}
+
+test('@events the coming card of the empty hub counts down in place, to 곧 시작 under a day', async ({ page }) => {
+  // Arrange: eleven days before the event; the hub stays up.
+  const errors = await start(page, AT.before, { scene: 'Event' });
+  expect((await arrive(page, 'Event')).event!.coming).toMatchObject({ id: 'winter', left: '시작 D-11' });
+
+  // Act: the app comes back to the front 17 hours before the event opens.
+  await moveClock(page, Date.parse('2026-12-31T12:00:00+09:00'));
+
+  // Assert: the card says so on the screen, and the hub is still the empty one.
+  await expect.poll(async () => (await state(page)).event?.coming?.left ?? null).toBe('곧 시작');
+  expect((await state(page)).event!).toMatchObject({ empty: true, eventId: null });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${EVIDENCE}/events-empty-soon.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@events 지난 이벤트 turns on in place when another event opens while the hub is up', async ({ page }) => {
+  // Arrange: winter is open; spring opens on 1월 10일 and closes after winter.
+  const pack = seasonAnd('spring', '봄맞이 대청소', '2027-01-10T05:00:00+09:00', '2027-01-24T05:00:00+09:00');
+  const errors = await start(page, AT.open, { scene: 'Event', pack });
+  let e = (await arrive(page, 'Event')).event!;
+  expect(e).toMatchObject({ eventId: 'winter', phase: 'open' });
+  expect(e.targets.past.enabled).toBe(false);
+
+  // Act: spring opens while winter is still the event shown.
+  await moveClock(page, Date.parse('2027-01-11T12:00:00+09:00'));
+
+  // Assert: the plate turns on and its list offers spring.
+  await expect.poll(async () => (await state(page)).event?.targets.past.enabled ?? null).toBe(true);
+  e = (await state(page)).event!;
+  expect(e).toMatchObject({ eventId: 'winter', phase: 'open' });
+  await tap(page, e.targets.past.rect);
+  await expect.poll(async () => (await state(page)).event!.list?.rows.map(r => [r.id, r.phase]) ?? []).toEqual([['spring', 'open']]);
+  expect(errors).toEqual([]);
+});
+
+test('@events the event list that is up follows another event into its reward days', async ({ page }) => {
+  // Arrange: winter and autumn are both open; the hub is opened on winter from the lobby's banner
+  // (winter closes first), and its list shows autumn.
+  const pack = seasonAnd('autumn', '가을 운동회', '2027-01-02T05:00:00+09:00', '2027-01-30T05:00:00+09:00');
+  const errors = await start(page, AT.open, { pack });
+  await tap(page, (await arrive(page, 'Lobby')).lobby!.events.banner!.rect);
+  let e = (await arrive(page, 'Event')).event!;
+  expect(e.eventId).toBe('winter');
+  await tap(page, e.targets.past.rect);
+  await expect.poll(async () => (await state(page)).event!.list?.rows.map(r => [r.id, r.phase]) ?? []).toEqual([['autumn', 'open']]);
+
+  // Act: both close while the list is up; autumn is in its reward days, winter's are over.
+  await moveClock(page, Date.parse('2027-01-31T12:00:00+09:00'));
+
+  // Assert: the hub still shows winter, now over, and the list's row has turned.
+  await expect.poll(async () => (await state(page)).event!.list?.rows.map(r => [r.id, r.phase]) ?? []).toEqual([['autumn', 'grace']]);
+  e = (await state(page)).event!;
+  expect(e).toMatchObject({ eventId: 'winter', phase: 'closed', modal: 'list' });
   expect(errors).toEqual([]);
 });
 

@@ -13,8 +13,12 @@ export const KST_OFFSET_MS = 9 * 3_600_000;
 /** Two digits: 5 → "05". */
 const two = (n: number): string => String(n).padStart(2, '0');
 
-/** The year `ms` falls in, in Korean time. */
-const kstYear = (ms: number): number => new Date(ms + KST_OFFSET_MS).getUTCFullYear();
+/**
+ * The year moment `ms` falls in, in Korean time (+09:00, whatever the device's zone): what
+ * eventPeriodText compares to decide whether a period writes its year.
+ * @example kstYear(Date.parse('2026-12-31T20:00:00Z')) // 2027 (05:00 on 1월 1일 in Korea)
+ */
+export const kstYear = (ms: number): number => new Date(ms + KST_OFFSET_MS).getUTCFullYear();
 
 /** `ms` as Korean time reads it: "1월 31일 23:59", or with `year` "2027년 1월 31일 23:59". */
 function kstText(ms: number, year: boolean): string {

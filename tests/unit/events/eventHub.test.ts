@@ -8,6 +8,7 @@ import {
   HUB_TABS, NODE_UNSEEN_TEXT, PHASE_NAMES, REWARD_BUTTONS, claimToasts, currencyText, hubCall, hubEvent, hubEventList, hubListRows, hubSignature, isNextNode,
   nextEventNode, nodeButton, nodeLine, rewardGives, rewardLine, tabCounts,
 } from '../../../src/core/eventHub';
+import { eventPeriodText } from '../../../src/core/eventViews';
 import { mergePacks } from '../../../src/core/packMerge';
 import { completeScene, newProgress, withJoined, type Progress } from '../../../src/core/progress';
 import type { ContentPack, EventDef, StatBlock } from '../../../src/core/types';
@@ -335,11 +336,42 @@ describe('hubListRows', () => {
 describe('hubSignature and the phase names', () => {
   it('changes when the shown event changes phase, and not as time passes within one', () => {
     const pack = seasonGame();
-    expect(hubSignature(pack, MID)).toBe('winter:open');
-    expect(hubSignature(pack, MID + HOUR)).toBe('winter:open');
-    expect(hubSignature(pack, IN_GRACE)).toBe('winter:grace');
-    expect(hubSignature(pack, AFTER)).toBe('');
-    expect(hubSignature(pack, AFTER, 'winter')).toBe('winter:closed');
+    expect(hubSignature(pack, MID + HOUR)).toBe(hubSignature(pack, MID));
+    expect(hubSignature(pack, IN_GRACE)).not.toBe(hubSignature(pack, MID));
+    expect(hubSignature(pack, AFTER)).not.toBe(hubSignature(pack, IN_GRACE));
+  });
+
+  it('tells the empty state from the hub chosen on an event that is over', () => {
+    const pack = seasonGame();
+    expect(hubSignature(pack, AFTER, 'winter')).not.toBe(hubSignature(pack, AFTER));
+  });
+
+  it('changes when another event opens while the shown one stays the same and in the same phase', () => {
+    // Arrange: winter is open and shown; spring opens a week later and closes after winter.
+    const pack = seasonGame();
+    pack.events!.spring = { ...structuredClone(pack.events!.winter), id: 'spring', opens: '2027-01-08T05:00:00+09:00', closes: '2027-01-30T05:00:00+09:00' };
+    const before = eventTime('2027-01-07T12:00:00+09:00'), after = eventTime('2027-01-08T12:00:00+09:00');
+    expect(hubEvent(pack, before)?.id).toBe('winter');
+    expect(hubEvent(pack, after)?.id).toBe('winter');
+
+    // Act
+    const [was, now] = [hubSignature(pack, before), hubSignature(pack, after)];
+    const [wasChosen, nowChosen] = [hubSignature(pack, before, 'winter'), hubSignature(pack, after, 'winter')];
+
+    // Assert
+    expect(now).not.toBe(was);
+    expect(nowChosen).not.toBe(wasChosen);
+  });
+
+  it('changes when the year turns in Korean time, where a period starts writing its year', () => {
+    // Arrange: an event across the new year, open on both sides of midnight.
+    const pack = seasonGame();
+    pack.events!.winter = { ...pack.events!.winter, opens: '2026-12-20T05:00:00+09:00', closes: '2027-01-10T05:00:00+09:00' };
+    const before = eventTime('2026-12-31T23:59:00+09:00'), after = eventTime('2027-01-01T00:01:00+09:00');
+
+    // Act & Assert
+    expect(hubSignature(pack, after)).not.toBe(hubSignature(pack, before));
+    expect(eventPeriodText(pack.events!.winter, { now: after })).not.toBe(eventPeriodText(pack.events!.winter, { now: before }));
   });
 
   it('names every phase in Korean', () => {

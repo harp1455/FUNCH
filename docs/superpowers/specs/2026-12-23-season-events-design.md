@@ -142,8 +142,8 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 - **끝난 이벤트**: 본 장면만 다시 보기, 보상은 기간 종료. grace 이벤트는 보상을 아직 받을 수 있다.
 - **빈 화면**: 열린 것도 grace도 없고 고른 것도 없으면 "진행 중인 이벤트가 없어요"와 둘째 줄. 지난 이벤트가 있으면 "끝난 이벤트의 이야기는 지난 이벤트에서 다시 볼 수 있어요"와 CTA "지난 이벤트", 없으면 "새 이벤트가 열리면 여기서 알려 드려요"이고 CTA가 없다(위 띠의 지난 이벤트도 꺼짐). 곧 열릴 이벤트가 있으면 "다음 이벤트" 카드(제목, 기간, `시작 D-n`).
 - **토스트**: 오른쪽 칸 가운데, CTA 바로 위에서 올라온다(정보 칸과 겹치지 않음, `ToastPlace`).
-- **시간**: 들어올 때, `eventRefreshMs`마다, 앱이 앞으로 돌아올 때 다시 계산한다. 보여 주는 이벤트나 단계가 바뀌면(`hubSignature`) 그 자리에서 다시 짓고, 아니면 남은 시간만 고친다.
-- 스크린샷: `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-closed.png`, `events-hub-grace-hunt-done.png`, `events-past-list.png`, `events-empty.png`, `events-empty-before.png`, `events-hub-2400x1080.png`, `events-hub-nospace.png`, `events-hub-no-art.png`(그림이 없어 한정 캐릭터를 그린 인물).
+- **시간**: 들어올 때, `eventRefreshMs`마다, 앱이 앞으로 돌아올 때 다시 계산한다. 보여 주는 이벤트가 바뀌거나, 어느 이벤트든 단계가 바뀌거나, 한국 시각으로 해가 바뀌면(`hubSignature`) 그 자리에서 다시 짓는다. 허브는 보여 주는 이벤트 말고도 다른 이벤트의 단계에 기대는 것(지난 이벤트 판이 켜지는지, 빈 화면의 다음 이벤트 카드와 둘째 줄, 시즌 캐릭터 띠의 "기간 한정")을 보이고, 기간 문구의 연도는 지금의 해에 기대기 때문이다. 그 밖에는 남은 시간(보여 주는 이벤트의 것, 빈 화면이면 다음 이벤트 카드의 `시작 D-n` / `곧 시작`)만 고쳐 쓴다. 지난 이벤트 창이 떠 있으면 그 줄도 매번 다시 계산한다. 로비 배너는 자기 이벤트와 그 단계만 본다.
+- 스크린샷: `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-closed.png`, `events-hub-grace-hunt-done.png`, `events-past-list.png`, `events-empty.png`, `events-empty-before.png`, `events-hub-2400x1080.png`, `events-hub-nospace.png`, `events-hub-no-art.png`(그림이 없어 한정 캐릭터를 그린 인물), `events-empty-soon.png`(빈 화면을 연 채 다음 이벤트가 하루 안으로 다가와 `곧 시작`).
 
 #### 2.5.3 돌아오는 길 (D6, `src/scenes/eventRoute.ts`)
 
@@ -204,9 +204,9 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 
 ## 5. 테스트
 
-- 단위(Vitest, `tests/unit/`): `events/events.test.ts`(단계 경계, grace, 끝난 뒤 다시 보기, 받기·모두 받기·복각 받음, 남은 시간, 회상 숨김, 검사), `events/eventViews.test.ts`(기간 문구, 점, 한정 캐릭터 규칙, 지난 이벤트), `events/eventHub.test.ts`(줄·버튼·CTA·토스트 문구), `events/eventNotice.test.ts`, `events/titles.test.ts`, `events/season.test.ts`(시즌 고정 팩), `clock/clock.test.ts`, `platform/serverClock.test.ts`, `platform/nativeFetch.test.ts`, `content/uploadSeasons.test.ts`, `content/packMerge.test.ts`, `content/packCheck.test.ts`, `content/basePack.test.ts`, `boot/bootEvents.test.ts`, `save/eventFields.test.ts`, `scenes/eventRoute.test.ts`, `ui/eventArt.test.ts`(한정 캐릭터가 먼저). 시간은 모두 넣어 주고(`now`), 기기 시계를 읽지 않는다.
+- 단위(Vitest, `tests/unit/`): `events/events.test.ts`(단계 경계, grace, 끝난 뒤 다시 보기, 받기·모두 받기·복각 받음, 남은 시간, 회상 숨김, 검사), `events/eventViews.test.ts`(기간 문구, 점, 한정 캐릭터 규칙, 지난 이벤트), `events/eventHub.test.ts`(줄·버튼·CTA·토스트 문구, 다른 이벤트의 단계와 해 바뀜에 바뀌는 `hubSignature`), `events/eventNotice.test.ts`, `events/titles.test.ts`, `events/season.test.ts`(시즌 고정 팩), `clock/clock.test.ts`, `platform/serverClock.test.ts`, `platform/nativeFetch.test.ts`, `content/uploadSeasons.test.ts`, `content/packMerge.test.ts`, `content/packCheck.test.ts`, `content/basePack.test.ts`, `boot/bootEvents.test.ts`, `save/eventFields.test.ts`, `scenes/eventRoute.test.ts`, `ui/eventArt.test.ts`(한정 캐릭터가 먼저). 시간은 모두 넣어 주고(`now`), 기기 시계를 읽지 않는다.
 - 고정 팩: `tests/unit/fixtures/season/pack.json`(이벤트 `winter`, 한정 캐릭터 민호, 이야기 둘, 더미 회상 하나, 토벌 하나). 수위 없는 말만 쓴다.
-- e2e(Playwright, `tests/integration/events.spec.ts`, 태그 `@events`): 배너 위치(세 화면비), 점, 허브 진입과 돌아오기, 이야기·토벌 왕복, 포기 후 다시 토벌, 받기와 모두 받기(토스트 위치), 빈 화면과 끝난 이벤트, 단계가 화면에서 바뀜(앱 복귀, 안드로이드 `resume`, 허브 타이머만으로), 알림 한 번과 기다리는 조건, 20자 제목(빈칸 있음·없음), 닫히기 전에 시작한 이야기, 장면→장면·토벌→장면으로 이어져도 허브로 돌아옴, 닫힌 뒤 이긴 토벌이 완료로 남고 다시 토벌·출격이 꺼짐, grace 허브의 지난 이벤트, 칭호 칩과 고르기(넘치는 목록), 한정 캐릭터 칸, 회상 태그와 숨김. `tests/integration/clock.spec.ts`(태그 `@flow`): 시험 틈이 시계를 고정하고 움직임, 틈 없이 웹은 기기 시계. e2e는 고정 팩 사본의 없는 적 `slime`을 `snowman`으로 바꿔 쓴다.
+- e2e(Playwright, `tests/integration/events.spec.ts`, 태그 `@events`): 배너 위치(세 화면비), 점, 허브 진입과 돌아오기, 이야기·토벌 왕복, 포기 후 다시 토벌, 받기와 모두 받기(토스트 위치), 빈 화면과 끝난 이벤트, 단계가 화면에서 바뀜(앱 복귀, 안드로이드 `resume`, 허브 타이머만으로), 허브를 연 채 다른 이벤트가 열리거나 보상 기간에 들어감(지난 이벤트 판과 창), 빈 화면 다음 이벤트 카드의 남은 시간, 그림 없는 이벤트의 한정 캐릭터 얼굴, 알림 한 번과 기다리는 조건, 20자 제목(빈칸 있음·없음), 닫히기 전에 시작한 이야기, 장면→장면·토벌→장면으로 이어져도 허브로 돌아옴, 닫힌 뒤 이긴 토벌이 완료로 남고 다시 토벌·출격이 꺼짐, grace 허브의 지난 이벤트, 칭호 칩과 고르기(넘치는 목록), 한정 캐릭터 칸, 회상 태그와 숨김. `tests/integration/clock.spec.ts`(태그 `@flow`): 시험 틈이 시계를 고정하고 움직임, 틈 없이 웹은 기기 시계. e2e는 고정 팩 사본의 없는 적 `slime`을 `snowman`으로 바꿔 쓴다.
 - 실행: `npx vitest run`, `npm run test:e2e`(전체) 또는 `npm run build:single && npx playwright test --grep @events`.
 
 ## 6. 설계 번호(D1~D11)와 만들면서 바뀐 점

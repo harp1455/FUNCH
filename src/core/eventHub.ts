@@ -4,7 +4,7 @@
 // and the toasts a claim shows. Pure: every time decision takes `now` (ctx.clock.now() in the
 // game). No Phaser.
 import { bannerEvent, eventList, eventPhase, type EventNodeView, type EventPhase, type RewardView } from './events';
-import { eventPeriodText, storyCount } from './eventViews';
+import { eventPeriodText, kstYear, storyCount } from './eventViews';
 import { formatCondition, formatNumber, runSummary } from './labels';
 import { titleGainedText, titleShownText } from './titles';
 import type { Progress } from './progress';
@@ -238,12 +238,17 @@ export function hubListRows(pack: ContentPack, p: Progress, now: number, shownId
 }
 
 /**
- * A fingerprint of what the hub shows that only time changes: the shown event and its phase (the
- * default one, when none was chosen, can change as events open and close). The hub rebuilds
- * itself when it changes, and only updates the time-left line otherwise.
+ * A fingerprint of what the hub shows that time changes, other than the time-left texts it writes
+ * again on every refresh: the event shown (hubEvent; the default one, when none was chosen, can
+ * change as events open and close), the phase of every event of the pack — the shown one's, and
+ * the others' that the hub also shows: the list behind 지난 이벤트 and whether that plate is on
+ * (hubEventList), the empty state's coming card and its past-events line, the 기간 한정 tags of
+ * the season's characters — and the year in Korean time, which decides where a period writes its
+ * year (eventPeriodText). The hub rebuilds itself when it changes.
  * @example if (hubSignature(pack, now, id) !== this.sig) this.build();
  */
 export function hubSignature(pack: ContentPack, now: number, eventId?: string): string {
-  const ev = hubEvent(pack, now, eventId);
-  return ev ? `${ev.id}:${eventPhase(ev, now)}` : '';
+  const shown = hubEvent(pack, now, eventId)?.id ?? '';
+  const phases = Object.values(pack.events ?? {}).map((ev) => `${ev.id}:${eventPhase(ev, now)}`).join(',');
+  return `${shown}|${phases}|${kstYear(now)}`;
 }

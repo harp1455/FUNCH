@@ -24,7 +24,7 @@
 import * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
 import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
-import { PHASE_NAMES, hubSignature } from '../core/eventHub';
+import { PHASE_NAMES } from '../core/eventHub';
 import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
 import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
 import type { EventDef } from '../core/types';
@@ -150,7 +150,7 @@ export class LobbyScene extends Phaser.Scene {
   private eventDot!: Phaser.GameObjects.Graphics;
   /** The season banner (null while no event is open or in its reward days), what it shows, and its dot and time. */
   private banner: { box: Phaser.GameObjects.Container; ev: EventDef; dot: Phaser.GameObjects.Graphics; left: Phaser.GameObjects.Text; title: string } | null = null;
-  /** What the banner was built for (core/eventHub.ts hubSignature; null before the first time): a change builds it again. */
+  /** What the banner was built for (its event and that event's phase, '' for none; null before the first time): a change builds it again. */
   private bannerSig: string | null = null;
   /** The zones a tap on the character lands in (one, or two around the banner). */
   private tapZones: Phaser.GameObjects.Zone[] = [];
@@ -357,11 +357,12 @@ export class LobbyScene extends Phaser.Scene {
    */
   private paintEvents(): void {
     const ctx = getCtx(this), now = ctx.clock.now();
-    const sig = hubSignature(ctx.pack, now);
+    const ev = bannerEvent(ctx.pack, now);
+    // Only the banner's own event counts here; the hub's hubSignature also follows the others' phases.
+    const sig = ev ? `${ev.id}:${eventPhase(ev, now)}` : '';
     if (sig !== this.bannerSig) {
       this.bannerSig = sig;
       this.banner?.box.destroy();
-      const ev = bannerEvent(ctx.pack, now);
       this.banner = ev && isImplemented('Event') ? this.makeBanner(ctx, ev, now) : null;
       this.layoutTap();
     }
