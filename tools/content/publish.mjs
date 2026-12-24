@@ -8,6 +8,8 @@
 // meta), checks the pack the game would boot with (boot.ts packProblems over the base pack) and
 // its season events (events.ts eventProblems: the game would leave a bad one out, so the author
 // fixes it first), and writes every file to <out dir> under its release path, manifest.json last.
+// The checks and the lines a failed one prints are src/core/publishCheck.ts checkUpload, which
+// the unit tests run too (tests/unit/content/seasonGuide.test.ts holds the 09 guide's §9 to them).
 // The workflow (.github/workflows/content.yml) uploads <out dir>. Its log is public: it prints
 // counts and content ids, never file contents or names. Exit 1 when a season file or a script md
 // cannot be read, the pack would not boot, or a season event has a problem.
@@ -18,12 +20,8 @@ import { dirname, join, relative, sep } from 'node:path';
 register('../balance/core-loader.mjs', import.meta.url);
 const core = (p) => import(new URL(`../../src/core/${p}.ts`, import.meta.url).href);
 const { buildRelease } = await core('distribution');
-const { packProblems } = await core('boot');
 const { loadBasePack } = await core('content');
-const { dropBadEvents } = await core('events');
-const { mergePacks } = await core('packMerge');
-const { withUploadScripts } = await core('uploadScripts');
-const { withUploadSeasons } = await core('uploadSeasons');
+const { checkUpload } = await core('publishCheck');
 
 const [uploadDir, outDir, version] = process.argv.slice(2);
 if (!uploadDir || !outDir || !/^\d+\.\d+\.\d+$/.test(version ?? '')) {
@@ -47,43 +45,14 @@ function walk(dir) {
 }
 
 const files = walk(uploadDir).map((name) => ({ name, data: new Uint8Array(readFileSync(join(uploadDir, name))) }));
-let seasoned, seasons;
-try {
-  ({ upload: seasoned, seasons } = withUploadSeasons(files, { packId: meta.contentPackId, version }));
-} catch (e) {
-  // The message names the file by its place in the list and an entry by its id, never a name or text.
-  console.error(`the uploaded seasons could not be read: ${e instanceof Error ? e.message : String(e)}`);
+const check = checkUpload(loadBasePack, files, { packId: meta.contentPackId, version });
+if (!check.ok) {
+  // The lines name content ids and a file's place in the list, never a file's name or its text.
+  console.error(check.log.join('\n'));
   process.exit(1);
 }
-let upload, scripts;
-try {
-  ({ upload, scripts } = withUploadScripts(loadBasePack(), seasoned, { packId: meta.contentPackId, version }));
-} catch (e) {
-  // The message names the file by its place in the list and the line, never its name or text.
-  console.error(`the uploaded scripts could not be read: ${e instanceof Error ? e.message : String(e)}`);
-  process.exit(1);
-}
+const { upload, seasons, scripts, pack: installed } = check;
 const release = await buildRelease({ packId: meta.contentPackId, version, minAppVersion: meta.appVersion, upload });
-const packFile = release.files.find((f) => f.path === 'pack.json');
-let installed, problems;
-try {
-  installed = JSON.parse(new TextDecoder().decode(packFile.data));
-  problems = packProblems(loadBasePack(), installed);
-} catch (e) {
-  problems = [`pack.json: ${e instanceof Error ? e.message : String(e)}`];
-}
-if (problems.length > 0) {
-  // The problems name content ids, not content text.
-  console.error(`pack.json would not boot (${problems.length} problems):\n${problems.slice(0, 20).join('\n')}`);
-  process.exit(1);
-}
-// The game boots without a bad season event (boot.ts loadContent); a release must have none.
-const eventProblems = dropBadEvents(mergePacks([loadBasePack(), installed])).warnings;
-if (eventProblems.length > 0) {
-  // Like the pack's problems, these name ids, never an event's text.
-  console.error(`pack.json has season events the game would leave out (${eventProblems.length} problems):\n${eventProblems.slice(0, 20).join('\n')}`);
-  process.exit(1);
-}
 for (const f of release.files) {
   const p = join(outDir, ...f.path.split('/'));
   mkdirSync(dirname(p), { recursive: true });

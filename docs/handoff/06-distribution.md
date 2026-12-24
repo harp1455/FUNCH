@@ -61,7 +61,7 @@ gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f 
 3. `funch/upload/`을 복사해 `tools/content/publish.mjs`로 배포본을 만든다.
    - 버전은 `1.0.<작업 실행 번호>`. 실행할 때마다 커진다.
    - `seasons/*.json`을 이름 순서로 `pack.json`에 더한다(`src/core/uploadSeasons.ts`). 읽을 수 없거나 이미 있는 id를 또 쓰면 멈춘다. 그다음 md 대본을 넣는다.
-   - `pack.json`은 게임이 실제로 켜질 때와 같은 검사(기본 팩과 합친 `validatePack`)를 통과해야 한다. 시즌 이벤트도 하나하나 검사한다(`events.ts eventProblems`). 통과하지 못하면 아무것도 올리지 않고 멈춘다. 오류 문장은 09 지침서 9절.
+   - `pack.json`은 게임이 실제로 켜질 때와 같은 검사(기본 팩과 합친 `validatePack`)를 통과해야 한다. 시즌 이벤트도 하나하나 검사한다(`events.ts eventProblems`). 통과하지 못하면 아무것도 올리지 않고 멈춘다. 이 검사들은 `src/core/publishCheck.ts`에 차례로 있고 먼저 틀린 단계에서 멈춘다. 오류 문장은 09 지침서 9절.
 4. 그림 → `pack.json` → `manifest.json` 순서로 올린다. 그림은 1년 캐시, 나머지 둘은 캐시하지 않는다.
 5. 공개 주소에서 `manifest.json`을 다시 읽어 새 버전인지 확인한다. 요약에 그림 수와 버전을 적는다.
 
