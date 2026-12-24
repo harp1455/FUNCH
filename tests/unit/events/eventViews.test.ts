@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_GRACE_DAYS, claimReward, eventTime } from '../../../src/core/events';
 import {
-  KST_OFFSET_MS, charactersToCome, eventAttention, eventPeriodText, eventsWaiting, galleryVisible, hiddenCharacters, limitedCharacters,
+  KST_OFFSET_MS, charactersToCome, eventAttention, eventFaces, eventPeriodText, eventsWaiting, galleryVisible, hiddenCharacters, limitedCharacters,
   limitedScene, limitedScenes, pastEvents, storyCount,
 } from '../../../src/core/eventViews';
 import { galleryEntries } from '../../../src/core/gallery';
@@ -225,6 +225,24 @@ describe('limitedCharacters and hiddenCharacters', () => {
   it('is empty for a pack without events', () => {
     const pack = loadTestPack();
     expect(limitedCharacters(pack, newProgress(pack), MID)).toEqual([]);
+  });
+});
+
+describe('eventFaces', () => {
+  it('puts the limited character before a regular one listed ahead of him, the rest in their order', () => {
+    // Arrange: kai and doyun are regulars of the fixture pack; minho joins only through the season.
+    const pack = seasonGame();
+
+    // Act
+    const faces = eventFaces({ chars: ['kai', 'minho', 'doyun'] }, pack);
+
+    // Assert
+    expect(faces).toEqual(['minho', 'kai', 'doyun']);
+  });
+
+  it('leaves out ids the pack does not have, and is empty without chars', () => {
+    expect(eventFaces({ chars: ['nobody', 'kai'] }, seasonGame())).toEqual(['kai']);
+    expect(eventFaces({}, seasonGame())).toEqual([]);
   });
 });
 

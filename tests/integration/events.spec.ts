@@ -58,11 +58,13 @@ type Start = {
   /** Whether the notice has announced the event already on this device (default: yes, so it stays out of the way). */
   announced?: boolean;
   pack?: SeasonPack;
+  /** The pictures installed with the pack (default: the event's art, seasonArt). */
+  art?: Record<string, { data: Buffer }>;
 };
 
 /** Installs the season, a save and (unless `announced` is false) the announced list, pins the clock at `t` and opens `scene`. */
 async function start(page: Page, t: number, opts: Start = {}): Promise<string[]> {
-  await seedPack(page, opts.pack ?? season, seasonArt);
+  await seedPack(page, opts.pack ?? season, opts.art ?? seasonArt);
   const save = opts.save ?? {};
   await seed(page, seedSave({ ...save, seenScenes: [...PAST_OPENING, ...(save.seenScenes ?? [])] }));
   if (opts.announced !== false) await page.evaluate(k => localStorage.setItem(k, '["winter"]'), SEEN_KEY);
@@ -218,6 +220,43 @@ test('@events the hub opens from the banner and from the 이벤트 plate, and it
   expect(e.claimAll).toMatchObject({ enabled: false });
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${EVIDENCE}/events-hub-rewards.png` });
+  expect(errors).toEqual([]);
+});
+
+/** The season with the regular 도윤 named before the season's 민호 in the event's characters. */
+function seasonFacing(): SeasonPack {
+  const pack = JSON.parse(JSON.stringify(season)) as SeasonPack & { events: Record<string, { chars?: string[] }> };
+  pack.events.winter.chars = ['doyun', 'minho'];
+  return pack;
+}
+
+test('@events with no art of its own the hub shows the limited character\'s standing, not a regular one listed ahead of him', async ({ page }) => {
+  // Arrange: no picture of the event's own; both characters have a standing (shipped pictures stand in).
+  const standings = {
+    'doyun_default_neutral.webp': { data: readFileSync(resolve('assets/ui/city_gym.webp')) },
+    'minho_default_neutral.webp': { data: readFileSync(resolve('assets/ui/city_bay.webp')) },
+  };
+  const errors = await start(page, AT.open, { scene: 'Event', pack: seasonFacing(), art: standings });
+
+  // Act
+  const e = (await arrive(page, 'Event')).event!;
+
+  // Assert
+  expect(e).toMatchObject({ eventId: 'winter', art: 'char', artChar: 'minho' });
+  expect(errors).toEqual([]);
+});
+
+test('@events with no picture at all the hub draws the limited character as its stand-in', async ({ page }) => {
+  // Arrange: neither the event's art nor any standing is installed.
+  const errors = await start(page, AT.open, { scene: 'Event', pack: seasonFacing(), art: {} });
+
+  // Act
+  const e = (await arrive(page, 'Event')).event!;
+
+  // Assert
+  expect(e).toMatchObject({ eventId: 'winter', art: 'none', artChar: 'minho' });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${EVIDENCE}/events-hub-no-art.png` });
   expect(errors).toEqual([]);
 });
 

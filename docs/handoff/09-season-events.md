@@ -62,8 +62,8 @@
 | `text` | 선택 | 글 | 허브 제목 아래 한 줄(넘치면 `…`). 24자 이하 권장 |
 | `opens` | 필수 | 오프셋 있는 ISO 8601 시각(10절) | 열리는 때 |
 | `closes` | 필수 | 같은 형식, `opens`보다 뒤 | 닫히는 때. 이 시각부터 7일이 보상 기간 |
-| `art` | 선택 | 그림 이름(영문 소문자·숫자, `_`로 잇기). 이야기 그림은 안 됨: `cg_`로 시작하는 키, 배경 키(`data/backdrops.json`) | 시즌 그림 키(6절). 없거나 그림이 안 올라와 있으면 `chars` 가운데 기본 스탠딩이 있는 첫 캐릭터, 그것도 없으면 게임이 그린 그림. 이야기 그림은 이야기를 열 때만 불러와서 로비·허브·알림이 보이지 못하므로 배포가 멈춘다 |
-| `chars` | 선택 | 있는 캐릭터 id 목록 | 이 시즌의 주인공과 한정 캐릭터. 허브 아래 띠에 이름이 뜬다 |
+| `art` | 선택 | 그림 이름(영문 소문자·숫자, `_`로 잇기). 이야기 그림은 안 됨: `cg_`로 시작하는 키, 배경 키(`data/backdrops.json`) | 시즌 그림 키(6절). 없거나 그림이 안 올라와 있으면 `chars` 가운데 기본 스탠딩이 있는 첫 캐릭터(한정 캐릭터를 먼저 보고, 그다음 나머지를 `chars` 순서로), 그것도 없으면 게임이 그린 인물(같은 순서의 첫 캐릭터). 이야기 그림은 이야기를 열 때만 불러와서 로비·허브·알림이 보이지 못하므로 배포가 멈춘다 |
+| `chars` | 선택 | 있는 캐릭터 id 목록 | 이 시즌의 주인공과 한정 캐릭터. 허브 아래 띠에 이 순서로 이름이 뜬다. 그림이 없을 때는 한정 캐릭터가 순서와 상관없이 먼저 얼굴이 된다 |
 | `rerunOf` | 선택 | 원래 이벤트 id(복각의 복각은 안 됨) | 복각(13절) |
 | `nodes` | 필수 | 목록 | 이야기 줄(4.3) |
 | `rewards` | 선택 | 목록 | 보상 줄(4.4) |
@@ -233,7 +233,7 @@
 
 | 그림 | 키 | 규격 | 없으면 |
 |---|---|---|---|
-| 시즌 그림 | `event_<이벤트 id>` 권장(`art`에 적은 키) | 2560×1440 불투명 | 첫 캐릭터의 기본 스탠딩, 그것도 없으면 게임이 그린 그림 |
+| 시즌 그림 | `event_<이벤트 id>` 권장(`art`에 적은 키) | 2560×1440 불투명 | 한정 캐릭터(없으면 `chars`의 다른 캐릭터)의 기본 스탠딩, 그것도 없으면 게임이 그린 인물 |
 | 한정 캐릭터 스탠딩 | `<id>_default_<표정>` (최소 `_neutral`) | 1024×1536 투명(02 지침서 4.2) | 임시 실루엣 |
 | 한정 캐릭터 전투 | `<id>_battle_neutral` | 560×840(02 지침서 4.3) | 기본 스탠딩 |
 | 초상, 컷인 등 | `<id>_bust_neutral`, `cutin_<id>` … | 02 지침서 4.4, 4.7, 4.9 | 스탠딩에서 잘라 씀 |
@@ -377,7 +377,7 @@
 - 받으면 토스트: `+300`, `칭호 「등불 지기」를 얻었어요`. 칭호를 단 적 없는 사람은 첫 칭호가 이름판에 저절로 달린다(`…를 얻어 이름판에 달았어요`). 이름판을 누르면 칭호를 고른다.
 - 닫히기 전에 시작한 이야기와 토벌은 닫힌 뒤에도 끝까지 정상으로 끝난다(합류, 플래그, 퀘스트 포함). 그러나 닫힌 뒤에는 시즌 토벌을 새로 시작하지 않는다: 결과 화면의 "다시 토벌"이 꺼지고("이벤트 기간이 끝나 다시 토벌할 수 없어요"), 미리 열어 둔 편성 화면의 출격은 "기간 종료"로 꺼진다.
 - 지난 이벤트 창은 지금 보는 이벤트를 넣지 않고, 줄마다 "기간 · 이야기 n/m"을 적는다. 보일 이벤트가 없으면 지난 이벤트 판이 꺼진다.
-- 스크린샷(`production/qa/evidence/`, 예시 이벤트 「겨울 지부 송년회」): 로비 `events-lobby-banner-1920x1080.png`(2400×1080, 1920×1440판도 있음), 빈칸 없는 제목 `events-lobby-banner-nospace.png`, 허브 `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-nospace.png`, 보상 기간에 마친 토벌 `events-hub-grace-hunt-done.png`, 닫힌 뒤 토벌 결과 `events-result-hunt-after-close.png`, 끝난 이벤트 `events-hub-closed.png`, 지난 이벤트 `events-past-list.png`, 빈 화면 `events-empty.png`·`events-empty-before.png`, 알림 `events-notice.png`, 칭호 `events-lobby-title-chip.png`, `events-title-picker.png`, `events-title-picker-many.png`, 편성 칸 `events-roster-limited.png`, 회상 `events-gallery-limited.png`.
+- 스크린샷(`production/qa/evidence/`, 예시 이벤트 「겨울 지부 송년회」): 로비 `events-lobby-banner-1920x1080.png`(2400×1080, 1920×1440판도 있음), 빈칸 없는 제목 `events-lobby-banner-nospace.png`, 허브 `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-nospace.png`, 그림이 없는 이벤트(한정 캐릭터를 그린 인물) `events-hub-no-art.png`, 보상 기간에 마친 토벌 `events-hub-grace-hunt-done.png`, 닫힌 뒤 토벌 결과 `events-result-hunt-after-close.png`, 끝난 이벤트 `events-hub-closed.png`, 지난 이벤트 `events-past-list.png`, 빈 화면 `events-empty.png`·`events-empty-before.png`, 알림 `events-notice.png`, 칭호 `events-lobby-title-chip.png`, `events-title-picker.png`, `events-title-picker-many.png`, 편성 칸 `events-roster-limited.png`, 회상 `events-gallery-limited.png`.
 
 ## 12. 한정 캐릭터, 칭호, 회상 — 알아 둘 것
 

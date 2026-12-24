@@ -4,6 +4,7 @@
 // screen shows a season the same way.
 import type * as Phaser from 'phaser';
 import type { EventPhase } from '../core/events';
+import { eventFaces } from '../core/eventViews';
 import type { ContentPack, EventDef } from '../core/types';
 import { textureResolver } from '../ui/art';
 import { BAKE, bake, drawCover, drawFigure, pictureOf } from '../ui/bake';
@@ -64,24 +65,24 @@ export function phaseColor(t: Theme, phase: EventPhase): string {
 const FOCUS = { art: 0.35, char: 0.08 } as const;
 
 /**
- * The picture event `ev` shows (ui/eventArt.ts), with the textures the scene has.
- * @example const pick = eventPick(this, ev);
+ * The picture event `ev` of `pack` shows (ui/eventArt.ts), with the textures the scene has.
+ * @example const pick = eventPick(this, ctx.pack, ev);
  */
-export function eventPick(scene: Phaser.Scene, ev: Pick<EventDef, 'art' | 'chars'>): EventArtPick {
-  return eventArt(ev, textureResolver(scene.textures));
+export function eventPick(scene: Phaser.Scene, pack: ContentPack, ev: Pick<EventDef, 'art' | 'chars'>): EventArtPick {
+  return eventArt(ev, pack, textureResolver(scene.textures));
 }
 
 /**
  * Event `ev`'s picture baked into a `w` x `h` card with rounded corners (theme radius): its art or
- * the first character's standing covering it, else the place under a warm light with the first
- * character drawn as the stand-in figure; a night veil rises from the foot (for the words over it)
- * and from the left. Baked once per game per picture and size. Returns the texture key: show it
- * at scale 1 / BAKE.
+ * a character's standing covering it (eventPick), else the place under a warm light with its first
+ * face (core/eventViews.ts eventFaces: a limited character before the others) drawn as the
+ * stand-in figure; a night veil rises from the foot (for the words over it) and from the left.
+ * Baked once per game per picture and size. Returns the texture key: show it at scale 1 / BAKE.
  * @example this.add.image(72, 100, eventCardTexture(this, theme, pack, ev, 400, 176)).setOrigin(0).setScale(1 / BAKE)
  */
 export function eventCardTexture(scene: Phaser.Scene, t: Theme, pack: ContentPack, ev: Pick<EventDef, 'art' | 'chars'>, w: number, h: number): string {
-  const pick = eventPick(scene, ev), col = t.colors;
-  const char = (ev.chars ?? []).find(c => c in pack.characters) ?? null;
+  const pick = eventPick(scene, pack, ev), col = t.colors;
+  const char = eventFaces(ev, pack)[0] ?? null;
   const what = pick.kind === 'none' ? `none-${char ?? ''}` : pick.key;
   return bake(scene, `event-card-${what}-${w}x${h}`, w, h, c => {
     c.save();

@@ -149,6 +149,20 @@ export function limitedCharacters(pack: ContentPack, p: Progress, now: number): 
 }
 
 /**
+ * The characters event `ev` puts forward when it has no picture of its own, in the order its
+ * picture tries them (ui/eventArt.ts, and the drawn stand-in after that): first the limited ones
+ * it lists (a season brings them to join, as limitedCharacters counts them), then the other
+ * characters it features, each group in `chars` order. Ids the pack does not have are left out.
+ * Progress plays no part: the event keeps the same face once the player has recruited him.
+ * @example eventFaces({ chars: ['taeho', 'minho'] }, pack) // ['minho', 'taeho'] when only minho joins through the season
+ */
+export function eventFaces(ev: Pick<EventDef, 'chars'>, pack: ContentPack): string[] {
+  const listed = (ev.chars ?? []).filter((id) => Object.hasOwn(pack.characters, id));
+  const season = seasonCharacters(pack);
+  return [...listed.filter((id) => season.has(id)), ...listed.filter((id) => !season.has(id))];
+}
+
+/**
  * The characters the lists of characters still to come leave out at `now`: the limited ones whose
  * events are all closed (limitedCharacters 'hidden'). Never a recruited character.
  * @example const away = Object.keys(pack.characters).filter(id => !roster.includes(id) && !hidden.has(id));

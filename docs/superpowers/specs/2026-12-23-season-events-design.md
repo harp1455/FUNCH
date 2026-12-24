@@ -122,7 +122,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 #### 2.5.1 로비 (D4)
 
 - **이벤트 판**: 재화 왼쪽에 늘 있는 "이벤트" 판. 달력 선 아이콘(`ui/marks.ts` `calendar`)과 글자, 옅은 테두리(`Button` plate의 `mark`). 누르면 이벤트 허브. 점(`eventsWaiting`): 열린 이벤트에 아직 안 한 열린 노드나 받을 보상이 있거나, grace 이벤트에 받을 보상이 있을 때.
-- **배너**: 이벤트가 열려 있거나 grace일 때 왼쪽 위 이름판 아래(x 72, y 96, 400×168)에 `bannerEvent`의 카드. 그림(이벤트 그림 → 첫 캐릭터의 기본 스탠딩 → 공용실 장소에 그려 둔 인물), 단계 표시(진행 중 / 보상 기간), 남은 시간, 두 줄까지의 제목(빈칸이 없거나 한 낱말이 너무 길면 글자 사이에서 줄을 바꾼다, `fitText`의 `breakWords`), 화살표, 점. 누르면 그 이벤트의 허브.
+- **배너**: 이벤트가 열려 있거나 grace일 때 왼쪽 위 이름판 아래(x 72, y 96, 400×168)에 `bannerEvent`의 카드. 그림(이벤트 그림 → 기본 스탠딩이 있는 첫 캐릭터 → 공용실 장소에 그려 둔 인물. 캐릭터는 `eventFaces` 순서: `chars` 가운데 한정 캐릭터(2.5.5)가 먼저, 그다음 나머지, 각각 `chars` 순서), 단계 표시(진행 중 / 보상 기간), 남은 시간, 두 줄까지의 제목(빈칸이 없거나 한 낱말이 너무 길면 글자 사이에서 줄을 바꾼다, `fitText`의 `breakWords`), 화살표, 점. 누르면 그 이벤트의 허브.
 - 로비 캐릭터를 누르는 자리는 배너를 비켜 둘로 나뉜다. 1920×1080, 2400×1080, 1920×1440에서 다른 조작과 겹치지 않는 것을 e2e가 확인한다.
 - 단계와 점은 `eventRefreshMs`(60초)마다와 앱이 앞으로 돌아올 때 다시 계산한다.
 - 스크린샷: `events-lobby-banner-1920x1080.png`, `events-lobby-banner-2400x1080.png`, `events-lobby-banner-1920x1440.png`, `events-lobby-banner-nospace.png`(빈칸 없는 20자 제목).
@@ -131,7 +131,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 
 장면 키 `'Event'`(`src/scenes/EventScene.ts`). `src/scenes/keys.ts`, `src/startup.ts`의 `IMPLEMENTED_SCENES`, `src/main.ts`, `tests/integration/screens.ts`에 등록했다. 시작 데이터 `{ eventId?, tab?: 'story' | 'rewards' }`. `eventId`가 없으면 `bannerEvent`, 그것도 없으면 빈 화면.
 
-- **왼쪽**: 큰 그림(이벤트 그림이 화면 왼쪽을 x 1220까지 덮고 오른쪽은 밤색으로 어두워짐, 없으면 캐릭터 스탠딩, 그것도 없으면 그려 둔 인물). 아래에 시즌 캐릭터 띠: 아직 시즌으로만 합류할 수 있는 동안 "기간 한정", 합류했으면 "합류".
+- **왼쪽**: 큰 그림(이벤트 그림이 화면 왼쪽을 x 1220까지 덮고 오른쪽은 밤색으로 어두워짐, 없으면 캐릭터 스탠딩, 그것도 없으면 그려 둔 인물. 배너와 같은 `eventFaces` 순서로 한정 캐릭터가 먼저). 아래에 시즌 캐릭터 띠: 아직 시즌으로만 합류할 수 있는 동안 "기간 한정", 합류했으면 "합류".
 - **오른쪽**: 단계 칩(곧 시작 / 진행 중 / 보상 기간 / 종료, 종료는 흐린 글자색 바탕에 어두운 글자)과 남은 시간, 두 줄까지의 제목(빈칸이 없으면 글자 사이에서 바꾸고, 그래도 넘치면 …), 한 줄 글, 한국 시각 기간(해가 다른 끝에만 연도).
 - **탭 둘**: `이야기 n/m`, `보상 n/m`(끝낸 수/전체), 기다리는 것이 있으면 점.
   - 이야기 줄: 종류(이야기 / 회상 / 토벌), 제목, 둘째 줄(완료 / 안 본 장면은 "아직 보지 않았어요"·토벌은 "토벌 2판 · 판 사이 증강" / 아직 못 채운 첫 조건 / 기간 밖이면 2.2 표의 한 줄), 열린 동안 본 장면 말고는 "기간 한정". 버튼 보기 / 다시 보기 / 출격 / 다시 토벌. 다음에 할 줄(CTA가 가리키는 것과 같은 규칙, `isNextNode`)의 버튼은 주황 테두리로 켠다. 잠긴 줄은 자물쇠, 기간 뒤 마친 토벌은 버튼도 자물쇠도 없다.
@@ -143,7 +143,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 - **빈 화면**: 열린 것도 grace도 없고 고른 것도 없으면 "진행 중인 이벤트가 없어요"와 둘째 줄. 지난 이벤트가 있으면 "끝난 이벤트의 이야기는 지난 이벤트에서 다시 볼 수 있어요"와 CTA "지난 이벤트", 없으면 "새 이벤트가 열리면 여기서 알려 드려요"이고 CTA가 없다(위 띠의 지난 이벤트도 꺼짐). 곧 열릴 이벤트가 있으면 "다음 이벤트" 카드(제목, 기간, `시작 D-n`).
 - **토스트**: 오른쪽 칸 가운데, CTA 바로 위에서 올라온다(정보 칸과 겹치지 않음, `ToastPlace`).
 - **시간**: 들어올 때, `eventRefreshMs`마다, 앱이 앞으로 돌아올 때 다시 계산한다. 보여 주는 이벤트나 단계가 바뀌면(`hubSignature`) 그 자리에서 다시 짓고, 아니면 남은 시간만 고친다.
-- 스크린샷: `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-closed.png`, `events-hub-grace-hunt-done.png`, `events-past-list.png`, `events-empty.png`, `events-empty-before.png`, `events-hub-2400x1080.png`, `events-hub-nospace.png`.
+- 스크린샷: `events-hub-story.png`, `events-hub-rewards.png`, `events-hub-claimed-toast.png`, `events-hub-closed.png`, `events-hub-grace-hunt-done.png`, `events-past-list.png`, `events-empty.png`, `events-empty-before.png`, `events-hub-2400x1080.png`, `events-hub-nospace.png`, `events-hub-no-art.png`(그림이 없어 한정 캐릭터를 그린 인물).
 
 #### 2.5.3 돌아오는 길 (D6, `src/scenes/eventRoute.ts`)
 
@@ -204,7 +204,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 
 ## 5. 테스트
 
-- 단위(Vitest, `tests/unit/`): `events/events.test.ts`(단계 경계, grace, 끝난 뒤 다시 보기, 받기·모두 받기·복각 받음, 남은 시간, 회상 숨김, 검사), `events/eventViews.test.ts`(기간 문구, 점, 한정 캐릭터 규칙, 지난 이벤트), `events/eventHub.test.ts`(줄·버튼·CTA·토스트 문구), `events/eventNotice.test.ts`, `events/titles.test.ts`, `events/season.test.ts`(시즌 고정 팩), `clock/clock.test.ts`, `platform/serverClock.test.ts`, `platform/nativeFetch.test.ts`, `content/uploadSeasons.test.ts`, `content/packMerge.test.ts`, `content/packCheck.test.ts`, `content/basePack.test.ts`, `boot/bootEvents.test.ts`, `save/eventFields.test.ts`, `scenes/eventRoute.test.ts`, `ui/eventArt.test.ts`. 시간은 모두 넣어 주고(`now`), 기기 시계를 읽지 않는다.
+- 단위(Vitest, `tests/unit/`): `events/events.test.ts`(단계 경계, grace, 끝난 뒤 다시 보기, 받기·모두 받기·복각 받음, 남은 시간, 회상 숨김, 검사), `events/eventViews.test.ts`(기간 문구, 점, 한정 캐릭터 규칙, 지난 이벤트), `events/eventHub.test.ts`(줄·버튼·CTA·토스트 문구), `events/eventNotice.test.ts`, `events/titles.test.ts`, `events/season.test.ts`(시즌 고정 팩), `clock/clock.test.ts`, `platform/serverClock.test.ts`, `platform/nativeFetch.test.ts`, `content/uploadSeasons.test.ts`, `content/packMerge.test.ts`, `content/packCheck.test.ts`, `content/basePack.test.ts`, `boot/bootEvents.test.ts`, `save/eventFields.test.ts`, `scenes/eventRoute.test.ts`, `ui/eventArt.test.ts`(한정 캐릭터가 먼저). 시간은 모두 넣어 주고(`now`), 기기 시계를 읽지 않는다.
 - 고정 팩: `tests/unit/fixtures/season/pack.json`(이벤트 `winter`, 한정 캐릭터 민호, 이야기 둘, 더미 회상 하나, 토벌 하나). 수위 없는 말만 쓴다.
 - e2e(Playwright, `tests/integration/events.spec.ts`, 태그 `@events`): 배너 위치(세 화면비), 점, 허브 진입과 돌아오기, 이야기·토벌 왕복, 포기 후 다시 토벌, 받기와 모두 받기(토스트 위치), 빈 화면과 끝난 이벤트, 단계가 화면에서 바뀜(앱 복귀, 안드로이드 `resume`, 허브 타이머만으로), 알림 한 번과 기다리는 조건, 20자 제목(빈칸 있음·없음), 닫히기 전에 시작한 이야기, 장면→장면·토벌→장면으로 이어져도 허브로 돌아옴, 닫힌 뒤 이긴 토벌이 완료로 남고 다시 토벌·출격이 꺼짐, grace 허브의 지난 이벤트, 칭호 칩과 고르기(넘치는 목록), 한정 캐릭터 칸, 회상 태그와 숨김. `tests/integration/clock.spec.ts`(태그 `@flow`): 시험 틈이 시계를 고정하고 움직임, 틈 없이 웹은 기기 시계. e2e는 고정 팩 사본의 없는 적 `slime`을 `snowman`으로 바꿔 쓴다.
 - 실행: `npx vitest run`, `npm run test:e2e`(전체) 또는 `npm run build:single && npx playwright test --grep @events`.
@@ -230,6 +230,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 - **D8**: "chars에 있고 대원에 없으면 한정"으로 하면, 시즌에 나오는 정규 동료(장이 데려오는 사람)가 시즌 뒤에 숨겨진다. 그래서 "시즌만 채울 수 있는 합류 조건"을 더했다(2.5.5).
 - **D3**: 서버 시각 상한 `CLOCK_SANE_UNTIL`(2100-01-01)을 더했다.
 - **D4**: 이벤트 판은 달력 선 아이콘과 글자다(아이콘 킷에 이벤트 아이콘이 없어 선 아이콘을 더했다).
+- **D4**: 그림이 없을 때 설계는 "첫 한정 캐릭터의 기본 스탠딩, 없으면 그린 판"이다. 만든 것은 한정 캐릭터를 먼저 보고, 스탠딩이 있는 한정 캐릭터가 없으면 이벤트가 내세운 다른 캐릭터(정규 동료)의 스탠딩, 그것도 없으면 그 순서의 첫 캐릭터를 그린 인물이다(`eventFaces`). 정규 동료만 나오는 이벤트도 빈 판 대신 얼굴이 보이게 하려는 것이다. 한정 여부는 진행과 상관없이 정해서, 합류한 뒤에도 같은 얼굴이다. 로비 배너, 허브, 알림이 같은 규칙을 쓴다.
 - **D5**: 탭은 둘(랭킹 탭 없음). 지난 이벤트 창에 다른 열린 이벤트도 넣었다. grace를 끝난 것보다 먼저 둔다. 지금 보는 이벤트는 넣지 않는다.
 - **D6**: 다시 토벌은 원래 허용이었지만, 닫힌 시즌 토벌은 다시 토벌과 출격을 끈다(닫힌 뒤 보상·재화를 계속 버는 길을 막음). 닫히기 전에 시작한 토벌만 정상으로 끝난다.
 - **D7**: 토스트의 조사를 끝소리로 고른다(을/를). 첫 칭호를 이름판에 저절로 단다. `칭호 없음`을 일부러 고른 사람도 다음 첫 칭호가 달린다(구분하려면 새 저장 필드가 필요해 넣지 않았다).

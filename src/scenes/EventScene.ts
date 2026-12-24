@@ -2,9 +2,10 @@
 // `{ eventId?, tab? }` (eventRoute.ts EventData): the chosen event, else the lobby banner's (the open
 // event closing first, else the latest in its reward days), else the empty state.
 //   art       the event's picture fills the left of the screen and fades into the night on the
-//             right: its art, else its first character's standing over the lounge, else the lounge
-//             with that character's drawn stand-in (ui/eventArt.ts). At its foot the season's
-//             characters, each with "기간 한정" while he can still only join through the season.
+//             right: its art, else a character's standing over the lounge (its limited characters
+//             tried first, core/eventViews.ts eventFaces), else the lounge with the first of them
+//             drawn as the stand-in (ui/eventArt.ts). At its foot the season's characters, each
+//             with "기간 한정" while he can still only join through the season.
 //   info      on the right: the phase chip with the time left (core/events.ts timeLeftText), the
 //             title (two lines at most, broken inside a long word when it must, else cut), the
 //             event's line and its period in Korean time (with the year when it is not this one).
@@ -34,7 +35,7 @@ import {
   nodeButton, nodeLine, rewardGives, rewardLine, tabCounts, type HubCall, type HubTab, type ListRow,
 } from '../core/eventHub';
 import { EVENT_LIMITED_TEXT, claimAll, claimReward, eventList, eventNodes, eventPhase, rewardViews, timeLeftText, type EventNodeView, type EventPhase, type RewardView } from '../core/events';
-import { eventAttention, eventPeriodText, limitedCharacters } from '../core/eventViews';
+import { eventAttention, eventFaces, eventPeriodText, limitedCharacters } from '../core/eventViews';
 import { characterName } from '../core/labels';
 import { shownTitle, titleAfterClaim } from '../core/titles';
 import type { EventDef } from '../core/types';
@@ -120,6 +121,8 @@ export class EventScene extends Phaser.Scene {
   private sig = '';
   private art!: Phaser.GameObjects.Container;
   private artKind: 'art' | 'char' | 'none' = 'none';
+  /** The character the picture shows (his standing, or his drawn stand-in), or null (the event's art, or no one). */
+  private artChar: string | null = null;
   private body!: Phaser.GameObjects.Container;
   private back!: Button;
   private menu!: Button;
@@ -227,16 +230,19 @@ export class EventScene extends Phaser.Scene {
   private paintArt(): void {
     const ctx = getCtx(this), t = this.theme, night = hexToInt(t.colors.bg), v = viewArea(this);
     this.art.removeAll(true);
-    const ev = this.ev, pick = ev ? eventPick(this, ev) : { kind: 'none' as const };
+    const ev = this.ev, pick = ev ? eventPick(this, ctx.pack, ev) : { kind: 'none' as const };
     this.artKind = pick.kind;
+    this.artChar = null;
     const region = { x: v.x, y: v.y, w: ART.right - v.x, h: v.h };
     if (pick.kind === 'art') this.art.add(addCoverArt(this, { key: pick.key, focusY: 0.35 }, region));
     else if (pick.kind === 'char') {
       const img = this.add.image(STANDING.cx, STANDING.top, pick.key).setOrigin(0.5, 0);
       this.art.add(img.setScale(STANDING.w / img.width));
+      this.artChar = pick.char;
     } else {
-      const char = (ev?.chars ?? []).find(c => c in ctx.pack.characters);
+      const char = ev ? eventFaces(ev, ctx.pack)[0] : undefined;
       if (char) this.art.add(addFigure(this, t, char, FIGURE.x, FIGURE.y, FIGURE.w, FIGURE.h));
+      this.artChar = char ?? null;
     }
     const g = this.add.graphics();
     // The night: rising over the picture from ART.fade, whole from ART.right to the view's right edge.
@@ -756,6 +762,7 @@ export class EventScene extends Phaser.Scene {
       emptyText: ev === null ? HUB_EMPTY_TEXT : null,
       coming: this.coming ? { id: this.coming.id, title: this.coming.title, left: timeLeftText(this.coming, now) } : null,
       art: this.artKind,
+      artChar: this.artChar,
       tab: this.tab,
       tabs: Object.fromEntries([...this.tabs].map(([k, b]) => [k, { ...btn(b), label: rowBtn(`tab-${k}`)?.label ?? '', dot: this.tabDots.get(k)?.visible ?? false }])),
       attention,

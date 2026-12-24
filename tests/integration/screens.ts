@@ -352,6 +352,8 @@ export type EventView = {
   coming: { id: string; title: string; left: string } | null;
   /** The picture on the left: the event's art, a character's standing, or the drawn stand-in. */
   art: 'art' | 'char' | 'none';
+  /** The character the picture shows (his standing, or his drawn stand-in; a limited one before the others the event features), or null. */
+  artChar: string | null;
   tab: 'story' | 'rewards';
   tabs: Record<'story' | 'rewards', Btn & { label: string; dot: boolean }>;
   attention: { unseenOpen: number; claimable: number };
