@@ -275,9 +275,10 @@ export type EventDef = {
   /** The hub's big picture key (a picture name, distribution.ts ART_NAME). */
   art?: string;
   /**
-   * The season's leading and limited characters, by id (the hub's picture when there is no `art`).
-   * One that joins only through season content is limited: the lists of characters still to come
-   * tag him while an event lists him and hide him after (core/eventViews.ts limitedCharacters).
+   * The season's leading and limited characters, by id. Without `art` the event's picture is one
+   * of them, the limited ones tried first (core/eventViews.ts eventFaces). One that joins only
+   * through season content is limited: the lists of characters still to come tag him while an
+   * event lists him and hide him after (core/eventViews.ts limitedCharacters).
    */
   chars?: string[];
   /**
