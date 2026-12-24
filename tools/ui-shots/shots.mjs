@@ -3,7 +3,8 @@
 //
 //   npm run build:single
 //   node tools/ui-shots/shots.mjs before                  # everything, into .scratch/ui-shots/before/
-//   node tools/ui-shots/shots.mjs after --only battle     # screens | battle | result
+//   node tools/ui-shots/shots.mjs after --only battle     # screens | events | battle | result
+//   node tools/ui-shots/shots.mjs now --only events       # the season event screens (the season fixture)
 //   node tools/ui-shots/shots.mjs art --only traits       # the 스킬 · 특성 tab of all five
 //   node tools/ui-shots/shots.mjs art --only augments     # all the augment cards, three to a shot
 //
@@ -13,8 +14,11 @@
 //
 // The game runs with ?manual=1 on a clock of this script's own, so nothing depends on how fast the
 // computer is. It reads what the scenes publish in window.game.state, never the words on screen, so
-// a changed text or colour does not stop it; a changed state field does.
+// a changed text or colour does not stop it; a changed state field does. The season event shots
+// install the season fixture (tests/unit/fixtures/season/pack.json, plain words) as a downloaded
+// content pack and pin the event clock with window.__funchNow, as tests/integration/events.spec.ts does.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,19 +30,40 @@ const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
 const label = args[0] && !args[0].startsWith('--') ? args[0] : 'now';
 if (!/^[\w.-]+$/.test(label) || /^\.+$/.test(label)) throw new Error(`the label is a folder name (letters, digits, - _ .), not "${label}"`);
-const only = opt('only', 'screens,battle,result').split(',');
+const only = opt('only', 'screens,events,battle,result').split(',');
 const [width, height] = opt('size', '2400x1080').split('x').map(Number);
 const build = pathToFileURL(resolve(ROOT, opt('build', 'dist-single/index.html'))).href;
 const out = resolve(ROOT, '.scratch/ui-shots', label);
 const skills = read('data/base/skills.json'), enemies = read('data/base/enemies.json'), augments = read('data/base/augments.json');
 const everyone = Object.keys(read('data/base/characters.json'));
 
-/** A save past the first hunt: `party` stands ready with `exp` each. */
-const saveOf = (party, exp) => JSON.stringify({
+/** A save past the first hunt: `party` stands ready with `exp` each; `more` replaces fields of it. */
+const saveOf = (party, exp, more = {}) => JSON.stringify({
   version: 4, chapter: 'ch1', questsDone: ['q_ch1_hunt1'], flags: party.map(id => `join_${id}`), seenScenes: ['prologue_world', 'ch1_intro', 'ch1_mujin'],
   affection: Object.fromEntries(party.map(id => [id, 10])), upgradeLevels: {}, sceneBonuses: {}, outfit: {}, party, roster: party,
-  exp: Object.fromEntries(party.map(id => [id, exp])), currency: 240, playerName: '한결', fatigue: {}, careLeft: 3,
+  exp: Object.fromEntries(party.map(id => [id, exp])), currency: 240, playerName: '한결', fatigue: {}, careLeft: 3, ...more,
 });
+
+const meta = read('data/config.json').meta;
+const sha = b => createHash('sha256').update(b).digest('hex');
+/**
+ * The season fixture as an installed content pack: the web file store's entries (IndexedDB
+ * `funch-files`, src/platform/fileStore.ts) where a content update leaves the manifest, the pack
+ * and its pictures (src/core/distribution.ts). Its hunt meets only its own enemy (the fixture's
+ * second one is not in the base pack, and a pack that names an unknown enemy is not installed),
+ * and a shipped city picture stands in for the event's art (the fixture ships none).
+ */
+function seasonFiles() {
+  const pack = read('tests/unit/fixtures/season/pack.json');
+  for (const r of Object.values(pack.runs)) r.battles = r.battles.map(b => b.map(() => 'snowman'));
+  const art = readFileSync(resolve(ROOT, 'assets/ui/city_lounge.webp')), json = Buffer.from(JSON.stringify(pack), 'utf8');
+  const entries = [['pack.json', json], [`art/${sha(art).slice(0, 12)}/${pack.events.winter.art}.webp`, art]];
+  const manifest = { packId: meta.contentPackId, version: pack.version, minAppVersion: meta.appVersion, files: entries.map(([path, b]) => ({ path, sha256: sha(b), size: b.length })) };
+  return [
+    ...entries.map(([path, b]) => [`packs/${meta.contentPackId}/${pack.version}/${path}`, [...b]]),
+    [`packs/${meta.contentPackId}/manifest.json`, [...Buffer.from(JSON.stringify(manifest), 'utf8')]],
+  ];
+}
 
 /** The browser playwright.config.ts would take; undefined: Playwright's own. */
 function findBrowser() {
@@ -53,8 +78,13 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader'],
 });
 
-/** Opens the build at `query` with a save, and returns the hands that play it. */
-async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1) {
+/**
+ * Opens the build at `query` with a save, and returns the hands that play it. `extra`: `save`
+ * fields to replace, `files` to put in the web file store first (seasonFiles), `now` to pin the
+ * event clock at (window.__funchNow), `seen` for the events the new-event notice has announced
+ * on this device already (localStorage funch.events.seen, src/platform/eventsSeen.ts).
+ */
+async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1, extra = {}) {
   const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
   page.on('pageerror', e => { console.error(`error in the page (${query}): ${e.message}`); process.exitCode = 1; });
   await page.addInitScript(() => {
@@ -75,8 +105,21 @@ async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1) {
       }
     }
   });
+  if (extra.now !== undefined) await page.addInitScript(at => { window.__funchNow = () => at; }, extra.now);
   await page.goto(pathToFileURL(resolve(ROOT, 'data/config.json')).href); // the build's origin (file://)
-  await page.evaluate(s => localStorage.setItem('funch.save', s), saveOf(party, exp));
+  await page.evaluate(s => localStorage.setItem('funch.save', s), saveOf(party, exp, extra.save));
+  if (extra.seen) await page.evaluate(ids => localStorage.setItem('funch.events.seen', JSON.stringify(ids)), extra.seen);
+  if (extra.files) await page.evaluate(files => new Promise((done, fail) => {
+    const req = indexedDB.open('funch-files', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('files');
+    req.onerror = () => fail(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('files', 'readwrite');
+      for (const [path, data] of files) tx.objectStore('files').put(new Uint8Array(data), path);
+      tx.oncomplete = () => { req.result.close(); done(); };
+      tx.onerror = () => fail(tx.error);
+    };
+  }), extra.files);
   await page.goto(`${build}?manual=1&seed=${seed}&${query}`);
   await page.waitForFunction(() => window.game?.step);
   const h = {
@@ -101,11 +144,18 @@ async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1) {
      * real time, so it gets real time between its steps.
      */
     arrive: async (scene, settle = 40) => {
+      await h.wait(new Function('s', `return s.scene === '${scene}' && s.${scene.toLowerCase()}?.ready`), `${scene} ready`);
+      await h.step(settle);
+      return h.state();
+    },
+    /** `until`, with real time between its steps: for what waits on storage or a picture as well as frames. */
+    wait: async (test, what) => {
       for (let i = 0; i < 400; i++) {
-        if (await h.within(new Function('s', `return s.scene === '${scene}' && s.${scene.toLowerCase()}?.ready`), 8)) { await h.step(settle); return h.state(); }
+        const s = await h.within(test, 8);
+        if (s) return s;
         await page.waitForTimeout(5);
       }
-      throw new Error(`${scene}: never ready (${query})`);
+      throw new Error(`${what}: never came (${query}, on ${(await h.state())?.scene})`);
     },
     tap: async r => {
       const { view } = await h.state(), k = width / view.w;
@@ -150,6 +200,67 @@ async function screens() {
   await h.arrive('Run');
   await h.shot('09-hunt-hub');
   await h.close();
+}
+
+/** Times on the season fixture's event clock (winter: 2027-01-01 05:00 to 01-15 05:00 KST, reward days to 01-22). */
+const SEASON_AT = { open: Date.parse('2027-01-03T12:00:00+09:00'), closed: Date.parse('2027-02-01T12:00:00+09:00') };
+/**
+ * Partway through the season: the first story seen and the hunt won, its reward (a title) claimed
+ * and that title on the name plate. So the hub has a row done, one to replay, one to play next and
+ * one locked; a reward claimed, one to claim and one waiting.
+ */
+const SEASON_SAVE = {
+  seenScenes: ['prologue_world', 'ch1_intro', 'ch1_mujin', 'winter_story_1'], questsDone: ['q_ch1_hunt1', 'q_winter_hunt'],
+  eventClaims: ['winter:r2'], titles: ['눈길 개척자'], title: '눈길 개척자',
+};
+
+/**
+ * The season event screens: the hub with no event (what the base pack shows), the new-event
+ * notice, the lobby's banner and title chip, the title picker, the hub's two tabs, and the empty
+ * hub after the season with its list of past events.
+ */
+async function events() {
+  const none = await play('scene=Event');
+  await none.arrive('Event');
+  await none.shot('14-event-none');
+  await none.close();
+  const files = seasonFiles(), mid = { files, now: SEASON_AT.open, save: SEASON_SAVE };
+
+  const notice = await play('scene=Lobby', undefined, undefined, undefined, mid);
+  await notice.arrive('Lobby');
+  await notice.wait(s => s.lobby?.modal === 'notice', 'the new-event notice');
+  await notice.step(40);
+  await notice.shot('15-event-notice');
+  await notice.close();
+
+  const lobby = await play('scene=Lobby', undefined, undefined, undefined, { ...mid, seen: ['winter'] });
+  let s = await lobby.arrive('Lobby');
+  if (!s.lobby.events.banner || !s.lobby.player?.chip) throw new Error('the lobby shows no season banner or title chip');
+  await lobby.shot('16-lobby-event');
+  await lobby.tap(s.lobby.player.rect);
+  await lobby.wait(s => s.lobby?.titlePicker, 'the title picker');
+  await lobby.step(30);
+  await lobby.shot('17-title-picker');
+  await lobby.close();
+
+  const hub = await play('scene=Event', undefined, undefined, undefined, mid);
+  s = await hub.arrive('Event');
+  await hub.wait(s => s.event?.art === 'art', 'the event art');
+  await hub.step(20);
+  await hub.shot('18-event-story');
+  await hub.tap(s.event.tabs.rewards.rect);
+  await hub.until(s => s.event?.tab === 'rewards', 'the rewards tab');
+  await hub.step(20);
+  await hub.shot('18-event-rewards');
+  await hub.close();
+
+  const past = await play('scene=Event', undefined, undefined, undefined, { ...mid, now: SEASON_AT.closed });
+  s = await past.arrive('Event');
+  await past.tap(s.event.targets.past.rect);
+  await past.until(s => s.event?.list?.rows.length, 'the past events');
+  await past.step(30);
+  await past.shot('19-event-past');
+  await past.close();
 }
 
 /** The skill that takes the most posture off someone's weakness, else the first that can be used. */
@@ -278,7 +389,7 @@ async function augmentCards() {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 try {
-  await Promise.all([['screens', screens], ['battle', battle], ['battle', block], ['result', result], ['traits', traits], ['augments', augmentCards]].filter(([name]) => only.includes(name)).map(([, run]) => run()));
+  await Promise.all([['screens', screens], ['events', events], ['battle', battle], ['battle', block], ['result', result], ['traits', traits], ['augments', augmentCards]].filter(([name]) => only.includes(name)).map(([, run]) => run()));
 } finally {
   await browser.close();
 }
