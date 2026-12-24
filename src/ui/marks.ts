@@ -128,12 +128,12 @@ export function drawBar(g: Phaser.GameObjects.Graphics, theme: Theme, r: Rect, r
 }
 
 /** The line icons of the run screens (§7.3 placeholders: square-ended strokes, one colour). */
-export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown' | 'squad' | 'film' | 'book' | 'care';
+export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown' | 'squad' | 'film' | 'book' | 'care' | 'calendar';
 
 /**
  * A line icon `size` px square centred at (cx, cy), stroked `chevronStroke` wide in `color`:
  * sword = attack, shield = guard, cross = heal, crown = the boss (doc §3.7, §3.8); squad, film, book and
- * care = the lobby's tiles (§3.5).
+ * care = the lobby's tiles (§3.5); calendar = the season events (the lobby's 이벤트 plate).
  * @example drawIcon(g, theme, 'sword', 1124, 252, 32, theme.colors.danger)
  */
 export function drawIcon(g: Phaser.GameObjects.Graphics, theme: Theme, icon: LineIcon, cx: number, cy: number, size: number, color: string): void {
@@ -196,6 +196,16 @@ export function drawIcon(g: Phaser.GameObjects.Graphics, theme: Theme, icon: Lin
       g.fillRect(P(-0.1, 0).x, P(0, -0.3).y, 0.2 * h, 0.72 * h);
       g.fillRect(P(-0.36, 0).x, P(0, -0.04).y, 0.72 * h, 0.2 * h);
       break;
+    case 'calendar': {
+      // A desk calendar: its page, the two rings over its top, the header rule and one day marked.
+      const page = P(-0.85, -0.62);
+      g.strokeRoundedRect(page.x, page.y, 1.7 * h, 1.52 * h, 0.2 * h);
+      for (const x of [-0.42, 0.42]) g.lineBetween(P(x, -0.95).x, P(x, -0.95).y, P(x, -0.4).x, P(x, -0.4).y);
+      g.lineBetween(P(-0.85, -0.16).x, P(-0.85, -0.16).y, P(0.85, -0.16).x, P(0.85, -0.16).y);
+      const day = P(0.08, 0.2);
+      g.fillRect(day.x, day.y, 0.46 * h, 0.38 * h);
+      break;
+    }
   }
 }
 

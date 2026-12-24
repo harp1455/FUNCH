@@ -46,13 +46,17 @@ export function pillWidth(pill: Phaser.GameObjects.Container): number {
   return pill.getData('pillW') as number;
 }
 
-/** The colour a phase is shown in: open in ember, the reward days in gold, coming in verdigris, over in the edge's grey. */
+/**
+ * The colour a phase is shown in: open in ember, the reward days in gold, coming in verdigris, over
+ * in the dim text grey (textDim: a solid pill's `bg` text on it, and an outlined pill's text on a
+ * panel, both read well above 3:1, where the edge grey did not).
+ */
 export function phaseColor(t: Theme, phase: EventPhase): string {
   switch (phase) {
     case 'open': return t.colors.accent;
     case 'grace': return t.colors.gold;
     case 'soon': return t.colors.accent2;
-    case 'closed': return t.colors.panelEdge;
+    case 'closed': return t.colors.textDim;
   }
 }
 

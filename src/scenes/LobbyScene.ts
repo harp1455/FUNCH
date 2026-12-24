@@ -11,7 +11,7 @@
 // care room (CareScene) on the featured member; its caption counts the care chances, or the
 // overheated. 이야기 (and the goal card) opens the chapter's node list. Eye path (Z): face → name
 // and readouts → goal card → 출격.
-// Season events (spec 2026-12-23-seasons-ranking-board §2.5, D4 and D10): an 이벤트 plate left of
+// Season events (spec 2026-12-23-season-events §2.5, D4 and D10): an 이벤트 plate left of
 // the wallet always opens the event hub (EventScene), with a dot while an open event has something
 // to play or a reward waits; while an event is open or in its reward days its banner stands under
 // the player plate (its picture, phase, time left, title and a dot), and a tap on the character
@@ -95,8 +95,8 @@ const TAP_TOP = 96;
 const TAP = { x: STANDING.x + 120, y: TAP_TOP, w: STANDING.w - 240, h: NAME_BAND.y - TAP_TOP } as const;
 /** The season banner under the player plate, its inner margin, and the room a tap on the character keeps from it. */
 const BANNER = { x: PLAYER_PLATE.x, y: 96, w: PLAYER_PLATE.w, h: 168, pad: 16, gap: 24, titleScale: 0.8 } as const;
-/** The 이벤트 plate, left of the wallet. */
-const EVENT_ENTRY = { w: 136, gap: 16 } as const;
+/** The 이벤트 plate (a calendar icon and the label), left of the wallet. */
+const EVENT_ENTRY = { w: 176, gap: 16 } as const;
 /** The dot on the 이벤트 plate and the banner: its radius and its inset from their top-right corner. */
 const EVENT_DOT = { r: 9, inset: 6 } as const;
 /** Draws for the lobby's lines: not a game rule, so Math.random is fine here. */
@@ -345,7 +345,7 @@ export class LobbyScene extends Phaser.Scene {
   private drawEventEntry(): void {
     const t = this.theme, m = slots(t).menu, res = slots(t).resource;
     this.eventEntry = new Button(this, res.x - EVENT_ENTRY.gap - EVENT_ENTRY.w, m.y, {
-      label: '이벤트', variant: 'plate', width: EVENT_ENTRY.w, height: m.h, theme: t, disabled: !isImplemented('Event'), onTap: () => this.go('Event'),
+      label: '이벤트', variant: 'plate', mark: 'calendar', width: EVENT_ENTRY.w, height: m.h, theme: t, disabled: !isImplemented('Event'), onTap: () => this.go('Event'),
     }).setName('events');
     this.eventDot = this.add.graphics();
     drawDot(this.eventDot, t, this.eventEntry.x + EVENT_ENTRY.w - EVENT_DOT.inset, m.y + EVENT_DOT.inset, EVENT_DOT.r);
@@ -392,7 +392,7 @@ export class LobbyScene extends Phaser.Scene {
     const arrow = t.shape.chevron;
     const titleRoom = { w: r.w - 2 * r.pad - arrow - sp[4], h: 2 * Math.round(t.text.label.size * t.text.label.lineHeight) };
     const title = addText(this, t, 'label', '', col.text).setShadow(1, 2, col.ink, 6);
-    fitText(title, ev.title, titleRoom, BANNER.titleScale);
+    fitText(title, ev.title, titleRoom, BANNER.titleScale, { breakWords: true });
     title.setOrigin(0, 1).setPosition(r.pad, r.h - r.pad);
     const g = this.add.graphics().lineStyle(t.shape.chevronStroke, hexToInt(col.paper), 0.9)
       .strokePoints(vecs(chevronPoints(r.w - r.pad, r.h - r.pad - title.displayHeight / 2, arrow, 'right')), false);

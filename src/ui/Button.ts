@@ -19,6 +19,8 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plat
 const TILE_MARK = 60;
 /** The radius of the coin before a price. */
 const COIN = 11;
+/** A plate's line icon before its label (ButtonOptions.mark): its size and the gap after it. */
+const PLATE_MARK = { size: 30, gap: 10 } as const;
 
 /** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
 export type PlateIcon = 'back' | 'menu' | 'pause';
@@ -41,7 +43,11 @@ export type ButtonOptions = {
   sub?: string;
   /** Secondary only: a caption line under the label; label and caption then sit left-aligned (menu tiles). */
   caption?: string;
-  /** Tiles only (a `caption`): a faint line icon on the tile's right side. */
+  /**
+   * Tiles (a `caption`): a faint line icon on the tile's right side. Plates without an `icon`: a line
+   * icon before the label, and a faint edge round the face, so a plate that stands alone (the
+   * lobby's 이벤트) reads as a button.
+   */
   mark?: LineIcon;
   /** Secondary only: a price after the label, with the coin before it (see setPrice). */
   price?: string;
@@ -123,7 +129,7 @@ export class Button extends Phaser.GameObjects.Container {
     const token = opts.variant === 'primary' || tile ? 'label' : 'labelSmall';
     this.label = addText(scene, t, token, opts.label, t.colors.text);
     if (opts.variant === 'primary' && opts.sub) this.sub = addText(scene, t, 'numberSmall', opts.sub, t.colors.bg);
-    if (tile) this.mark = opts.mark;
+    if (tile || (opts.variant === 'plate' && opts.icon === undefined)) this.mark = opts.mark;
     if (tile) this.caption = addText(scene, t, 'caption', opts.caption ?? '', t.colors.textDim);
     if (opts.variant === 'secondary' && opts.price !== undefined) {
       this.price = addText(scene, t, 'numberSmall', opts.price, t.colors.flare);
@@ -319,6 +325,10 @@ export class Button extends Phaser.GameObjects.Container {
       const top = -(this.label.height + s[2] + this.caption.height) / 2;
       this.label.setOrigin(0, 0).setPosition(-w / 2 + s[6], top);
       this.caption.setOrigin(0, 0).setPosition(this.label.x, top + this.label.height + s[2]);
+    } else if (this.variant === 'plate' && this.mark) {
+      // The icon and the label, centred together.
+      const wide = PLATE_MARK.size + PLATE_MARK.gap + this.label.width;
+      this.label.setOrigin(0, 0.5).setPosition(-wide / 2 + PLATE_MARK.size + PLATE_MARK.gap, 0);
     } else if (this.price?.visible) {
       // Label, coin and price on one line, centred together.
       const wide = this.label.width + s[4] + 2 * COIN + s[2] + this.price.width;
@@ -391,6 +401,11 @@ export class Button extends Phaser.GameObjects.Container {
         if (this.icon === 'pause') {
           g.fillStyle(ink);
           for (const x of [-d / 2, d / 2]) g.fillRect(x - stroke / 2, -d - stroke / 2, stroke, 2 * d + stroke);
+        }
+        if (this.mark) {
+          if (!on && !this.pressed) g.lineStyle(t.shape.edge, ink, sh.frameLineAlpha).strokeRoundedRect(-w / 2, -h / 2, w, h, t.radius);
+          const wide = PLATE_MARK.size + PLATE_MARK.gap + this.label.width;
+          drawIcon(g, t, this.mark, -wide / 2 + PLATE_MARK.size / 2, 0, PLATE_MARK.size, this.c(on ? lit : col.paper));
         }
         setTextColor(this.label, this.c(on ? lit : col.paper));
         break;

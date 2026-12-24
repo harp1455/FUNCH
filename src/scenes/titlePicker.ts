@@ -1,7 +1,8 @@
 // The title picker (spec 2026-12-23 D7): a tap on the lobby's name plate opens it. At the top the
 // name plate as a choice would show it (namePlate.ts); under it one row per choice — 칭호 없음, then
 // every title the player has earned (core/titles.ts titleChoices) with the event that gave it, the
-// one shown now tagged 사용 중 — paged when they do not fit (ui/RowPager.ts). A tap picks a row; 적용
+// one shown now tagged 사용 중 — paged when they do not fit (ui/RowPager.ts, the rows narrowed by
+// its scroll bar's gutter), opened where the one shown now is in view. A tap picks a row; 적용
 // saves the pick (Progress.title, core/titles.ts withTitle) and closes, 닫기 closes without it.
 // Before any title is earned the note by 적용 says where titles come from.
 // The honorific the scripts use ({{title}}, ctx.playerTitle) never changes here.
@@ -45,6 +46,8 @@ export type TitlePickerView = {
   /** How many rows there are in all, and the first one in view. */
   total: number;
   first: number;
+  /** The scroll bar at the list's right edge while the rows overflow (world px), else null. */
+  bar: Rect | null;
   /** The title the preview's chip shows (null: none). */
   preview: string | null;
   apply: { rect: Rect; enabled: boolean };
@@ -103,7 +106,7 @@ export class TitlePicker {
     const area = { x: c.x, y: listY, w: c.w, h: shown * ROW.pitch };
     this.listAt = { x: rect.x + area.x, y: rect.y + area.y, w: area.w };
     this.pager = new RowPager(scene, panel, area, ROW.pitch, {
-      theme: t, count: () => this.choices.length, render: (i, y) => this.row(i, y, area.w), onScroll: () => this.onChange(),
+      theme: t, count: () => this.choices.length, render: (i, y, w) => this.row(i, y, w), onScroll: () => this.onChange(),
     }, { x: this.listAt.x, y: this.listAt.y });
     const y = listY + area.h + sp[5];
 
@@ -121,6 +124,8 @@ export class TitlePicker {
     }).setName('title-apply');
     panel.add(this.apply);
     this.paint();
+    // The title shown now is in view from the start, however far down the list it is.
+    this.pager.reveal(this.choices.findIndex((c) => c.current));
   }
 
   /** Picks a row: the preview and the marks follow; nothing is saved until 적용. */
@@ -186,11 +191,12 @@ export class TitlePicker {
   view(): TitlePickerView {
     const rows = this.choices.slice(this.pager.first, this.pager.first + this.pager.fit).map((ch, k) => ({
       title: ch.title, text: ch.text, from: ch.from, current: ch.current, picked: ch.title === this.picked,
-      rect: { x: this.listAt.x, y: this.listAt.y + k * ROW.pitch, w: this.listAt.w, h: ROW.h },
+      rect: { x: this.listAt.x, y: this.listAt.y + k * ROW.pitch, w: this.pager.rowW, h: ROW.h },
     }));
-    const close = this.modal.closeButton;
+    const close = this.modal.closeButton, bar = this.pager.barRect();
     return {
       rows, total: this.choices.length, first: this.pager.first, preview: this.preview?.chipText ?? null,
+      bar: bar ? { ...bar, x: this.listAt.x + bar.x, y: this.listAt.y + bar.y } : null,
       apply: { rect: this.apply.bounds(), enabled: !this.apply.disabled && !this.modal.closing },
       close: close ? { rect: close.bounds(), enabled: !close.disabled && !this.modal.closing } : null,
     };
