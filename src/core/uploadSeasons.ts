@@ -1,4 +1,4 @@
-import { emptyPack, type UploadFile } from './distribution';
+import { UploadError, uploadPack, type UploadFile } from './distribution';
 import { COLLECTIONS } from './packMerge';
 import type { ContentPack } from './types';
 
@@ -27,9 +27,10 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
  * when there was none); unchanged when there is no season file. What the entries hold is checked
  * after, with the rest of the pack (boot.ts packProblems, events.ts eventProblems).
  *
- * Throws when a file is not JSON, is not a set of pack parts, holds a part that is not one of
- * SEASON_PARTS or a part of the wrong shape, or adds an id (an upgrade's stat) that pack.json or
- * an earlier season file already has: a season never replaces anything by accident. The publish
+ * Throws UploadError when pack.json is not JSON or not a pack (distribution.ts uploadPack), when
+ * a file is not JSON, is not a set of pack parts, holds a part that is not one of SEASON_PARTS or
+ * a part of the wrong shape, or adds an id (an upgrade's stat) that pack.json or an earlier season
+ * file already has: a season never replaces anything by accident. The publish
  * log is public, so messages name a file by its place in the sorted list and an entry by its part
  * and id, never a file name or any text: `uploaded season 2 of 3: scenes 'winter_story_1' is also
  * in uploaded season 1`.
@@ -40,27 +41,15 @@ export function withUploadSeasons(
 ): { upload: UploadFile[]; seasons: number } {
   const files = upload.filter((f) => UPLOAD_SEASON.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (files.length === 0) return { upload: [...upload], seasons: 0 };
-  const packFile = upload.find((f) => f.name === 'pack.json');
-  let pack: Obj;
-  if (!packFile) pack = emptyPack(opts.packId, opts.version) as unknown as Obj;
-  else {
-    // The parser's own message quotes the file, and the log is public.
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(new TextDecoder().decode(packFile.data));
-    } catch {
-      throw new Error('pack.json is not JSON');
-    }
-    if (!isObj(parsed)) throw new Error('pack.json is not a pack');
-    pack = parsed;
-  }
+  // 'pack.json is not JSON' / 'is not a pack', never the parser's message: it quotes the file, and the log is public.
+  const pack: Obj = uploadPack(upload, opts);
 
   /** Where each entry came from, by "<part> <id>": 0 for pack.json, k for uploaded season k. */
   const from = new Map<string, number>();
   const claim = (part: string, id: string, k: number, label: string): void => {
     const was = from.get(`${part} ${id}`);
-    if (was === 0) throw new Error(`${label}: ${part} '${id}' is already in pack.json`);
-    if (was !== undefined) throw new Error(`${label}: ${part} '${id}' is also in uploaded season ${was}`);
+    if (was === 0) throw new UploadError(`${label}: ${part} '${id}' is already in pack.json`);
+    if (was !== undefined) throw new UploadError(`${label}: ${part} '${id}' is also in uploaded season ${was}`);
     from.set(`${part} ${id}`, k);
   };
   const stat = (u: unknown): string | null => (isObj(u) && typeof u.stat === 'string' ? u.stat : null);
@@ -74,25 +63,25 @@ export function withUploadSeasons(
     try {
       season = JSON.parse(new TextDecoder().decode(f.data));
     } catch {
-      throw new Error(`${label} is not JSON`);
+      throw new UploadError(`${label} is not JSON`);
     }
-    if (!isObj(season)) throw new Error(`${label} is not a set of pack parts`);
+    if (!isObj(season)) throw new UploadError(`${label} is not a set of pack parts`);
     for (const key of Object.keys(season)) {
-      if (!SEASON_PARTS.includes(key) && !IGNORED.has(key)) throw new Error(`${label} has a part that is not one of ${SEASON_PARTS.join(', ')}`);
+      if (!SEASON_PARTS.includes(key) && !IGNORED.has(key)) throw new UploadError(`${label} has a part that is not one of ${SEASON_PARTS.join(', ')}`);
     }
     for (const c of COLLECTIONS) {
       const part = season[c];
       if (part === undefined) continue;
-      if (!isObj(part)) throw new Error(`${label}: ${c} is not a set by id`);
+      if (!isObj(part)) throw new UploadError(`${label}: ${c} is not a set by id`);
       for (const id of Object.keys(part)) claim(c, id, k, label);
       pack[c] = { ...(isObj(pack[c]) ? pack[c] : {}), ...part };
     }
     const ups = season.upgrades;
     if (ups !== undefined) {
-      if (!Array.isArray(ups)) throw new Error(`${label}: upgrades is not a list`);
+      if (!Array.isArray(ups)) throw new UploadError(`${label}: upgrades is not a list`);
       for (const u of ups) {
         const s = stat(u);
-        if (s === null) throw new Error(`${label}: an upgrade has no stat`);
+        if (s === null) throw new UploadError(`${label}: an upgrade has no stat`);
         claim('upgrades', s, k, label);
       }
       pack.upgrades = [...(Array.isArray(pack.upgrades) ? pack.upgrades : []), ...ups];

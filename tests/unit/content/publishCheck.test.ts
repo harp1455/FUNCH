@@ -4,8 +4,8 @@
 // (tests/unit/fixtures/season/pack.json, plain words) stands for an author's season file.
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
-import type { UploadFile } from '../../../src/core/distribution';
-import { PUBLISH_PROBLEMS_SHOWN, checkUpload } from '../../../src/core/publishCheck';
+import { emptyPack, type UploadFile } from '../../../src/core/distribution';
+import { PUBLIC_MALFORMED, PUBLISH_PROBLEMS_SHOWN, UNEXPECTED_TEXT, checkUpload } from '../../../src/core/publishCheck';
 import type { ContentPack } from '../../../src/core/types';
 import { loadSeasonPack } from '../fixtures/season';
 
@@ -96,14 +96,53 @@ describe('checkUpload', () => {
     expect(check.log).toHaveLength(1 + PUBLISH_PROBLEMS_SHOWN);
   });
 
-  it('says a pack.json that is not JSON would not boot', () => {
+  it('says a pack.json that is not JSON would not boot, in a fixed line that never quotes the file, with or without seasons and scripts', () => {
+    // Arrange: a pack.json broken in the middle of a line of dialogue (the log is public).
+    const secret = '비밀 대사 조각';
+    const pack = file('pack.json', `{"id":"adult","scenes":{"x": ${secret} 여기`);
+    const script = file('scripts/a.md', '# x\n\n- 스크립트 ID: `a`\n\n---\n\n창밖이 어둡다.\n');
+    const uploads = { alone: [pack], withSeason: [pack, file('seasons/winter.json', winterFile())], withScript: [pack, script] };
+
+    for (const [how, upload] of Object.entries(uploads)) {
+      // Act
+      const check = checkUpload(loadBasePack, upload, OPTS);
+
+      // Assert
+      expect(check, how).toEqual({ ok: false, log: ['pack.json would not boot (1 problems):', 'pack.json is not JSON'] });
+      if (!check.ok) expect(check.log.join('\n'), how).not.toContain('비밀');
+    }
+  });
+
+  it('says a pack.json that is JSON but not a pack would not boot', () => {
     // Act
-    const check = checkUpload(loadBasePack, [file('pack.json', '{"id": "adult",')], OPTS);
+    const check = checkUpload(loadBasePack, [file('pack.json', '["비밀 대사"]')], OPTS);
 
     // Assert
-    expect(check.ok).toBe(false);
-    if (check.ok) return;
-    expect(check.log[0]).toBe('pack.json would not boot (1 problems):');
-    expect(check.log[1]).toMatch(/^pack\.json: /);
+    expect(check).toEqual({ ok: false, log: ['pack.json would not boot (1 problems):', 'pack.json is not a pack'] });
+  });
+
+  it('says a pack whose shape stops the boot check is malformed, without the engine\'s message that quotes it', () => {
+    // Arrange: a scene of the base pack whose `next` is a line of text, not a scene or a run to go on to.
+    const secret = '비밀 대사 조각';
+    const base = loadBasePack(), scene = Object.values(base.scenes)[0];
+    const pack = { ...emptyPack(OPTS.packId, OPTS.version), scenes: { [scene.id]: { ...scene, next: secret } } };
+
+    // Act
+    const check = checkUpload(loadBasePack, [file('pack.json', pack)], OPTS);
+
+    // Assert
+    expect(check).toEqual({ ok: false, log: ['pack.json would not boot (1 problems):', PUBLIC_MALFORMED] });
+  });
+
+  it('prints an error no check wrote by its kind alone, never its message, and does not throw', () => {
+    // Arrange: a base pack that cannot be had, with an engine-like message quoting text (as JSON.parse's quotes the file).
+    const secret = '비밀 대사 조각';
+    const base = (): ContentPack => { throw new TypeError(`Cannot use 'in' operator to search for 'scene' in ${secret}`); };
+
+    // Act
+    const check = checkUpload(base, [], OPTS);
+
+    // Assert
+    expect(check).toEqual({ ok: false, log: [`the uploaded scripts could not be read: ${UNEXPECTED_TEXT('TypeError')}`] });
   });
 });

@@ -71,6 +71,14 @@ type Case = { mistake: string; how: string; files: () => UploadFile[] };
 
 const CASES: Case[] = [
   { mistake: 'JSON 문법(끝의 쉼표 등)', how: 'a comma before the last brace', files: () => upload(SEASON_TEXT.replace(/\n}\n$/, ',\n}\n')) },
+  {
+    mistake: '`pack.json`의 JSON 문법', how: 'pack.json cut off in a line of text, next to the season file',
+    files: () => upload(season(), file('pack.json', '{"id": "adult", "scenes": {"x": 끊긴 글')),
+  },
+  {
+    mistake: '값의 모양이 틀림(예: 장면 `next`에 글)', how: 'a line of text as spring_story_1\'s next',
+    files: () => broken((s) => { s.scenes.spring_story_1.next = '다음 장면으로'; }),
+  },
   { mistake: '모르는 부분(예: `event`)', how: 'events written event', files: () => broken((s) => { s.event = s.events; delete s.events; }) },
   { mistake: '`events`를 목록(`[…]`)으로', how: 'events as a list', files: () => broken((s) => { s.events = Object.values(s.events); }) },
   {
@@ -137,7 +145,7 @@ const ROWS: { mistake: string; says: string[] }[] = section('### 9.1').split('\n
   .filter((l) => l.startsWith('| ') && !l.startsWith('| 실수 |'))
   .map((l) => {
     const [mistake, says] = l.slice(2, -2).split(' | ');
-    const quoted = [...says.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((q) => q.includes(': ') || q.startsWith('uploaded '));
+    const quoted = [...says.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((q) => q.includes(': ') || /^(uploaded |pack\.json is )/.test(q));
     return { mistake, says: quoted };
   });
 

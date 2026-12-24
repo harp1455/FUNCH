@@ -311,7 +311,7 @@
 
 배포 기록(공개)에 찍히는 문장이다. 파일은 정렬 순서의 번호로만 말한다(`uploaded season 1 of 2`). 아래 문장은 5절 예를 하나씩 틀려 실제로 돌려 얻었다. 검사는 아래 머리줄의 순서로 돌고, 먼저 틀린 단계에서 멈춘다. 그래서 한 실수가 앞 단계의 다른 문장으로 먼저 보일 수 있다(아래 `completesQuest` 줄). 단위 시험 `tests/unit/content/seasonGuide.test.ts`가 5절 예를 표의 줄마다 틀려 배포 검사(`src/core/publishCheck.ts`, `publish.mjs`가 쓰는 것)에 돌리고, 줄에 적힌 문장이 모두 찍히는지와 처음 찍히는 문장이 그 가운데 있는지 본다. 표를 고치면 그 시험의 경우도 함께 고친다.
 
-문장 앞에는 단계마다 머리줄이 붙는다.
+문장 앞에는 단계마다 머리줄이 붙는다. 올린 `pack.json`이 JSON이 아니면 다른 무엇보다 먼저 부팅 검사 머리줄 아래 한 줄로 멈춘다(아래 표). 기록은 공개라 검사가 스스로 쓴 문장만 찍는다. 검사가 예상하지 못한 오류는 종류만 찍힌다: `an unexpected TypeError (its message is not shown: the log is public)`. 그때는 Claude에게 배포 기록을 보여 주면, 올린 파일의 사본으로 직접 돌려 원인을 찾는다.
 
 - 시즌 파일을 읽는 단계: `the uploaded seasons could not be read: …`(한 줄)
 - 대본 md를 읽는 단계: `the uploaded scripts could not be read: …`(한 줄)
@@ -323,6 +323,8 @@
 | 실수 | 기록에 찍히는 문장 |
 |---|---|
 | JSON 문법(끝의 쉼표 등) | `uploaded season 1 of 1 is not JSON` |
+| `pack.json`의 JSON 문법 | `pack.json is not JSON` (부팅 검사 머리줄 아래, 시즌 파일보다 먼저. 어디가 틀렸는지는 찍지 않는다: 해석기의 문장은 파일을 옮겨 적는다) |
+| 값의 모양이 틀림(예: 장면 `next`에 글) | `pack: malformed (a part of it has the wrong shape; …)` (부팅 검사. 어느 항목인지는 찍지 않는다) |
 | 모르는 부분(예: `event`) | `uploaded season 1 of 1 has a part that is not one of characters, skills, enemies, augments, runs, scenes, chapters, scripts, events, upgrades` |
 | `events`를 목록(`[…]`)으로 | `uploaded season 1 of 1: events is not a set by id` |
 | 다른 시즌 파일과 같은 id | `uploaded season 2 of 2: scenes 'spring_story_1' is also in uploaded season 1` |

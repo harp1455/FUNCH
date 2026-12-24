@@ -11,8 +11,10 @@
 // The checks and the lines a failed one prints are src/core/publishCheck.ts checkUpload, which
 // the unit tests run too (tests/unit/content/seasonGuide.test.ts holds the 09 guide's §9 to them).
 // The workflow (.github/workflows/content.yml) uploads <out dir>. Its log is public: it prints
-// counts and content ids, never file contents or names. Exit 1 when a season file or a script md
-// cannot be read, the pack would not boot, or a season event has a problem.
+// counts and content ids, never file contents or names: checkUpload prints only the lines its checks
+// write, never an engine's error message (JSON.parse's quotes the file). Exit 1 when pack.json is
+// not JSON, a season file or a script md cannot be read, the pack would not boot, or a season
+// event has a problem.
 import { register } from 'node:module';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';

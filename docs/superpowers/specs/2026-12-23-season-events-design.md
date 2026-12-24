@@ -185,14 +185,15 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 
 ## 3. 콘텐츠 배포와 검사
 
-배포 작업은 06 문서 4절 그대로이고, `publish.mjs`가 다음을 더 한다. 네 단계는 `src/core/publishCheck.ts`의 `checkUpload`에 이 순서로 있고, 먼저 틀린 단계에서 멈춘다(그 단계의 머리줄과 처음 20개 문제).
+배포 작업은 06 문서 4절 그대로이고, `publish.mjs`가 다음을 더 한다. 단계는 `src/core/publishCheck.ts`의 `checkUpload`에 이 순서로 있고, 먼저 틀린 단계에서 멈춘다(그 단계의 머리줄과 처음 20개 문제).
 
+0. `uploadPack`(`distribution.ts`): 올린 `pack.json`을 맨 먼저 한 번 읽는다. JSON이 아니면 시즌 파일·대본이 있든 없든 부팅 검사 머리줄 아래 `pack.json is not JSON` 한 줄(객체가 아니면 `pack.json is not a pack`)로 멈춘다.
 1. `withUploadSeasons`: `seasons/*.json`을 이름 순서로 `pack.json`에 더한다(`pack.json`이 없으면 빈 팩에서 시작).
 2. `withUploadScripts`: md 대본을 읽어 같은 id의 대본을 덮는다. 시즌 캐릭터도 화자로 알아본다.
 3. `packProblems`: 기본 팩과 합친 팩이 `validatePack`을 통과하는지(게임 부팅과 같은 검사).
 4. `dropBadEvents(mergePacks([base, pack])).warnings`가 비어 있어야 한다. 게임이 빼 버릴 이벤트가 있는 배포는 내보내지 않는다.
 
-어느 단계든 틀리면 exit 1, 아무것도 올리지 않는다. 기록은 공개라 수와 id만 찍는다: `release 1.0.N: … pictures, K season files, M scripts from md, …, E season events, … KB`. 실수별 오류 문장은 09 지침서 9절에 있고, `tests/unit/content/seasonGuide.test.ts`가 그 표를 `checkUpload`에 대어 본다(5절 예를 줄마다 틀려 돌림). 앞 단계가 먼저 멈추므로, 장면이 조건으로 쓰는 퀘스트를 토벌에서 빼면 이벤트 검사의 `completes no quest`가 아니라 부팅 검사의 `unknown quest`가 먼저 찍힌다.
+어느 단계든 틀리면 exit 1, 아무것도 올리지 않는다. 기록은 공개라 검사가 스스로 쓴 문장(`UploadError`와 문제 목록, 파일은 정렬 순서의 번호로, 항목은 id로)만 찍고, 엔진이 쓴 오류 문장은 찍지 않는다. JSON 해석기나 `TypeError`의 문장은 멈춘 곳의 바이트(대사 조각)를 그대로 옮길 수 있기 때문이다. 그런 오류는 종류만(`an unexpected TypeError (its message is not shown: the log is public)`), 팩 모양이 틀려 부팅 검사가 멈춘 줄은 `pack: malformed (a part of it has the wrong shape; …)`로 찍는다(게임 안의 경고는 지금처럼 엔진 문장까지 적는다). 성공 기록도 수와 id만 찍는다: `release 1.0.N: … pictures, K season files, M scripts from md, …, E season events, … KB`. 실수별 오류 문장은 09 지침서 9절에 있고, `tests/unit/content/seasonGuide.test.ts`가 그 표를 `checkUpload`에 대어 본다(5절 예를 줄마다 틀려 돌림). 앞 단계가 먼저 멈추므로, 장면이 조건으로 쓰는 퀘스트를 토벌에서 빼면 이벤트 검사의 `completes no quest`가 아니라 부팅 검사의 `unknown quest`가 먼저 찍힌다.
 
 ## 4. 호환
 
@@ -250,7 +251,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 - 편성 칸에 한정 캐릭터의 이름을 보인다. 다른 합류 전 칸은 이름이 없다. 숨기려면 이름 줄만 빼면 된다.
 - 로비 회상 칸은 전처럼 합류 전 캐릭터의 장면도 센다. 시즌 장면 중 숨긴 것만 뺀다.
 - 고정 팩 `tests/unit/fixtures/season/pack.json`은 기본 팩에 없는 적 `slime`을 쓴다. 기본 팩 위에 그대로 설치하면 검사에 걸린다.
-- 이미 있던 문제: `pack.json`이 깨진 JSON이면 `withUploadScripts`와 `publish.mjs`의 `packProblems` catch가 JSON 해석기의 문장을 공개 로그에 찍는다(파일 조각이 섞일 수 있음). 시즌 파일이 있을 때만 `uploadSeasons`가 이를 막는다.
+- 고친 문제(2026-12-24): 예전에는 `pack.json`이 깨진 JSON이면 JSON 해석기의 문장이, 팩 모양이 틀리면 `pack: malformed (…)` 안의 엔진 문장이 공개 로그에 찍혀 파일 조각이 섞일 수 있었다. 이제 3절대로 검사가 쓴 문장만 찍는다(`tests/unit/content/publishCheck.test.ts`가 로그에 파일 글이 없는지 본다).
 
 ## 8. 조사했지만 만들지 않은 것: 랭킹·게시판
 

@@ -37,8 +37,15 @@ export type LoadContentOptions = {
 const LATE = Symbol('late');
 
 /**
+ * What packProblems' one line for a pack whose merge or check throws starts with; the engine's
+ * message follows in brackets (it can quote the pack, so publishCheck.ts drops it from the public log).
+ */
+export const PACK_MALFORMED = 'pack: malformed';
+
+/**
  * Why the game would not boot with `installed` over `base`: validatePack's errors for the merged
- * pack, or one line when the merge itself fails (a malformed pack). Empty = usable. The same test
+ * pack, or one line when the merge itself fails (a malformed pack: PACK_MALFORMED and the error's
+ * message). Empty = usable. The same test
  * decides at boot (loadContent) and before a download replaces the installed version (P-02).
  * Season events are not part of it: a bad event is left out at boot (loadContent), never the pack.
  * @example updateContent({ ..., check: installed => packProblems(base, installed) })
@@ -48,7 +55,7 @@ export function packProblems(base: ContentPack, installed: unknown): string[] {
   try {
     return validatePack(mergePacks([base, installed as ContentPack]));
   } catch (e) {
-    return [`pack: malformed (${e instanceof Error ? e.message : String(e)})`];
+    return [`${PACK_MALFORMED} (${e instanceof Error ? e.message : String(e)})`];
   }
 }
 
