@@ -4,10 +4,10 @@
 import type { ContentPack, UpgradeDef } from './types';
 
 /**
- * A pack's collections keyed by id, which merge id by id. `events` is optional in a pack
- * (ContentPack.events): a pack without it counts as having none.
+ * A pack's collections keyed by id, which merge id by id. `scriptTitles` and `events` are optional
+ * in a pack (ContentPack): a pack without them counts as having none.
  */
-export const COLLECTIONS = ['characters', 'skills', 'enemies', 'augments', 'runs', 'scenes', 'chapters', 'scripts', 'events'] as const;
+export const COLLECTIONS = ['characters', 'skills', 'enemies', 'augments', 'runs', 'scenes', 'chapters', 'scripts', 'scriptTitles', 'events'] as const;
 
 /** One of COLLECTIONS. */
 export type Collection = (typeof COLLECTIONS)[number];
@@ -15,8 +15,8 @@ export type Collection = (typeof COLLECTIONS)[number];
 /**
  * Merges packs in order: a later pack overrides an earlier one by id in each
  * collection; `upgrades` replace by `stat`; id/version come from the last pack.
- * The result has `events` only when some input has them, so packs without events merge
- * exactly as before. Inputs are not mutated.
+ * The result has `scriptTitles` and `events` only when some input has them, so packs without them
+ * merge exactly as before. Inputs are not mutated.
  * @example const pack = mergePacks([loadBasePack(), installed]);
  */
 export function mergePacks(packs: ContentPack[]): ContentPack {
@@ -32,5 +32,6 @@ export function mergePacks(packs: ContentPack[]): ContentPack {
   }
   out.upgrades = [...ups.values()];
   if (!packs.some((p) => p.events !== undefined)) delete out.events;
+  if (!packs.some((p) => p.scriptTitles !== undefined)) delete out.scriptTitles;
   return out;
 }

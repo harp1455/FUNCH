@@ -156,6 +156,66 @@ test('@care 과열 진정 plays his newly unlocked bond scene and comes back to 
   expect(errors).toEqual([]);
 });
 
+test('@care 과열 진정 saves with the scene\'s end: leaving it midway leaves him overheated and the scene unseen', async ({ page }) => {
+  // Arrange: the calm's own affection is what unlocks the scene (it is picked with the calm counted).
+  const before = 10 - config.overheatAffection.value;
+  await seed(page, seedSave({
+    questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'], affection: { taeho: before }, fatigue: { taeho: OVERHEAT },
+  }));
+  const errors = await open(page, 'scene=Care');
+  let s = await arrive(page, 'Care');
+
+  // Act: calm him, then leave the scene from the menu before its end.
+  await tap(page, s.care!.calm.rect);
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: 'taeho_adult_1', calm: 'taeho', replay: false, standIn: null });
+  expect(s.progress).toMatchObject({ fatigue: { taeho: OVERHEAT }, affection: { taeho: before } });
+  await tap(page, s.story!.targets.menu.rect);
+  await expect.poll(async () => (await state(page)).story?.gameMenu?.action).toBeTruthy();
+  await tap(page, (await state(page)).story!.gameMenu!.action.rect);
+  s = await arrive(page, 'Care');
+
+  // Assert: nothing was saved; calming again and watching to the end saves both at once.
+  expect(s.progress).toMatchObject({ fatigue: { taeho: OVERHEAT }, affection: { taeho: before } });
+  expect(s.progress!.seenScenes).not.toContain('taeho_adult_1');
+  expect(s.care!.calm).toMatchObject({ visible: true, enabled: true });
+  await tap(page, s.care!.calm.rect);
+  await arrive(page, 'Story');
+  await complete(page);
+  while (!(await next(page)).done) { /* the dummy lines */ }
+  s = await arrive(page, 'Care');
+  expect(s.progress).toMatchObject({ fatigue: { taeho: 0 }, affection: { taeho: 10 } });
+  expect(s.progress!.seenScenes).toContain('taeho_adult_1');
+  expect(errors).toEqual([]);
+});
+
+test('@care with a content server but no adult pack, his dummy scene stays locked and is never recorded (critique 새1)', async ({ page }) => {
+  // Arrange: a server the game cannot reach yet, so it boots with the base pack (its adult scripts are dummies).
+  await page.addInitScript(() => {
+    window.__funchContent = { baseUrl: 'https://content.test/live', fetchBytes: async () => { throw new Error('offline'); } };
+  });
+  await seed(page, seedSave({
+    questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'], affection: { taeho: 10 }, fatigue: { taeho: OVERHEAT },
+  }));
+  const errors = await open(page, 'scene=Lobby');
+  let s = await arrive(page, 'Lobby');
+  expect(s.lobby!.nodes.find(n => n.ref === 'taeho_adult_1')).toMatchObject({ state: 'locked', missing: ['콘텐츠를 받으면 열립니다'] });
+  expect(s.lobby!.buttons.gallery.isNew).toBeFalsy();
+
+  // Act: 과열 진정 finds no scene to play.
+  await tap(page, s.lobby!.buttons.care.rect);
+  s = await arrive(page, 'Care');
+  await tap(page, s.care!.calm.rect);
+  await expect.poll(async () => (await state(page)).care?.answer?.text).toBeTruthy();
+
+  // Assert: he is calm with his line, and the dummy scene was neither played nor recorded.
+  s = await state(page);
+  expect(shown('calm_taeho')).toContain(s.care!.answer!.text);
+  expect(s.progress!.fatigue.taeho).toBe(0);
+  expect(s.progress!.seenScenes).not.toContain('taeho_adult_1');
+  expect(errors).toEqual([]);
+});
+
 test('@care 무진: his rampage hunt tires the party, the result goes on to his join, and he joins the roster', async ({ page }) => {
   test.setTimeout(300_000);
   const HUNT = runs.ch1_mujin;

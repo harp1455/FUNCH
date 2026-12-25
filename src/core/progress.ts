@@ -51,6 +51,11 @@ export type Progress = {
    * honorific scripts call him by (config meta.playerTitle, `{{title}}`).
    */
   title?: string;
+  /**
+   * One-time repairs this save has had, by name (standIn.ts STAND_IN_REPAIR). Optional; absent
+   * means none (no save version change: an older build ignores it).
+   */
+  repairs?: string[];
 };
 
 /** A character's base stats: the stats a join condition is judged on when the caller gives none. */

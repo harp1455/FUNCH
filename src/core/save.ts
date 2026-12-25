@@ -49,7 +49,7 @@ const isLevel = (x: unknown): boolean => isNum(x) && Number.isInteger(x) && x >=
 
 /**
  * True when every Progress field has the right shape. The optional season fields (eventClaims,
- * titles, title; spec 2026-12-23-season-events §2.3) may be absent, as in every older save
+ * titles, title; spec 2026-12-23-season-events §2.3) and `repairs` may be absent, as in every older save
  * and a new game, but when present they are lists of text like the other lists (title: a text):
  * anything else makes the save unreadable, as a wrong type in any field does.
  */
@@ -74,7 +74,8 @@ function isProgress(v: Raw): v is Progress {
     isNum(v.careLeft) &&
     (v.eventClaims === undefined || isStrArr(v.eventClaims)) &&
     (v.titles === undefined || isStrArr(v.titles)) &&
-    (v.title === undefined || typeof v.title === 'string')
+    (v.title === undefined || typeof v.title === 'string') &&
+    (v.repairs === undefined || isStrArr(v.repairs))
   );
 }
 

@@ -58,12 +58,14 @@ export type Tuning = {
   blockWindupMs: number;
   /**
    * Levels (core/growth.ts): the first level-up takes levelExpBase 토벌 experience and each further
-   * one levelExpStep more, up to levelMax. Each level adds levelGrowth of the base hp, atk and def.
+   * one levelExpStep more, up to levelMax. Each level adds levelGrowth of the base hp, atk and def,
+   * and never less than levelGrowthMin of each (critique 44: 3% of a small stat rounds to nothing).
    */
   levelMax: number;
   levelExpBase: number;
   levelExpStep: number;
   levelGrowth: number;
+  levelGrowthMin: number;
   /** Between a run's battles each member gets this share of max hp back; one who fell stands up with reviveRatio. */
   restRatio: number;
   reviveRatio: number;
@@ -257,7 +259,7 @@ type ConfigLike = {
   heatMax?: Entry; heatStart?: Entry; heatOnBreak?: Entry; weakBonus?: Entry; brokenBonus?: Entry; breakToughen?: Entry; rallyPower?: Entry;
   brokenTurns?: Entry; blockGood?: Entry; blockPerfect?: Entry; blockBreaks?: Entry; blockHeat?: Entry;
   blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry;
-  levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
+  levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; levelGrowthMin?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
@@ -306,6 +308,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     levelExpBase: (cfg.levelExpBase ?? config.levelExpBase).value,
     levelExpStep: (cfg.levelExpStep ?? config.levelExpStep).value,
     levelGrowth: (cfg.levelGrowth ?? config.levelGrowth).value,
+    levelGrowthMin: (cfg.levelGrowthMin ?? config.levelGrowthMin).value,
     restRatio: (cfg.restRatio ?? config.restRatio).value,
     reviveRatio: (cfg.reviveRatio ?? config.reviveRatio).value,
     augmentRerolls: (cfg.augmentRerolls ?? config.augmentRerolls).value,

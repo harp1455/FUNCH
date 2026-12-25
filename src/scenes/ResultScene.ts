@@ -41,6 +41,7 @@ import { levelView, newlyLearned, type LearnView } from '../core/growth';
 import { characterName, runTitle } from '../core/labels';
 import type { Progress } from '../core/progress';
 import { finishRun } from '../core/run';
+import { playable } from '../core/standIn';
 import { effectiveStats } from '../core/stats';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
@@ -260,7 +261,8 @@ export class ResultScene extends Phaser.Scene {
       gain: fatigueOf(after, id) - fatigueOf(before, id), now: fatigueOf(after, id), hot: isOverheated(after, id, ctx.tuning),
     }]));
     const next = ctx.pack.runs[rs.runId]?.next?.scene;
-    const story = rs.status === 'won' && next && ctx.pack.scenes[next] && !after.seenScenes.includes(next) ? next : null;
+    // A scene that stands in for content this boot does not have is not offered (standIn.ts).
+    const story = rs.status === 'won' && next && playable(ctx.pack, next) && !after.seenScenes.includes(next) ? next : null;
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story,

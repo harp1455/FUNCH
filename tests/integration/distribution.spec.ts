@@ -76,10 +76,12 @@ test('@dist a story shows the picture its place in words stands for, loads only 
   for (const key of story) expect(await textureSize(page, key), key).toEqual({ w: 4, h: 6 });
   for (const key of other) expect(await textureSize(page, key), key).toEqual({ w: 0, h: 0 });
   expect(warnings.some(w => w.includes('did not match') && w.includes('cg_test_bad'))).toBe(true);
-  for (const cg of ['cg_test_01', null]) { // the second line's CG has no picture: the place shows again
+  expect(s.story!.heading).toBe(''); // a scene with no name shows none, not its id
+  for (const [line, cg] of [[1, 'cg_test_01'], [2, null]] as const) { // the second line's CG has no picture: the place shows again
+    // A short line may be typed out before a tap lands, so tap once on a line shown whole.
+    await expect.poll(async () => (await state<Screens>(page)).story!.complete).toBe(true);
     await tap(page, s.story!.targets.dialogue);
-    await tap(page, s.story!.targets.dialogue);
-    await expect.poll(async () => (await state<Screens>(page)).story!.stage.cg).toBe(cg);
+    await expect.poll(async () => { const st = (await state<Screens>(page)).story!; return [st.line, st.stage.cg]; }).toEqual([line, cg]);
   }
 
   await page.evaluate(() => { window.__phaserGame!.scene.getScene('Story').scene.start('Lobby'); });

@@ -149,7 +149,7 @@ describe('eventNodes', () => {
       ['n1', 'scene', '이야기', '송년회 준비', 'open', true],
       ['n2', 'run', '토벌', '눈길 토벌', 'locked', true],
       ['n3', 'scene', '이야기', '송년회 날', 'locked', true],
-      ['n4', 'scene', '회상', '민호와 둘이서', 'locked', true],
+      ['n4', 'scene', '결속 장면', '민호와 둘이서', 'locked', true],
     ]);
     expect(nodes[1].conditions).toEqual([{ text: '이야기: 송년회 준비 열람', met: false }]);
     expect(nodes[2].conditions.map((c) => c.met)).toEqual([false]);

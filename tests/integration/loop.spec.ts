@@ -15,7 +15,7 @@ import { mdScript } from './mdScripts';
 import type { Screen, Screens, Stat } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
-const config = read<Record<'careMax' | 'levelGrowth', { value: number }>>('data/config.json');
+const config = read<Record<'careMax' | 'levelGrowth' | 'levelGrowthMin', { value: number }>>('data/config.json');
 /** 상담 (data/care_actions.json): the care action the loop uses. */
 const TALK = read<{ actions: { id: string; affection: number }[] }>('data/care_actions.json').actions.find(a => a.id === 'talk')!;
 const characters = read<Record<string, { name: string; base: Record<Stat, number> }>>('data/base/characters.json');
@@ -44,8 +44,9 @@ const AFFECTION_NEEDED = scenes[ADULT].requires.find(r => r.kind === 'affection'
 /** What playing taeho_adult_1 adds to taeho's stats: one stat, one amount. */
 const BONUS = scenes[ADULT].onComplete.statBonus!;
 const [BONUS_STAT, BONUS_GAIN] = Object.entries(BONUS.mods)[0] as [Stat, number];
-/** That stat at level 2, which the hunt takes him to (each level adds config levelGrowth of the base). */
-const BASE_STAT = characters[TAEHO].base[BONUS_STAT] + Math.round(characters[TAEHO].base[BONUS_STAT] * config.levelGrowth.value);
+/** That stat at level 2, which the hunt takes him to (each level adds config levelGrowth of the base, at least levelGrowthMin). */
+const BASE_STAT = characters[TAEHO].base[BONUS_STAT]
+  + Math.max(config.levelGrowthMin.value, Math.round(characters[TAEHO].base[BONUS_STAT] * config.levelGrowth.value));
 /** What the first option of each ch1_intro choice (the story driver's pick) gives: only the second block has an effect. */
 const INTRO_EFFECT = INTRO_LINES.flatMap(l => l.choice?.[0].affection ?? [])[0];
 const INTRO_AFFECTION = INTRO_EFFECT.char === TAEHO ? INTRO_EFFECT.delta : 0;

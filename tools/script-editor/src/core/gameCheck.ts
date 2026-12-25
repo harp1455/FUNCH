@@ -39,7 +39,7 @@ const KO: [RegExp, string][] = [
   [/^unknown name '(.+)' in \[모습: …\]/, '[모습] 줄에 등장인물 표에 없는 이름이 있습니다: $1.'],
   [/^unknown look '(.+)' in/, '[모습] 줄에 모르는 모습이 있습니다: $1. 기본, 수인, 또는 그림 이름의 뒷부분(예: beast_smile)을 씁니다.'],
   [/^\[모습: …\] takes a name and a look/, '[모습] 줄은 "무진 수인"처럼 이름, 빈칸, 모습 순서로 씁니다.'],
-  [/^\[CG: …\] takes a picture key/, '[CG] 줄에는 cg_로 시작하는 그림 키나 "닫기"만 씁니다. 글로 된 설명은 [연출]에 적습니다.'],
+  [/^\[CG: …\] takes a picture key/, '[CG] 줄에는 cg_로 시작하는 그림 키나 "닫기"만 씁니다. 그림 설명은 화면에 나오지 않는 [메모]에 적습니다.'],
   [/^a second 호감도 part/, '선택지 하나에 호감도는 하나만 둘 수 있습니다.'],
   [/^a choice effect part after → must read/, '효과는 "이름 호감도 +1"이나 "플래그 이름" 모양으로 씁니다.'],
   [/^a choice option with no text/, '글자 없는 선택지가 있습니다.'],

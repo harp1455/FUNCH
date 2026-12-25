@@ -172,7 +172,7 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
     ['n7', 'scene', 'locked'], ['n8', 'run', 'locked'], ['n9', 'scene', 'locked'],
     ['n4', 'minigame', 'open'], ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'],
   ]);
-  expect(lobby.nodes.find(n => n.id === 'n2')!.missing).toEqual(['이야기: 제1장 1화 열람']);
+  expect(lobby.nodes.find(n => n.id === 'n2')!.missing).toEqual(['이야기: 제1장 1화 「발령」 열람']);
   for (const k of ['party', 'gallery', 'story', 'care', 'sortie'] as const) expect(lobby.buttons[k], k).toBeDefined();
   expect(lobby.buttons.gallery.enabled).toBe(true);
   expect(lobby.buttons.gallery.isNew).toBe(false);

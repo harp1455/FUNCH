@@ -91,6 +91,8 @@ const BAND = { x: 72, y: 900, w: 1060, h: 140 } as const;
 const FOES = { w: 616, cellW: 280, pic: 74 } as const;
 /** The note line between the owned row and the band. */
 const NOTE = { x: 72, cy: 871 } as const;
+/** The summary's type plates beside a run's enemies: smaller, with each name under its plate (band px). */
+const NARROW_PLATE = { size: 36, y: 80, nameY: 119 } as const;
 /** The cross of an empty slot: arm length and stroke. */
 const CROSS = { arm: 34, stroke: 4 } as const;
 /** How dark the place behind the screen is. */
@@ -128,7 +130,7 @@ export class PartyScene extends Phaser.Scene {
   private row!: Phaser.GameObjects.Container;
   private detail!: PartyDetail;
   private summary!: {
-    power: Phaser.GameObjects.Text; count: Phaser.GameObjects.Text; types: Phaser.GameObjects.Graphics; typeAt: { x: number; y: number }[]; typeNames: Phaser.GameObjects.Text[];
+    power: Phaser.GameObjects.Text; count: Phaser.GameObjects.Text; types: Phaser.GameObjects.Graphics; typeAt: { x: number; y: number; size: number }[]; typeNames: Phaser.GameObjects.Text[];
     note: Phaser.GameObjects.Text; dot: Phaser.GameObjects.Graphics;
   };
   private cta!: Button;
@@ -353,8 +355,9 @@ export class PartyScene extends Phaser.Scene {
 
   /**
    * The summary on the band: total power, member count and the attack types the party covers, in
-   * parts of their own with a line between. The whole band when nothing else is on it (the types
-   * then with their names), its right side beside a run's enemies. The note line is over the band.
+   * parts of their own with a line between. The whole band when nothing else is on it (each type's
+   * name beside its plate), its right side beside a run's enemies (each name under a smaller
+   * plate, critique 15). The note line is over the band.
    */
   private makeSummary(): Panel {
     const t = this.theme, col = t.colors, sp = t.space, wide = this.runId === null;
@@ -368,8 +371,11 @@ export class PartyScene extends Phaser.Scene {
     parts.push(head(pad, '총 전투력'), head(countX, '편성'), head(typeX, wide ? '공격할 수 있는 약점' : '공격 유형'));
     const power = addText(this, t, wide ? 'numberLarge' : 'numberStat', '0', col.text).setOrigin(0, 0.5).setPosition(pad, value);
     const count = addText(this, t, 'numberStat', '', col.text).setOrigin(0, 0.5).setPosition(countX, value);
-    const typeAt = ATTACK_TYPES.map((_, i) => ({ x: typeX + 22 + i * step, y: value }));
-    const typeNames = wide ? ATTACK_TYPES.map((type, i) => addText(this, t, 'labelSmall', TYPE_NAMES[type], col.text).setOrigin(0, 0.5).setPosition(typeAt[i].x + 22 + sp[3], value)) : [];
+    const plate = wide ? 44 : NARROW_PLATE.size;
+    const typeAt = ATTACK_TYPES.map((_, i) => ({ x: typeX + 22 + i * step, y: wide ? value : NARROW_PLATE.y, size: plate }));
+    const typeNames = ATTACK_TYPES.map((type, i) => wide
+      ? addText(this, t, 'labelSmall', TYPE_NAMES[type], col.text).setOrigin(0, 0.5).setPosition(typeAt[i].x + 22 + sp[3], value)
+      : addText(this, t, 'caption', TYPE_NAMES[type], col.text).setOrigin(0.5).setPosition(typeAt[i].x, NARROW_PLATE.nameY));
     const dot = this.add.graphics(), note = addText(this, t, 'caption', '', col.text).setOrigin(0, 0.5).setPosition(NOTE.x + 2 * sp[3], NOTE.cy);
     panel.add([...parts, power, count, ...typeNames]);
     this.summary = { power, count, types, typeAt, typeNames, note, dot };
@@ -414,7 +420,7 @@ export class PartyScene extends Phaser.Scene {
     // The attack types the party can strike with, and the run's weaknesses they reach.
     const has = this.covered(ctx);
     s.types.clear();
-    ATTACK_TYPES.forEach((type, i) => drawTypePlate(s.types, t, type, s.typeAt[i].x, s.typeAt[i].y, 44, has.has(type)));
+    ATTACK_TYPES.forEach((type, i) => drawTypePlate(s.types, t, type, s.typeAt[i].x, s.typeAt[i].y, s.typeAt[i].size, has.has(type)));
     s.typeNames.forEach((n, i) => n.setColor(has.has(ATTACK_TYPES[i]) ? col.text : col.textDim));
     for (const f of this.foeCells) {
       f.g.clear();

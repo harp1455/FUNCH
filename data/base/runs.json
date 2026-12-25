@@ -46,7 +46,7 @@
     "openingPick": true,
     "par": 14,
     "rewards": {
-      "exp": 80,
+      "exp": 90,
       "currency": 120
     },
     "completesQuest": "q_ch1_mujin",

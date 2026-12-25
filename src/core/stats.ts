@@ -12,7 +12,7 @@ const LEVEL_STATS: readonly (keyof StatBlock)[] = ['hp', 'atk', 'def'];
 
 /**
  * A character's effective stats: base (hp, atk and def grown by `levelGrowth` per level above 1,
- * core/growth.ts) + sum(강화 level x perLevel) + scene bonuses + optional run mods. `crit` and `reflect` clamp to [0,1]; every other stat
+ * at least `levelGrowthMin` each per level, core/growth.ts) + sum(강화 level x perLevel) + scene bonuses + optional run mods. `crit` and `reflect` clamp to [0,1]; every other stat
  * is floored at 0 (never negative) with no upper bound.
  * @throws Error on unknown character (programming error).
  */
@@ -21,13 +21,13 @@ export function effectiveStats(
   p: Progress,
   pack: ContentPack,
   runMods: Partial<StatBlock> = {},
-  tuning: Pick<Tuning, 'levelMax' | 'levelExpBase' | 'levelExpStep' | 'levelGrowth'> = defaultTuning,
+  tuning: Pick<Tuning, 'levelMax' | 'levelExpBase' | 'levelExpStep' | 'levelGrowth' | 'levelGrowthMin'> = defaultTuning,
 ): StatBlock {
   const def = pack.characters[charId];
   if (!def) throw new Error(`unknown character: ${charId}`);
   const out: StatBlock = { ...def.base };
-  const grown = (levelOf(p, charId, tuning) - 1) * tuning.levelGrowth;
-  for (const k of LEVEL_STATS) out[k] += Math.round(def.base[k] * grown);
+  const above = levelOf(p, charId, tuning) - 1;
+  for (const k of LEVEL_STATS) out[k] += Math.max(above * tuning.levelGrowthMin, Math.round(def.base[k] * (above * tuning.levelGrowth)));
   const levels = p.upgradeLevels[charId] ?? {};
   for (const u of pack.upgrades) out[u.stat] += (levels[u.stat] ?? 0) * u.perLevel;
   const bonus = p.sceneBonuses[charId] ?? {};

@@ -13,8 +13,13 @@ export class ScriptMdError extends Error {
   }
 }
 
-/** One parsed script: the id and title, and its lines. */
-export type ParsedScript = { id: string; title: string; lines: ScriptLine[] };
+/**
+ * One parsed script: the id and title, its lines, and the title a scene shows (critique 47):
+ * `shown` is the 「」 part of the header's heading (`# 챕터 1 · 장면 1 「발령」 대본 초안` → 발령), or
+ * the heading of a further script (`## 늑대의 체온 (`id`)`, 「」 taken off); absent when the header's
+ * heading has no 「」, so a working title such as "대본 초안" is never put on screen.
+ */
+export type ParsedScript = { id: string; title: string; shown?: string; lines: ScriptLine[] };
 
 /** What the parser needs: the file name for messages, and speaker label (name or alias) to character id. */
 export type ParseOptions = { file: string; cast: Record<string, string> };
@@ -39,6 +44,15 @@ const CG_CLOSE = '닫기';
 const LOOK = /^(.+?)\s+(\S+)$/;
 const POSE_KEY = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
 const LOOKS: Readonly<Record<string, string>> = { 기본: 'default_neutral', 수인: 'beast_neutral' };
+/**
+ * Directives the screen never shows (critique 6): `[메모: …]` is a note for the writer or the artist
+ * (a picture order, a reminder); `[효과음: …]` and `[음악: …]` are sound cues, silent until the game
+ * has sound. They make no line and wait for none, may stand anywhere in the body but inside a
+ * choice block (between its `>` rows) and between a `---` and the next script's heading (where the
+ * script editor's own reading would part from the game's), and may be empty (`[효과음: ]`, a place
+ * kept for a cue to come).
+ */
+const UNSHOWN: ReadonlySet<string> = new Set(['메모', '효과음', '음악']);
 
 /** The header's first `---` line (0-based), or -1. */
 function bodyStart(rows: string[]): number {
@@ -345,6 +359,13 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       continue;
     }
 
+    // a note or a sound cue may stand anywhere, after the scene end too: it makes nothing
+    const note = DIRECTIVE.exec(s);
+    if (note && UNSHOWN.has(note[1].trim())) {
+      if (SECOND.test(note[2])) fail(row, `two directives on one line: ${s}`);
+      continue;
+    }
+
     if (ended) fail(row, 'text after the scene end line');
 
     if (s.startsWith('[')) {
@@ -463,10 +484,13 @@ export function parseScriptsMd(md: string, opts: ParseOptions): ParsedScript[] {
   const id = headerId(rows, end);
   if (id === null) return fail(end + 1, 'the header has no `스크립트 ID` bullet with the id in backticks');
   const heading = rows.slice(0, end).find((r) => r.startsWith('#')) ?? '';
-  const title = /「(.+?)」/.exec(heading)?.[1] ?? heading.replace(/^#+\s*/, '').trim();
+  const named = /「(.+?)」/.exec(heading)?.[1]?.trim();
+  const title = named ?? heading.replace(/^#+\s*/, '').trim();
 
   // cut the body at every `---` + `## 제목 (`id`)`
-  const segs: { id: string; title: string; from: number; to: number }[] = [{ id, title, from: end + 1, to: rows.length }];
+  const segs: { id: string; title: string; shown?: string; from: number; to: number }[] = [
+    { id, title, ...(named ? { shown: named } : {}), from: end + 1, to: rows.length },
+  ];
   for (let i = end + 1; i < rows.length; i++) {
     const s = rows[i].trim();
     if (s === '---') {
@@ -475,7 +499,8 @@ export function parseScriptsMd(md: string, opts: ParseOptions): ParsedScript[] {
       const h = SCRIPT_HEAD.exec(rows[j].trim());
       if (!h) fail(j + 1, `a script heading without its id in backticks, "## 제목 (\`id\`)": ${rows[j].trim()}`);
       segs[segs.length - 1].to = i;
-      segs.push({ id: h![2], title: h![1], from: j + 1, to: rows.length });
+      const shown = h![1].replace(/[「」]/g, '').trim();
+      segs.push({ id: h![2], title: h![1], ...(shown ? { shown } : {}), from: j + 1, to: rows.length });
       i = j;
     } else if (s.startsWith('## ')) {
       fail(i + 1, `a heading in the body without a \`---\` line before it: ${s}`);
@@ -488,7 +513,7 @@ export function parseScriptsMd(md: string, opts: ParseOptions): ParsedScript[] {
     seen.add(seg.id);
     const lines = parseBody(rows, seg.from, seg.to, opts, k + 1 < segs.length ? seg.to : rows.length);
     if (lines.length === 0) fail(seg.from, 'the script has no lines');
-    return { id: seg.id, title: seg.title, lines };
+    return { id: seg.id, title: seg.title, ...(seg.shown !== undefined ? { shown: seg.shown } : {}), lines };
   });
 }
 

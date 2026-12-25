@@ -1,7 +1,11 @@
 // Boot: the first scene. It loads what every screen shares (R10/R20, R24) and puts it in the
 // registry as the GameCtx, then starts the first screen:
 //   1. content — the base pack, merged with the installed pack only when the merge validates
-//      (a bad or slow pack boots with the base pack and a console warning);
+//      (a bad or slow pack boots with the base pack and a console warning). With a content server,
+//      the scenes this boot only has stand-ins for are marked so they are never recorded
+//      (src/core/standIn.ts: dummy adult scenes, and on a fallback the scenes the last installed
+//      pack gave otherwise than the repository's copy, by scriptHash); once per save, on a boot that used the installed pack, a dummy adult scene an older
+//      build recorded is taken back (its bonus with it);
 //   2. a background update check when there is a content server (the build's server root and
 //      config meta.contentPath, or config meta.contentBaseUrl; src/core/distribution.ts) — never
 //      awaited, never fatal, its result logged, and repeated every few minutes and on coming back
@@ -27,7 +31,7 @@
 import * as Phaser from 'phaser';
 import config from '../../data/config.json';
 import { checkForUpdate } from '../core/appUpdate';
-import { loadContent, packProblems, withTimeout } from '../core/boot';
+import { loadPlayingContent, packProblems, withTimeout } from '../core/boot';
 import { loadBasePack } from '../core/content';
 import { createContentApply, type SessionStore } from '../core/contentApply';
 import { contentBaseUrl, installedArt, packArt } from '../core/distribution';
@@ -35,6 +39,7 @@ import { revealText } from '../core/obscure';
 import { makeRng } from '../core/rng';
 import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave, lockedSaver } from '../core/save';
+import { repairOnBoot } from '../core/standIn';
 import { SETTINGS_KEY, applySettings, parseSettings } from '../core/settings';
 import { defaultTuning } from '../core/tuning';
 import { loadInstalledPack, readLocalManifest, updateContent, type FileStore } from '../core/update';
@@ -139,11 +144,14 @@ export class BootScene extends Phaser.Scene {
       pinned: () => window.__funchNow?.(), warn: (...args) => console.warn(...args),
     });
     const base = loadBasePack();
-    const pack = await loadContent({
+    // The scenes this boot only has stand-ins for are marked (critique 새1: never recorded).
+    const { pack, source } = await loadPlayingContent({
       base,
       loadInstalled: () => loadInstalledPack(files, contentPackId),
       timeoutMs: tuning.packLoadTimeoutMs,
       warn: (...args) => console.warn(...args),
+      hasServer: server !== '',
+      store,
     });
     // Checked at launch, then every few minutes and on coming back to the game (src/core/updateWatch.ts).
     // ?updateEvery=<ms> and ?updateGap=<ms> (checks and development only) replace the intervals.
@@ -190,7 +198,9 @@ export class BootScene extends Phaser.Scene {
     };
     document.addEventListener('visibilitychange', back);
     document.addEventListener('resume', back);
-    const { progress, recovered, locked } = await loadSave(store, pack);
+    const loaded = await loadSave(store, pack);
+    const { recovered, locked } = loaded;
+    let progress = loaded.progress;
     if (locked) console.warn('save: the save could not be read or backed up; this launch starts a new game and never writes over it');
     else if (recovered) console.warn('save: the save could not be read; it was backed up and a new game started');
     const theme = loadTheme();
@@ -206,6 +216,15 @@ export class BootScene extends Phaser.Scene {
       });
     saver = save;
     saveLocked = locked;
+    // Once per save, on a boot that used the installed pack: what an older build recorded for a
+    // dummy adult scene is taken back, so the real scene shows NEW and gives its bonus (standIn.ts).
+    const repaired = repairOnBoot(progress, pack, { source, locked });
+    if (repaired) {
+      const undone = progress.seenScenes.filter(id => !repaired.seenScenes.includes(id));
+      if (undone.length > 0) console.info(`save: dummy scenes taken back: ${undone.join(', ')}`);
+      progress = repaired;
+      void save(repaired);
+    }
     if (locked) setSaveNotice('locked', theme);
     if (BASE_ART.skipped.length) console.warn(`art: left out, their names are not lower-case words joined by _: ${BASE_ART.skipped.join(', ')}`);
     await this.loadArt(files, contentPackId, tuning.artLoadTimeoutMs);

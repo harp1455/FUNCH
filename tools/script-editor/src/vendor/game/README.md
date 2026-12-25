@@ -4,7 +4,7 @@
 
 | 파일 | 원본 (게임) | 복사한 커밋 |
 |---|---|---|
-| `scriptMd.ts` | `src/core/scriptMd.ts` | `claude/project-thread-vokghz` (`[CG: 키]`, `[모습: 이름 모습]` 추가) |
+| `scriptMd.ts` | `src/core/scriptMd.ts` | `claude/project-thread-6xj7wx` (`[메모: …]`, `[효과음: …]`, `[음악: …]`은 화면에 안 나오고 비어도 됨, 장면 제목 `shown` 추가) |
 | `types.ts` | `src/core/types.ts`의 `ScriptLine`만 | `claude/project-thread-qqqt1f` (`exit` 추가) |
 
 `tests/unit/gameCheck.test.ts`가 챕터 1 초안이 이 해석기로 읽히는지 확인한다.

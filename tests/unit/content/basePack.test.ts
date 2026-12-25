@@ -16,10 +16,11 @@ import chapters from '../../../data/base/chapters.json';
 import scripts from '../../../data/base/scripts.json';
 
 describe('loadBasePack', () => {
-  it('holds every data/base collection as its JSON, with the md scripts over scripts.json, and no events', () => {
+  it('holds every data/base collection as its JSON, with the md scripts over scripts.json and their titles, and no events', () => {
     // Arrange
     const wanted = new Set([...Object.values(scenes).map((s) => s.script), ...poolIds(Object.keys(characters))]);
-    const md = mdScripts(scriptSources, wanted, castOf({ characters } as never));
+    const titles: Record<string, string> = {};
+    const md = mdScripts(scriptSources, wanted, castOf({ characters } as never), titles);
 
     // Act
     const pack = loadBasePack();
@@ -29,8 +30,9 @@ describe('loadBasePack', () => {
       id: manifest.id, version: manifest.version,
       characters, skills, enemies, augments, runs, scenes, chapters, upgrades,
       scripts: { ...scripts, ...md },
+      scriptTitles: titles,
     });
-    expect(Object.keys(pack)).toEqual(['id', 'version', 'characters', 'skills', 'enemies', 'augments', 'runs', 'scenes', 'chapters', 'upgrades', 'scripts']);
+    expect(Object.keys(pack)).toEqual(['id', 'version', 'characters', 'skills', 'enemies', 'augments', 'runs', 'scenes', 'chapters', 'upgrades', 'scripts', 'scriptTitles']);
   });
 
   it('gives a fresh deep copy each call, so a change to one never reaches the next', () => {

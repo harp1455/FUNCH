@@ -7,9 +7,14 @@
 # key and answers one with it. Run by hand with `seed` on to copy the repository's scripts into
 # R2 (only names not there yet) and publish:
 #   gh api -X POST repos/harp1455/FUNCH/actions/workflows/script-server.yml/dispatches -f ref=main -f 'inputs[seed]=true'
+# With `refresh` on, it instead brings R2's copies of the repository's scripts up to their md when a
+# copy is byte for byte an earlier git version of it (nobody edited it), keeps every copy edited in
+# the script editor, adds none that R2 lacks, then publishes (tools/content/refresh-scripts.mjs):
+#   gh api -X POST repos/harp1455/FUNCH/actions/workflows/script-server.yml/dispatches -f ref=main -f 'inputs[refresh]=true'
 #
-# This log is public: it prints counts and HTTP codes, never the Worker's address, file names from
-# the bucket or script text. Secrets (set by the user): CLOUDFLARE_API_TOKEN (template "Edit
+# This log is public: it prints counts and HTTP codes, never the Worker's address, the bucket's
+# other file names or script text (refresh names the bundled scripts it kept as edited: their ids
+# are the repository's). Secrets (set by the user): CLOUDFLARE_API_TOKEN (template "Edit
 # Cloudflare Workers"), SCRIPT_SERVER_TOKEN (the editor key, also typed into the app's settings),
 # SCRIPT_SERVER_GH_TOKEN (fine-grained, this repository, Actions read and write), and the R2_*
 # secrets of the content workflow.
@@ -29,6 +34,10 @@ on:
     inputs:
       seed:
         description: Copy the repository's scripts into R2 (names not there yet) and publish
+        type: boolean
+        default: false
+      refresh:
+        description: Update R2 copies nobody edited to the repository's scripts (edited ones are kept, missing ones not added), and publish
         type: boolean
         default: false
 
@@ -178,7 +187,7 @@ jobs:
 
   seed:
     needs: deploy
-    if: github.ref == 'refs/heads/main' && inputs.seed && needs.deploy.outputs.ready == 'true'
+    if: github.ref == 'refs/heads/main' && (inputs.seed || inputs.refresh) && needs.deploy.outputs.ready == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -194,8 +203,12 @@ jobs:
       AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      REFRESH: ${{ inputs.refresh && 'true' || 'false' }}
     steps:
+      # The whole history: the refresh knows an untouched copy by an earlier version of its md.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -210,19 +223,61 @@ jobs:
           echo "::add-mask::$endpoint"
           echo "::add-mask::$bucket"
           node tools/content/seed-scripts.mjs "$RUNNER_TEMP/seed"
-          added=0; kept=0
+          # 0 when the object is there, 1 when it is not (404). Any other answer stops the step, so a
+          # failed check is never taken for "no copy" and a copy someone edited is never written over.
+          exists() {
+            local err
+            if err="$(aws s3api head-object --bucket "$bucket" --key "$1" --endpoint-url "$endpoint" 2>&1 > /dev/null)"; then return 0; fi
+            case "$err" in
+              *"(404)"*|*"Not Found"*|*NoSuchKey*) return 1 ;;
+            esac
+            echo "::error::Could not check a script on the server"
+            exit 1
+          }
+          put() {
+            aws s3 cp "$1" "s3://$bucket/$2" --endpoint-url "$endpoint" --only-show-errors \
+              --content-type 'text/markdown; charset=utf-8' --cache-control no-store
+          }
+          if [ "$REFRESH" != true ]; then
+            added=0; kept=0
+            for f in "$RUNNER_TEMP"/seed/*.md; do
+              key="funch/upload/scripts/$(basename "$f")"
+              if exists "$key"; then
+                kept=$((kept + 1))
+              else
+                put "$f" "$key"
+                added=$((added + 1))
+              fi
+            done
+            echo "scripts added: $added, already there: $kept"
+            echo "### Seed: $added scripts added, $kept already there" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Refresh: fetch R2's copy of each bundled script (and its ETag), then replace it or keep it
+          # by the plan. A name not on R2 stays so (the seed adds missing ones). A copy saved again
+          # from the script editor while this runs (its ETag changed) is kept as well.
+          mkdir -p "$RUNNER_TEMP/server" "$RUNNER_TEMP/etag"
           for f in "$RUNNER_TEMP"/seed/*.md; do
-            key="funch/upload/scripts/$(basename "$f")"
-            if aws s3api head-object --bucket "$bucket" --key "$key" --endpoint-url "$endpoint" > /dev/null 2>&1; then
-              kept=$((kept + 1))
-            else
-              aws s3 cp "$f" "s3://$bucket/$key" --endpoint-url "$endpoint" --only-show-errors \
-                --content-type 'text/markdown; charset=utf-8' --cache-control no-store
-              added=$((added + 1))
+            name="$(basename "$f")"
+            key="funch/upload/scripts/$name"
+            if exists "$key"; then
+              aws s3api get-object --bucket "$bucket" --key "$key" "$RUNNER_TEMP/server/$name" --endpoint-url "$endpoint" \
+                --query ETag --output text > "$RUNNER_TEMP/etag/$name"
             fi
           done
-          echo "scripts added: $added, already there: $kept"
-          echo "### Seed: $added scripts added, $kept already there" >> "$GITHUB_STEP_SUMMARY"
+          node tools/content/refresh-scripts.mjs "$RUNNER_TEMP/seed" "$RUNNER_TEMP/server" "$RUNNER_TEMP/plan.txt" | tee "$RUNNER_TEMP/summary.txt"
+          written=0; moved=0
+          while read -r action name; do
+            [ "$action" = refresh ] || continue
+            key="funch/upload/scripts/$name"
+            now="$(aws s3api head-object --bucket "$bucket" --key "$key" --endpoint-url "$endpoint" --query ETag --output text < /dev/null)"
+            if [ "$now" != "$(cat "$RUNNER_TEMP/etag/$name")" ]; then moved=$((moved + 1)); continue; fi
+            put "$RUNNER_TEMP/seed/$name" "$key" < /dev/null # the loop reads the plan from stdin
+            written=$((written + 1))
+          done < "$RUNNER_TEMP/plan.txt"
+          rm -rf "$RUNNER_TEMP/server" "$RUNNER_TEMP/etag"
+          echo "scripts written: $written, saved again during the refresh and kept: $moved"
+          { echo "### Refresh: $written scripts written, $moved saved again meanwhile and kept"; sed 's/^/- /' "$RUNNER_TEMP/summary.txt"; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish
         env:

@@ -193,7 +193,20 @@ export type SceneDef = {
     setFlags?: string[];
     affection?: { char: string; delta: number };
   };
+  /**
+   * Set by the game at boot, never by a pack (standIn.ts markStandIns replaces any value a pack
+   * gives): the scene stands in for content this boot does not have, so it is shown locked with
+   * the reason, never played (not even as a replay) and never recorded.
+   */
+  standIn?: StandIn;
 };
+
+/**
+ * Why a scene stands in for content (standIn.ts): `missing`, an adult scene whose real script the
+ * installed pack does not give (the repository's is a dummy); `unloaded`, a scene whose real
+ * script is in the installed pack this boot could not use, and differs from the repository's copy.
+ */
+export type StandIn = 'missing' | 'unloaded';
 
 /** A chapter: an ordered node list, plus what unlocks the next chapter. */
 export type ChapterDef = {
@@ -303,6 +316,12 @@ export type ContentPack = {
   chapters: Record<string, ChapterDef>;
   upgrades: UpgradeDef[];
   scripts: Record<string, ScriptLine[]>;
+  /**
+   * The title a scene shows (labels.ts sceneTitle), by script id: the 「」 of a script md's heading
+   * (scriptMd.ts ParsedScript `shown`), so a writer renames a scene in its script. Optional: a pack
+   * without it names its scenes by their place alone ("제1장 1화"), and an old build ignores it.
+   */
+  scriptTitles?: Record<string, string>;
   /**
    * Season events by id (spec §2.1). Optional: a pack without it has none, and an old build
    * ignores it. A bad event is dropped at boot, not the pack (core/events.ts dropBadEvents).

@@ -166,7 +166,7 @@ export class GalleryScene extends Phaser.Scene {
     this.ready = false;
     const shown = this.entries.filter(e => id === 'all' || e.char === id);
     if (shown.length === 0) {
-      this.grid.add(addText(this, t, 'body', '이 캐릭터의 회상은 아직 없습니다.', t.colors.textDim).setPosition(GRID.x, GRID.y));
+      this.grid.add(addText(this, t, 'body', '이 동료의 결속 장면은 아직 없습니다.', t.colors.textDim).setPosition(GRID.x, GRID.y));
     }
     shown.forEach((e, i) => {
       const x = GRID.x + (i % GRID.cols) * GRID.pitchX, y = GRID.y + Math.floor(i / GRID.cols) * GRID.pitchY;

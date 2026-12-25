@@ -2,7 +2,9 @@
 // only when the merged pack passes validatePack; anything else falls back to the base pack with
 // a warning, and boot never waits longer than the given timeout.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadContent, packProblems, withTimeout } from '../../../src/core/boot';
+import { SERVER_SCRIPTS_KEY, loadContent, loadPlayingContent, packProblems, withTimeout } from '../../../src/core/boot';
+import type { KeyValueStore } from '../../../src/core/save';
+import { scriptHash } from '../../../src/core/standIn';
 import { loadTestPack } from '../fixtures/pack';
 import type { ContentPack } from '../../../src/core/types';
 
@@ -106,5 +108,80 @@ describe('withTimeout', () => {
     const late = withTimeout(new Promise<number>(() => {}), 10, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(await late).toBe(0);
+  });
+});
+
+/** A store in memory, as the game's key-value store. */
+function memoryStore(init: Record<string, string> = {}): KeyValueStore & { data: Record<string, string> } {
+  const data = { ...init };
+  return { data, get: async (k) => data[k] ?? null, set: async (k, v) => { data[k] = v; } };
+}
+
+describe('loadPlayingContent (critique 새1)', () => {
+  const opts = { base, timeoutMs: 1000, warn: () => {} };
+
+  it('marks no scene on a build with no content server, and takes off a mark a pack carries', async () => {
+    // Arrange
+    const store = memoryStore();
+    const carrying = { ...scriptOnlyPack(), scenes: { ch1_intro: { ...structuredClone(base.scenes.ch1_intro), standIn: 'missing' as const } } };
+
+    // Act
+    const { pack, source } = await loadPlayingContent({ ...opts, loadInstalled: async () => null, hasServer: false, store });
+    const carried = await loadPlayingContent({ ...opts, loadInstalled: async () => carrying, hasServer: false, store });
+
+    // Assert
+    expect(source).toBe('local');
+    expect(Object.values(pack.scenes).filter((s) => s.standIn)).toEqual([]);
+    expect(Object.values(carried.pack.scenes).filter((s) => s.standIn)).toEqual([]);
+    expect(store.data).toEqual({});
+  });
+
+  it('with the installed pack, marks the adult scenes it gives no script for, and keeps its scripts\' fingerprints', async () => {
+    // Arrange
+    const store = memoryStore();
+
+    // Act
+    const { pack, source } = await loadPlayingContent({ ...opts, loadInstalled: async () => scriptOnlyPack(), hasServer: true, store });
+
+    // Assert
+    expect(source).toBe('installed');
+    expect(pack.scenes.kai_adult_1.standIn).toBeUndefined();
+    expect(pack.scenes.kai_adult_2.standIn).toBe('missing');
+    expect(pack.scenes.ch1_intro.standIn).toBeUndefined();
+    expect(JSON.parse(store.data[SERVER_SCRIPTS_KEY])).toEqual({ kai_adult_1: scriptHash(scriptOnlyPack().scripts.kai_adult_1) });
+  });
+
+  it('falling back to the base pack, marks what the last installed pack gave otherwise as unloaded and keeps what it kept', async () => {
+    // Arrange: the server gave its own kai_adult_1 and ch1_intro, and kai_adult_2 just as the repository has it
+    const kept = { kai_adult_1: scriptHash(scriptOnlyPack().scripts.kai_adult_1), ch1_intro: 'another text', kai_adult_2: scriptHash(base.scripts.kai_adult_2) };
+    const store = memoryStore({ [SERVER_SCRIPTS_KEY]: JSON.stringify(kept) });
+
+    // Act
+    const { pack, source } = await loadPlayingContent({ ...opts, loadInstalled: async () => { throw new Error('unreadable'); }, hasServer: true, store });
+
+    // Assert
+    expect(source).toBe('fallback');
+    expect(pack.scenes.kai_adult_1.standIn).toBe('unloaded');
+    expect(pack.scenes.ch1_intro.standIn).toBe('unloaded');
+    expect(pack.scenes.kai_adult_2.standIn).toBeUndefined();
+    expect(JSON.parse(store.data[SERVER_SCRIPTS_KEY])).toEqual(kept);
+  });
+
+  it('reads a kept value that is not an object of text as none (the list an earlier build of this change kept too), and boots when the store fails', async () => {
+    // Arrange
+    const broken = memoryStore({ [SERVER_SCRIPTS_KEY]: '{"a":1}' });
+    const list = memoryStore({ [SERVER_SCRIPTS_KEY]: '["ch1_intro"]' });
+    const failing: KeyValueStore = { get: async () => { throw new Error('no store'); }, set: async () => { throw new Error('no store'); } };
+
+    // Act
+    const a = await loadPlayingContent({ ...opts, loadInstalled: async () => null, hasServer: true, store: broken });
+    const c = await loadPlayingContent({ ...opts, loadInstalled: async () => null, hasServer: true, store: list });
+    const b = await loadPlayingContent({ ...opts, loadInstalled: async () => scriptOnlyPack(), hasServer: true, store: failing });
+
+    // Assert
+    expect(a.pack.scenes.ch1_intro.standIn).toBeUndefined();
+    expect(a.pack.scenes.kai_adult_1.standIn).toBe('missing');
+    expect(c.pack.scenes.ch1_intro.standIn).toBeUndefined();
+    expect(b.source).toBe('installed');
   });
 });

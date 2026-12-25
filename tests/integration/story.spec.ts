@@ -291,23 +291,25 @@ test('@story a player named like a character on stage lights nobody when the pro
   expect(errors2).toEqual([]);
 });
 
-test('@story the prologue plays from its md: black screen, directions, and on to 발령', async ({ page }) => {
+test('@story the prologue plays from its md: black screen, its notes kept off the screen, and on to 발령', async ({ page }) => {
   test.setTimeout(150_000); // the script is long: every line types itself out in real time
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Story&script=prologue_world');
   let s = (await arrive(page, 'Story')).story!;
   expect(s).toMatchObject({ sceneId: 'prologue_world', line: 0 });
   expect(s.stage).toMatchObject({ bg: fill(WORLD[0].bg!), direction: WORLD[0].direction === undefined ? null : fill(WORLD[0].direction) });
-  s = await advanceTo(page, WORLD.findIndex(l => l.direction !== undefined));
+  // Its picture notes are [메모: …] (critique 6): a line shows a caption only when its md gives one.
+  const mid = Math.floor(WORLD.length / 2);
+  s = await advanceTo(page, mid);
   await complete(page);
-  expect((await story(page)).stage.direction).toBe(WORLD.find(l => l.direction !== undefined)!.direction);
+  expect((await story(page)).stage.direction).toBe(WORLD[mid].direction === undefined ? null : fill(WORLD[mid].direction));
   await page.screenshot({ path: `${EVIDENCE}/t13-prologue.png` });
   s = await advanceTo(page, WORLD.length - 1);
   s = await complete(page);
   const wl = WORLD[WORLD.length - 1];
   expect(s.text).toBe(fill(wl.text));
   expect(s.stage.direction).toBe(wl.direction === undefined ? null : fill(wl.direction));
-  expect(s.stage.direction).not.toContain('{{');
+  expect(`${s.text}${s.stage.direction ?? ''}`).not.toContain('{{');
   expect((await next(page)).done).toBe(true);
   // A first play of the prologue goes on to 발령 (its `next`), which keeps the same `from`.
   s = (await arrive(page, 'Story')).story!;
