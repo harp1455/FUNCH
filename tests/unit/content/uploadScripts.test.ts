@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { loadBasePack } from '../../../src/core/content';
+import { loadBasePack, mergePacks } from '../../../src/core/content';
+import { sceneTitle } from '../../../src/core/labels';
 import { UploadError, type UploadFile } from '../../../src/core/distribution';
 import { withUploadScripts } from '../../../src/core/uploadScripts';
 import type { ContentPack } from '../../../src/core/types';
@@ -46,6 +47,34 @@ describe('withUploadScripts', () => {
     expect(out.scripts.ch1_intro[0].text).toBe('md 판');
     expect(out.scripts.other[0].text).toBe('그대로');
     expect(out.version).toBe('1');
+  });
+
+  it('keeps the title each md script shows, over the pack.json title of the same script (critique 47)', () => {
+    // Arrange
+    const pack = { id: 'adult', version: '1', characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, scenes: {}, chapters: {}, upgrades: [],
+      scripts: {}, scriptTitles: { up_a: '옛 제목', kept: '그대로' } };
+    const upload = [file('pack.json', JSON.stringify(pack)), file('scripts/a.md', md('up_a', '줄.', '[장면 끝]'))];
+
+    // Act
+    const out = packOf(withUploadScripts(loadBasePack(), upload, OPTS).upload);
+
+    // Assert
+    expect(out.scriptTitles).toEqual({ up_a: 'up_a', kept: '그대로' });
+  });
+
+  it('gives an md script whose heading has no 「」 an empty title, so the bundled one never shows over it', () => {
+    // Arrange: the writer took the 「」 off ch1_intro's heading on the server
+    const base = loadBasePack();
+    const plain = md('ch1_intro', '줄.', '[장면 끝]').replace(/「ch1_intro」/, '챕터 1 장면 1 대본');
+
+    // Act
+    const out = packOf(withUploadScripts(base, [file('scripts/ch1_intro.md', plain)], OPTS).upload);
+    const merged = mergePacks([base, out]);
+
+    // Assert
+    expect(base.scriptTitles!.ch1_intro).toBe('발령');
+    expect(out.scriptTitles).toEqual({ ch1_intro: '' });
+    expect(sceneTitle(merged, 'ch1_intro')).toBe('제1장 1화');
   });
 
   it('knows the speakers the uploaded pack adds', () => {

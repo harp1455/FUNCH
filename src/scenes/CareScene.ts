@@ -273,10 +273,10 @@ export class CareScene extends Phaser.Scene {
     s.state.setText(hot ? '과열' : f >= max * TIRED ? '피곤함' : '양호').setColor(hot ? col.danger : f >= max * TIRED ? col.accent : col.accent2);
     const have = p.affection[id] ?? 0, goal = nextAffectionGoal(ctx.pack, p, id, ctx.clock.now());
     s.affection.setText(String(have));
-    s.affectionGoal.setText(goal === null ? '' : `다음 결속 ${goal}`);
+    s.affectionGoal.setText(goal === null ? '' : `다음 장면 ${goal}`);
     s.fatigue.setText(`${f} / ${max}`).setColor(hot ? col.danger : col.text);
     // Both bars start after the wider number (64 / 100) and end at the panel's right edge; the
-    // affection bar stops short of "다음 결속 n".
+    // affection bar stops short of "다음 장면 n" (the next 결속 장면 of his).
     const bx = s.fatigue.x + BAR_X, right = s.affectionGoal.x;
     const goalW = goal === null ? 0 : s.affectionGoal.width + sp[4];
     s.bars.clear();
@@ -323,18 +323,23 @@ export class CareScene extends Phaser.Scene {
     this.showAnswer(line);
   }
 
-  /** 과열 진정: calmed and saved; his new scene plays, or the scene is passed with his calm line. */
+  /**
+   * 과열 진정: with a new scene of his, that scene plays and the calm is saved at its end (StoryScene
+   * `calm`; leaving it midway saves nothing); otherwise the calm is saved at once and his calm line shows.
+   */
   private calmDown(): void {
     if (this.blocked()) return;
     const ctx = getCtx(this), id = this.selected;
     if (!isOverheated(ctx.progress, id, ctx.tuning)) return;
     const next = calmOverheat(ctx.progress, id, ctx.tuning);
-    void commitProgress(this, next);
-    const scene = bondScene(ctx.pack, getCtx(this).progress, statsOf(getCtx(this)), id, ctx.clock.now());
+    // The scene is picked with the calm's affection counted; the calm itself is saved when the
+    // scene is seen to its end (StoryScene `calm`), so leaving it midway leaves him overheated.
+    const scene = bondScene(ctx.pack, next, statsOf(ctx), id, ctx.clock.now());
     if (scene) {
-      this.go('Story', { sceneId: scene.id, from: 'Care', char: id });
+      this.go('Story', { sceneId: scene.id, from: 'Care', char: id, calm: id });
       return;
     }
+    void commitProgress(this, next);
     this.refresh();
     this.pop(`호감도 +${ctx.tuning.overheatAffection}`);
     this.showAnswer(pickLine(ctx.pack, poolId.calm(id), this.rng) ?? { text: '밤새 곁을 지켰다. 열이 천천히 가라앉았다.' });

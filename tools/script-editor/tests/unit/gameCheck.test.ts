@@ -9,7 +9,7 @@ const fixture = (name: string) => parse(readFileSync(new URL(`../fixtures/${name
 const doc = (body: string, header = '- 스크립트 ID: `t1`') => parse(`# 시험\n\n${header}\n\n---\n\n${body}\n`);
 const items = (d: ReturnType<typeof parse>): Item[] => d.scripts[0].items;
 
-describe('checkForGame (the game md parser, b8556ea)', () => {
+describe('checkForGame (the game md parser)', () => {
   it('reads the chapter 1 drafts', () => {
     const ids = (n: string) => { const r = checkForGame(fixture(n), DEFAULT_SETTINGS); return r.ok ? r.scripts.map((s) => s.id) : r.message; };
     expect(ids('ch1-01')).toEqual(['ch1_intro']);
@@ -32,6 +32,19 @@ describe('checkForGame (the game md parser, b8556ea)', () => {
     expect(r.at).toEqual({ scriptIdx: 0, itemId: items(d)[1].id });
     expect(r.message).toContain('메모');
     expect(r.detail).toContain('memo line');
+  });
+
+  it('passes [메모: …] and empty [효과음: ] and [음악: ] rows, which the game never shows (critique 6)', () => {
+    // Arrange
+    const d = doc('[메모: 그림 자리]\n[효과음: ]\n지문.\n[음악:  ]\n**태호:** 왔어.\n[장면 끝]\n[메모: 다음 장면에서 이어짐]');
+
+    // Act
+    const r = checkForGame(d, DEFAULT_SETTINGS);
+
+    // Assert
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.scripts).toEqual([{ id: 't1', lines: 2 }]);
   });
 
   it('points at a narration row with ** in it', () => {

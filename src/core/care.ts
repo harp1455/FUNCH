@@ -124,13 +124,14 @@ export function calmOverheat(p: Progress, char: string, tuning: Pick<Tuning, 'ov
  * and not yet seen, or null — then the scene is passed and only affection changes (the user's
  * rule: an already unlocked and seen scene is not played again here; the gallery replays it). A
  * season scene plays only while an event leading to it is open (events.ts seasonShut: the pack
- * may ship it before its event, and after the event it is gone with it).
+ * may ship it before its event, and after the event it is gone with it), and a scene that stands
+ * in for content this boot does not have (SceneDef `standIn`) never.
  * @example const scene = bondScene(pack, p, statsOf(ctx), 'taeho', ctx.clock.now());
  */
 export function bondScene(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, char: string, now: number): SceneDef | null {
   const shut = seasonShut(pack, now).scenes;
   const mine = Object.values(pack.scenes)
-    .filter((s) => s.kind === 'adult' && s.char === char && !p.seenScenes.includes(s.id) && !shut.has(s.id))
+    .filter((s) => s.kind === 'adult' && s.char === char && !s.standIn && !p.seenScenes.includes(s.id) && !shut.has(s.id))
     .sort((a, b) => (a.stage ?? 0) - (b.stage ?? 0));
   return mine.find((s) => evaluate(s.requires, p, statsOf).ok) ?? null;
 }

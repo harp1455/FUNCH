@@ -441,3 +441,70 @@ describe('pictures in the md: [CG: …] and [모습: …]', () => {
     expect(parse('[연출: 표지판 [출입 금지] 앞]\n\n지문.').lines[0].direction).toBe('표지판 [출입 금지] 앞');
   });
 });
+
+describe('notes the screen never shows: [메모: …], [효과음: …] and [음악: …] (critique 6)', () => {
+  it('a memo is left out: no line, no caption, and it waits for nothing', () => {
+    expect(parse('[메모: 협회 문장이 크게 뜬다]\n첫째.\n[메모: 그림 주문 — 받는 사람 칸에 {{user}}]')).toMatchObject({
+      lines: [{ text: '첫째.' }],
+    });
+    expect(parse('[메모: 협회 문장]\n첫째.').lines[0].direction).toBeUndefined();
+    // anywhere a writer may leave one: before a choice, between branches, at the end of the script
+    const p = parse('질문?\n[메모: 고르기 전]\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n일\n[메모: 갈래 끝]\n**(2 선택)**\n이\n\n**(합류)**\n끝\n[메모: 마지막]');
+    expect(p.lines.map((l) => l.text)).toEqual(['질문?', '일', '이', '끝']);
+  });
+
+  it('an empty memo, or an empty sound cue left as a placeholder, is no error', () => {
+    expect(parse('[메모: ]\n첫째.').lines).toEqual([{ text: '첫째.' }]);
+    expect(parse('[효과음: ]\n첫째.\n[음악: ]').lines).toEqual([{ text: '첫째.' }]);
+    expect(parse('[효과음:]\n첫째.').lines).toEqual([{ text: '첫째.' }]);
+  });
+
+  it('a sound cue is not a caption: the game has no sound yet, so it stays silent and hidden', () => {
+    expect(parse('[효과음: 경보음]\n[음악: 긴박한 곡]\n[연출: 경보음]\n첫째.').lines).toEqual([{ text: '첫째.', direction: '경보음' }]);
+  });
+
+  it('another empty directive is still an error', () => {
+    expect(err('첫째.\n[연출: ]\n둘째.')).toMatch(/^x\.md:8: a directive with no text/);
+    expect(err('첫째.\n[배경: ]\n둘째.')).toMatch(/^x\.md:8: a directive with no text/);
+  });
+
+  it('a memo with another directive after it on its line is refused, never swallowing that one', () => {
+    expect(err('지문 하나.\n[메모: 그림] [배경: 옥상]\n지문 둘.')).toMatch(/^x\.md:8: two directives on one line/);
+    expect(err('[메모: 그림 자리] [CG: cg_taeho_gym_01]\n첫째.')).toMatch(/two directives on one line/);
+    expect(err('[효과음: 쿵][연출: 흔들림]\n첫째.')).toMatch(/two directives on one line/);
+  });
+
+  it('a memo after the last option of a choice block is fine, but not one inside the block (the editor would read it apart)', () => {
+    const p = parse('질문?\n> **선택지**\n> 1. 가\n> 2. 나\n[메모: 끝]\n끝.');
+    expect(p.lines[0].choice!.map((o) => o.text)).toEqual(['가', '나']);
+    expect(err('질문?\n> **선택지**\n> 1. 가\n[메모: 사이]\n> 2. 나\n끝.')).toMatch(/a ">" line outside a choice block/);
+    expect(err('질문?\n> **선택지**\n[메모: 고르는 곳]\n> 1. 가\n끝.')).toMatch(/a choice block with no options/);
+  });
+
+  it('a memo between a `---` and the heading of the next script is refused, so script ids are read one way everywhere', () => {
+    let message = '';
+    try { parseScriptsMd(md('첫째.') + '\n---\n\n[메모: 다음 대본]\n\n## 「둘」 (`u`)\n\n둘째.\n', { file: 'x.md', cast: CAST }); } catch (e) { message = (e as Error).message; }
+    expect(message).toMatch(/a `---` line in the body/);
+  });
+});
+
+describe('the title a scene shows (critique 47)', () => {
+  it('is the 「」 of the header heading, or the heading of a further script', () => {
+    expect(world.shown).toBe('세계 소개');
+    expect(intro.shown).toBe('발령');
+    const both = parseScriptsMd(read('ch1-03-mujin-draft.md'), { file: 'ch1-03-mujin-draft.md', cast: CAST });
+    expect(both.map((s) => [s.id, s.shown])).toEqual([['ch1_mujin', '수상한 지원자'], ['ch1_mujin_join', '늑대의 체온']]);
+  });
+
+  it('is absent when the header heading has no 「」, so a working title is never shown', () => {
+    const plain = '# 챕터 9 장면 1 대본 초안\n\n- 스크립트 ID: `y`\n\n---\n\n첫째.\n\n---\n\n## 「둘째 마당」 (`z`)\n\n둘째.\n';
+    expect(parseScriptsMd(plain, { file: 'y.md', cast: CAST }).map((s) => s.shown)).toEqual([undefined, '둘째 마당']);
+  });
+});
+
+describe('notes after the scene end', () => {
+  it('a memo after [장면 끝] is no "text after the scene end line"', () => {
+    expect(parse('첫째.\n[장면 끝]\n[메모: 다음 장면에서 이어 받기]\n[효과음: ]').lines).toEqual([{ text: '첫째.', end: true }]);
+    expect(err('첫째.\n[장면 끝]\n둘째.')).toMatch(/text after the scene end line/);
+  });
+});

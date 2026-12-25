@@ -40,7 +40,7 @@
     "power": 1.1,
     "kind": "damage",
     "cooldown": 0,
-    "text": "적 전체를 밀어낸다",
+    "text": "적 전체를 한꺼번에 후려친다",
     "type": "strike",
     "heat": -2
   },

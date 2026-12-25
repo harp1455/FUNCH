@@ -11,6 +11,7 @@
 import * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
 import { normalizePlayerName } from '../core/progress';
+import { playable } from '../core/standIn';
 import { openingDue } from '../core/story';
 import { meterOn, setMeter } from '../platform/frameMeter';
 import { DIAG_REGISTRY_KEY, readDiag, type DiagRun } from '../platform/diag';
@@ -228,8 +229,9 @@ export class TitleScene extends Phaser.Scene {
     this.publish();
     const ctx = getCtx(this), opening = ctx.tuning.openingScene;
     // The opening story plays until it has been seen (also after quitting in the middle of it);
-    // it opens from the lobby's side, so a chain that stops early returns there.
-    if (openingDue(ctx.progress, opening) && opening in ctx.pack.scenes) wipeTo(this, this.theme, 'Story', { sceneId: opening, from: 'Lobby' });
+    // it opens from the lobby's side, so a chain that stops early returns there. One that stands in
+    // for content this boot does not have waits for a boot that has it (standIn.ts).
+    if (openingDue(ctx.progress, opening) && playable(ctx.pack, opening)) wipeTo(this, this.theme, 'Story', { sceneId: opening, from: 'Lobby' });
     else wipeTo(this, this.theme, 'Greet');
   }
 

@@ -7,11 +7,12 @@
 // ctx.clock) and works on durations, never on the device's wall clock or time zone. No Phaser, and
 // nothing that reads the md scripts (content.ts): boot.ts and tools/content/publish.mjs share it.
 import type { NodeState, NodeView } from './chapter';
-import { evaluate } from './conditions';
+import { evaluate, onceEach } from './conditions';
 import { ART_NAME } from './distribution';
-import { describeCondition, runTitle, sceneTitle, type ConditionView } from './labels';
+import { SCENE_KIND_NAMES, describeCondition, runTitle, sceneTitle, type ConditionView } from './labels';
 import { conditionChecker } from './packCheck';
 import type { Progress } from './progress';
+import { standInCondition } from './standIn';
 import { isStoryPicture } from './storyPictures';
 import type { Condition, ContentPack, EventDef, EventNode, EventReward, StatBlock } from './types';
 
@@ -140,7 +141,9 @@ export function nodeDone(n: Pick<EventNode, 'type' | 'ref'>, pack: ContentPack, 
  * 'open' when the node's `requires` plus a scene's own are met, else 'locked'. At any other time
  * a seen scene is 'open' (a replay), a run whose quest is done stays 'done' (not playable: no hunt
  * after the period), and every other node is 'locked' with the one condition EVENT_SHUT_TEXT says
- * for the phase and node type. A node type this build does not know is left out (a newer pack's).
+ * for the phase and node type. A scene that stands in for content this boot does not have
+ * (standIn.ts) is never playable: 'locked' with the reason last, unless it is 'done'. A node type
+ * this build does not know is left out (a newer pack's).
  * @example eventNodes(ev, pack, progress, now, c => effectiveStats(c, progress, pack))
  */
 export function eventNodes(
@@ -149,17 +152,20 @@ export function eventNodes(
   const phase = eventPhase(ev, now), open = phase === 'open';
   return ev.nodes.filter((n) => n.type === 'scene' || n.type === 'run').map((n) => {
     const scene = n.type === 'scene' ? pack.scenes[n.ref] : undefined;
-    const conds: Condition[] = [...n.requires, ...(scene?.requires ?? [])];
+    const conds: Condition[] = onceEach([...n.requires, ...(scene?.requires ?? [])]);
     const seen = n.type === 'scene' && p.seenScenes.includes(n.ref);
     const done = nodeDone(n, pack, p);
     const describe = (): ConditionView[] => conds.map((c) => describeCondition(c, pack, p, statsOf));
     let state: NodeState, conditions: ConditionView[];
+    // A scene that stands in for content this boot does not have (standIn.ts) is locked with the
+    // reason, and never playable, a seen one too: a replay would show the stand-in's text.
+    const stand = standInCondition(scene);
     if (open) {
-      state = done ? 'done' : evaluate(conds, p, statsOf).ok ? 'open' : 'locked';
-      conditions = describe();
+      state = done ? 'done' : !stand && evaluate(conds, p, statsOf).ok ? 'open' : 'locked';
+      conditions = stand ? [...describe(), stand] : describe();
     } else if (seen) {
-      state = 'open';
-      conditions = describe();
+      state = stand ? 'locked' : 'open';
+      conditions = stand ? [...describe(), stand] : describe();
     } else if (done) {
       state = 'done';
       conditions = describe();
@@ -167,9 +173,9 @@ export function eventNodes(
       state = 'locked';
       conditions = [{ text: EVENT_SHUT_TEXT[phase === 'soon' ? 'soon' : 'over'][n.type], met: false }];
     }
-    const kind = n.type === 'run' ? '토벌' : scene?.kind === 'adult' ? '회상' : '이야기';
+    const kind = n.type === 'run' ? '토벌' : SCENE_KIND_NAMES[scene?.kind === 'adult' ? 'adult' : 'story'];
     const title = n.title ?? (n.type === 'run' ? runTitle(pack, n.ref) : sceneTitle(pack, n.ref));
-    const playable = open ? state !== 'locked' : seen;
+    const playable = !stand && (open ? state !== 'locked' : seen);
     return { id: n.id, type: n.type, ref: n.ref, kind, title, state, conditions, limited: !seen, playable };
   });
 }

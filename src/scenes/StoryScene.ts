@@ -23,14 +23,17 @@ import { addText, fitText } from '../ui/text';
 //             through every line ("read lines only" needs read tracking: a later task).
 //   end       the first time a scene ends, its choices' flags and affection and its onComplete
 //             (bonus, flags) go into progress and are saved (finishStory); a replay changes
-//             nothing. Then back to the screen it came from, or on to the scene's `next` (another story
+//             nothing, and so does a scene that stands in for content this boot does not have
+//             (SceneDef standIn). A 과열 진정 scene (`calm`) saves the calm with its end only. Then back to the screen it came from, or on to the scene's `next` (another story
 //             that keeps the same `from`, or a run's party screen) on a first play only. Opened from
 //             the event hub (`from: 'Event'`, with its `eventId`), it goes back to the hub showing
 //             that event, and a chain into a run carries the way back to it (eventRoute.ts).
 import * as Phaser from 'phaser';
 import { withTimeout } from '../core/boot';
+import { calmOverheat, isOverheated } from '../core/care';
 import { castOf } from '../core/content';
-import { characterName } from '../core/labels';
+import { characterName, sceneTitle } from '../core/labels';
+import { playable } from '../core/standIn';
 import { advance, afterScene, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
 import type { SceneDef, ScriptLine } from '../core/types';
@@ -57,10 +60,11 @@ export type StoryFrom = 'Lobby' | 'Gallery' | 'Care' | 'Event';
 
 /**
  * What starts a story: the SceneDef to play and where to go after it (the lobby by default); from
- * the care room, the member to select there again (a 과열 진정 scene); from the event hub, the
- * event it showed (eventRoute.ts).
+ * the care room, the member to select there again (a 과열 진정 scene) and `calm`, the member the
+ * scene calms: his 과열 진정 is saved with the scene's end, and not at all when the story is left
+ * before it; from the event hub, the event it showed (eventRoute.ts).
  */
-export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string; eventId?: string };
+export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string; calm?: string; eventId?: string };
 
 /** §3.11 choices: left edge, first row, row pitch, size. */
 const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
@@ -75,9 +79,13 @@ export class StoryScene extends Phaser.Scene {
   private from: StoryFrom = 'Lobby';
   /** The care room's member to come back to (from 'Care'). */
   private char: string | undefined;
+  /** The member this scene calms when it ends (StoryData `calm`). */
+  private calm: string | undefined;
   /** The event hub's event to come back to (from 'Event'). */
   private back: EventReturn | null = null;
   private names: PlayerNames = { name: '', title: '' };
+  /** The scene's name at the top left (labels.ts sceneTitle). */
+  private heading = '';
   private replay = false;
   private ready = false;
   private finished = false;
@@ -143,7 +151,10 @@ export class StoryScene extends Phaser.Scene {
     this.back = eventReturnOf(data);
     this.from = data?.from === 'Gallery' || data?.from === 'Care' ? data.from : this.back ? 'Event' : 'Lobby';
     this.char = data?.char;
-    this.replay = ctx.progress.seenScenes.includes(def.id);
+    this.calm = data?.calm;
+    // A scene that stands in for content this boot does not have plays like a replay: it records
+    // nothing and chains to nothing (standIn.ts, critique 새1).
+    this.replay = ctx.progress.seenScenes.includes(def.id) || def.standIn !== undefined;
     this.names = { name: ctx.progress.playerName, title: ctx.playerTitle };
 
     const keys = storyPictures(ctx.pack.scripts[def.script], key => (ctx.storyArt.keys.includes(key) ? key : null))
@@ -189,9 +200,13 @@ export class StoryScene extends Phaser.Scene {
 
     this.sceneLabel = addText(this, t, 'labelSmall', '', t.colors.paper).setPosition(72, 42)
       .setShadow(2, 3, t.colors.ink).setDepth(DEPTH.box);
-    fitText(this.sceneLabel, def.title ?? '', { w: 560, h: 42 });
+    // The scene's name, as the chapter list and the lobby give it (labels.ts sceneTitle, critique 47);
+    // none for a scene with no name at all, whose id is no name to show.
+    const heading = sceneTitle(ctx.pack, def.id);
+    this.heading = heading === def.id ? '' : heading;
+    fitText(this.sceneLabel, this.heading, { w: 560, h: 42 });
     // Where the page is, after the title (or in its place).
-    const x = this.sceneLabel.x + (def.title ? this.sceneLabel.displayWidth + t.space[5] : 0);
+    const x = this.sceneLabel.x + (this.heading ? this.sceneLabel.displayWidth + t.space[5] : 0);
     this.placeLabel = addText(this, t, 'caption', '', t.colors.text).setOrigin(0, 0.5)
       .setPosition(x, this.sceneLabel.y + this.sceneLabel.displayHeight / 2).setShadow(1, 2, t.colors.ink, 4).setDepth(DEPTH.box);
     this.box = new DialogueBox(this, t, {
@@ -393,11 +408,14 @@ export class StoryScene extends Phaser.Scene {
     this.finished = true;
     this.box.setAuto(false).setSkip(false);
     const ctx = getCtx(this);
-    const next = finishStory(ctx.progress, this.cur, this.def);
+    // 과열 진정 counts once the scene is seen to its end (expansion 작업 2), then the scene's own record.
+    const calmed = this.calm && isOverheated(ctx.progress, this.calm, ctx.tuning) ? calmOverheat(ctx.progress, this.calm, ctx.tuning) : ctx.progress;
+    const next = this.replay ? calmed : finishStory(calmed, this.cur, this.def);
     if (next !== ctx.progress) void commitProgress(this, next);
     this.publish();
     const chain = afterScene(this.def, this.replay);
-    if (!chain) this.goBack();
+    // A chain into a scene that stands in for content this boot does not have stops here (standIn.ts).
+    if (!chain || ('scene' in chain && !playable(ctx.pack, chain.scene))) this.goBack();
     else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char, ...carry(this.back) });
     else wipeTo(this, this.theme, 'Party', { runId: chain.run, ...carry(this.back) });
   }
@@ -435,7 +453,10 @@ export class StoryScene extends Phaser.Scene {
     publishState(this, 'story', {
       ready: this.ready && !this.finished,
       sceneId: this.def.id,
+      heading: this.heading,
       kind: this.def.kind,
+      standIn: this.def.standIn ?? null,
+      calm: this.calm ?? null,
       from: this.from,
       replay: this.replay,
       line: this.cur.i,

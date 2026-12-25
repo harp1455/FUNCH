@@ -18,8 +18,8 @@ describe('chapterNodes', () => {
       ['n2', 'run', '토벌', '제1장 토벌'],
       ['n3', 'interact', '케어', '카이 케어'],
       ['n4', 'minigame', '미니게임', '미니게임'],
-      ['n5', 'scene', '회상', '카이 · 1단계'],
-      ['n6', 'scene', '회상', '카이 · 2단계'],
+      ['n5', 'scene', '결속 장면', '카이 · 1단계'],
+      ['n6', 'scene', '결속 장면', '카이 · 2단계'],
     ]);
   });
 
@@ -33,6 +33,20 @@ describe('chapterNodes', () => {
   it("locks a scene node by the scene's own conditions as well as the node's", () => {
     const adult = nodesFor(newProgress(pack)).find((n) => n.id === 'n5')!;
     expect(adult.conditions.map(formatCondition)).toEqual(['퀘스트: 제1장 토벌 완료', '카이 호감도 10 이상 (현재 0)']);
+  });
+
+  it('lists a condition the node and its scene both ask only once (critique 39)', () => {
+    // Arrange
+    const pk = structuredClone(pack);
+    const n5 = pk.chapters.ch1.nodes.find((n) => n.id === 'n5')!;
+    n5.requires = [{ kind: 'quest', id: 'q_ch1_hunt1' }];
+    const p = newProgress(pk);
+
+    // Act
+    const node = chapterNodes(pk, p, (c) => effectiveStats(c, p, pk)).find((n) => n.id === 'n5')!;
+
+    // Assert
+    expect(node.conditions.map(formatCondition)).toEqual(['퀘스트: 제1장 토벌 완료', '카이 호감도 10 이상 (현재 0)']);
   });
 
   it('marks a seen scene and a run whose quest is done as done', () => {

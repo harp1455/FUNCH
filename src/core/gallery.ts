@@ -5,6 +5,7 @@ import { evaluate } from './conditions';
 import { seasonShut } from './events';
 import { describeCondition, sceneTitle, type ConditionView } from './labels';
 import type { Progress } from './progress';
+import { standInCondition } from './standIn';
 import type { ContentPack, SceneDef, StatBlock } from './types';
 
 /** A gallery card's state. */
@@ -19,14 +20,16 @@ export type GalleryEntry = {
   /** Display title, e.g. "카이 · 1단계" (see sceneTitle). */
   title: string;
   state: GalleryState;
-  /** Every condition of the scene in data order, met or not. */
+  /** Every condition of the scene in data order, met or not; a stand-in's reason last (standIn.ts). */
   conditions: ConditionView[];
 };
 
 /**
  * Every adult scene of the pack, grouped by character in pack (roster) order, then by stage;
- * scenes with no known character come last. A scene in `seenScenes` is `seen` whatever its
- * conditions say now; otherwise `new` when `evaluate(requires)` is ok, else `locked`.
+ * scenes with no known character come last. A scene that stands in for content this boot does not
+ * have (SceneDef `standIn`, whose reason ends its conditions) is `locked`, seen or not: a replay
+ * would show the stand-in's text. Otherwise a scene in `seenScenes` is `seen` whatever its
+ * conditions say now, else `new` when `evaluate(requires)` is ok, else `locked`.
  * @example galleryEntries(pack, progress, c => effectiveStats(c, progress, pack))
  */
 export function galleryEntries(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock): GalleryEntry[] {
@@ -41,13 +44,15 @@ export function galleryEntries(pack: ContentPack, p: Progress, statsOf: (char: s
     .sort((a, b) => rank(a.s) - rank(b.s) || (a.s.stage ?? 0) - (b.s.stage ?? 0) || a.i - b.i)
     .map(({ s }) => s);
   return sorted.map((s) => {
-    const state: GalleryState = p.seenScenes.includes(s.id) ? 'seen' : evaluate(s.requires, p, statsOf).ok ? 'new' : 'locked';
+    const stand = standInCondition(s);
+    const state: GalleryState = stand ? 'locked' : p.seenScenes.includes(s.id) ? 'seen' : evaluate(s.requires, p, statsOf).ok ? 'new' : 'locked';
+    const conditions = s.requires.map((c) => describeCondition(c, pack, p, statsOf));
     return {
       id: s.id,
       char: s.char && s.char in pack.characters ? s.char : null,
       title: sceneTitle(pack, s.id),
       state,
-      conditions: s.requires.map((c) => describeCondition(c, pack, p, statsOf)),
+      conditions: stand ? [...conditions, stand] : conditions,
     };
   });
 }
@@ -60,7 +65,8 @@ export function galleryHasNew(entries: readonly GalleryEntry[]): boolean {
 /**
  * The lowest affection any scene playable at `now` asks of `char` above what the player has now,
  * or null when none asks for more. A season scene counts only while an event leading to it is
- * open (events.ts seasonShut), so the bar never fills toward a scene that cannot be reached. The
+ * open (events.ts seasonShut), and a scene that stands in for content this boot does not have
+ * (standIn.ts) not at all, so the bar never fills toward a scene that cannot be reached. The
  * lobby's affection bar and the care room's fill toward it.
  * @example nextAffectionGoal(pack, progress, 'kai', ctx.clock.now()) // 10 on a new game
  */
@@ -68,7 +74,7 @@ export function nextAffectionGoal(pack: ContentPack, p: Progress, char: string, 
   const have = p.affection[char] ?? 0, shut = seasonShut(pack, now).scenes;
   let goal: number | null = null;
   for (const s of Object.values(pack.scenes)) {
-    if (shut.has(s.id)) continue;
+    if (shut.has(s.id) || s.standIn) continue;
     for (const c of s.requires) {
       if (c.kind === 'affection' && c.char === char && c.gte > have && (goal === null || c.gte < goal)) goal = c.gte;
     }

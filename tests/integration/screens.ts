@@ -136,7 +136,13 @@ export type Portrait = { char: string; pose: string | null; pos: 'left' | 'cente
 export type StoryView = {
   ready: boolean;
   sceneId: string;
+  /** The scene's name at the top left (labels.ts sceneTitle). */
+  heading: string;
   kind: 'story' | 'adult';
+  /** Why the scene only stands in for content this boot does not have (it records nothing), or null. */
+  standIn: 'missing' | 'unloaded' | null;
+  /** The member the scene calms when it ends (과열 진정), or null. */
+  calm: string | null;
   from: 'Lobby' | 'Gallery' | 'Care' | 'Event';
   replay: boolean;
   line: number;
@@ -162,6 +168,8 @@ export type StoryView = {
   /** How opaque the dialogue window's night is: theme dialogueAlpha, or cgVeilAlpha while a CG is up. */
   veil: number;
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
+  /** The menu popup while it is open (its `action` is 이야기 나가기). */
+  gameMenu: GameMenuView | null;
   done: boolean;
 };
 

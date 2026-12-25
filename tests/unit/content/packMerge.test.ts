@@ -41,6 +41,21 @@ describe('mergePacks (packMerge.ts)', () => {
     expect(merged).toStrictEqual(base);
   });
 
+  it('gives no scriptTitles key when no input has them, and merges them by script id when any does', () => {
+    // Arrange
+    const plain = eventsPack({});
+    delete plain.events;
+    const titled = { ...eventsPack({}), scriptTitles: { a: '발령' } };
+
+    // Act
+    const none = mergePacks([plain, plain]);
+    const some = mergePacks([{ ...plain, scriptTitles: { a: '옛 제목', b: '늑대의 체온' } }, titled]);
+
+    // Assert
+    expect('scriptTitles' in none).toBe(false);
+    expect(some.scriptTitles).toEqual({ a: '발령', b: '늑대의 체온' });
+  });
+
   it('merges events id by id, the later pack winning, when any input has them', () => {
     // Arrange
     const first = eventsPack({ winter: event('winter', '겨울 송년회'), spring: event('spring', '봄 소풍') });

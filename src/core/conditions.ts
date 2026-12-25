@@ -33,3 +33,17 @@ export function evaluate(
   const missing = conds.filter((c) => !conditionMet(c, p, statsOf));
   return { ok: missing.length === 0, missing };
 }
+
+/**
+ * `conds` with a condition that repeats an earlier one left out (critique 39: a chapter node and
+ * its scene asking the same thing showed it twice, as "…완료 외 1개").
+ */
+export function onceEach(conds: readonly Condition[]): Condition[] {
+  const seen = new Set<string>();
+  return conds.filter((c) => {
+    const key = JSON.stringify(c, Object.keys(c).sort());
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

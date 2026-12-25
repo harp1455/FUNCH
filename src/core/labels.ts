@@ -4,7 +4,7 @@
 // extra text fields. Pure: no Phaser.
 import { conditionMet } from './conditions';
 import type { Progress } from './progress';
-import type { AttackType, AugmentDef, Condition, ContentPack, Element, PerkKey, RunDef, SkillDef, StatBlock } from './types';
+import type { AttackType, AugmentDef, Condition, ContentPack, Element, PerkKey, RunDef, SceneDef, SkillDef, StatBlock } from './types';
 
 /**
  * A whole number with thousands grouped by commas (docs/ui/ui-direction.md §4.4: "12,480"), rounded
@@ -36,6 +36,12 @@ export function tagName(tag: string): string {
 
 const TARGET_NAMES: Record<SkillDef['target'], string> = { enemy: '적 1명', allEnemies: '적 전체', ally: '아군 1명', allAllies: '아군 전체', self: '자신' };
 const KIND_NAMES: Record<SkillDef['kind'], string> = { damage: '피해', heal: '회복', guard: '방어', charge: '힘 모으기' };
+
+/**
+ * What a scene is called by its kind (critique 15): a story scene is 이야기, an adult scene is a
+ * 결속 장면 (the screen that replays them is 회상).
+ */
+export const SCENE_KIND_NAMES: Record<SceneDef['kind'], string> = { story: '이야기', adult: '결속 장면' };
 
 /** The attack types' names (spec 2026-12-22-battle-break §1). */
 export const TYPE_NAMES: Record<AttackType, string> = { strike: '강타', rush: '연타', grip: '제압' };
@@ -81,16 +87,20 @@ function chapterSlot(pack: ContentPack, type: 'scene' | 'run', ref: string, only
 }
 
 /**
- * A scene's title: an adult scene is "<character> · <stage>단계"; a story scene is
- * "<chapter title> <n>화" by its place among the chapter's story scenes; otherwise its `title`, else the id.
- * @example sceneTitle(pack, 'taeho_adult_1') // '태호 · 1단계'
+ * A scene's title: an adult scene is "<character> · <stage>단계"; a story scene in a chapter is
+ * "<chapter title> <n>화" by its place among the chapter's story scenes, followed by the title its
+ * script shows (`scriptTitles`, critique 47) in 「」; otherwise its own `title`, else its script's
+ * title, else the id.
+ * @example sceneTitle(pack, 'ch1_intro') // '제1장 1화 「발령」'
  */
 export function sceneTitle(pack: ContentPack, sceneId: string): string {
   const s = pack.scenes[sceneId];
   if (!s) return sceneId;
   if (s.kind === 'adult' && s.char && s.stage !== undefined) return `${characterName(pack, s.char)} · ${s.stage}단계`;
+  const shown = pack.scriptTitles?.[s.script]?.trim() || undefined;
   const slot = chapterSlot(pack, 'scene', sceneId, (r) => pack.scenes[r]?.kind === 'story');
-  return slot ? `${slot.title} ${slot.n}화` : s.title ?? sceneId;
+  if (!slot) return s.title || shown || sceneId;
+  return shown ? `${slot.title} ${slot.n}화 「${shown}」` : `${slot.title} ${slot.n}화`;
 }
 
 /**
@@ -125,9 +135,9 @@ export function questTitle(pack: ContentPack, questId: string): string {
   return run ? runTitle(pack, run.id) : questId;
 }
 
-/** "이야기: …" or "회상: …" for a scene, by its kind. */
+/** "이야기: …" or "결속 장면: …" for a scene, by its kind. */
 function sceneRef(pack: ContentPack, sceneId: string): string {
-  return `${pack.scenes[sceneId]?.kind === 'adult' ? '회상' : '이야기'}: ${sceneTitle(pack, sceneId)}`;
+  return `${SCENE_KIND_NAMES[pack.scenes[sceneId]?.kind === 'adult' ? 'adult' : 'story']}: ${sceneTitle(pack, sceneId)}`;
 }
 
 /** Where a flag comes from, in words: the scene that sets it, or the scene whose choice sets it. */

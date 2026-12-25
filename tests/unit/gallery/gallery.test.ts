@@ -56,6 +56,42 @@ describe('sceneTitle / questTitle', () => {
     expect(questTitle(pack, 'q_unknown')).toBe('q_unknown');
     expect(sceneTitle(pack, 'nope')).toBe('nope');
   });
+
+  it('puts a story scene\'s script title after its chapter and episode (critique 47)', () => {
+    // Arrange
+    const pk = structuredClone(pack);
+    pk.scriptTitles = { [pk.scenes.ch1_intro.script]: '발령' };
+
+    // Act
+    const title = sceneTitle(pk, 'ch1_intro');
+
+    // Assert
+    expect(title).toBe('제1장 1화 「발령」');
+  });
+
+  it('names a scene outside any chapter by its script title, and lets a title in the data win', () => {
+    // Arrange
+    const pk = structuredClone(pack);
+    pk.scenes.side = { ...structuredClone(pk.scenes.ch1_intro), id: 'side', script: 'side_script' };
+    pk.scenes.named = { ...structuredClone(pk.scenes.ch1_intro), id: 'named', script: 'side_script', title: '프롤로그' };
+    pk.scriptTitles = { side_script: '세계 소개' };
+
+    // Act / Assert
+    expect(sceneTitle(pk, 'side')).toBe('세계 소개');
+    expect(sceneTitle(pk, 'named')).toBe('프롤로그');
+  });
+
+  it('keeps a chapter\'s numbering for a story scene in it, whatever title the data gives the scene', () => {
+    // Arrange
+    const pk = structuredClone(pack);
+    pk.scenes.ch1_intro.title = '귀환';
+    pk.scriptTitles = { [pk.scenes.ch1_intro.script]: '발령' };
+
+    // Act / Assert
+    expect(sceneTitle(pk, 'ch1_intro')).toBe('제1장 1화 「발령」');
+    pk.scriptTitles = {};
+    expect(sceneTitle(pk, 'ch1_intro')).toBe('제1장 1화');
+  });
 });
 
 describe('describeCondition / formatCondition', () => {
@@ -87,7 +123,7 @@ describe('describeCondition / formatCondition', () => {
   });
 
   it('writes a seen-scene condition with the scene title', () => {
-    expect(describe1({ kind: 'sceneSeen', id: 'kai_adult_1' }).text).toBe('회상: 카이 · 1단계 열람');
+    expect(describe1({ kind: 'sceneSeen', id: 'kai_adult_1' }).text).toBe('결속 장면: 카이 · 1단계 열람');
     expect(describe1({ kind: 'sceneSeen', id: 'ch1_intro' }).text).toBe('이야기: 제1장 1화 열람');
   });
 

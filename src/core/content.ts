@@ -38,10 +38,12 @@ export function castOf(pack: ContentPack): Record<string, string> {
  * Parses the md sources that hold a wanted script id and returns those scripts by id (every script
  * of a file counts, not only the header's). Sources holding no wanted id are never parsed. Throws
  * ScriptMdError on a typo, and an Error naming both files when two sources hold the same wanted id.
+ * When `titles` is given, the title each wanted script shows (scriptMd.ts `shown`) is put in it by id.
  * @example mdScripts({ 'a.md': md }, new Set(['ch1_intro']), castOf(pack))
  */
 export function mdScripts(
   sources: Record<string, string>, wanted: ReadonlySet<string>, cast: Record<string, string>,
+  titles?: Record<string, string>,
 ): Record<string, ScriptLine[]> {
   const out: Record<string, ScriptLine[]> = {};
   const from: Record<string, string> = {};
@@ -53,6 +55,7 @@ export function mdScripts(
       if (from[script.id]) throw new Error(`script id '${script.id}' is in two md files: ${from[script.id]} and ${file}`);
       from[script.id] = file;
       out[script.id] = script.lines;
+      if (titles && script.shown !== undefined) titles[script.id] = script.shown;
     }
   }
   return out;
@@ -62,7 +65,8 @@ export function mdScripts(
  * Loads the repository's base content pack (`data/base`), as a fresh deep copy. A scene's script
  * is read from the md in design/narrative/scripts/ that holds its id, in the header or in a
  * further `## 제목 (`id`)` script of the file (the md wins over a JSON script of the same id), and so
- * is every character's line pool (lines.ts poolIds); md files holding none of those ids are never parsed. Throws ScriptMdError on
+ * is every character's line pool (lines.ts poolIds); md files holding none of those ids are never parsed. The title each
+ * md script shows goes in `scriptTitles` (the scenes' names, labels.ts sceneTitle). Throws ScriptMdError on
  * a typo in a used md.
  */
 export function loadBasePack(): ContentPack {
@@ -74,7 +78,9 @@ export function loadBasePack(): ContentPack {
   const cast = castOf(pack);
   // The scenes' scripts, and the line pools (lines.ts) of every character, which no scene names.
   const wanted = new Set([...Object.values(pack.scenes).map((scene) => scene.script), ...poolIds(Object.keys(pack.characters))]);
-  Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast));
+  const titles: Record<string, string> = {};
+  Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast, titles));
+  pack.scriptTitles = titles;
   return pack;
 }
 
@@ -166,7 +172,7 @@ export function validatePack(p: ContentPack): string[] {
   // (flags [1]) makes the next launch unable to read the save (save.ts isProgress), so it starts over.
   // Season events are checked apart (events.ts eventProblems): a bad one is dropped, not the pack.
   for (const c of COLLECTIONS) {
-    if (c === 'scripts' || c === 'events') continue;
+    if (c === 'scripts' || c === 'scriptTitles' || c === 'events') continue;
     for (const [key, rec] of Object.entries(p[c] as Record<string, unknown>)) {
       if (!isObj(rec) || rec.id !== key) errs.push(`${c}.${key}.id: not '${key}'`);
     }
@@ -329,6 +335,10 @@ export function validatePack(p: ContentPack): string[] {
       checkConds(w, n.requires);
     }
     checkConds(`chapters.${c.id}.nextRequires`, c.nextRequires);
+  }
+  // A title is printed on screen as text (labels.ts sceneTitle): a number or a list there would not be.
+  for (const [id, v] of Object.entries(p.scriptTitles ?? {})) {
+    if (typeof v !== 'string') errs.push(`scriptTitles.${id}: not text`);
   }
   for (const [id, lines] of Object.entries(p.scripts)) {
     // P-01: a line the story screen cannot draw, or a loop with no way out, would stop a scene.

@@ -30,9 +30,34 @@ describe('levels', () => {
     expect(s).toEqual({ ...base, hp: base.hp + 26, atk: base.atk + 3, def: base.def + 2 });
     expect(effectiveStats('taeho', save(0), pack, {}, tuning)).toEqual(base);
   });
+
+  it('give each level at least levelGrowthMin of hp, atk and def, so a level always shows (critique 44)', () => {
+    // Arrange: 3% of 태호's base atk and def rounds to nothing
+    const real = { ...tuning, levelGrowth: 0.03, levelGrowthMin: 1 };
+    const base = pack.characters.taeho.base;
+
+    // Act
+    const two = effectiveStats('taeho', save(60), pack, {}, real);
+    const five = effectiveStats('taeho', save(99999), pack, {}, real);
+
+    // Assert
+    expect(two).toEqual({ ...base, hp: base.hp + Math.max(1, Math.round(base.hp * 0.03)), atk: base.atk + 1, def: base.def + 1 });
+    expect([five.atk - base.atk, five.def - base.def]).toEqual([4, 4]);
+  });
 });
 
 describe('learning', () => {
+  it('태호 reaches level 3, and so his fourth skill, with chapter 1\'s hunts (critique 21)', () => {
+    // Arrange
+    const hunts = pack.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => pack.runs[n.ref]);
+    const exp = hunts.reduce((sum, r) => sum + (r.rewards.exp ?? 0), 0);
+
+    // Act / Assert
+    expect(hunts.length).toBeGreaterThan(1);
+    expect(levelOf(save(exp), 'taeho', defaultTuning)).toBe(3);
+    expect(learnedSkills('taeho', save(exp), pack, defaultTuning)).toContain('taeho_backdraft');
+  });
+
   it('태호 learns 내화 at level 2, his fourth skill at level 3, and 구조 본능 from 강화', () => {
     expect(battleKit('taeho', save(0), pack, tuning)).toEqual({ skills: pack.characters.taeho.skills, perks: {}, resist: {} });
     expect(battleKit('taeho', save(60), pack, tuning).resist).toEqual({ fire: 0.6 });

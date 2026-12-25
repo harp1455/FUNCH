@@ -38,7 +38,7 @@ import {
 } from '../core/eventHub';
 import { EVENT_LIMITED_TEXT, claimAll, claimReward, eventList, eventNodes, eventPhase, rewardViews, timeLeftText, type EventNodeView, type EventPhase, type RewardView } from '../core/events';
 import { eventAttention, eventFaces, eventPeriodText, limitedCharacters } from '../core/eventViews';
-import { characterName } from '../core/labels';
+import { SCENE_KIND_NAMES, characterName } from '../core/labels';
 import { shownTitle, titleAfterClaim } from '../core/titles';
 import type { EventDef } from '../core/types';
 import { isImplemented } from '../startup';
@@ -84,7 +84,7 @@ const INFO = { y: 124, gap: 28, titleLines: 2 } as const;
 const TAB = { w: 200, h: 64, gap: 12, claimW: 196 } as const;
 /** The list's foot (the CTA stands below it) and its rows. */
 const LIST = { bottom: 908, gap: 16 } as const;
-const ROW = { h: 88, kindW: 76, kindH: 32, textX: 112, btnW: 148, btnH: 60, pad: 20, lock: 28, medal: 14, coin: 16 } as const;
+const ROW = { h: 88, kindW: 100, kindH: 32, textX: 132, btnW: 148, btnH: 60, pad: 20, lock: 28, medal: 14, coin: 16 } as const;
 /** A reward row is taller: its text, what it gives and (while locked) the condition it waits on, each on its own line. */
 const REWARD_ROW = { h: 112 } as const;
 /** A row's lines: the gap under the title, and each caption line's height (caption size x line height). */
@@ -496,7 +496,7 @@ export class EventScene extends Phaser.Scene {
    */
   private nodeRow(nodes: EventNodeView[], i: number, y: number): Phaser.GameObjects.GameObject[] {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, n = nodes[i];
-    const kindColor = n.type === 'run' ? col.accent : n.kind === '회상' ? col.gold : col.paper;
+    const kindColor = n.type === 'run' ? col.accent : n.kind === SCENE_KIND_NAMES.adult ? col.gold : col.paper;
     const chip = this.add.graphics().lineStyle(t.shape.edge, hexToInt(kindColor), n.state === 'locked' ? 0.5 : 0.9)
       .strokeRoundedRect(ROW.pad, y + (ROW.h - ROW.kindH) / 2, ROW.kindW, ROW.kindH, ROW.kindH / 2);
     const kind = addText(this, t, 'caption', n.kind, kindColor).setOrigin(0.5).setPosition(ROW.pad + ROW.kindW / 2, y + ROW.h / 2)

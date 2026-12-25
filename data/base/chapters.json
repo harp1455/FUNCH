@@ -35,12 +35,7 @@
         "id": "n7",
         "type": "scene",
         "ref": "ch1_mujin",
-        "requires": [
-          {
-            "kind": "quest",
-            "id": "q_ch1_hunt1"
-          }
-        ]
+        "requires": []
       },
       {
         "id": "n8",
@@ -57,12 +52,7 @@
         "id": "n9",
         "type": "scene",
         "ref": "ch1_mujin_join",
-        "requires": [
-          {
-            "kind": "quest",
-            "id": "q_ch1_mujin"
-          }
-        ]
+        "requires": []
       },
       {
         "id": "n4",

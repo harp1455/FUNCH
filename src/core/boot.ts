@@ -3,9 +3,12 @@
 // Anything else — nothing installed, a malformed or invalid pack, a failing or slow loader —
 // boots with the base pack, so a bad download can never stop the game. A season event that does
 // not pass its own checks is left out of the merged pack with a warning, and the rest of the pack
-// is used (spec 2026-12-23-season-events §2.1). No Phaser.
+// is used (spec 2026-12-23-season-events §2.1). The scenes that stand in for content this boot
+// does not have are marked (standIn.ts, critique 새1). No Phaser.
 import { mergePacks, validatePack } from './content';
 import { dropBadEvents } from './events';
+import type { KeyValueStore } from './save';
+import { markStandIns, scriptHash, standIns, type ContentSource } from './standIn';
 import type { ContentPack } from './types';
 
 /**
@@ -66,25 +69,83 @@ export function packProblems(base: ContentPack, installed: unknown): string[] {
  * @example const pack = await loadContent({ base: loadBasePack(), loadInstalled, timeoutMs, warn: console.warn });
  */
 export async function loadContent(opts: LoadContentOptions): Promise<ContentPack> {
+  return (await loadContentWith(opts)).pack;
+}
+
+/** loadContent's pack, with the installed pack it merged (null when it used `base` alone). */
+async function loadContentWith(opts: LoadContentOptions): Promise<{ pack: ContentPack; installed: ContentPack | null }> {
   const { base, warn } = opts;
+  const alone = { pack: base, installed: null };
   let installed: ContentPack | null | typeof LATE;
   try {
     installed = await withTimeout<ContentPack | null | typeof LATE>(opts.loadInstalled(), opts.timeoutMs, LATE);
   } catch (e) {
     warn('content: could not read the installed pack; using the base pack', e);
-    return base;
+    return alone;
   }
   if (installed === LATE) {
     warn(`content: the installed pack took over ${opts.timeoutMs} ms; using the base pack`);
-    return base;
+    return alone;
   }
-  if (installed === null) return base;
+  if (installed === null) return alone;
   const problems = packProblems(base, installed);
   if (problems.length > 0) {
     warn('content: the installed pack does not validate; using the base pack', problems);
-    return base;
+    return alone;
   }
   const { pack, warnings } = dropBadEvents(mergePacks([base, installed]));
   if (warnings.length > 0) warn('content: some season events do not validate and are left out', warnings);
-  return pack;
+  return { pack, installed };
+}
+
+/**
+ * The store key of the scripts the last installed pack used at boot gave: a JSON object of script
+ * id to standIn.ts scriptHash, kept so that a boot falling back to the base pack knows which scenes
+ * it would play from a repository copy that is not the server's (standIn.ts `unloaded`).
+ */
+export const SERVER_SCRIPTS_KEY = 'funch.serverScripts';
+
+/** What loadPlayingContent needs beyond loadContent's options. */
+export type PlayingContentOptions = LoadContentOptions & {
+  /** True when the build has a content server (the game's `server` address is not empty). */
+  hasServer: boolean;
+  /** The game's key-value store (where SERVER_SCRIPTS_KEY is kept). */
+  store: KeyValueStore;
+};
+
+/**
+ * loadContent's pack with the scenes that stand in for content this boot does not have marked
+ * (standIn.ts markStandIns; on a `local` boot none, and a mark a pack carries is taken off), and
+ * where the content came from. With the installed pack used, its scripts (id to scriptHash) are
+ * kept under SERVER_SCRIPTS_KEY when they changed; on a fallback the kept ones say which scenes are
+ * `unloaded`. A store that fails, or a kept value that is not an object of text, counts as none
+ * (with a warning for a failing write). Never rejects.
+ * @example const { pack, source } = await loadPlayingContent({ base, loadInstalled, timeoutMs, warn, hasServer: server !== '', store });
+ */
+export async function loadPlayingContent(opts: PlayingContentOptions): Promise<{ pack: ContentPack; source: ContentSource }> {
+  const { pack, installed } = await loadContentWith(opts);
+  const source: ContentSource = !opts.hasServer ? 'local' : installed ? 'installed' : 'fallback';
+  if (source === 'local') return { pack: markStandIns(pack, new Map()), source };
+  const kept = await opts.store.get(SERVER_SCRIPTS_KEY).then(readKept, () => null);
+  const given = installed ? Object.fromEntries(Object.entries(installed.scripts ?? {}).map(([id, lines]) => [id, scriptHash(lines)])) : {};
+  if (installed && JSON.stringify(kept) !== JSON.stringify(given)) {
+    await opts.store.set(SERVER_SCRIPTS_KEY, JSON.stringify(given))
+      .catch((e: unknown) => opts.warn('content: could not keep the installed pack\'s scripts', e));
+  }
+  const marks = standIns({
+    pack, source, installedScripts: new Set(Object.keys(given)), serverScripts: new Map(Object.entries(kept ?? {})),
+  });
+  return { pack: markStandIns(pack, marks), source };
+}
+
+/** A kept JSON object of text (script id to scriptHash), or null for anything else. */
+function readKept(raw: string | null): Record<string, string> | null {
+  if (raw === null) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+    return Object.values(v).every((x) => typeof x === 'string') ? (v as Record<string, string>) : null;
+  } catch {
+    return null;
+  }
 }

@@ -96,7 +96,7 @@
     "id": "mujin_rampage",
     "name": "폭주한 무진",
     "base": {
-      "hp": 760,
+      "hp": 800,
       "atk": 29,
       "def": 5,
       "spd": 13,

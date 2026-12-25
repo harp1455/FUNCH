@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import { readySkillIcons, skillIcon } from '../ui/skillIcons';
-import { skillEffect } from '../core/labels';
+import { TYPE_NAMES, skillEffect } from '../core/labels';
 import type { SkillDef } from '../core/types';
 import { drawFlame, drawTypeMark, drawTypePlate } from '../ui/battleMarks';
 import { hexToInt, mix } from '../ui/color';
@@ -27,12 +27,15 @@ export type BoardMotion = { pace: (ms: number) => number; outPx: number; inPx: n
 
 /** How far (world px) the armed cell is lifted. */
 const LIFT = 10;
-/** An attack's type plate, over the skill's name: the mark the enemy plates show as their weakness. */
+/**
+ * An attack's type plate, over the skill's name: the mark the enemy plates show as their weakness.
+ * Beside it the type's name (강타 / 연타 / 제압, critique 15), or 약점 while the skill would strike one.
+ */
 const TYPE = { y: -52, size: 32 } as const;
 
 type Cell = {
   box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Container; g: Phaser.GameObjects.Graphics; name: Phaser.GameObjects.Text;
-  effect: Phaser.GameObjects.Text; cd: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Container; rect: Rect; view: SkillCellView | null; drawn: SkillCellView | null | undefined;
+  effect: Phaser.GameObjects.Text; cd: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Container; word: Phaser.GameObjects.Text; rect: Rect; view: SkillCellView | null; drawn: SkillCellView | null | undefined;
   symbol: Phaser.GameObjects.Image; heat: Phaser.GameObjects.Text; swapping: boolean; pulse: Phaser.Tweens.Tween | null; fade: Phaser.Tweens.Tween | null;
 };
 
@@ -61,7 +64,7 @@ export class SkillBoard {
       // The face moves (swap, dim, pulse); the box takes the press; the hit zone stays put.
       const face = scene.add.container(0, 0, [g, symbol, name, effect, cd, tag, heat]);
       const hit = scene.add.zone(0, 0, r.w, r.h).setInteractive({ useHandCursor: true });
-      const cell: Cell = { box, face, g, symbol, heat, name, effect, cd, tag, rect: r, view: null, drawn: undefined, swapping: false, pulse: null, fade: null };
+      const cell: Cell = { box, face, g, symbol, heat, name, effect, cd, tag, word, rect: r, view: null, drawn: undefined, swapping: false, pulse: null, fade: null };
       const press = (scale: number, m: { ms: number; ease: string }): void => {
         scene.tweens.killTweensOf(box);
         scene.tweens.add({ targets: box, scale, duration: m.ms, ease: m.ease });
@@ -178,7 +181,10 @@ export class SkillBoard {
     g.clear().fillStyle(hexToInt(v?.armed ? col.blue : col.ink)).fillRoundedRect(x, y, w, h, 10);
     g.lineStyle(v?.armed ? 4 : 2, hexToInt(v?.armed ? col.surge : col.paper), v?.armed ? 1 : 0.24).strokeRoundedRect(x, y, w, h, 10);
     if (v?.armed) g.fillStyle(hexToInt(col.surge)).fillRect(-48, -y - 5, 96, 6);
-    c.tag.setVisible(v?.weak === true && v.cooldown === 0 && !v.short);
+    const weak = v?.weak === true && v.cooldown === 0 && !v.short;
+    const type = v?.skill.kind === 'damage' ? v.skill.type : undefined;
+    c.tag.setVisible(weak || type !== undefined);
+    c.word.setText(weak ? '약점' : type ? TYPE_NAMES[type] : '').setColor(weak ? col.flare : mix(col.paper, col.ink, 0.25));
     c.cd.setText(v && v.cooldown > 0 ? '대기 ' + v.cooldown : '');
     c.heat.setText('');
     c.symbol.setVisible(false);

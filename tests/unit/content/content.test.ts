@@ -592,6 +592,21 @@ describe('base pack content', () => {
     expect(Object.keys(cast)).toHaveLength(9);
   });
 
+  it('validatePack flags a script title that is not text', () => {
+    // Arrange
+    const pk = loadBasePack();
+    pk.scriptTitles = { ch1_intro: 3 as unknown as string };
+
+    // Act / Assert
+    expect(validatePack(pk)).toEqual(['scriptTitles.ch1_intro: not text']);
+  });
+
+  it('gives the base pack the titles its script md headings show (critique 47)', () => {
+    const base = loadBasePack();
+    for (const id of ['ch1_intro', 'ch1_mujin', 'ch1_mujin_join']) expect(base.scriptTitles?.[id], id).toMatch(/\S/);
+    expect(sceneTitle(base, 'ch1_intro')).toBe(`제1장 1화 「${base.scriptTitles!.ch1_intro}」`);
+  });
+
   it('validatePack flags a line goto out of range', () => {
     const p = loadBasePack();
     p.scripts.ch1_intro[0].goto = 9999;

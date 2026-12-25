@@ -6,6 +6,7 @@
 import type * as Phaser from 'phaser';
 import type { NodeView } from '../core/chapter';
 import { formatCondition } from '../core/labels';
+import { doneStandInText } from '../core/standIn';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { SAFE, type Rect } from '../ui/layout';
@@ -122,7 +123,8 @@ export class ChapterList {
 
   private status(n: NodeView): { text: string; color: string; dot?: string } {
     const col = this.opts.theme.colors;
-    if (n.state === 'done') return { text: '완료', color: col.accent2 };
+    // A done scene that stands in this boot keeps 완료 and says when its replay opens (standIn.ts).
+    if (n.state === 'done') return { text: doneStandInText(n.conditions) ?? '완료', color: col.accent2 };
     if (n.state === 'open') return { text: this.opts.openText(n), color: col.textDim };
     const missing = n.conditions.filter(c => !c.met);
     // State and lines share conditionMet, so a locked node lists at least one; never index an empty list.

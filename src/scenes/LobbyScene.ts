@@ -27,11 +27,12 @@ import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type Nod
 import { PHASE_NAMES } from '../core/eventHub';
 import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
 import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
+import { playable } from '../core/standIn';
 import type { EventDef } from '../core/types';
 import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
-import { characterName, formatCondition, runSummary } from '../core/labels';
+import { SCENE_KIND_NAMES, characterName, formatCondition, runSummary } from '../core/labels';
 import { wordOf } from '../core/lines';
 import { runFoes } from '../core/party';
 import { canUpgrade } from '../core/stats';
@@ -139,7 +140,7 @@ export class LobbyScene extends Phaser.Scene {
   private talkTimer: Phaser.Time.TimerEvent | null = null;
   /** The menu popup, while it is open. */
   private gameMenu: GameMenu | null = null;
-  private goal!: { next: Phaser.GameObjects.Text; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container };
+  private goal!: { next: Phaser.GameObjects.Text; nextH: number; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container };
   private list: ChapterList | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
@@ -457,7 +458,9 @@ export class LobbyScene extends Phaser.Scene {
     const c = panel.content();
     const no = addText(this, t, 'numberSmall', `CHAPTER ${String(chapterNumber(ctx.pack, chapterId)).padStart(2, '0')}`, col.gold).setPosition(c.x, c.y);
     const title = addText(this, t, 'subheading', chapter?.title ?? chapterId, col.text).setPosition(c.x, no.y + no.height + sp[3]);
-    const next = addText(this, t, 'body', '', col.textDim).setPosition(c.x, title.y + title.height + sp[2]);
+    const next = addText(this, t, 'body', '가', col.textDim).setPosition(c.x, title.y + title.height + sp[2]);
+    const nextH = next.height; // one line: the next line never wraps (refresh fits it)
+    next.setText('');
     const marks = this.add.graphics(), picture = this.add.container(0, 0);
     panel.add([picture, no, title, next, marks]);
     const hit = this.add.zone(0, 0, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true });
@@ -465,7 +468,7 @@ export class LobbyScene extends Phaser.Scene {
     hit.on('pointerout', () => panel.setSelected(false));
     hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
     panel.add(hit);
-    this.goal = { next, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture };
+    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture };
     return panel;
   }
 
@@ -502,7 +505,9 @@ export class LobbyScene extends Phaser.Scene {
 
     // Goal card: what comes next, and one diamond per scene/run node (done filled, next outlined in gold).
     const nodes = this.nodes(ctx), next = nextNode(nodes), main = nodes.filter(n => n.type === 'scene' || n.type === 'run');
-    this.goal.next.setText(next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다');
+    // Up to the boss picture: a longer scene title (its 「」, critique 47) shrinks, then is cut.
+    const nextText = next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다';
+    fitText(this.goal.next, nextText, { w: GOAL_BOSS.x - this.goal.next.x, h: this.goal.nextH }, 0.8);
     const g = this.goal.marks.clear(), r = sp[2], at = this.goal.marksAt;
     main.forEach((n, i) => {
       const done = n.state === 'done', isNext = n === next;
@@ -715,9 +720,13 @@ export class LobbyScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** A node row's button: scenes go to Story, runs to Party, care works here, minigames wait. */
+  /**
+   * A node row's button: scenes go to Story, runs to Party, care works here, minigames wait. A seen
+   * scene that stands in for content this boot does not have gets none (standIn.ts): its replay
+   * would show the stand-in's text.
+   */
   private actionFor(n: NodeView): NodeAction | null {
-    if (n.state === 'locked') return null;
+    if (n.state === 'locked' || (n.type === 'scene' && !playable(getCtx(this).pack, n.ref))) return null;
     const soon: NodeAction = { label: '준비 중', enabled: false, run: () => {} };
     const done = n.state === 'done';
     switch (n.type) {
@@ -730,7 +739,7 @@ export class LobbyScene extends Phaser.Scene {
 
   private openText(n: NodeView): string {
     switch (n.type) {
-      case 'scene': return n.kind === '회상' ? '회상 장면' : '이야기 장면';
+      case 'scene': return n.kind === SCENE_KIND_NAMES.adult ? SCENE_KIND_NAMES.adult : '이야기 장면';
       case 'run': return runSummary(getCtx(this).pack.runs[n.ref]);
       case 'interact': return '케어 · 호감도와 피로도 관리';
       case 'minigame': return '준비 중';

@@ -7,7 +7,7 @@ export const UPLOAD_SEASON = /^seasons\/[^/]+\.json$/;
 
 /**
  * What a season file may hold: any of the pack's collections by id (COLLECTIONS: characters,
- * skills, enemies, augments, runs, scenes, chapters, scripts, events) and `upgrades` (a list, one
+ * skills, enemies, augments, runs, scenes, chapters, scripts, scriptTitles, events) and `upgrades` (a list, one
  * per stat). `id` and `version` may be there too (a file copied from a pack.json) and are ignored:
  * the release's come from the workflow.
  */
