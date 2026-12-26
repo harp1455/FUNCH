@@ -4,6 +4,7 @@
 // window.game.step() moves it one step at a time.
 
 import * as Phaser from 'phaser';
+import themeData from '../data/theme.json';
 import { AugmentScene } from './scenes/AugmentScene';
 import { BattleScene } from './scenes/BattleScene';
 import { BootScene } from './scenes/BootScene';
@@ -58,7 +59,10 @@ function start(): void {
     canvas: document.querySelector<HTMLCanvasElement>('#game')!,
     width: SAFE.w,
     height: SAFE.h,
-    backgroundColor: '#000000',
+    // The theme's navy, as the page and the boot mark over it (index.html): the frames before the
+    // first screen wipes in are that one colour, never black. Read from the file as it is, so a
+    // theme that does not validate still fails in Boot, where the player is told.
+    backgroundColor: themeData.colors.bg,
     scale: { mode: Phaser.Scale.EXPAND, autoCenter: Phaser.Scale.CENTER_BOTH },
     input: { keyboard: false },
     audio: { noAudio: true },
