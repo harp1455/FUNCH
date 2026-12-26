@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { loadBasePack, mergePacks } from '../../../src/core/content';
 import { sceneTitle } from '../../../src/core/labels';
 import { UploadError, type UploadFile } from '../../../src/core/distribution';
-import { withUploadScripts } from '../../../src/core/uploadScripts';
+import { teaserOf, withUploadScripts } from '../../../src/core/uploadScripts';
+import { validatePack } from '../../../src/core/content';
 import type { ContentPack } from '../../../src/core/types';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -143,5 +144,42 @@ describe('withUploadScripts', () => {
     expect(r.scripts).toBe(4);
     expect(r.frames).toEqual([{ id: 'up_b', lines: [15] }, { id: 'up_m', lines: [7, 8] }, { id: 'up_z', lines: [7] }]);
     expect(packOf(r.upload).scripts.up_z[0].text).toBe('✎1 늦었다고 투덜댄다.');
+  });
+});
+
+describe('teaserOf / scriptTeasers (통합 할 일 5)', () => {
+  /** A one-script md whose header has the given extra bullets. */
+  const teased = (id: string, ...bullets: string[]) =>
+    [`# 시험 「${id}」`, '', `- 스크립트 ID: \`${id}\``, ...bullets, '', '---', '', '줄.', '[장면 끝]', ''].join('\n');
+
+  it('reads the header\'s 예고 bullet, trimmed; none, an empty one or one below the header is null', () => {
+    expect(teaserOf(teased('a', '- 예고:  …오늘은 나한테 맡겨 '))).toBe('…오늘은 나한테 맡겨');
+    expect(teaserOf(teased('a', '- 예고： 전각 쌍점도'))).toBe('전각 쌍점도');
+    expect(teaserOf(teased('a'))).toBeNull();
+    expect(teaserOf(teased('a', '- 예고: '))).toBeNull();
+    expect(teaserOf([`# 시험`, '', '- 스크립트 ID: `a`', '', '---', '', '- 예고: 본문의 줄', ''].join('\n'))).toBeNull();
+  });
+
+  it('puts each file\'s teaser in scriptTeasers under its first script, and adds no key when no file has one', () => {
+    // Arrange
+    const upload = [file('scripts/a.md', teased('up_a', '- 예고: 오늘 밤은')), file('scripts/b.md', md('up_b', '줄.', '[장면 끝]'))];
+
+    // Act
+    const out = packOf(withUploadScripts(loadBasePack(), upload, OPTS).upload);
+    const plain = packOf(withUploadScripts(loadBasePack(), [file('scripts/b.md', md('up_b', '줄.', '[장면 끝]'))], OPTS).upload);
+
+    // Assert
+    expect(out.scriptTeasers).toEqual({ up_a: '오늘 밤은' });
+    expect('scriptTeasers' in plain).toBe(false);
+  });
+
+  it('never makes the pack check reject a pack, even for a teaser that is not text', () => {
+    const base = loadBasePack();
+    expect(validatePack(mergePacks([base, { ...base, scriptTeasers: { taeho_adult_1: '오늘 밤은' } }]))).toEqual([]);
+    expect(validatePack(mergePacks([base, { ...base, scriptTeasers: { taeho_adult_1: 7 as unknown as string } }]))).toEqual([]);
+  });
+
+  it('leaves a teaser that still holds the frame mark ✎ out, so players never see the slot', () => {
+    expect(teaserOf(teased('a', '- 예고: ✎ 한 줄 예고'))).toBeNull();
   });
 });

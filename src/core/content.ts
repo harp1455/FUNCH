@@ -174,7 +174,7 @@ export function validatePack(p: ContentPack): string[] {
   // (flags [1]) makes the next launch unable to read the save (save.ts isProgress), so it starts over.
   // Season events are checked apart (events.ts eventProblems): a bad one is dropped, not the pack.
   for (const c of COLLECTIONS) {
-    if (c === 'scripts' || c === 'scriptTitles' || c === 'events') continue;
+    if (c === 'scripts' || c === 'scriptTitles' || c === 'scriptTeasers' || c === 'events') continue;
     for (const [key, rec] of Object.entries(p[c] as Record<string, unknown>)) {
       if (!isObj(rec) || rec.id !== key) errs.push(`${c}.${key}.id: not '${key}'`);
     }
@@ -349,6 +349,8 @@ export function validatePack(p: ContentPack): string[] {
   for (const [id, v] of Object.entries(p.scriptTitles ?? {})) {
     if (typeof v !== 'string') errs.push(`scriptTitles.${id}: not text`);
   }
+  // scriptTeasers is not checked: a teaser that is not text only leaves its locked card without one
+  // (GalleryScene reads text alone), and a bad teaser must never cost a phone the whole pack.
   for (const [id, lines] of Object.entries(p.scripts)) {
     // P-01: a line the story screen cannot draw, or a loop with no way out, would stop a scene.
     if (!Array.isArray(lines) || lines.length === 0) {

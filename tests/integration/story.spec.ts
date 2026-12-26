@@ -14,18 +14,21 @@ import {
 } from './game';
 import { mdScript } from './mdScripts';
 import { advanceTo, choicesUp, complete, next, settle, story } from './play';
-import type { Screens } from './screens';
+import type { Screens, StoryView } from './screens';
 
 type Knob = { value: number };
 /** One game step with ?manual=1 (src/main.ts STEP), in ms. */
 const STEP_MS = 1000 / 60;
 const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as {
-  motion: { panelIn: { ms: number } }; shape: Record<'dialogueAlpha' | 'cgVeilAlpha', number>;
+  motion: Record<'panelIn' | 'rewardReveal' | 'bondReward', { ms: number }>; shape: Record<'dialogueAlpha' | 'cgVeilAlpha', number>;
 };
 const motion = theme.motion;
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'textSpeed' | 'autoWaitBaseMs' | 'autoWaitPerCharMs' | 'skipIntervalMs', Knob> & { meta: { playerTitle: string } };
 const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, { text: string }[]>;
+const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, {
+  requires: unknown[]; onComplete: { statBonus?: { char: string; mods: Record<string, number> } };
+}>;
 /** The story scripts, parsed from their md as the game does. */
 const INTRO = mdScript('ch1_intro');
 const WORLD = mdScript('prologue_world');
@@ -562,3 +565,45 @@ for (const [w, h] of [[2340, 1080], [1920, 1440]]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('@story a 결속 장면\'s first view ends on a reward panel with its gain and his next goal, which goes on by itself; a plain replay has none', async ({ page }) => {
+  // Arrange: taeho_adult_1 open and unseen (the hunt done, 「첫 과열」 seen).
+  const stories = ['ch1_intro', 'ch1_amp', 'ch1_firstheat'];
+  const bonus = scenes.taeho_adult_1.onComplete.statBonus!;
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: stories }));
+  const errors = await open(page, 'scene=Gallery');
+  const play = async (): Promise<StoryView> => {
+    await tap(page, (await arrive(page, 'Gallery')).gallery!.targets.cards.taeho_adult_1);
+    await arrive(page, 'Story');
+    await complete(page);
+    let v = await story(page);
+    while (!v.done) v = await next(page);
+    return v;
+  };
+
+  // Act: the first view to its end.
+  const first = await play();
+
+  // Assert: the panel names the gain and the next goal on the progress just made…
+  expect(first.replay).toBe(false);
+  expect(first.reward).toMatchObject({
+    title: '강태호 · 1단계', gains: [`강태호 공격력 +${bonus.mods.atk}`], calm: null,
+    next: `다음 결속: 강태호 · 2단계, 조건 1/${scenes.taeho_adult_2.requires.length}`,
+  });
+  await page.waitForTimeout(theme.motion.rewardReveal.ms + 100);
+  const held = await state(page);
+  expect(held.scene).toBe('Story');
+  expect(held.story!.reward).not.toBeNull();
+  expectInsideSafe(held);
+  await page.screenshot({ path: `${EVIDENCE}/story-bond-reward.png` });
+  // …and the story goes back by itself, with no tap.
+  let g = await arrive(page, 'Gallery');
+  expect(g.progress!.sceneBonuses).toEqual({ [bonus.char]: bonus.mods });
+
+  // A plain replay gives nothing, so it shows no panel.
+  const again = await play();
+  expect(again).toMatchObject({ replay: true, reward: null });
+  g = await arrive(page, 'Gallery');
+  expect(g.progress!.seenScenes).toEqual([...stories, 'taeho_adult_1']);
+  expect(errors).toEqual([]);
+});

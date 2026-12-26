@@ -4,11 +4,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import {
-  EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap,
+  EVIDENCE, arrive as arriveAt, artOr, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap,
   type Btn, type Rect,
 } from './game';
-import { careAction, passGreeting, skipThroughChoices, skipToEnd } from './play';
+import { careAction, passGreeting, settle, skipThroughChoices, skipToEnd } from './play';
 import type { Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as {
@@ -398,6 +399,154 @@ test('@flow the gallery takes no card tap under its covers and does not scroll u
   await page.mouse.up();
   await page.waitForTimeout(300);
   expect((await state(page)).gallery!.scroll).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+/**
+ * A non-explicit test picture: a `w` x `h` RGB PNG of a soft two-way colour gradient, made here so
+ * nothing of it is in assets/ (it stands in for a scene's thumbnail).
+ */
+function gradientPng(w: number, h: number): Buffer {
+  const stride = w * 3 + 1, raw = Buffer.alloc(stride * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = y * stride + 1 + x * 3;
+      raw[o] = Math.round(60 + (180 * x) / w);
+      raw[o + 1] = Math.round(70 + (110 * y) / h);
+      raw[o + 2] = Math.round(200 - (120 * x) / w);
+    }
+  }
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const len = Buffer.alloc(4), crc = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** A one-line teaser for 태호's second 결속 장면 (its script id is the scene's). Plain dummy text. */
+const TEASER = '[예고 시험] 다음 만남을 기다려 주세요';
+/** A test-only pack (seedPack) that brings nothing but that teaser. */
+const teaserPack = {
+  id: 'test_teaser', version: '0.1.8',
+  characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [], scenes: {}, scripts: {},
+  scriptTeasers: { taeho_adult_2: TEASER },
+};
+/** 태호's first scene seen, so his second is locked (three conditions missing, one met). */
+const teaseSave = (): string => seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro', 'ch1_amp', 'ch1_firstheat', 'taeho_adult_1'], affection: { taeho: 10 } });
+/** The test thumbnail of 태호's second scene, as a pack's picture. */
+const teaseArt = (): Record<string, { data: Buffer }> => ({ 'thumb_taeho_adult_2.png': { data: gradientPng(160, 90) } });
+/** Waits until the gallery shows `tab` with its cards dealt in. */
+async function onTab(page: Page, tab: string): Promise<void> {
+  await tap(page, (await state(page)).gallery!.targets.tabs[tab]);
+  await expect.poll(async () => {
+    const g = (await state(page)).gallery!;
+    return g.filter === tab && g.ready;
+  }).toBe(true);
+  await page.waitForTimeout(400); // the cards have dealt in
+}
+/** Opens the gallery's menu and turns 잠긴 장면 예고 off, after checking it was on; resolves once it is stored. */
+async function previewOff(page: Page): Promise<void> {
+  await tap(page, (await state(page)).gallery!.targets.menu.rect);
+  await expect.poll(async () => (await state(page)).gallery!.modal).toBe('menu');
+  await settle(page);
+  const m = (await state(page)).gallery!.gameMenu!;
+  expect(m['lockedPreview-on'].selected).toBe(true);
+  expect(m['lockedPreview-off'].selected).toBe(false);
+  await tap(page, m['lockedPreview-off'].rect);
+  await expect.poll(async () => (await state(page)).gallery!.gameMenu!['lockedPreview-off'].selected).toBe(true);
+  await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('funch.settings') ?? '{}').lockedPreview)).toBe('off');
+}
+
+test('@flow 회상 teases a locked scene with its soft thumbnail and teaser, and 잠긴 장면 예고 off in its menu hides them at once', async ({ page }) => {
+  // Arrange: the pack brings the teaser and a thumbnail for 태호's locked second scene.
+  await seedPack(page, teaserPack, teaseArt());
+  await seed(page, teaseSave());
+  const errors = await open(page, 'scene=Gallery');
+  await arrive(page, 'Gallery');
+  await onTab(page, 'taeho');
+  let s = await state(page);
+  let g = s.gallery!;
+
+  // Assert: the locked card softens the thumbnail (baked once into its own texture) and quotes the teaser;
+  // under it only the first missing condition; the open card teases nothing.
+  const id = 'taeho_adult_2', missing = ['퀘스트: 재개발 구역 토벌 완료', '강태호 공격력 25 이상 (현재 14)', '강태호 호감도 30 이상 (현재 10)'];
+  expect(g.entries.find(e => e.id === id)).toMatchObject({ state: 'locked', preview: 'thumb', teaser: TEASER, missing });
+  expect(g.entries.find(e => e.id === 'taeho_adult_1')).toMatchObject({ state: 'seen', preview: 'none', teaser: null });
+  // 이준's locked cards have no thumbnail and no teaser: his face when the build carries it, else the hatch.
+  const ijunFace = artOr('ijun_bust_neutral', 'ijun_default_neutral', 'ijun_battle_neutral') ? 'face' : 'none';
+  expect(g.entries.find(e => e.id === 'ijun_adult_1')).toMatchObject({ state: 'locked', preview: ijunFace, teaser: null });
+  expect(await page.evaluate(() => window.__phaserGame!.textures.exists('thumb_taeho_adult_2~soft-408x230'))).toBe(true);
+  const card = g.targets.cards[id];
+  const inCard = (st: State, test: (name: string) => boolean): Rect[] => st.bounds!.filter(b => test(b.name)).map(b => b.rect)
+    .filter(r => r.x >= card.x - 0.5 && r.x + r.w <= card.x + card.w + 0.5 && r.y >= card.y - 0.5 && r.y + r.h <= card.y + card.h + 0.5);
+  const quoted = inCard(s, n => n.startsWith('text:“'));
+  expect(quoted).toHaveLength(1);
+  expect(quoted[0].y + quoted[0].h).toBeLessThanOrEqual(card.y + 230); // inside the picture area, above the title
+  expect(inCard(s, n => n === 'text:LOCKED · 조건 4')).toHaveLength(1);
+  expect(inCard(s, n => n === `text:${missing[0].slice(0, 16)}`)).toHaveLength(1);
+  expect(inCard(s, n => n === `text:${missing[1].slice(0, 16)}`)).toHaveLength(0);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/gallery-locked-preview.png` });
+
+  // Act: the gallery's own menu turns 잠긴 장면 예고 off.
+  await previewOff(page);
+
+  // Assert: the cards are drawn again at once on the same tab, teasing nothing: the plain locked card.
+  g = (await state(page)).gallery!;
+  expect(g.entries.find(e => e.id === id)).toMatchObject({ state: 'locked', preview: 'none', teaser: null });
+  expect(g.entries.find(e => e.id === 'ijun_adult_1')).toMatchObject({ preview: 'none', teaser: null });
+  expect(g).toMatchObject({ filter: 'taeho', ready: true, modal: 'menu' });
+  expectInsideSafe(await state(page));
+  await tap(page, g.gameMenu!.close.rect);
+  await expect.poll(async () => (await state(page)).gallery!.modal).toBeNull();
+  await page.waitForTimeout(300); // the menu has faded out
+  s = await state(page);
+  expect(inCard(s, n => n.startsWith('text:“'))).toHaveLength(0);
+  expect(inCard(s, n => n === `text:${missing[0].slice(0, 16)}`)).toHaveLength(1);
+  expect(inCard(s, n => n === 'text:외 3개 — 눌러서 보기')).toHaveLength(1);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/gallery-locked-preview-off.png` });
+
+  // The setting holds after a reload.
+  await page.reload();
+  g = (await arrive(page, 'Gallery')).gallery!;
+  expect(g.entries.find(e => e.id === id)).toMatchObject({ preview: 'none', teaser: null });
+  await tap(page, g.targets.menu.rect);
+  await expect.poll(async () => (await state(page)).gallery!.modal).toBe('menu');
+  await settle(page);
+  expect((await state(page)).gallery!.gameMenu!['lockedPreview-off'].selected).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('@flow turning 잠긴 장면 예고 off in the gallery keeps the grid where it was scrolled', async ({ page }) => {
+  // Arrange: enough cards to scroll (scrollPack) with the teaser and thumbnail too, scrolled down a little.
+  await seedPack(page, { ...scrollPack, version: '0.1.9', scriptTeasers: teaserPack.scriptTeasers }, teaseArt());
+  await seed(page, teaseSave());
+  const errors = await open(page, 'scene=Gallery');
+  await arrive(page, 'Gallery');
+  await onTab(page, 'taeho');
+  expect((await state(page)).gallery!.entries.find(e => e.id === 'taeho_adult_2')).toMatchObject({ preview: 'thumb', teaser: TEASER });
+  const mid = await pagePoint(page, { x: 72, y: GRID.top, w: 1776, h: GRID.bottom - GRID.top });
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await state(page)).gallery!.scroll).toBeGreaterThan(100);
+  const scroll = (await state(page)).gallery!.scroll;
+
+  // Act
+  await previewOff(page);
+
+  // Assert: drawn again without the tease, on the same tab and scroll.
+  const g = (await state(page)).gallery!;
+  expect(g.entries.find(e => e.id === 'taeho_adult_2')).toMatchObject({ preview: 'none', teaser: null });
+  expect(g).toMatchObject({ filter: 'taeho', scroll, ready: true });
   expect(errors).toEqual([]);
 });
 

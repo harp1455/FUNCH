@@ -18,8 +18,10 @@ import { resolve } from 'node:path';
 import {
   EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, shippedArt, state as stateOf, tap, tapsAtOnce,
 } from './game';
-import { anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, paid, picksOf, playToResult, quitStory, takeFirst } from './play';
-import type { BattleView, Screen, Screens } from './screens';
+import {
+  advanceTo, anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, next, paid, picksOf, playToResult, quitStory, takeFirst,
+} from './play';
+import type { BattleView, Screen, Screens, Stat } from './screens';
 import type { Rect } from './game';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
@@ -34,6 +36,7 @@ const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')
 }>;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string; base: Record<string, number>; skills: string[]; ultimate: string; joins?: unknown[] }>;
 const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string; power: number }>;
+const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, { text: string }[]>;
 const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number }[];
 const augmentDefs = JSON.parse(readFileSync(resolve('data/base/augments.json'), 'utf8')) as Record<string, { name: string; tags: string[]; mods: Record<string, number>; perks?: Record<string, number> }>;
 /** The roster a new game starts with: characters with no `joins` condition. */
@@ -270,6 +273,10 @@ const testPack = {
     test_wipe: { id: 'test_wipe', battles: [['test_glass'], ['test_dummy']], augmentChoices: 3, rewards: { exp: 10, currency: 10 } },
     test_ult: { id: 'test_ult', battles: [['test_post'], ['test_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     test_ult_last: { id: 'test_ult_last', battles: [['test_stake']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    // One quick win for the result's 결속 checks: its 90 exp take level 1 to 2, and level 2's start to 3 (config levelExpBase, levelExpStep).
+    test_quick: { id: 'test_quick', battles: [['test_dummy']], augmentChoices: 0, rewards: { exp: 90, currency: 10 } },
+    // test_quick with a story after it (RunDef next): 「재개발 구역」's opening, unseen past the first hunt.
+    test_quick_next: { id: 'test_quick_next', battles: [['test_dummy']], augmentChoices: 0, rewards: { exp: 90, currency: 10 }, next: { scene: 'ch1_mujin' } },
   },
 };
 
@@ -407,12 +414,183 @@ test('@run a won hunt that takes a member to a bond scene\'s attack announces th
   await page.waitForTimeout(500); // the unlock card's entrance
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/run-result-unlock.png` });
+  // The card has 지금 보기; 다음 결속 does not repeat the scene the card names (taeho's is open already).
+  s = await state(page);
+  expect(s.result!.unlockPlay?.enabled).toBe(true);
+  expect(s.result!.bond).toBeNull();
 
   await tap(page, s.result!.cta.rect);
   s = await arrive(page, 'Lobby');
   expect(s.lobby!.buttons.gallery.isNew).toBe(true);
   expect(s.progress?.questsDone).toEqual([HUNT.completesQuest]);
   expect(errors).toEqual([]);
+});
+
+// --- 통합 할 일 5: the result's 지금 보기 and 다음 결속, the 강화 window's 결속 line and call -----------
+
+const IJUN = 'ijun';
+const IJUN_ADULT = 'ijun_adult_1';
+/** ijun_adult_1's attack and affection conditions (「첫 과열」 seen is its third). */
+const IJUN_ATK = scenes[IJUN_ADULT].requires.find(r => r.kind === 'stat' && r.char === IJUN)!;
+const IJUN_AFFECTION = scenes[IJUN_ADULT].requires.find(r => r.kind === 'affection' && r.char === IJUN)!.gte!;
+const ATK_UP = upgrades.find(u => u.stat === IJUN_ATK.stat)!;
+/** The exp of level 2 (config levelExpBase). */
+const LEVEL2 = config.levelExpBase.value;
+/** A save past the first hunt and 「첫 과열」, with `over` on top. */
+const pastFirstHeat = (over: Parameters<typeof seedSave>[0]): string => seedSave({
+  seenScenes: ['ch1_intro', AMP, FIRSTHEAT], questsDone: [HUNT.completesQuest!], ...over,
+});
+
+/** Plays test_quick (one dummy, AUTO) from its hub and waits for the result to take taps (its reveal and LearnCall included). */
+async function quickResult(page: Page): Promise<State> {
+  const s = await arrive(page, 'Run');
+  await tap(page, s.run!.cta.rect);
+  await arrive(page, 'Battle');
+  await autoToEnd(page);
+  await expect.poll(async () => (await state(page)).result?.ready, { timeout: 30_000 }).toBe(true);
+  return state(page);
+}
+
+test('@run a won hunt that opens a bond scene offers 지금 보기 on the unlock card, which plays it from the lobby', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 이준 at level 2 (attack one level short of the scene's), his affection met: the hunt's level opens it.
+  expect(grownAt(IJUN, IJUN_ATK.stat!, 2)).toBeLessThan(IJUN_ATK.gte!);
+  expect(grownAt(IJUN, IJUN_ATK.stat!, 3)).toBeGreaterThanOrEqual(IJUN_ATK.gte!);
+  await seedPack(page, testPack);
+  await seed(page, pastFirstHeat({ party: [IJUN], affection: { [IJUN]: IJUN_AFFECTION }, exp: { [IJUN]: LEVEL2 } }));
+  const errors = await open(page, 'scene=Run&run=test_quick&seed=1');
+  let s = await quickResult(page);
+  expect(s.result).toMatchObject({ outcome: 'won', unlocked: [IJUN_ADULT], story: null, bond: null, cta: { label: '로비로', enabled: true } });
+  expect(s.result!.unlockPlay?.enabled).toBe(true);
+  expectInsideSafe(s);
+
+  await tap(page, s.result!.unlockPlay!.rect);
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: IJUN_ADULT, kind: 'adult', from: 'Lobby', replay: false });
+  await quitStory(page);
+  await arrive(page, 'Lobby');
+  expect(errors).toEqual([]);
+});
+
+test('@run a won hunt whose story goes on announces the scene it opened without 지금 보기: 이야기 계속 comes first', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, pastFirstHeat({ party: [IJUN], affection: { [IJUN]: IJUN_AFFECTION }, exp: { [IJUN]: LEVEL2 } }));
+  const errors = await open(page, 'scene=Run&run=test_quick_next&seed=1');
+  const s = await quickResult(page);
+  expect(s.result).toMatchObject({ outcome: 'won', unlocked: [IJUN_ADULT], story: 'ch1_mujin', unlockPlay: null, cta: { label: '이야기 계속', enabled: true } });
+  expectInsideSafe(s);
+  expect(errors).toEqual([]);
+});
+
+test('@run a won hunt that takes a member closer to his next bond scene shows 다음 결속 with his bar rising', async ({ page }) => {
+  test.setTimeout(120_000);
+  // The hunt takes both to level 2: 이준's attack rises toward ijun_adult_1's (his affection is short);
+  // 태호's first scene is open already, so it does not move.
+  const team = [roster[0], IJUN];
+  await seedPack(page, testPack);
+  await seed(page, pastFirstHeat({ party: team, exp: Object.fromEntries(team.map(c => [c, 0])) }));
+  const errors = await open(page, 'scene=Run&run=test_quick&seed=1');
+  const s = await quickResult(page);
+  expect(s.result).toMatchObject({ outcome: 'won', unlocked: [], unlockPlay: null });
+  expect(s.result!.levels[IJUN]).toEqual([1, 2]);
+  const bond = s.result!.bond!;
+  expect(bond).toMatchObject({ char: IJUN, sceneId: IJUN_ADULT, title: `${characters[IJUN].name} · 1단계`, met: 1, total: 3 });
+  // 「첫 과열」 met, the attack 21 → 22 of 23, affection 0: (1 + atk/23 + 0) / 3.
+  const atkRatio = (n: number): number => (1 + grownAt(IJUN, IJUN_ATK.stat!, n) / IJUN_ATK.gte!) / 3;
+  expect(bond.before).toBeCloseTo(atkRatio(1));
+  expect(bond.after).toBeCloseTo(atkRatio(2));
+  await page.waitForTimeout(500);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/run-result-bond.png` });
+  expect(errors).toEqual([]);
+});
+
+/** Opens the party screen on a save past 「첫 과열」 with 이준 at level 2 (attack one 강화 short of ijun_adult_1's) and money, and shows 이준. */
+async function partyOnIjun(page: Page, affection: number): Promise<{ p: NonNullable<State['party']>; errors: string[] }> {
+  expect(grownAt(IJUN, IJUN_ATK.stat!, 2)).toBeLessThan(IJUN_ATK.gte!);
+  expect(grownAt(IJUN, IJUN_ATK.stat!, 2) + ATK_UP.perLevel).toBeGreaterThanOrEqual(IJUN_ATK.gte!);
+  await seed(page, pastFirstHeat({ party: [roster[0], IJUN], affection: { [IJUN]: affection }, exp: { [IJUN]: LEVEL2 }, currency: 1000 }));
+  const errors = await open(page, 'scene=Party');
+  const p = (await arrive(page, 'Party')).party!;
+  await tap(page, p.targets.slots[p.slots.indexOf(IJUN)]);
+  await expect.poll(async () => (await party(page)).selected).toBe(IJUN);
+  return { p: await party(page), errors };
+}
+
+/** Taps 강화 on 이준's attack and waits for the popup's 강화 to take taps. */
+async function openAtkUpgrade(page: Page): Promise<NonNullable<State['party']>> {
+  await tap(page, (await party(page)).stats[IJUN_ATK.stat as Stat].buy!.rect);
+  await expect.poll(async () => (await party(page)).confirm?.enabled).toBe(true);
+  await page.waitForTimeout(400); // the popup's entrance has settled
+  return party(page);
+}
+
+test('@party a 강화 that opens a bond scene says so, then asks 지금 보기, which plays it and comes back to the party screen', async ({ page }) => {
+  test.setTimeout(120_000);
+  const opened = await partyOnIjun(page, IJUN_AFFECTION), errors = opened.errors;
+  let p = opened.p;
+  const title = `${characters[IJUN].name} · 1단계`;
+  // The detail panel's 다음 결속: 「첫 과열」 and affection met, the attack not, and its row marked.
+  expect(p.bond).toMatchObject({ sceneId: IJUN_ADULT, title, ready: false, met: 2, total: 3, shown: title, count: '조건 2/3', asks: [IJUN_ATK.stat] });
+  expectInsideSafe(await state(page));
+
+  p = await openAtkUpgrade(page);
+  expect(p.modal).toBe('upgrade');
+  expect(p.upgradeBond).toEqual({ kind: 'opens', sceneId: IJUN_ADULT, title, line: '이 강화로 결속 장면이 열려요' });
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/party-upgrade-bond.png` });
+
+  // Bought: the popup goes, then "새 결속 장면" asks.
+  await tap(page, p.confirm!.rect);
+  await expect.poll(async () => (await party(page)).bondCall?.play.enabled, { timeout: 10_000 }).toBe(true);
+  await page.waitForTimeout(400);
+  p = await party(page);
+  expect(p).toMatchObject({ modal: 'bond', confirm: null, upgradeBond: null, bondCall: { sceneId: IJUN_ADULT, title } });
+  expect(p.stats[IJUN_ATK.stat as Stat].value).toBe(grownAt(IJUN, IJUN_ATK.stat!, 2) + ATK_UP.perLevel);
+  expect(p.bond).toMatchObject({ sceneId: IJUN_ADULT, ready: true, count: '열림', asks: [] });
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/party-bond-call.png` });
+  // The popup takes the taps: a slot under it does nothing.
+  await tap(page, p.targets.slots[0]);
+  await page.waitForTimeout(200);
+  expect((await party(page)).selected).toBe(IJUN);
+
+  // 지금 보기: the scene, from the party screen; at its end, back to the party screen as it was
+  // (the same draft, the member shown), the scene seen.
+  const slots = p.slots;
+  await tap(page, p.bondCall!.play.rect);
+  let s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: IJUN_ADULT, kind: 'adult', from: 'Party', replay: false });
+  await advanceTo(page, scripts[IJUN_ADULT].length - 1);
+  expect((await next(page)).done).toBe(true);
+  s = await arrive(page, 'Party');
+  expect(s.party).toMatchObject({ mode: 'edit', modal: null, bondCall: null, selected: IJUN, slots });
+  expect(s.progress!.seenScenes).toContain(IJUN_ADULT);
+  expect(errors).toEqual([]);
+});
+
+test('@party a 강화 that meets one condition of a bond scene names it, and asks nothing once bought', async ({ page }) => {
+  test.setTimeout(90_000);
+  const opened = await partyOnIjun(page, 0);
+  let p = opened.p;
+  expect(p.bond).toMatchObject({ sceneId: IJUN_ADULT, met: 1, total: 3, count: '조건 1/3', asks: [IJUN_ATK.stat] });
+  // The detail panel's 다음 결속 row over its foot, and the attack row marked with what the scene asks.
+  await page.waitForTimeout(400);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/party-bond-row.png` });
+  p = await openAtkUpgrade(page);
+  expect(p.upgradeBond).toEqual({
+    kind: 'meets', sceneId: IJUN_ADULT, title: `${characters[IJUN].name} · 1단계`,
+    condition: `${characters[IJUN].name} 공격력 ${IJUN_ATK.gte} 이상`, line: '결속 장면 조건 하나를 채워요',
+  });
+  await tap(page, p.confirm!.rect);
+  await expect.poll(async () => (await party(page)).modal).toBeNull();
+  await page.waitForTimeout(1500); // nothing comes after it
+  p = await party(page);
+  expect(p).toMatchObject({ modal: null, bondCall: null, upgradeBond: null });
+  expect(p.bond).toMatchObject({ sceneId: IJUN_ADULT, met: 2, total: 3, count: '조건 2/3', asks: [] });
+  expect(opened.errors).toEqual([]);
 });
 
 test('@run a full party run wins all battles and pays exp to every member', async ({ page }) => {

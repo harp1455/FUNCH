@@ -47,7 +47,7 @@
 
 ### 4.1 파일에 넣을 수 있는 부분
 
-`characters` `skills` `enemies` `augments` `runs` `scenes` `chapters` `scripts` `events` `upgrades`. 필요한 것만 쓴다. 각 부분의 형식은 기본 팩과 같다(03 지침서 5–7절, `data/base/*.json`). `id`, `version`은 써도 무시된다. 다른 키(예: 오타 `event`)는 배포를 멈춘다.
+`characters` `skills` `enemies` `augments` `runs` `scenes` `chapters` `scripts` `scriptTitles` `scriptTeasers` `events` `upgrades`. 필요한 것만 쓴다. 각 부분의 형식은 기본 팩과 같다(03 지침서 5–7절, `data/base/*.json`). `id`, `version`은 써도 무시된다. 다른 키(예: 오타 `event`)는 배포를 멈춘다.
 
 - **같은 id는 한 번만.** `pack.json`이나 다른 시즌 파일에 이미 있는 id를 또 쓰면 배포가 멈춘다.
 - **기본 팩의 id는 덮어쓴다.** 시즌 파일에 `characters.taeho`를 쓰면 오류 없이 태호가 통째로 바뀐다. 시즌 것에는 새 id만 쓴다.
@@ -324,7 +324,7 @@
 | JSON 문법(끝의 쉼표 등) | `uploaded season 1 of 1 is not JSON` |
 | `pack.json`의 JSON 문법 | `pack.json is not JSON` (부팅 검사 머리줄 아래, 시즌 파일보다 먼저. 어디가 틀렸는지는 찍지 않는다: 해석기의 문장은 파일을 옮겨 적는다) |
 | 값의 모양이 틀림(예: 장면 `next`에 글) | `pack: malformed (a part of it has the wrong shape; …)` (부팅 검사. 어느 항목인지는 찍지 않는다) |
-| 모르는 부분(예: `event`) | `uploaded season 1 of 1 has a part that is not one of characters, skills, enemies, augments, runs, scenes, chapters, scripts, scriptTitles, events, upgrades` |
+| 모르는 부분(예: `event`) | `uploaded season 1 of 1 has a part that is not one of characters, skills, enemies, augments, runs, scenes, chapters, scripts, scriptTitles, scriptTeasers, events, upgrades` |
 | `events`를 목록(`[…]`)으로 | `uploaded season 1 of 1: events is not a set by id` |
 | 다른 시즌 파일과 같은 id | `uploaded season 2 of 2: scenes 'spring_story_1' is also in uploaded season 1` |
 | `pack.json`과 같은 id | `uploaded season 1 of 1: events 'spring_2027' is already in pack.json` |
@@ -384,7 +384,7 @@
 
 - 한정 캐릭터의 항목, 그림, 대사 풀은 시즌이 끝나도 지우지 않는다. 합류한 플레이어에게 계속 필요하다.
 - **한정 캐릭터의 결속 장면은 늘 이벤트 줄 밖에 둔다**(5절 예, 비평 29). 이벤트 줄에도 없고 이벤트 줄에서 `next`로 이어지지도 않는 결속 장면은 시즌 것이 아니라서 기간과 상관없이 회상 목록에 남고(조건을 못 채웠으면 잠긴 채), 과열 진정에서도 나온다. 조건에 합류 플래그를 넣어 기간 안에 합류한 플레이어에게만 열리게 한다.
-- 이벤트 줄에 넣은 결속 장면(시즌 장면, 4.3)은 기간 밖에 케어의 **과열 진정**에서도, 호감도 막대의 다음 목표에서도 빠진다. 정규 동료(태호 등)의 것도 그렇다. 그래서 기간 한정으로 둘 결속 장면만 이벤트 줄에 넣는다.
+- 이벤트 줄에 넣은 결속 장면(시즌 장면, 4.3)은 기간 밖에 케어의 **과열 진정**에서도, 다음 결속 막대(로비·케어·결과·편성)에서도 빠진다. 정규 동료(태호 등)의 것도 그렇다. 그래서 기간 한정으로 둘 결속 장면만 이벤트 줄에 넣는다.
 - 칭호는 보상에서만 나온다. 얻은 칭호는 시즌이 끝나도 남는다. 대본의 `{{title}}`(호칭 "담당관")과는 다르다.
 
 ## 13. 복각

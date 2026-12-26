@@ -5,23 +5,33 @@ import { openRoster } from './RosterPicker';
 //   members   the roster down the left (400 x 132 cards): face, name, 호감도, a 피로도 bar, and a
 //             blood 과열 tag on the overheated (or what keeps his care closed). A tap selects.
 //   standing  the selected member in the middle, cut by the screen's bottom edge.
-//   status    top right: name, 호감도 with the bar to the next scene's threshold, 피로도 / overheatAt
-//             with its bar, and his state (양호 / 피곤함 / 과열).
+//   status    top right: name, his state (양호 / 피곤함 / 과열), 호감도, 피로도 / overheatAt with its
+//             bar, and his next 결속 장면 (core/bond.ts nextBond, 통합 할 일 5): its title, a bar of
+//             how far along he is over every condition (not affection alone, critique 새4), and up to
+//             two unmet conditions; 지금 볼 수 있어요 with 지금 보기 (bond-play) when it can be played and
+//             he is not overheated (과열 진정으로 볼 수 있어요 while he is); 다음 결속 준비 중 when none
+//             is left. When a care action opens one of his scenes, the block flashes and a pop says
+//             so (never a popup: play goes on).
 //   actions   the care actions of data/care_actions.json (applyCare): each one spends a 케어 기회,
 //             adds affection and moves 피로도; closed with no chance left, while his chapter care node
 //             is locked (careLock), or while he is overheated.
 //   과열 진정  for an overheated member the actions give way to a note and the primary 과열 진정
 //             (calmOverheat, no chance spent): when a new adult scene of his is unlocked (bondScene;
 //             a season scene only while its event is open, at ctx.clock.now()) it plays and the
-//             story comes back here; otherwise the scene is passed, his calm_<char>
-//             line is shown and only the affection rises.
+//             story comes back here; otherwise, when he has seen one (core/bond.ts replayable), a
+//             popup asks how (calmChoice.ts: 다시 보기, 빨리 보기, 스킵하기, all the same calm); with
+//             none seen, the calm is saved at once, his calm_<char> line is shown and only the
+//             affection rises.
 //   answer    after an action his reaction (care_<action>_<char>) types out in the dialogue window
 //             over a dim; a tap finishes it, the next closes it. The gain pops off the readouts.
+//             Reactions and calm lines keep away from the lines this device showed lately
+//             (lineRecall.ts freshPoolLine, critique 28).
 import * as Phaser from 'phaser';
+import { bondsOpened, nextBond, replayable, type BondGoal } from '../core/bond';
+import { BOND_TEXT, bondMissing } from '../core/bondView';
 import { CARE_ACTIONS, applyCare, bondScene, calmOverheat, careLock, fatigueOf, isOverheated } from '../core/care';
-import { nextAffectionGoal } from '../core/gallery';
 import { characterName, formatCondition } from '../core/labels';
-import { pickLine, poolId } from '../core/lines';
+import { poolId } from '../core/lines';
 import { personalizeLine } from '../core/text';
 import type { ScriptLine } from '../core/types';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
@@ -34,12 +44,15 @@ import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { addVeiledStage } from '../ui/stage';
-import { addText } from '../ui/text';
+import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
+import { showToast, toastLines } from '../ui/Toast';
 import { wipeIn, wipeTo } from '../ui/wipe';
+import { CalmChoice, type CalmPick } from './calmChoice';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
+import { freshPoolLine } from './lineRecall';
 import { uiBounds } from './uiBounds';
 
 /** What starts the care room: the member to select first (the lobby's featured one). */
@@ -51,12 +64,19 @@ const TITLE = { x: 184, cy: 48 } as const;
 const CHANCES = { right: 1752, cy: 48 } as const;
 const LIST = { x: 38, y: 120, w: 378, h: 132, gap: 16, face: 94 } as const;
 const STANDING = { cx: 834, top: 12, w: 1040 } as const;
-const STATUS = { x: 1272, y: 120, w: 576, h: 268 } as const;
-const ACTION = { x: 1272, y: 412, w: 576, h: 104, pitch: 120 } as const;
+const STATUS = { x: 1272, y: 120, w: 576, h: 344 } as const;
+const ACTION = { x: 1272, y: 488, w: 576, h: 100, pitch: 112 } as const;
+/**
+ * The status panel's rows (panel px from its top): the centres of 호감도, 피로도 and the bond block's
+ * title row, the rule over that block, the top of its first condition line, and 지금 보기's top.
+ */
+const ROWS = { affection: 112, fatigue: 156, rule: 188, bond: 214, lines: 240, play: 236 } as const;
 /** Where the status bars start, right of the numbers' left edge. */
 const BAR_X = 168;
-/** Draw order: the reaction's dim and window over everything but the menu. */
-const DEPTH = { dim: 50, box: 60 } as const;
+/** 지금 보기's width. */
+const PLAY_W = 200;
+/** Draw order: the reaction's dim and window over everything but the menu; the bond block's flash shines through the dim. */
+const DEPTH = { dim: 50, flash: 55, box: 60 } as const;
 /** 피로도 at or above this share of overheatAt reads 피곤함. */
 const TIRED = 0.6;
 
@@ -71,7 +91,21 @@ export class CareScene extends Phaser.Scene {
   private cards: Card[] = [];
   private standing!: Phaser.GameObjects.Container;
   private standingArt: string | null = null;
-  private status!: { name: Phaser.GameObjects.Text; affection: Phaser.GameObjects.Text; affectionGoal: Phaser.GameObjects.Text; fatigue: Phaser.GameObjects.Text; state: Phaser.GameObjects.Text; bars: Phaser.GameObjects.Graphics };
+  private status!: {
+    name: Phaser.GameObjects.Text; affection: Phaser.GameObjects.Text; fatigue: Phaser.GameObjects.Text; state: Phaser.GameObjects.Text;
+    bars: Phaser.GameObjects.Graphics;
+    /** The bond block: the goal's title, its met / total, its unmet conditions or 지금 볼 수 있어요, 지금 보기, and the flash. */
+    bondTitle: Phaser.GameObjects.Text; bondCount: Phaser.GameObjects.Text; bondLines: Phaser.GameObjects.Text[];
+    play: Button; flash: Phaser.GameObjects.Graphics;
+  };
+  /** The selected member's next 결속 장면 as last painted (null: none left), and the conditions the block lists. */
+  private goal: BondGoal | null = null;
+  private missing: string[] = [];
+  /** The scenes the last care action opened for him (the flash and the pop), and how many flashes played. */
+  private opened: string[] = [];
+  private flashes = 0;
+  /** The 과열 진정 choice while it is open. */
+  private calmChoice: CalmChoice | null = null;
   private chances!: { marks: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text };
   private actions = new Map<string, Button>();
   /** Each action's caption as last painted (its text and gains, or the condition it waits on). */
@@ -102,6 +136,11 @@ export class CareScene extends Phaser.Scene {
     this.captions = new Map();
     this.gameMenu = null;
     this.answer = null;
+    this.goal = null;
+    this.missing = [];
+    this.opened = [];
+    this.flashes = 0;
+    this.calmChoice = null;
     this.input.enabled = true;
     const roster = this.roster(ctx);
     this.selected = data?.char && roster.includes(data.char) ? data.char : roster[0] ?? '';
@@ -211,15 +250,23 @@ export class CareScene extends Phaser.Scene {
     const c = panel.content();
     const name = addText(this, t, 'subheading', '', col.text).setPosition(c.x, c.y);
     const state = addText(this, t, 'caption', '', col.textDim).setOrigin(1, 0).setPosition(c.x + c.w, c.y + sp[2]);
-    const rowA = c.y + 96, rowF = rowA + 72;
-    const la = addText(this, t, 'caption', '호감도', col.gold).setOrigin(0, 0.5).setPosition(c.x, rowA);
-    const affection = addText(this, t, 'numberStat', '', col.text).setOrigin(0, 0.5).setPosition(c.x + 96, rowA);
-    const affectionGoal = addText(this, t, 'numberSmall', '', col.textDim).setOrigin(1, 0.5).setPosition(c.x + c.w, rowA);
-    const lf = addText(this, t, 'caption', '피로도', col.textDim).setOrigin(0, 0.5).setPosition(c.x, rowF);
-    const fatigue = addText(this, t, 'numberStat', '', col.text).setOrigin(0, 0.5).setPosition(c.x + 96, rowF);
+    const la = addText(this, t, 'caption', '호감도', col.gold).setOrigin(0, 0.5).setPosition(c.x, ROWS.affection);
+    const affection = addText(this, t, 'numberStat', '', col.text).setOrigin(0, 0.5).setPosition(c.x + 96, ROWS.affection);
+    const lf = addText(this, t, 'caption', '피로도', col.textDim).setOrigin(0, 0.5).setPosition(c.x, ROWS.fatigue);
+    const fatigue = addText(this, t, 'numberStat', '', col.text).setOrigin(0, 0.5).setPosition(c.x + 96, ROWS.fatigue);
     const bars = this.add.graphics();
-    panel.add([name, state, la, affection, affectionGoal, lf, fatigue, bars]);
-    this.status = { name, affection, affectionGoal, fatigue, state, bars };
+    // The bond block under a rule: the next 결속 장면's title, its bar and met / total, then its unmet
+    // conditions (or 지금 볼 수 있어요 beside 지금 보기).
+    const flash = this.add.graphics().setDepth(DEPTH.flash).setAlpha(0);
+    const bondTitle = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(c.x, ROWS.bond);
+    const bondCount = addText(this, t, 'numberSmall', '', col.textDim).setOrigin(1, 0.5).setPosition(c.x + c.w, ROWS.bond);
+    const lineH = Math.round(t.text.caption.size * t.text.caption.lineHeight);
+    const bondLines = [0, 1].map(i => addText(this, t, 'caption', '', col.textDim).setPosition(c.x, ROWS.lines + i * lineH));
+    const play = new Button(this, c.x + c.w - PLAY_W, ROWS.play, {
+      label: '지금 보기', variant: 'secondary', width: PLAY_W, height: t.sizes.touchMin, theme: t, onTap: () => this.playBond(),
+    }).setName('bond-play');
+    panel.add([name, state, la, affection, lf, fatigue, bars, bondTitle, bondCount, ...bondLines, play]);
+    this.status = { name, affection, fatigue, state, bars, bondTitle, bondCount, bondLines, play, flash };
   }
 
   // --- state ---------------------------------------------------------------------------------
@@ -271,19 +318,13 @@ export class CareScene extends Phaser.Scene {
     const s = this.status, max = ctx.tuning.overheatAt, f = fatigueOf(p, id), hot = isOverheated(p, id, ctx.tuning);
     s.name.setText(characterName(ctx.pack, id));
     s.state.setText(hot ? '과열' : f >= max * TIRED ? '피곤함' : '양호').setColor(hot ? col.danger : f >= max * TIRED ? col.accent : col.accent2);
-    const have = p.affection[id] ?? 0, goal = nextAffectionGoal(ctx.pack, p, id, ctx.clock.now());
-    s.affection.setText(String(have));
-    // The next affection one of his scenes asks for (gallery.ts nextAffectionGoal): not always his next
-    // scene, since a stage may ask none (태호 1단계 opens on 「첫 과열」), so it reads 목표, not 다음 장면.
-    s.affectionGoal.setText(goal === null ? '' : `목표 ${goal}`);
+    s.affection.setText(String(p.affection[id] ?? 0));
     s.fatigue.setText(`${f} / ${max}`).setColor(hot ? col.danger : col.text);
-    // Both bars start after the wider number (64 / 100) and end at the panel's right edge; the
-    // affection bar stops short of "목표 n" (the next affection a scene of his asks for).
-    const bx = s.fatigue.x + BAR_X, right = s.affectionGoal.x;
-    const goalW = goal === null ? 0 : s.affectionGoal.width + sp[4];
+    // Both bars start after the wider number (64 / 100) and end at the panel's right edge.
+    const bx = s.fatigue.x + BAR_X, right = s.bondCount.x;
     s.bars.clear();
-    drawBar(s.bars, t, { x: bx, y: s.affection.y - sp[1], w: right - goalW - bx, h: sp[2] }, goal === null ? 1 : have / goal, col.gold);
     drawBar(s.bars, t, { x: bx, y: s.fatigue.y - sp[1], w: right - bx, h: sp[2] }, f / max, hot ? col.danger : col.accent);
+    this.paintBond(ctx, id, hot, bx);
 
     // Actions, or the 과열 note and 과열 진정.
     const lock = careLock(ctx.pack, p, statsOf(ctx), id);
@@ -306,8 +347,44 @@ export class CareScene extends Phaser.Scene {
     this.calm.setVisible(hot).setDisabled(!hot);
   }
 
+  /**
+   * His next 결속 장면 in the status panel (core/bond.ts nextBond over every condition): its title, a
+   * bar filled to how far along he is, met / total, then his first unmet conditions (bondView.ts
+   * bondMissing), or 지금 볼 수 있어요 with 지금 보기 while he is not overheated, or 다음 결속 준비 중
+   * over an empty bar when none is left. The bar starts where the 피로도 bar does (`bx`).
+   */
+  private paintBond(ctx: GameCtx, id: string, hot: boolean, bx: number): void {
+    const t = this.theme, col = t.colors, sp = t.space, s = this.status;
+    // Overheated, the block names the scene 과열 진정 will play: with the calm's affection counted
+    // (calmDown picks with it), one that opens then goes before the goal of now.
+    const now = ctx.clock.now(), calmed = hot ? nextBond(ctx.pack, calmOverheat(ctx.progress, id, ctx.tuning), statsOf(ctx), id, now) : null;
+    const goal = this.goal = calmed?.ready ? calmed : nextBond(ctx.pack, ctx.progress, statsOf(ctx), id, now);
+    this.missing = goal === null || goal.ready ? [] : bondMissing(ctx.pack, goal);
+    const room = bx - sp[4] - s.bondTitle.x;
+    s.bondTitle.setColor(goal === null ? col.textDim : col.text);
+    fitText(s.bondTitle, goal === null ? BOND_TEXT.none : goal.title, { w: room, h: s.bondTitle.height }, 1);
+    s.bondCount.setText(goal !== null && goal.total > 0 ? `${goal.met}/${goal.total}` : '');
+    const end = s.bondCount.x - (s.bondCount.text ? s.bondCount.width + sp[4] : 0);
+    const ready = goal?.ready === true;
+    // The rule over the block, then its bar: full and green when it can be played, empty when none is left.
+    const c = { x: s.bondTitle.x, w: s.bondCount.x - s.bondTitle.x };
+    s.bars.fillStyle(hexToInt(col.text), t.shape.frameLineAlpha).fillRect(c.x, ROWS.rule, c.w, 1);
+    drawBar(s.bars, t, { x: bx, y: ROWS.bond - sp[1], w: end - bx, h: sp[2] }, goal === null ? 0 : goal.ratio, ready ? col.accent2 : col.gold);
+    const lines = ready ? [hot ? BOND_TEXT.calmReady : BOND_TEXT.ready] : this.missing;
+    s.bondLines.forEach((l, i) => {
+      l.setColor(ready ? col.accent2 : col.textDim);
+      if (ready && i === 0) l.setY(ROWS.play + (t.sizes.touchMin - l.height) / 2);
+      else l.setY(ROWS.lines + i * Math.round(t.text.caption.size * t.text.caption.lineHeight));
+      fitText(l, lines[i] ?? '', { w: ready && !hot ? c.w - PLAY_W - sp[4] : c.w, h: l.height }, 1);
+    });
+    s.play.setVisible(ready && !hot).setDisabled(!ready || hot);
+    // The flash sits over the block, in world px (it shines through the answer's dim).
+    s.flash.clear().fillStyle(hexToInt(col.accent2), t.shape.bondFlashAlpha)
+      .fillRoundedRect(STATUS.x + sp[4], STATUS.y + ROWS.rule + sp[1], STATUS.w - 2 * sp[4], STATUS.h - ROWS.rule - sp[4], t.radius);
+  }
+
   private blocked(): boolean {
-    return !this.ready || this.leaving || this.answer !== null || this.gameMenu !== null;
+    return !this.ready || this.leaving || this.answer !== null || this.gameMenu !== null || this.calmChoice !== null;
   }
 
   // --- actions -------------------------------------------------------------------------------
@@ -319,15 +396,44 @@ export class CareScene extends Phaser.Scene {
     const r = applyCare(ctx.progress, id, actionId, ctx.tuning);
     if ('error' in r) return;
     void commitProgress(this, r.progress);
+    // A scene of his this action opened: the bond block flashes and a pop says so (bond.ts bondsOpened).
+    this.opened = bondsOpened(ctx.pack, ctx.progress, getCtx(this).progress, ctx.clock.now(), id).map(e => e.id);
     this.refresh();
     this.pop(`호감도 +${r.action.affection}`);
-    const line = pickLine(ctx.pack, poolId.care(actionId, id), this.rng) ?? { text: `${r.action.label} — ${r.action.text}` };
+    if (this.opened.length > 0) this.celebrate();
+    const line = freshPoolLine(this, ctx.pack, poolId.care(actionId, id), this.rng) ?? { text: `${r.action.label} — ${r.action.text}` };
     this.showAnswer(line);
+  }
+
+  /** A scene just opened: the bond block flashes (rewardReveal) and a pop says so, over the answer; neither takes a tap. */
+  private celebrate(): void {
+    const t = this.theme, m = t.motion.rewardReveal, f = this.status.flash;
+    this.flashes++;
+    this.tweens.killTweensOf(f);
+    f.setAlpha(0);
+    this.tweens.add({ targets: f, alpha: 1, duration: m.ms, ease: m.ease, yoyo: true, hold: t.motion.panelIn.ms });
+    this.tweens.add({ targets: this.status.bondTitle, scale: t.shape.bondPulseScale, duration: m.ms / 2, ease: m.ease, yoyo: true });
+    // Over the standing, between the roster and the status column: nothing there takes a tap.
+    const left = LIST.x + LIST.w;
+    showToast(this, t, [{ text: BOND_TEXT.opened }], getCtx(this).tuning.eventToastMs, {
+      cx: STANDING.cx, within: { x: left, w: STATUS.x - left }, top: STATUS.y,
+    });
+  }
+
+  /** 지금 보기: his next 결속 장면, now open and unseen, plays, and the story comes back here (no calm). */
+  private playBond(): void {
+    if (this.blocked()) return;
+    const ctx = getCtx(this), id = this.selected;
+    if (isOverheated(ctx.progress, id, ctx.tuning)) return;
+    const goal = nextBond(ctx.pack, ctx.progress, statsOf(ctx), id, ctx.clock.now());
+    if (!goal?.ready) return;
+    this.go('Story', { sceneId: goal.sceneId, from: 'Care', char: id });
   }
 
   /**
    * 과열 진정: with a new scene of his, that scene plays and the calm is saved at its end (StoryScene
-   * `calm`; leaving it midway saves nothing); otherwise the calm is saved at once and his calm line shows.
+   * `calm`; leaving it midway saves nothing); else, when he has seen one, the choice asks how
+   * (다시 보기, 빨리 보기, 스킵하기); else the calm is saved at once and his calm line shows.
    */
   private calmDown(): void {
     if (this.blocked()) return;
@@ -341,10 +447,42 @@ export class CareScene extends Phaser.Scene {
       this.go('Story', { sceneId: scene.id, from: 'Care', char: id, calm: id });
       return;
     }
-    void commitProgress(this, next);
+    const seen = replayable(ctx.pack, ctx.progress, id);
+    if (seen.length > 0) {
+      this.calmChoice = new CalmChoice(this, this.theme, ctx.pack, {
+        scenes: seen, affection: ctx.tuning.overheatAffection,
+        onPick: pick => this.calmPicked(id, pick),
+        onChange: () => this.publish(),
+        onClose: () => { this.calmChoice = null; this.publish(); },
+      });
+      this.publish();
+      return;
+    }
+    this.calmNow(id);
+  }
+
+  /**
+   * The choice's pick: 다시 보기 and 빨리 보기 play the scene again with the calm saved at its end (as a
+   * new scene's would be; a replay records nothing else), 스킵하기 calms him at once.
+   */
+  private calmPicked(id: string, pick: CalmPick): void {
+    if (pick.kind === 'skip') {
+      this.calmChoice?.close();
+      this.calmChoice = null;
+      this.calmNow(id);
+      return;
+    }
+    this.go('Story', { sceneId: pick.sceneId, from: 'Care', char: id, calm: id, ...(pick.kind === 'fast' ? { fast: true } : {}) });
+  }
+
+  /** The calm saved at once: 피로도 0 and the calm's affection, and his calm line. */
+  private calmNow(id: string): void {
+    const ctx = getCtx(this);
+    if (!isOverheated(ctx.progress, id, ctx.tuning)) return;
+    void commitProgress(this, calmOverheat(ctx.progress, id, ctx.tuning));
     this.refresh();
     this.pop(`호감도 +${ctx.tuning.overheatAffection}`);
-    this.showAnswer(pickLine(ctx.pack, poolId.calm(id), this.rng) ?? { text: '밤새 곁을 지켰다. 열이 천천히 가라앉았다.' });
+    this.showAnswer(freshPoolLine(this, ctx.pack, poolId.calm(id), this.rng) ?? { text: '밤새 곁을 지켰다. 열이 천천히 가라앉았다.' });
   }
 
   private showAnswer(raw: ScriptLine): void {
@@ -402,6 +540,15 @@ export class CareScene extends Phaser.Scene {
       })),
       actions: Object.fromEntries([...this.actions].map(([k, b]) => [k, { ...btn(b), caption: this.captions.get(k) ?? '' }])),
       calm: btn(this.calm),
+      calmChoice: this.calmChoice ? this.calmChoice.view() : null,
+      bond: this.goal ? {
+        sceneId: this.goal.sceneId, title: this.goal.title, ready: this.goal.ready, met: this.goal.met, total: this.goal.total,
+        ratio: this.goal.ratio, missing: [...this.missing],
+      } : null,
+      play: btn(this.status.play),
+      opened: [...this.opened],
+      flashes: this.flashes,
+      toast: toastLines(this),
       note: this.note.text,
       answer: this.answer ? { speaker: this.answer.speaker ?? null, text: this.answer.text, complete: this.box.complete, dialogue: this.box.bounds() } : null,
       back: btn(this.back),

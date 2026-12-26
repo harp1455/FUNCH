@@ -1,6 +1,8 @@
 // What each screen publishes in window.game.state (the scenes' publish() in src/scenes/), as the
 // Playwright specs read it: one shape per screen, shared by every spec that visits that screen.
 // Only the fields the checks read are listed; a scene may publish more.
+import type { BondRewardView } from '../../src/scenes/bondReward';
+import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
@@ -32,8 +34,9 @@ export type TitleView = {
 };
 
 /**
- * The menu popup (src/scenes/GameMenu.ts view): speed steps `textSpeed-<id>`/`autoSpeed-<id>`, help,
- * the screen's action, close, and `helpClose` while the help popup is up (then `helpOpen` is true).
+ * The menu popup (src/scenes/GameMenu.ts view): the step buttons `<setting>-<id>` of the settings
+ * rows in view (`textSpeed-`, `autoSpeed-`, `block-`, `lockedPreview-on`/`-off`), help, the screen's
+ * action, close, and `helpClose` while the help popup is up (then `helpOpen` is true).
  */
 export type GameMenuView = Record<string, Btn & { selected: boolean }>;
 /** Whether the help popup is up over the menu. */
@@ -59,6 +62,20 @@ export type CareView = {
   /** care-<id> buttons by action id; `caption` is its text and gains, or the condition it waits on. */
   actions: Record<string, Btn & { visible: boolean; caption: string }>;
   calm: Btn & { visible: boolean };
+  /** The 과열 진정 choice while it is open (src/scenes/calmChoice.ts CalmChoiceView: 다시 보기, 빨리 보기, 스킵하기). */
+  calmChoice: CalmChoiceView | null;
+  /**
+   * The selected member's next 결속 장면 in the status panel (core/bond.ts nextBond), or null when none
+   * is left (다음 결속 준비 중): `ratio` fills its bar, `missing` is the unmet conditions it lists (two at most).
+   */
+  bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number; missing: string[] } | null;
+  /** 지금 보기 (bond-play): shown while his next scene is ready and he is not overheated. */
+  play: Btn & { visible: boolean };
+  /** The scenes the last care action opened for him, and how many times the bond block flashed. */
+  opened: string[];
+  flashes: number;
+  /** The pop's lines as last published (새 결속 장면이 열렸어요), or null. */
+  toast: string[] | null;
   note: string;
   /** The reaction window after an action, or null. */
   answer: { speaker: string | null; text: string; complete: boolean; dialogue: Rect } | null;
@@ -73,8 +90,17 @@ export type NodeView = { id: string; type: string; ref: string; kind: string; ti
 /** The lobby (Task 12): featured character, chapter nodes, tiles, 출격 and the chapter list. */
 export type LobbyView = {
   ready: boolean;
-  /** `art`: the standing picture shown (null: the placeholder). */
-  featured: { id: string; name: string; affection: number; art: string | null };
+  /**
+   * `art`: the standing picture shown (null: the placeholder). `kept`: he is the 대표 동료 the
+   * settings keep (Settings.lobbyRep). `bond`: his next 결속 장면 the name band's bar fills toward
+   * (core/bond.ts nextBond; null: none left); `bondText` the words beside the bar ("조건 3/4",
+   * "지금 볼 수 있어요", "다음 결속 준비 중"); `bondHint` the first condition still unmet (null: none shown).
+   */
+  featured: {
+    id: string; name: string; affection: number; art: string | null; kept: boolean;
+    bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number } | null;
+    bondText: string; bondHint: string | null;
+  };
   nodes: NodeView[];
   /** `fresh` and `total` (회상 only): the scenes its caption counts as new, and all it counts. */
   buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number }>;
@@ -122,8 +148,16 @@ export type GalleryView = {
   ready: boolean;
   /** The tab shown: 'all' or a character id. */
   filter: string;
-  /** `limited`: the card carries 기간 한정 (its season event is open or in its reward days). */
-  entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[] }[];
+  /**
+   * `limited`: the card carries 기간 한정 (its season event is open or in its reward days).
+   * `preview`: what a locked card's picture area softens with 잠긴 장면 예고 on (the scene's
+   * thumbnail, the character's face, or neither: the hatch); 'none' for an open card or with the
+   * setting off. `teaser`: the script's one-line teaser the locked card quotes, or null.
+   */
+  entries: {
+    id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[];
+    preview: 'thumb' | 'face' | 'none'; teaser: string | null;
+  }[];
   /** Each card's rect on screen now (scrolled with the grid), and each filter tab by its id ('all' or a member who has joined). */
   targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect> };
   unlocked: number;
@@ -158,7 +192,9 @@ export type StoryView = {
   standIn: 'missing' | 'unloaded' | null;
   /** The member the scene calms when it ends (과열 진정), or null. */
   calm: string | null;
-  from: 'Lobby' | 'Gallery' | 'Care' | 'Event';
+  /** The scene opened with skip on (과열 진정's 빨리 보기). */
+  fast: boolean;
+  from: 'Lobby' | 'Gallery' | 'Care' | 'Event' | 'Party';
   /** The run the scene is the intro of (RunDef `intro`, from the party screen's 출격): its end starts that run. Null otherwise. */
   run: string | null;
   replay: boolean;
@@ -187,6 +223,8 @@ export type StoryView = {
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
   /** The menu popup while it is open (its `action` is 이야기 나가기). */
   gameMenu: GameMenuView | null;
+  /** The first-view reward panel after a 결속 장면 while it shows (src/scenes/bondReward.ts BondRewardView), else null. */
+  reward: BondRewardView | null;
   done: boolean;
 };
 
@@ -215,8 +253,18 @@ export type PartyView = {
   count: string;
   note: string;
   cta: Btn & { label: string; sub: string };
-  modal: 'upgrade' | null;
+  /** The popup up: the 강화 confirm, "새 결속 장면" (a bought 강화 opened one), or the menu. */
+  modal: 'upgrade' | 'bond' | 'menu' | null;
   confirm: Btn | null;
+  /**
+   * The shown member's next 결속 장면 (null: none left; the panel then says 다음 결속 준비 중) and the
+   * 다음 결속 row: `shown` (its title as drawn), `count` (조건 n/m, or 열림 when ready) and the stats it marks.
+   */
+  bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number; shown: string; count: string; asks: Stat[] } | null;
+  /** While the 강화 popup is up: what it says the 강화 does for his 결속 장면 (opens one, or meets a condition), else null. */
+  upgradeBond: ({ kind: 'opens'; sceneId: string; title: string; line: string } | { kind: 'meets'; sceneId: string; title: string; condition: string; line: string }) | null;
+  /** "새 결속 장면" after a 강화 that opened one: the scene, 지금 보기 (bond-play) and 나중에 (bond-later). */
+  bondCall: { sceneId: string; title: string; play: Btn; later: Btn } | null;
   targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
   art: { slots: (string | null)[]; chips: Record<string, string | null> };
@@ -371,6 +419,13 @@ export type ResultView = {
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */
   story: string | null;
+  /** The unlock card's 지금 보기 (plays the first unlocked scene), or null when there is no card or the run's story goes on (이야기 계속). */
+  unlockPlay: Btn | null;
+  /**
+   * 다음 결속 (won runs): the member the run took furthest toward his next 결속 장면, its ratio before
+   * and after (0..1) and its conditions met of all; null when nobody's went forward or the board has no room.
+   */
+  bond: { char: string; sceneId: string; title: string; before: number; after: number; met: number; total: number } | null;
 };
 
 /** A row button of the event hub: what it says, whether it can be pressed, and whether it is lit (a reward to claim, a node to play next). */

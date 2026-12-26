@@ -56,6 +56,21 @@ describe('mergePacks (packMerge.ts)', () => {
     expect(some.scriptTitles).toEqual({ a: '발령', b: '늑대의 체온' });
   });
 
+  it('gives no scriptTeasers key when no input has them, and merges them by script id when any does (통합 할 일 5)', () => {
+    // Arrange
+    const plain = eventsPack({});
+    delete plain.events;
+    const teased = { ...eventsPack({}), scriptTeasers: { a: '…오늘은 나한테 맡겨' } };
+
+    // Act
+    const none = mergePacks([plain, plain]);
+    const some = mergePacks([{ ...plain, scriptTeasers: { a: '옛 예고', b: '그대로' } }, teased]);
+
+    // Assert
+    expect('scriptTeasers' in none).toBe(false);
+    expect(some.scriptTeasers).toEqual({ a: '…오늘은 나한테 맡겨', b: '그대로' });
+  });
+
   it('merges events id by id, the later pack winning, when any input has them', () => {
     // Arrange
     const first = eventsPack({ winter: event('winter', '겨울 송년회'), spring: event('spring', '봄 소풍') });

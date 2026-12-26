@@ -334,6 +334,12 @@ export type ContentPack = {
    */
   scriptTitles?: Record<string, string>;
   /**
+   * The one-line teaser 회상 shows on a locked 결속 장면, by script id: the `- 예고: …` bullet of a
+   * script md's header (uploadScripts.ts teaserOf, 통합 할 일 5). Optional: a pack without it shows
+   * none, and an old build ignores it.
+   */
+  scriptTeasers?: Record<string, string>;
+  /**
    * Season events by id (spec §2.1). Optional: a pack without it has none, and an old build
    * ignores it. A bad event is dropped at boot, not the pack (core/events.ts dropBadEvents).
    */

@@ -4,7 +4,10 @@
 // dormitory and says one line of his greeting pool (greet_<char>; heat_<char> while he is
 // overheated). The line types out in the dialogue window with no controls; a tap finishes it, the
 // next tap goes on to the lobby, where he is the featured character for this launch. With nobody
-// to greet (no pool) the scene goes straight on to the lobby.
+// to greet (no pool) the scene goes straight on to the lobby. The 대표 동료 the player keeps
+// (Settings.lobbyRep, a lobby team chip tap) greets instead of the drawn one when he is on the
+// roster with a greeting line (lobbyChar.ts repGreeter); the draw still happens first, so the
+// line comes from the same place in the stream either way.
 import * as Phaser from 'phaser';
 import { characterName } from '../core/labels';
 import { pickGreeter, wordOf } from '../core/lines';
@@ -19,7 +22,7 @@ import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { getCtx } from './ctx';
 import { publishState } from './hookState';
-import { LOBBY_CHAR_KEY } from './lobbyChar';
+import { LOBBY_CHAR_KEY, repGreeter } from './lobbyChar';
 import { uiBounds } from './uiBounds';
 
 /** Mixed into the launch's seed for the greeting's own random stream. */
@@ -46,7 +49,8 @@ export class GreetScene extends Phaser.Scene {
     this.input.enabled = true;
     centerCamera(this);
     const rng = makeRng((ctx.seed ^ GREET_SALT) >>> 0);
-    const char = pickGreeter(ctx.pack, ctx.progress, rng);
+    const drawn = pickGreeter(ctx.pack, ctx.progress, rng);
+    const char = drawn === null ? null : repGreeter(ctx.pack, ctx.progress, ctx.settings.lobbyRep) ?? drawn;
     const raw = char ? wordOf(ctx.pack, ctx.progress, char, ctx.tuning, rng) : null;
     if (!char || !raw) {
       this.scene.start('Lobby');

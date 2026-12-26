@@ -224,27 +224,35 @@ describe('line pools', () => {
 
 describe('settings', () => {
   it('reads stored settings, filling anything missing or broken from the defaults', () => {
-    expect(parseSettings(null)).toEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap' });
-    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto' });
-    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap' });
-    expect(parseSettings('not json')).toEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap' });
+    expect(parseSettings(null)).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' });
+    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toStrictEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on' });
+    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on' });
+    expect(parseSettings('not json')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' });
+  });
+
+  it('reads the locked-preview switch and the lobby pick; a broken one is left at its default (통합 할 일 5)', () => {
+    expect(parseSettings('{"lockedPreview":"off","lobbyRep":"ijun"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'off', lobbyRep: 'ijun' });
+    expect(parseSettings('{"lockedPreview":true,"lobbyRep":"Ijun!"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' });
+    expect(parseSettings('{"lobbyRep":7}')).not.toHaveProperty('lobbyRep');
+    // The settings an older build stored (three keys) read with the new ones at their defaults.
+    expect(parseSettings('{"textSpeed":"slow","autoSpeed":"fast","block":"easy"}')).toStrictEqual({ textSpeed: 'slow', autoSpeed: 'fast', block: 'easy', lockedPreview: 'on' });
   });
 
   it('scales text speed and the auto waits; normal changes nothing', () => {
-    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap' })).toEqual(T);
-    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap' });
+    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' })).toEqual(T);
+    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on' });
     expect(fast.textSpeed).toBeGreaterThan(T.textSpeed);
     expect(fast.autoWaitBaseMs).toBeLessThan(T.autoWaitBaseMs);
-    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap' });
+    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on' });
     expect(slow.textSpeed).toBeLessThan(T.textSpeed);
     expect(slow.autoWaitPerCharMs).toBeGreaterThan(T.autoWaitPerCharMs);
   });
 
   it('gives 막기 more room with 넉넉하게, and leaves it alone otherwise', () => {
-    const easy = applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'easy' });
+    const easy = applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'easy', lockedPreview: 'on' });
     expect(easy.blockGoodMs).toBeGreaterThan(T.blockGoodMs);
     expect(easy.blockPerfectMs).toBeGreaterThan(T.blockPerfectMs);
     expect(easy.blockWindupMs).toBe(T.blockWindupMs);
-    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'auto' })).toEqual(T);
+    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on' })).toEqual(T);
   });
 });
