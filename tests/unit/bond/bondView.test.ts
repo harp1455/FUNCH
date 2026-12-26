@@ -1,0 +1,112 @@
+// Vitest: the words of the care room's bond block, its 과열 진정 choice and the story's first-view
+// reward panel (통합 할 일 5; src/core/bondView.ts).
+import { describe, expect, it } from 'vitest';
+import { nextBond, statsFor } from '../../../src/core/bond';
+import { BOND_TEXT, bondMissing, bondReward, calmEffect, calmNote, nextBondLine, stageLabel } from '../../../src/core/bondView';
+import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
+import type { ContentPack } from '../../../src/core/types';
+import { loadTestPack } from '../fixtures/pack';
+
+const pack = loadTestPack();
+/** Any moment: the fixture pack has no season events. */
+const NOW = Date.UTC(2027, 0, 1);
+const goalOf = (p: Progress, pk: ContentPack = pack) => nextBond(pk, p, statsFor(pk, p), 'kai', NOW)!;
+
+describe('bondMissing', () => {
+  it('lists the unmet conditions in data order, a numeric one with its current value', () => {
+    // Arrange: a new game — kai_adult_1 asks quest q_ch1_hunt1 and affection 10, neither met.
+    const p = { ...newProgress(pack), affection: { ...newProgress(pack).affection, kai: 5 } };
+
+    // Act
+    const lines = bondMissing(pack, goalOf(p));
+
+    // Assert
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^퀘스트: /);
+    expect(lines[1]).toBe('카이 호감도 10 이상 (현재 5)');
+  });
+
+  it('lists no more than asked, and nothing once every condition is met', () => {
+    const p = newProgress(pack);
+    expect(bondMissing(pack, goalOf(p), 1)).toHaveLength(1);
+    const open = { ...p, questsDone: ['q_ch1_hunt1'], affection: { ...p.affection, kai: 10 } };
+    expect(bondMissing(pack, goalOf(open))).toEqual([]);
+  });
+
+  it('puts a stand-in\'s reason first, so the block says why it waits', () => {
+    // Arrange: kai's first scene stands in for content this boot does not have.
+    const pk = structuredClone(pack);
+    pk.scenes.kai_adult_1.standIn = 'missing';
+    const p = newProgress(pk);
+
+    // Act
+    const lines = bondMissing(pk, goalOf(p, pk));
+
+    // Assert: the reason, then the first of his own unmet conditions.
+    expect(lines).toEqual(['콘텐츠를 받으면 열립니다', expect.stringMatching(/^퀘스트: /)]);
+  });
+});
+
+describe('nextBondLine', () => {
+  it('names the goal and how many conditions are met, or says none is left', () => {
+    const p = { ...newProgress(pack), questsDone: ['q_ch1_hunt1'], affection: { ...newProgress(pack).affection, kai: 10 } };
+    const seen = completeScene(p, pack.scenes.kai_adult_1);
+    expect(nextBondLine(goalOf(seen))).toBe('다음 결속: 카이 · 2단계, 조건 1/2');
+    expect(nextBondLine(null)).toBe(BOND_TEXT.none);
+  });
+});
+
+describe('calmEffect and calmNote', () => {
+  it('say the calm sets 피로 to 0 and adds the tuning\'s affection, without a middle-dot list', () => {
+    expect(calmEffect(6)).toBe('피로 0, 호감도 +6');
+    expect(calmEffect(0)).toBe('피로 0, 호감도 +0');
+    expect(calmNote(6)).toBe('어느 쪽을 골라도 같아요. 피로 0, 호감도 +6');
+    expect(calmNote(6)).not.toContain('·');
+    expect(calmNote(6)).not.toContain('—');
+  });
+});
+
+describe('stageLabel', () => {
+  it('is the stage, else the title, else the id', () => {
+    expect(stageLabel(pack.scenes.kai_adult_1)).toBe('1단계');
+    expect(stageLabel({ id: 'x', title: '외전' })).toBe('외전');
+    expect(stageLabel({ id: 'x' })).toBe('x');
+  });
+});
+
+describe('BOND_TEXT', () => {
+  it('keeps the new on-screen words short and free of the long dash and middle-dot lists', () => {
+    for (const text of Object.values(BOND_TEXT)) {
+      expect(text.length).toBeLessThanOrEqual(22);
+      expect(text).not.toContain('—');
+      expect(text).not.toContain('·');
+    }
+  });
+});
+
+describe('bondReward', () => {
+  const open = { ...newProgress(pack), questsDone: ['q_ch1_hunt1'], affection: { ...newProgress(pack).affection, kai: 10 } };
+  const seen = completeScene(open, pack.scenes.kai_adult_1);
+
+  it('shows a first view\'s gains and the next goal on the progress it made', () => {
+    // Act
+    const r = bondReward(pack, pack.scenes.kai_adult_1, { firstView: true, calm: null }, goalOf(seen));
+
+    // Assert
+    expect(r).toEqual({ title: '카이 · 1단계', gains: ['카이 공격력 +3'], calm: null, next: '다음 결속: 카이 · 2단계, 조건 1/2' });
+  });
+
+  it('shows the calm on a replay that calmed him, and nothing on a plain replay', () => {
+    expect(bondReward(pack, pack.scenes.kai_adult_1, { firstView: false, calm: 6 }, goalOf(seen)))
+      .toMatchObject({ gains: [], calm: '피로 0, 호감도 +6' });
+    expect(bondReward(pack, pack.scenes.kai_adult_1, { firstView: false, calm: null }, goalOf(seen))).toBeNull();
+  });
+
+  it('shows nothing for a story scene, nor for a first view that gives nothing', () => {
+    const story = Object.values(pack.scenes).find((s) => s.kind === 'story')!;
+    expect(bondReward(pack, story, { firstView: true, calm: 6 }, null)).toBeNull();
+    const bare = { ...pack.scenes.kai_adult_1, onComplete: {} };
+    expect(bondReward(pack, bare, { firstView: true, calm: null }, null)).toBeNull();
+    expect(bondReward(pack, bare, { firstView: true, calm: 6 }, null)).toMatchObject({ gains: [], next: BOND_TEXT.none });
+  });
+});
