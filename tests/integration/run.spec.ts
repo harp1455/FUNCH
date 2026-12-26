@@ -273,6 +273,8 @@ const testPack = {
     test_wipe: { id: 'test_wipe', battles: [['test_glass'], ['test_dummy']], augmentChoices: 3, rewards: { exp: 10, currency: 10 } },
     test_ult: { id: 'test_ult', battles: [['test_post'], ['test_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     test_ult_last: { id: 'test_ult_last', battles: [['test_stake']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    // Two posts: their bites fill most of taeho's gauge, and his own strike fills it before their turn (12 + 2 x 38 + 12).
+    test_ult_pair: { id: 'test_ult_pair', battles: [['test_post', 'test_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     // One quick win for the result's 결속 checks: its 90 exp take level 1 to 2, and level 2's start to 3 (config levelExpBase, levelExpStep).
     test_quick: { id: 'test_quick', battles: [['test_dummy']], augmentChoices: 0, rewards: { exp: 90, currency: 10 } },
     // test_quick with a story after it (RunDef next): 「재개발 구역」's opening, unseen past the first hunt.
@@ -1333,14 +1335,15 @@ test('@run on the enemy turn the board keeps the last ally skills, dimmed and at
   test.setTimeout(120_000);
   await seedPack(page, testPack);
   await seed(page, seedSave({ party: [TAEHO] }));
-  const errors = await open(page, 'scene=Battle&run=test_ult&seed=1');
+  const errors = await open(page, 'scene=Battle&run=test_ult_pair&seed=1');
   const b = (await arrive(page, 'Battle')).battle!;
   const max = b.ultimate.max, own = characters[TAEHO].skills;
   const taeho = (x: BattleView): BattleView['units'][number] => x.units.find(u => u.side === 'ally')!;
   await watchBattle(page);
   await tap(page, b.targets.auto.rect);
-  // AUTO, taeho alone against the post: taeho strikes, the post bites, taeho strikes (the gauge is full),
-  // the post bites, taeho uses the ultimate. The round has no ally left on both of the post's turns.
+  // AUTO, taeho alone against two posts: taeho strikes, both bite, taeho strikes (the gauge is full: the
+  // gauge fills mostly when he is hit, config ultGainHit), both bite, taeho uses the ultimate. The round
+  // has no ally left on both of the posts' turns.
   await expect.poll(async () => (await battle(page)).ultimate.played, { timeout: 60_000 }).toBe(1);
   const enemyTurn = (await battleSeen(page)).filter(x => x.band === '적의 차례');
   expect(enemyTurn.filter(x => taeho(x).ult < max).length, 'the first enemy turn').toBeGreaterThan(0);
