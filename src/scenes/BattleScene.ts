@@ -13,9 +13,16 @@
 //             config battleTurnGapMs.
 //   협공      a broken enemy opens it: the button plays the cut-in, then every ally strikes in turn.
 //             It costs no turn.
-//   막기      an enemy that gathered strength strikes big: with AUTO off a ring closes on the allies
-//             it will hit, and a tap as it meets the mark turns the blow aside (BlockRing; the
-//             setting 막기 판정 widens it or does it by itself).
+//   막기      an enemy that gathered strength strikes big: a ring closes on the allies it will hit
+//             (AUTO too: AUTO only picks actions), and a tap as it meets the mark turns the blow
+//             aside (BlockRing). Untapped, it goes as the setting 막기 판정 says: 직접 and 넉넉하게
+//             (wider windows) miss, 자동 is 'good' (spec 2026-12-26-battle-teaching §3).
+//   안내      (spec 2026-12-26-battle-teaching §1) the first time a rule's moment comes on this
+//             device — a weakness to strike, 전원 협공 open, a full gauge, 열기, the first 막기 ring —
+//             the fight holds under a guide card (GuideCard) that lights the places it is about; the
+//             first ring after the 막기 guide is a slow practice that closes once more on a miss.
+//             AUTO's first use shows a note instead. Seen guides are kept on the device
+//             (platform/guidesSeen.ts); the checks turn guides off (window.__funchGuide false).
 //   rhythm    (§3.3, §3.8; battleRhythm actionBeats) the actor takes its ready pose (motion ready),
 //             winds up (windUp, config fxWindUpPx back) and strikes (strike, fxLungePx toward the
 //             enemies). The hit lands: the number punches in, the blow's mark and sparks fly, the
@@ -37,9 +44,10 @@
 //             as a big hit (config fxCutinShakeMs/Px, numbers from fxCutinPunchScale); a tap after
 //             skipGuard skips to the hit. AUTO with config ultAuto uses a full gauge first.
 //   pause     the pause plate holds the fight at the next action (the one under way finishes; a 막기
-//             ring stops where it is) and greys the field until it is pressed again; the augment
-//             descriptions hold it too. While held, the skill board and the units take no taps (an
-//             armed skill stays armed).
+//             ring stops where it is) and greys the field under the pause panel (PausePanel: 계속,
+//             막기 판정, 전투 도움말, this run's augments, 토벌 포기) until 계속 or the plate again; the
+//             augment descriptions hold it too. While held, the skill board and the units take no
+//             taps (an armed skill stays armed).
 //   AUTO off  turned off in the gap before an ally's automatic action, the action does not play:
 //             that ally's turn waits for the player.
 //   end       a won battle carries every member's hp (core hpAfterBattle — the fallen as 0) into
@@ -60,14 +68,20 @@ import {
   act, canRally, canUltimate, canUse, comingUp, gathering, intentOf, isDown, previewHit, rally, startBattle, ultimateOf, unitOf, type BattleState, type Block, type Unit,
 } from '../core/battle';
 import { autoAct, autoMove, bestTarget, enemyTarget } from '../core/battleAuto';
+import { GUIDES, allyMoment, dueGuide, guideOf, guidePool, type GuideId } from '../core/battleGuide';
 import { damageBySource, intentView, popupsOf, splitHits, wordsOf, type IntentView, type WordView } from '../core/battleView';
 import { battleFatigue } from '../core/care';
 import { battleTally } from '../core/grade';
 import { learnText, levelOf } from '../core/growth';
+import { castOf } from '../core/content';
 import { characterName } from '../core/labels';
+import { pickLine } from '../core/lines';
 import { perksOf } from '../core/perks';
 import { alliesFor, foughtBattle, hpAfterBattle, onBattleEnd, restBetween, ultAfterBattle } from '../core/run';
+import type { Settings } from '../core/settings';
+import { personalizeLine } from '../core/text';
 import type { SkillDef } from '../core/types';
+import { loadSeenGuides, type SeenGuides } from '../platform/guidesSeen';
 import { battleArt, faceArt, textureResolver } from '../ui/art';
 import { pictureOf } from '../ui/bake';
 import { typeColor } from '../ui/battleMarks';
@@ -81,23 +95,26 @@ import { chevronPoints } from '../ui/shapes';
 import { addEmbers, addStage, foeLook } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
+import { showToast } from '../ui/Toast';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ActorPanel } from './ActorPanel';
 import { rarityColor } from './augmentLook';
 import type { AugmentScene } from './AugmentScene';
-import { BlockRing } from './BlockRing';
+import { BlockRing, PLAIN_RING, type RingWay } from './BlockRing';
 import type { MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx, type MarkKind } from './battleFx';
 import { ALLY_CARDS, AUG_ROW, HUD, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from './battleLayout';
-import { actionBeats, cutinBeats } from './battleRhythm';
-import { getCtx } from './ctx';
+import { actionBeats, cutinBeats, ringFloor } from './battleRhythm';
+import { commitSettings, getCtx } from './ctx';
 import { CutIn } from './CutIn';
 import { EnemyPlate } from './EnemyPlate';
+import { GuideCard } from './GuideCard';
 import { HeatMeter } from './HeatMeter';
 import { publishState } from './hookState';
 import { IntentBadge } from './IntentBadge';
 import { OrderStrip, chipTexture } from './OrderStrip';
+import { PausePanel, openGuideHelp } from './PausePanel';
 import { RallyButton, RallyCut } from './Rally';
 import { getRun, sessionFor, setRun, type RunSession } from './runSession';
 import { SkillBoard, type SkillCellView } from './SkillBoard';
@@ -116,12 +133,28 @@ const PAUSE = { x: 1784, y: 16, w: 64, h: 64 } as const;
 const AIM = { width: 3, dash: 14, gap: 8, sight: 12 } as const;
 /** The numbers of a skill of several blows fan out over the target: this far apart, at most this wide, one up one down. */
 const BLOWS = { dx: 134, w: 490, dy: 50 } as const;
-/** Draw order: the field, then the HUD, the cut-ins (over the effects), the pause veil, the controls above the veil. */
-const DEPTH = { hud: 10, ring: 70, cutin: 80, veil: 900, controls: 950 } as const;
+/** Draw order: the field, then the HUD, the cut-ins (over the effects), the pause veil, the controls above the veil, the guide card over all (under popups). */
+const DEPTH = { hud: 10, ring: 70, cutin: 80, veil: 900, controls: 950, guide: 960 } as const;
 /** The place a run with no `stage` of its own is fought in. */
 const DEFAULT_STAGE = 'redevelopment';
 /** The highest line a word over a unit starts on (world px): a big one's plate is taller. */
 const WORD_TOP = { big: 148, small: 110 } as const;
+/** The first 막기 practice's lines over the ring (spec 2026-12-26-battle-teaching §3). */
+const PRACTICE = { caption: '원에 닿을 때 누르기', again: '한 번 더' } as const;
+/** The registry key the device's seen guides are kept under for the game (read from the store once a launch). */
+const SEEN_GUIDES_KEY = 'guidesSeen';
+
+/** The guides this device has seen (platform/guidesSeen.ts), read from the store the first time a launch asks. */
+function seenGuides(scene: Phaser.Scene): Promise<SeenGuides> {
+  const had = scene.registry.get(SEEN_GUIDES_KEY) as Promise<SeenGuides> | undefined;
+  if (had) return had;
+  const loading = loadSeenGuides(getCtx(scene).store, (...args: unknown[]) => console.warn(...args));
+  scene.registry.set(SEEN_GUIDES_KEY, loading);
+  return loading;
+}
+
+/** Guides are on unless the checks turned them off (window.__funchGuide false: src/hook.ts). */
+const guidesOn = (): boolean => typeof window === 'undefined' || window.__funchGuide !== false;
 
 /** The battle screen. */
 export class BattleScene extends Phaser.Scene {
@@ -183,7 +216,13 @@ export class BattleScene extends Phaser.Scene {
   private autoBtn!: Button;
   private pauseBtn!: Button;
   private veil!: Phaser.GameObjects.Container;
+  private pausePanel!: PausePanel;
   private modal: Modal | null = null;
+  /** The guide card, and the guide it shows while it is up (the fight holds). */
+  private guideCard!: GuideCard;
+  private guide: GuideId | null = null;
+  /** The guides this device has seen; null until read, and while the checks keep guides off. */
+  private seen: SeenGuides | null = null;
   /** The gap before an automatic action (a timer on the tween clock), while it runs. */
   private gapTimer: Phaser.Tweens.Tween | null = null;
   /** The turn band has just started to leave: the next action follows at once, with no gap. */
@@ -225,6 +264,8 @@ export class BattleScene extends Phaser.Scene {
     this.opening = true;
     this.nextScene = null;
     this.modal = null;
+    this.guide = null;
+    this.seen = null;
     this.gapTimer = null;
     this.figures = new Map();
     this.allies = new Map();
@@ -305,6 +346,8 @@ export class BattleScene extends Phaser.Scene {
     this.makeHud();
     this.makeCutIns();
     this.makeVeil();
+    this.guideCard = new GuideCard(this, t, textureResolver(this.textures), DEPTH.guide);
+    if (guidesOn()) void seenGuides(this).then(seen => { this.seen = seen; });
     this.takePlaces(this.nextPlaces());
     this.refresh();
     if (this.broken) return;
@@ -451,14 +494,18 @@ export class BattleScene extends Phaser.Scene {
     if (this.ring?.now) this.publish(); // the checks follow the ring to time their tap
   }
 
-  /** The pause veil: a scrim over the field with the word, under the top-band controls. */
+  /** The pause veil: a scrim over the field and the pause panel on it, under the top-band controls. */
   private makeVeil(): void {
     const t = this.theme, v = viewArea(this);
     const g = this.add.graphics().fillStyle(hexToInt(t.colors.bg), t.shape.scrimAlpha).fillRect(v.x, v.y, v.w, v.h);
-    const word = addText(this, t, 'heading', '일시정지', t.colors.text).setOrigin(0.5).setPosition(v.x + v.w / 2, v.y + v.h / 2);
-    const hint = addText(this, t, 'caption', '오른쪽 위 버튼을 다시 누르면 이어집니다', t.colors.textDim).setOrigin(0.5, 0)
-      .setPosition(word.x, word.y + word.height / 2 + t.space[4]);
-    this.veil = this.add.container(0, 0, [g, word, hint]).setDepth(DEPTH.veil).setVisible(false);
+    this.pausePanel = new PausePanel(this, t, getCtx(this).tuning, {
+      resume: () => this.setPaused(false),
+      block: assist => this.setBlock(assist),
+      help: () => this.showHelp(),
+      augments: () => this.showAugments(),
+      forfeit: () => this.forfeit(),
+    });
+    this.veil = this.add.container(0, 0, [g, ...this.pausePanel.parts]).setDepth(DEPTH.veil).setVisible(false);
   }
 
   // --- drawing state -------------------------------------------------------------------------
@@ -703,7 +750,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** Moves the fight on: ends it, waits for the player, or plays the next automatic turn (not while the battle opens). */
   private next(): void {
-    if (this.opening || this.ended || this.leaving || this.busy || this.paused || this.modal || this.gapTimer) return;
+    if (this.opening || this.ended || this.leaving || this.busy || this.paused || this.modal || this.gapTimer || this.guide) return;
     const ctx = getCtx(this), actor = this.actor();
     if (!actor) return this.finish();
     if (actor.side !== this.side) return this.turnBand(actor.side);
@@ -715,12 +762,14 @@ export class BattleScene extends Phaser.Scene {
       if (!this.armed) this.arm(actor.skills.find(id => canUse(this.state, actor.uid, id, ctx.pack)) ?? ultimateOf(actor, ctx.pack));
       fig.ready(true, knobs.readyScale, ms => this.fx.ms(ms));
       this.refresh();
+      this.teach(actor);
       this.publish();
       return;
     }
     this.awaiting = false;
     this.arm(null);
     this.refresh();
+    if (actor.side === 'ally' && this.teach(actor)) return this.publish();
     // The gap reads as anticipation: the actor takes its ready pose. Right after a band, none.
     fig.ready(true, knobs.readyScale, ms => this.fx.ms(ms));
     const gap = this.afterBand ? 0 : this.fx.ms(knobs.turnGapMs);
@@ -730,7 +779,7 @@ export class BattleScene extends Phaser.Scene {
       if (this.paused || this.modal || this.leaving) return;
       // AUTO may have been turned off during the gap: then this ally's turn is the player's.
       if (this.waitsForPlayer()) return this.next();
-      if (this.meetsBigAttack()) return this.blockThen(actor);
+      if (this.meetsBigAttack()) return this.meetBigAttack(actor);
       this.resolve(() => autoAct(this.state, ctx.pack, ctx.rng, ctx.tuning), true);
     });
     this.publish();
@@ -759,25 +808,44 @@ export class BattleScene extends Phaser.Scene {
     return actor.skills.some(id => canUse(this.state, actor.uid, id, ctx.pack)) || canUltimate(this.state, actor.uid, ctx.pack, ctx.tuning);
   }
 
-  /** The enemy about to act gathered for a big attack, and the player is at the controls: 막기. */
+  /** The enemy about to act gathered for a big attack: 막기 (with AUTO on too: AUTO only picks actions). */
   private meetsBigAttack(): boolean {
     const ctx = getCtx(this), actor = this.actor();
-    if (!actor || actor.side !== 'enemy' || !actor.gathered || this.session.auto) return false;
+    if (!actor || actor.side !== 'enemy' || !actor.gathered) return false;
     const iv = this.intent(actor.uid);
     return iv?.kind === 'attack' && iv.targets.length > 0 && ctx.tuning.blockWindupMs > 0;
   }
 
-  /** The ring closes on the allies the attack will hit; the attack then lands as it was met. */
-  private blockThen(actor: Unit): void {
+  /**
+   * The first big attack on this device opens the 막기 guide over the allies it will hit, and its
+   * ring is the practice (unless 막기 판정 is 자동, which needs no practice); any other goes to its ring.
+   */
+  private meetBigAttack(actor: Unit): void {
+    const ctx = getCtx(this);
+    if (!this.seen || this.seen.ids().includes('block')) return this.blockThen(actor, false);
+    const practice = ctx.settings.block !== 'auto';
+    const targets = intentOf(this.state, actor.uid, ctx.pack).targets.filter(uid => this.figures.has(uid));
+    this.showGuide('block', targets.map(uid => cardFrame(this.figures.get(uid)!.slot)), () => this.blockThen(actor, practice));
+  }
+
+  /**
+   * The ring closes on the allies the attack will hit; the attack then lands as it was met. Untapped,
+   * it goes as the setting 막기 판정 says (battleRhythm ringFloor). `practice`: the first 막기 practice
+   * (config blockPracticeSlow, blockPracticeRetries).
+   */
+  private blockThen(actor: Unit, practice: boolean): void {
     const ctx = getCtx(this), tu = ctx.tuning, { skill, targets } = intentOf(this.state, actor.uid, ctx.pack);
-    const fig = this.figures.get(actor.uid)!, home = fig.home;
+    const fig = this.figures.get(actor.uid)!, home = fig.home, floor = ringFloor(ctx.settings.block);
+    const way: RingWay = practice
+      ? { floor, pace: tu.blockPracticeSlow, caption: PRACTICE.caption, again: PRACTICE.again, retries: tu.blockPracticeRetries }
+      : { ...PLAIN_RING, floor };
     this.busy = true;
     this.tweens.killTweensOf(fig.box);
     // The enemy rears back as the ring closes, and comes in as it meets.
-    this.tweens.add({ targets: fig.box, x: home.x + 2 * tu.battle.windUpPx, scale: tu.battle.readyScale * tu.battle.gatherScale, duration: tu.blockWindupMs * 0.7, ease: 'Quad.easeOut' });
+    this.tweens.add({ targets: fig.box, x: home.x + 2 * tu.battle.windUpPx, scale: tu.battle.readyScale * tu.battle.gatherScale, duration: tu.blockWindupMs * 0.7 / way.pace, ease: 'Quad.easeOut' });
     const hit = targets.map(uid => this.figures.get(uid)!);
     this.reared = true;
-    this.ring.play(hit.map(f => f.center), { windupMs: tu.blockWindupMs, goodMs: tu.blockGoodMs, perfectMs: tu.blockPerfectMs }, ctx.settings.block === 'auto', block => {
+    this.ring.play(hit.map(f => f.center), { windupMs: tu.blockWindupMs, goodMs: tu.blockGoodMs, perfectMs: tu.blockPerfectMs }, way, block => {
       if (this.leaving) return;
       this.blocks.push(block);
       this.resolve(() => act(this.state, actor.uid, skill, enemyTarget(this.state, this.unit(actor.uid), ctx.pack.skills[skill]), ctx.pack, ctx.rng, ctx.tuning, block));
@@ -1111,7 +1179,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** True while a tap on the fight counts. */
   private takesTaps(): boolean {
-    return this.awaiting && !this.busy && !this.leaving && !this.paused && !this.modal;
+    return this.awaiting && !this.busy && !this.leaving && !this.paused && !this.modal && !this.guide;
   }
 
   /** A skill cell or the ultimate button: arms the skill; the armed one again uses it on the aimed target. */
@@ -1153,6 +1221,7 @@ export class BattleScene extends Phaser.Scene {
   private setAuto(on: boolean): void {
     this.session = { ...this.session, auto: on };
     setRun(this, { ...(getRun(this) ?? this.session), auto: on });
+    if (on && this.seen && !this.seen.ids().includes('auto')) this.noteAuto();
     if (on) {
       this.awaiting = false;
       this.arm(null);
@@ -1163,12 +1232,120 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private setPaused(on: boolean): void {
-    if (this.ended) return;
+    if (this.ended || this.modal || this.guide) return;
+    const ctx = getCtx(this);
     this.paused = on;
     this.ring.hold(on);
+    if (on) this.pausePanel.show(ctx.settings.block, this.session.rs.augments.map(id => ctx.pack.augments[id]?.name ?? id));
     this.refresh();
     if (!on) this.next();
     this.publish();
+  }
+
+  /** The pause panel's 막기 판정: stored as the menu's setting would be; the next ring goes by it. */
+  private setBlock(assist: Settings['block']): void {
+    const ctx = getCtx(this);
+    if (this.modal || ctx.settings.block === assist) return;
+    commitSettings(this, { ...ctx.settings, block: assist });
+    this.pausePanel.show(assist, this.session.rs.augments.map(id => ctx.pack.augments[id]?.name ?? id));
+    this.publish();
+  }
+
+  /** The pause panel's 전투 도움말: every guide's rule, over the panel. */
+  private showHelp(): void {
+    if (this.modal || this.leaving) return;
+    this.modal = openGuideHelp(this, this.theme, () => {
+      this.modal = null;
+      this.next();
+      this.publish();
+    });
+    this.publish();
+  }
+
+  /**
+   * The pause panel's 토벌 포기 (after its hold): the battle is given up as lost — those who fought
+   * it tire, as after any battle — and the result opens (토벌 실패).
+   */
+  private forfeit(): void {
+    if (this.ended || this.leaving || this.modal) return;
+    this.settleLost(true);
+  }
+
+  // --- guides --------------------------------------------------------------------------------
+
+  /**
+   * As ally `actor`'s turn opens: the first guide whose moment it is that this device has not seen
+   * (core battleGuide dueGuide) opens over the battle, which goes on when it closes. True if one did.
+   */
+  private teach(actor: Unit): boolean {
+    if (!this.seen || this.guide) return false;
+    const ctx = getCtx(this), s = this.state;
+    const m = allyMoment(s, this.index, ctx.pack, { rally: canRally(s), ult: canUltimate(s, actor.uid, ctx.pack, ctx.tuning) });
+    const id = dueGuide(m, this.seen.ids());
+    if (!id) return false;
+    this.showGuide(id, this.guideFocus(id, actor), () => {
+      this.refresh();
+      this.next();
+      this.publish();
+    });
+    return true;
+  }
+
+  /** What guide `id` lights on ally `actor`'s turn (world px rects). */
+  private guideFocus(id: GuideId, actor: Unit): Rect[] {
+    const ctx = getCtx(this), pack = ctx.pack, s = this.state;
+    const cells = this.board.targets().filter(c => c.id !== null);
+    const foes = s.units.filter(u => u.side === 'enemy' && u.hp > 0);
+    const plate = (uid: string): Rect[] => {
+      const p = this.plates.get(uid);
+      return p ? [{ ...p.rect }] : [];
+    };
+    if (id === 'weak') {
+      const weakTo = (f: Unit, skill: string): boolean => {
+        const sk = pack.skills[skill];
+        return sk?.kind === 'damage' && sk.type !== undefined && (pack.enemies[f.defId].weak ?? []).includes(sk.type);
+      };
+      const usable = actor.skills.filter(k => canUse(s, actor.uid, k, pack));
+      const foe = foes.find(f => usable.some(k => weakTo(f, k)));
+      if (!foe) return [];
+      return [...plate(foe.uid), ...cells.filter(c => usable.includes(c.id!) && weakTo(foe, c.id!)).map(c => ({ ...c.rect }))];
+    }
+    if (id === 'rally') return [{ ...HUD.rally }, ...foes.filter(f => f.broken).flatMap(f => plate(f.uid))];
+    if (id === 'ult') return [{ ...(this.ultBtn.target()?.rect ?? HUD.ult) }];
+    if (id === 'heat') return [{ ...HUD.heat }, ...cells.filter(c => (pack.skills[c.id!]?.heat ?? 0) < 0).map(c => ({ ...c.rect }))];
+    return [];
+  }
+
+  /**
+   * Opens guide `id`'s card lighting `focus`, marks it seen on this device, and holds the fight until
+   * it is tapped away (`after` then runs). Its line is drawn from its pool (design/narrative/scripts/
+   * lines-battle-guide.md, or the content server's) apart from the battle's dice; with none, the
+   * rule alone shows.
+   */
+  private showGuide(id: GuideId, focus: Rect[], after: () => void): void {
+    const ctx = getCtx(this), def = guideOf(id), raw = pickLine(ctx.pack, guidePool(id), Math.random);
+    this.seen?.add(id);
+    const who = raw?.speaker ? castOf(ctx.pack)[raw.speaker] : undefined;
+    const speaker = who && ctx.pack.characters[who] ? { id: who, name: characterName(ctx.pack, who) } : null;
+    const line = raw ? personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle }).text : '';
+    this.guide = id;
+    this.guideCard.show({ title: def.title, speaker, line, rule: def.rule, focus }, () => {
+      this.guide = null;
+      if (this.leaving) return;
+      after();
+      this.publish();
+    }, () => this.seen?.add(...GUIDES.map(g => g.id)));
+    this.publish();
+  }
+
+  /** AUTO's first use on this device: a note (it holds nothing) that 막기 is still the player's. */
+  private noteAuto(): void {
+    const ctx = getCtx(this), def = guideOf('auto'), raw = pickLine(ctx.pack, guidePool('auto'), Math.random);
+    this.seen?.add('auto');
+    const who = raw?.speaker ? castOf(ctx.pack)[raw.speaker] : undefined;
+    const said = raw ? personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle }).text : '';
+    const lines = [...(said ? [{ text: who && ctx.pack.characters[who] ? `${characterName(ctx.pack, who)} · ${said}` : said }] : []), { text: def.rule }];
+    showToast(this, this.theme, lines, ctx.tuning.guideToastMs);
   }
 
   private showAugments(): void {
@@ -1206,6 +1383,11 @@ export class BattleScene extends Phaser.Scene {
     this.broken = true;
     console.error(`battle: the fight cannot go on, the run is settled as lost: ${e instanceof Error ? e.message : String(e)}`);
     if (this.leaving) return;
+    this.settleLost(begun);
+  }
+
+  /** The run is settled as lost from this battle (fail(), forfeit()) and the result opens; `begun` as fail()'s. */
+  private settleLost(begun: boolean): void {
     const ctx = getCtx(this);
     this.leaving = true;
     this.ended = true;
@@ -1248,6 +1430,14 @@ export class BattleScene extends Phaser.Scene {
       block: { ring: this.ring?.now ? { ...this.ring.now } : null, met: [...this.blocks] },
       hint: this.hint?.visible ? this.hintText.text : '',
       paused: this.paused,
+      // The pause panel's buttons while it is up (spec 2026-12-26-battle-teaching §4).
+      pausePanel: this.paused && this.pausePanel ? this.pausePanel.targets() : null,
+      // A popup over the battle (the augment descriptions, 전투 도움말).
+      popup: this.modal !== null,
+      // The guide card up (spec 2026-12-26-battle-teaching §1): which, where, its 안내 끄기, the places it lights.
+      guide: this.guideCard?.shown ? { id: this.guide, rect: this.guideCard.rect, off: this.guideCard.offRect, lit: this.guideCard.lit.map(r => ({ ...r })) } : null,
+      // The 막기 ring under way when it is the first practice: its pace and the closes it has left.
+      practice: this.ring?.practice ? { ...this.ring.practice } : null,
       units: s.units.map(u => ({ uid: u.uid, defId: u.defId, side: u.side, hp: u.hp, max: u.stats.hp, guard: u.guard, ult: u.ult, posture: u.posture, postureMax: u.postureMax, broken: u.broken, gathered: u.gathered })),
       art: {
         figures: Object.fromEntries([...this.figures].map(([uid, f]) => [uid, f.art])),

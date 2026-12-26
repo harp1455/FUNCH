@@ -1,4 +1,5 @@
 import { scriptSources } from './baseScripts';
+import { GUIDE_POOLS } from './battleGuide';
 import { poolIds } from './lines';
 import { conditionChecker } from './packCheck';
 import { COLLECTIONS } from './packMerge';
@@ -65,7 +66,7 @@ export function mdScripts(
  * Loads the repository's base content pack (`data/base`), as a fresh deep copy. A scene's script
  * is read from the md in design/narrative/scripts/ that holds its id, in the header or in a
  * further `## 제목 (`id`)` script of the file (the md wins over a JSON script of the same id), and so
- * is every character's line pool (lines.ts poolIds); md files holding none of those ids are never parsed. The title each
+ * is every character's line pool (lines.ts poolIds) and every battle guide's (battleGuide.ts GUIDE_POOLS); md files holding none of those ids are never parsed. The title each
  * md script shows goes in `scriptTitles` (the scenes' names, labels.ts sceneTitle). Throws ScriptMdError on
  * a typo in a used md.
  */
@@ -76,8 +77,9 @@ export function loadBasePack(): ContentPack {
     characters, skills, enemies, augments, runs, scenes, chapters, upgrades, scripts,
   }) as ContentPack;
   const cast = castOf(pack);
-  // The scenes' scripts, and the line pools (lines.ts) of every character, which no scene names.
-  const wanted = new Set([...Object.values(pack.scenes).map((scene) => scene.script), ...poolIds(Object.keys(pack.characters))]);
+  // The scenes' scripts, and the line pools no scene names: every character's (lines.ts) and the
+  // battle guides' (battleGuide.ts GUIDE_POOLS).
+  const wanted = new Set([...Object.values(pack.scenes).map((scene) => scene.script), ...poolIds(Object.keys(pack.characters)), ...GUIDE_POOLS]);
   const titles: Record<string, string> = {};
   Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast, titles));
   pack.scriptTitles = titles;

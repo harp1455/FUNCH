@@ -76,3 +76,30 @@ export const HUD = {
   cells: 4,
   ult: { x: 1684, y: 854, w: 202, h: 210 },
 } as const;
+
+/**
+ * What of `area` lies outside every hole, as rects that do not overlap (the guide card's scrim is
+ * drawn as these, so the places it points at stay lit: no mask, which costs a render pass on a
+ * phone). Holes are clipped to the area; overlapping holes are fine. Rows are cut at every hole
+ * edge and each row's uncovered runs merged, so a few holes give a few dozen rects at most.
+ * @example around({ x: 0, y: 0, w: 1920, h: 1080 }, [HUD.rally]) // four rects round the 협공 button
+ */
+export function around(area: Rect, holes: readonly Rect[]): Rect[] {
+  const x1 = area.x + area.w, y1 = area.y + area.h;
+  const cut = holes
+    .map(h => ({ x: Math.max(area.x, h.x), y: Math.max(area.y, h.y), r: Math.min(x1, h.x + h.w), b: Math.min(y1, h.y + h.h) }))
+    .filter(h => h.r > h.x && h.b > h.y);
+  const ys = [...new Set([area.y, y1, ...cut.flatMap(h => [h.y, h.b])])].sort((a, b) => a - b);
+  const out: Rect[] = [];
+  for (let i = 0; i + 1 < ys.length; i++) {
+    const top = ys[i], bottom = ys[i + 1];
+    const blocks = cut.filter(h => h.y <= top && h.b >= bottom).sort((a, b) => a.x - b.x);
+    let x = area.x;
+    for (const h of blocks) {
+      if (h.x > x) out.push({ x, y: top, w: h.x - x, h: bottom - top });
+      x = Math.max(x, h.r);
+    }
+    if (x < x1) out.push({ x, y: top, w: x1 - x, h: bottom - top });
+  }
+  return out;
+}

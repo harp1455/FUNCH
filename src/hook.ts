@@ -8,6 +8,7 @@
 //   window.GAME_AUDIO   an AudioContext a check may inject
 //   window.__funchNow   the season events' time a check may pin or move (src/env.d.ts, ctx.clock)
 //   window.__funchAdult true: the 19+ question counts as answered (src/core/adultCheck.ts; tests/integration/game.ts open sets it)
+//   window.__funchGuide false: no battle guides (BattleScene; tests/integration/game.ts open sets it unless a check wants them)
 //   ?manual=1           the loop does not run; only step() moves the game
 //   ?scene=<name>       start in that scene
 //   ?battle=<n>         with ?scene=Battle, the run's n-th battle (src/scenes/runSession.ts sessionFor)
