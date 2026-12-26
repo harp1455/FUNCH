@@ -16,7 +16,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, shippedArt, state as stateOf, tap, tapsAtOnce,
+  EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, freePartyPack, hold, open, seed, seedPack, seedSave, shippedArt, state as stateOf, tap, tapsAtOnce,
 } from './game';
 import {
   advanceTo, anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, next, paid, picksOf, playToResult, quitStory, takeFirst,
@@ -70,6 +70,7 @@ async function expectSavedAfterReload(page: Page, read: (s: State) => unknown, w
 test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
 
 test('@party the screen shows partyMax slots with the saved party and the first member in the detail panel', async ({ page }) => {
+  await seedPack(page, freePartyPack()); // chapter 1 fixes no one here: the party is picked freely
   await seed(page, seedSave({ currency: 1200 }));
   const errors = await open(page, 'scene=Party');
   const s = await arrive(page, 'Party');
@@ -92,6 +93,7 @@ test('@party the screen shows partyMax slots with the saved party and the first 
 });
 
 test('@party picking one ally and completing saves a party of one', async ({ page }) => {
+  await seedPack(page, freePartyPack()); // chapter 1 fixes no one here: the party is picked freely
   await seed(page, seedSave({ party: [roster[0]] }));
   const errors = await open(page, 'scene=Party');
   await arrive(page, 'Party');
@@ -112,6 +114,7 @@ test('@party picking one ally and completing saves a party of one', async ({ pag
 
 test('@party picking five allies and completing saves all of them in slot order', async ({ page }) => {
   const everyone = Object.keys(characters); // five have joined in this save
+  await seedPack(page, freePartyPack()); // chapter 1 fixes no one here: the party is picked freely
   await seed(page, seedSave({ party: [everyone[0]], roster: everyone }));
   const errors = await open(page, 'scene=Party');
   await arrive(page, 'Party');
@@ -170,6 +173,7 @@ test('@party buying an upgrade raises the shown stat, spends its cost and persis
 });
 
 test('@party an empty party cannot be completed and says why', async ({ page }) => {
+  await seedPack(page, freePartyPack()); // chapter 1 fixes no one here: the party is picked freely
   await seed(page, seedSave({ party: [roster[0]] }));
   const errors = await open(page, 'scene=Party');
   await arrive(page, 'Party');
@@ -190,6 +194,7 @@ test('@party an empty party cannot be completed and says why', async ({ page }) 
 });
 
 test('@party the lobby 출격 opens the screen for its run, and 출격 saves the party and starts the run', async ({ page }) => {
+  await seedPack(page, freePartyPack()); // chapter 1 fixes no one here: the party is picked freely
   await seed(page, seedSave({ seenScenes: ['ch1_intro', 'ch1_amp'] })); // 「첫 출동」 seen: 출격 goes straight to the run
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
@@ -352,6 +357,8 @@ test('@run a one-ally run: depart, AUTO battles, an augment after each win, the 
   test.setTimeout(240_000);
   const id = roster[0];
   // The hunt is made for two, so the one who goes alone is a trained one: level 8, the hunt short of 9.
+  // Chapter 1 fixes 태호 and 이준 (통합 8); a pack whose chapter fixes no one lets him go alone.
+  await seedPack(page, freePartyPack());
   await seed(page, seedSave({ seenScenes: ['ch1_intro', AMP], party: [id], exp: { [id]: expShortOf(9) }, currency: 0 }));
   const errors = await open(page, 'scene=Lobby&seed=1');
   let s: State = await depart(page);
@@ -405,7 +412,8 @@ test('@run a won hunt that takes a member to a bond scene\'s attack announces th
   expect(grownAt(ijun, atk.stat!, 2)).toBeLessThan(atk.gte!); // level 2 is short of it…
   expect(grownAt(ijun, atk.stat!, 3)).toBeGreaterThanOrEqual(atk.gte!); // …and level 3 meets it
   await seed(page, seedSave({
-    seenScenes: ['ch1_intro', AMP, FIRSTHEAT], questsDone: [HUNT.completesQuest!], party: team,
+    // 태호's place event at the gym (통합 8) seen already, so the result offers no 이벤트 보기
+    seenScenes: ['ch1_intro', AMP, FIRSTHEAT, 'ch1_ep_gym_place'], questsDone: [HUNT.completesQuest!], party: team,
     affection: { [ijun]: affection }, exp: Object.fromEntries(team.map(c => [c, expShortOf(3)])), currency: 0,
   }));
   const errors = await open(page, `scene=Run&run=${RUN}&seed=1`);
@@ -1043,6 +1051,7 @@ test('@run AUTO tapped while the 전투 개시 band plays is on at once, and the
 test('@run a hit shows its number on the frame it lands and clears it after; an enemy hit lands on the ally (feel evidence)', async ({ page }) => {
   test.setTimeout(120_000);
   const id = roster[0];
+  await seedPack(page, freePartyPack()); // one ally: chapter 1 fixes no one here
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
   const errors = await open(page, 'scene=Battle&seed=1');
   await arrive(page, 'Battle');
@@ -1071,6 +1080,7 @@ test('@run arming another skill, the first again and the actions that follow lea
   test.setTimeout(60_000);
   // One ally against the dumbbell: its line always runs to that ally, so it never changes.
   const id = roster[0];
+  await seedPack(page, freePartyPack()); // one ally: chapter 1 fixes no one here
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id] }));
   const errors = await open(page, 'scene=Battle&seed=1');
   await arrive(page, 'Battle');

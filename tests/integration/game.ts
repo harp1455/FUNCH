@@ -88,6 +88,24 @@ export async function seed(page: Page, save: string): Promise<void> {
 }
 
 /**
+ * A content pack (seedPack) whose chapter 1 fixes no one, for the checks of a party picked freely
+ * (one ally, an empty draft, any five, a lone ally in battle): 통합 8 fixes 태호 and 이준 on every
+ * chapter 1 hunt (data/base/chapters.json ch1.fixed), and an empty `fixed` fixes no one. Only the
+ * chapter changes: the pack also gives the base scripts (the 결속 and 이벤트 장면 dummies), so the
+ * installed boot it makes stands in for nothing (core/standIn.ts) and plays as the local one does.
+ * Nothing of it is in data/.
+ * @example await seedPack(page, freePartyPack()); await seed(page, seedSave({ party: ['taeho'] }));
+ */
+export function freePartyPack(): { version: string } & Record<string, unknown> {
+  const chapters = JSON.parse(readFileSync(resolve('data/base/chapters.json'), 'utf8')) as Record<string, object>;
+  const scripts = JSON.parse(readFileSync(resolve('data/base/scripts.json'), 'utf8')) as Record<string, unknown>;
+  return {
+    id: 'test_free_party', version: '0.0.1', characters: {}, skills: {}, enemies: {}, augments: {}, upgrades: [],
+    runs: {}, scenes: {}, scripts, chapters: { ch1: { ...chapters.ch1, fixed: [] } },
+  };
+}
+
+/**
  * Installs `pack` (a content pack with every collection, e.g. a test-only scene) as if the
  * content update had downloaded it, before the game first loads: the pointer manifest at
  * `packs/<contentPackId>/manifest.json` and the pack at `packs/<contentPackId>/<version>/pack.json`

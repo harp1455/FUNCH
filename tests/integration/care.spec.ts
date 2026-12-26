@@ -133,7 +133,8 @@ test('@care with everyone overheated the lobby still leads to the next story; �
   expect(s.lobby!.overheated).toBe(true);
   // The next step is 「첫 출동」, the story it never saw: a story needs nobody, so the primary leads
   // there although every member is overheated (spec 2026-12-26-chapter-advance-design §1). A hunt's
-  // 출격 is off with 전원 과열 then, and on again after a calm: chapter.spec.ts.
+  // primary is 먼저 진정 then while a member it fixes is overheated, else off with 전원 과열 and on
+  // again after a calm: chapter.spec.ts.
   const story = { kind: 'scene', ref: 'ch1_amp', replay: false };
   expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', enabled: true, step: story });
   expect(s.lobby!.buttons.care.caption).toBe('과열 2명 · 진정 필요');

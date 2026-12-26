@@ -260,6 +260,70 @@ describe('nextStep', () => {
     expect(nextStep(nodesFor(newProgress(pack)), { lead: 'kai' })).toEqual({ kind: 'care', char: 'kai', why: 'lead' });
     expect(nextStep(nodesFor(newProgress(pack)), { lead: null })).toMatchObject({ kind: 'scene', node: { id: 'n1' } });
   });
+
+  // 통합 8 (정하실 것 8): a run whose fixed companion is overheated does not start, so its step calls him to 과열 진정.
+  describe('calm: a fixed companion overheated for the run the step would start', () => {
+    const asked: string[] = [];
+    const hotOn = (runId: string, char: string) => (id: string): string | null => {
+      asked.push(id);
+      return id === runId ? char : null;
+    };
+
+    it('stands in for the next run with a care call on him', () => {
+      // Arrange: 발령 seen, so the next step is the hunt (node n2, run ch1_hunt1).
+      const nodes = nodesFor({ ...newProgress(pack), seenScenes: ['ch1_intro'] });
+
+      // Act / Assert
+      expect(nextStep(nodes, { calm: hotOn('ch1_hunt1', 'kai') })).toEqual({ kind: 'care', char: 'kai', why: 'calm' });
+      expect(nextStep(nodes, { calm: () => null })).toMatchObject({ kind: 'run', replay: false, node: { id: 'n2' } });
+    });
+
+    it('stands in for a replay too, this chapter\'s or an earlier one\'s', () => {
+      const nodes = nodesFor(pastHunt());
+      expect(nextStep(nodes, { calm: hotOn('ch1_hunt1', 'kai') })).toEqual({ kind: 'care', char: 'kai', why: 'calm' });
+      const earlier: NodeView[] = [{ ...nodes.find((n) => n.id === 'n2')!, id: 'old', ref: 'old_hunt' }];
+      const none = nodes.map((n) => (n.type === 'run' ? { ...n, state: 'locked' as const } : n));
+      expect(nextStep(none, { earlier, calm: hotOn('old_hunt', 'kai') })).toEqual({ kind: 'care', char: 'kai', why: 'calm' });
+    });
+
+    it('asks only about the run the step would start: a hot fixed companion of another run changes nothing', () => {
+      // a new run is next while an earlier chapter's won run is hot
+      const nodes = nodesFor({ ...newProgress(pack), seenScenes: ['ch1_intro'] });
+      const earlier: NodeView[] = [{ ...nodes.find((n) => n.id === 'n2')!, id: 'old', ref: 'old_hunt', state: 'done' }];
+      asked.length = 0;
+      expect(nextStep(nodes, { earlier, calm: hotOn('old_hunt', 'kai') })).toMatchObject({ kind: 'run', replay: false, node: { id: 'n2' } });
+      expect(asked).toEqual(['ch1_hunt1']);
+      // a replay of this chapter's run, with an earlier one won and hot
+      asked.length = 0;
+      expect(nextStep(nodesFor(pastHunt()), { earlier, calm: hotOn('old_hunt', 'kai') })).toMatchObject({ kind: 'run', replay: true, node: { id: 'n2' } });
+      expect(asked).toEqual(['ch1_hunt1']);
+    });
+
+    it('never asks for a story or a wait', () => {
+      // Arrange
+      asked.length = 0;
+      const pk = structuredClone(pack);
+      pk.chapters.ch1.nodes[0].requires = [{ kind: 'quest', id: 'q_later' }];
+
+      // Act: a story step (발령 open), then a wait (발령 locked, nothing won).
+      const story = nextStep(nodesFor(newProgress(pack)), { calm: hotOn('ch1_hunt1', 'kai') });
+      const wait = nextStep(nodesOf(pk, newProgress(pack)), { calm: hotOn('ch1_hunt1', 'kai') });
+
+      // Assert
+      expect(story).toMatchObject({ kind: 'scene', node: { id: 'n1' } });
+      expect(wait).toMatchObject({ kind: 'wait' });
+      expect(asked).toEqual([]);
+    });
+
+    it('waits behind a companion who leads to the care room', () => {
+      const nodes = nodesFor({ ...newProgress(pack), seenScenes: ['ch1_intro'] });
+      expect(nextStep(nodes, { lead: 'mira', calm: hotOn('ch1_hunt1', 'kai') })).toEqual({ kind: 'care', char: 'mira', why: 'lead' });
+    });
+
+    it('leaves the goal card on the main path (nextNode reads no options)', () => {
+      expect(nextNode(nodesFor({ ...newProgress(pack), seenScenes: ['ch1_intro'] }))).toMatchObject({ id: 'n2' });
+    });
+  });
 });
 
 describe("nextStep on the base pack's chapter 1", () => {

@@ -6,13 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { bondScene } from '../../../src/core/care';
 import { nextBond, replayable, bondEntries } from '../../../src/core/bond';
 import { chapterNodes } from '../../../src/core/chapter';
-import { validatePack } from '../../../src/core/content';
-import { EPISODE_TYPE_NAMES, castOf, episodeEntries, episodeOpen, firstBond, followsRun, huntEpisode, sortied } from '../../../src/core/episodes';
-import { galleryEntries } from '../../../src/core/gallery';
+import { loadBasePack, validatePack } from '../../../src/core/content';
+import { EPISODE_TYPE_NAMES, castJoined, castOf, episodeEntries, episodeOpen, firstBond, followsRun, huntEpisode, sortied } from '../../../src/core/episodes';
+import { galleryEntries, onRoster } from '../../../src/core/gallery';
 import { runTitle, sceneTitle } from '../../../src/core/labels';
-import { newProgress, type Progress } from '../../../src/core/progress';
+import { fixedMembers } from '../../../src/core/party';
+import { newProgress, withJoined, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
-import { markStandIns } from '../../../src/core/standIn';
+import { markStandIns, standIns } from '../../../src/core/standIn';
 import { chainTarget } from '../../../src/core/story';
 import type { ContentPack, SceneDef } from '../../../src/core/types';
 import { loadTestPack } from '../fixtures/pack';
@@ -273,5 +274,95 @@ describe('chainTarget into an episode', () => {
     const p = newProgress(pack);
     expect(chainTarget(pack, p, from, false)).toEqual({ scene: 'ep_place_all' });
     expect(chainTarget(pack, seen(p, 'ep_place_all'), from, false)).toBeNull();
+  });
+});
+
+// 통합 8's data (사용자 결정 2026-12-26: 1장 고정 출격 "태호와 이준", 이벤트 "장소 넷에 8개").
+describe("chapter 1's events and fixed companions in the base pack", () => {
+  const base = loadBasePack();
+  const PLACES = { gym: 'gym', redev: 'redevelopment', sauna: 'sauna', ballpark: 'ballpark' } as const;
+  const ATTACKED = { gym: 'ijun', redev: 'taeho', sauna: 'taeho', ballpark: 'mujin' } as const;
+  const ch1Runs = base.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => base.runs[n.ref]);
+  /** The base pack as an installed boot sees it: the content server gives every script, or every one but the episodes'. */
+  const installed = (episodes: boolean): ContentPack => markStandIns(base, standIns({
+    pack: base, source: 'installed', serverScripts: new Map(),
+    installedScripts: new Set(Object.keys(base.scripts).filter((id) => episodes || !id.startsWith('ch1_ep_'))),
+  }));
+  /** Chapter 1 played up to 무진's join, with everyone joined. */
+  const joined = (): Progress => withJoined({
+    ...newProgress(base), flags: ['join_mujin'],
+    seenScenes: ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join'],
+    questsDone: ['q_ch1_hunt1', 'q_ch1_mujin'],
+  }, base);
+
+  it('has a place event and an attack at each of the four places chapter 1 hunts at', () => {
+    for (const [key, place] of Object.entries(PLACES)) {
+      const ids = [`ch1_ep_${key}_place`, `ch1_ep_${key}_attack`];
+      expect(ids.map((id) => base.scenes[id]?.episode?.type), key).toEqual(['place', 'attack']);
+      // the rooftop is written for after 무진's rematch: it follows that hunt, not every hunt at 재개발 구역 (무진's own rampage)
+      const followed = key === 'redev' ? [ids[1]] : ids;
+      for (const id of followed) {
+        expect(base.scenes[id].episode?.place, id).toBe(place);
+        expect(ch1Runs.some((r) => followsRun(base.scenes[id], r)), `${id} follows a chapter 1 hunt`).toBe(true);
+      }
+      expect(base.scenes[`ch1_ep_${key}_attack`].char, key).toBe(ATTACKED[key as keyof typeof ATTACKED]);
+    }
+    expect(base.scenes.ch1_ep_redev_place.episode).toMatchObject({ type: 'place', runs: ['ch1_mujin_rematch'] });
+    expect(base.scenes.ch1_ep_redev_place.episode?.place).toBeUndefined();
+    expect(followsRun(base.scenes.ch1_ep_redev_place, base.runs.ch1_mujin)).toBe(false);
+    expect(followsRun(base.scenes.ch1_ep_redev_place, base.runs.ch1_mujin_rematch)).toBe(true);
+  });
+
+  it('needs on the hunt everyone its script puts on stage', () => {
+    expect(Object.fromEntries(Object.entries(PLACES).flatMap(([key]) => [`${key}_place`, `${key}_attack`]
+      .map((k) => [k, castOf(base.scenes[`ch1_ep_${k}`])])))).toEqual({
+      gym_place: ['taeho', 'ijun'], gym_attack: ['ijun', 'taeho'],
+      redev_place: ['taeho', 'ijun', 'mujin'], redev_attack: ['taeho', 'ijun'],
+      sauna_place: ['mujin'], sauna_attack: ['taeho', 'ijun', 'mujin'],
+      ballpark_place: ['ijun'], ballpark_attack: ['mujin', 'taeho', 'ijun'],
+    });
+    expect(base.scenes.ch1_ep_redev_place.requires).toEqual([{ kind: 'flag', id: 'join_mujin' }]);
+  });
+
+  it('lists in 회상 on a new save only the events whose whole cast is on its roster', () => {
+    const p = newProgress(base);
+    const shown = castJoined(onRoster(episodeEntries(base, p, statsFor(base, p)), p), p);
+    expect(p.roster).toEqual(['taeho', 'ijun']);
+    expect(shown.map((e) => e.id)).toEqual(['ch1_ep_gym_place', 'ch1_ep_redev_attack', 'ch1_ep_gym_attack', 'ch1_ep_ballpark_place']);
+    // no event of no one (the rooftop needs 무진), so no 이벤트 tab
+    expect(shown.some((e) => e.char === null)).toBe(false);
+  });
+
+  it('fixes 태호 and 이준 on every chapter 1 hunt and on 무진\'s rematch', () => {
+    const p = joined();
+    for (const r of ch1Runs) expect(fixedMembers(base, p, r.id, 3), r.id).toEqual(['taeho', 'ijun']);
+    expect(fixedMembers(base, p, 'ch1_mujin_rematch', 3)).toEqual(['taeho', 'ijun']);
+    expect(fixedMembers(base, p, null, 3)).toEqual(['taeho', 'ijun']);
+  });
+
+  it('offers no event after a hunt while the content server has not given its script', () => {
+    const pack = installed(false), p = seen(joined(), 'taeho_adult_1', 'ijun_adult_1', 'mujin_adult_1');
+    for (const outcome of ['won', 'lost'] as const) {
+      expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_sauna', ['taeho', 'ijun', 'mujin'], outcome)).toBeNull();
+    }
+  });
+
+  it('offers the place event after a won hunt once the script is served, and the attack after a loss', () => {
+    // Arrange: every 결속 1단계 seen, so the attacks are open (정하실 것 9).
+    const pack = installed(true);
+    const p = seen(joined(), 'taeho_adult_1', 'ijun_adult_1', 'mujin_adult_1');
+    const all = ['taeho', 'ijun', 'mujin'];
+
+    // Act / Assert
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_hunt1', all, 'won')).toBe('ch1_ep_gym_place');
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_hunt1', all, 'lost')).toBe('ch1_ep_gym_attack');
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_sauna', all, 'lost')).toBe('ch1_ep_sauna_attack');
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_ballpark', all, 'lost')).toBe('ch1_ep_ballpark_attack');
+    // 야구장's attack needs 태호 there to release 무진's heat; 찜질방's needs 무진, whose nose finds 태호
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_ballpark', ['mujin', 'ijun'], 'lost')).toBeNull();
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_sauna', ['taeho', 'ijun'], 'lost')).toBeNull();
+    // the rooftop follows only the rematch, once 무진 has joined
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_mujin', all, 'won')).toBe('ch1_ep_redev_attack');
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_mujin_rematch', all, 'won')).toBe('ch1_ep_redev_place');
   });
 });

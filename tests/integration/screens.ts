@@ -192,10 +192,11 @@ export type LobbyView = {
 };
 
 /**
- * The lobby primary button's next step (LobbyView buttons.sortie.step); a run step also names the
- * run that goes out (`runId`: the node's run, or its rematch once its quest is done, core/rematch.ts).
+ * The lobby primary button's next step (LobbyView buttons.sortie.step); a care step also says why it
+ * calls (`why`: the care lead or a fixed companion to calm), a run step names the run that goes out
+ * (`runId`: the node's run, or its rematch once its quest is done, core/rematch.ts).
  */
-export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string | null; replay: boolean; runId?: string };
+export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string | null; replay: boolean; why?: 'lead' | 'calm'; runId?: string };
 
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {
