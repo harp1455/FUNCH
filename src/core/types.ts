@@ -208,6 +208,11 @@ export type EpisodeDef = {
   runs?: string[];
   /** The place it happens in: it follows every hunt whose `stage` is this (place and attack). */
   place?: string;
+  /**
+   * Companions who must have gone on the hunt for it to follow, besides the scene's own `char`
+   * (who always must): for an event of several companions, which names no `char`.
+   */
+  cast?: string[];
 };
 
 /**

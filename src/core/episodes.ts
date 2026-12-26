@@ -8,7 +8,8 @@
 //             in data order within a kind (정하실 것 10). The run's own `next` story comes before
 //             any episode (the result screen asks it first).
 //   follows   an episode follows a run when its `episode.runs` names the run, or its
-//             `episode.place` is the run's `stage` (the place the hunt is in).
+//             `episode.place` is the run's `stage` (the place the hunt is in), and its companions
+//             went on that hunt: its `char` and its `episode.cast` (castOf) are all in the party.
 //   open      an episode, playable (standIn.ts: its real script is in this boot's content), not
 //             seen yet, its `requires` met, and, an attack, its companion's first 결속 장면 seen
 //             (정하실 것 9: no one meets an attack before his first 결속 장면). A seen episode never
@@ -70,6 +71,23 @@ export function episodeOpen(pack: ContentPack, p: Progress, statsOf: (char: stri
   return gate === null || gate.met;
 }
 
+/**
+ * The companions an episode needs on the hunt: its `char`, then its `episode.cast`, once each.
+ * @example castOf(pack.scenes.ch1_ep_redev_place) // ['taeho', 'ijun', 'mujin']
+ */
+export function castOf(s: Pick<SceneDef, 'char' | 'episode'>): string[] {
+  const out: string[] = [];
+  for (const id of [s.char, ...(Array.isArray(s.episode?.cast) ? s.episode.cast : [])]) {
+    if (typeof id === 'string' && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** True when every companion episode `s` needs (castOf) is in `party`, the members who went on the hunt. */
+export function sortied(s: Pick<SceneDef, 'char' | 'episode'>, party: readonly string[]): boolean {
+  return castOf(s).every((id) => party.includes(id));
+}
+
 /** True when episode `s` follows `run`: its `episode.runs` names the run, or its `episode.place` is the run's `stage`. */
 export function followsRun(s: Pick<SceneDef, 'episode'>, run: Pick<RunDef, 'id' | 'stage'>): boolean {
   const ep = s.episode;
@@ -78,19 +96,20 @@ export function followsRun(s: Pick<SceneDef, 'episode'>, run: Pick<RunDef, 'id' 
 }
 
 /**
- * The episode the result screen offers after a finished run of `runId`, judged on `p`, the
- * progress the run has just made (finishRun): `won`, the first open story episode that follows the
- * run, else the first open place or attack one; `lost` (a lost run that fought a battle; the caller
- * leaves out one given up before its first), the first open attack episode that follows it. Data
- * order within a kind. Null when there is none, and for a run the pack does not have.
- * @example huntEpisode(ctx.pack, after, statsOf(ctx), rs.runId, rs.status === 'won' ? 'won' : 'lost')
+ * The episode the result screen offers after a finished run of `runId` that `party` went on,
+ * judged on `p`, the progress the run has just made (finishRun): `won`, the first open story
+ * episode that follows the run, else the first open place or attack one; `lost` (a lost run that
+ * fought a battle; the caller leaves out one given up before its first), the first open attack
+ * episode that follows it. Only episodes whose companions all went (sortied). Data order within a
+ * kind. Null when there is none, and for a run the pack does not have.
+ * @example huntEpisode(ctx.pack, after, statsOf(ctx), rs.runId, rs.party, rs.status === 'won' ? 'won' : 'lost')
  */
 export function huntEpisode(
-  pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, runId: string, outcome: 'won' | 'lost',
+  pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, runId: string, party: readonly string[], outcome: 'won' | 'lost',
 ): string | null {
   const run = Object.hasOwn(pack.runs, runId) ? pack.runs[runId] : undefined;
   if (!run) return null;
-  const open = Object.values(pack.scenes).filter((s) => followsRun(s, run) && episodeOpen(pack, p, statsOf, s));
+  const open = Object.values(pack.scenes).filter((s) => followsRun(s, run) && sortied(s, party) && episodeOpen(pack, p, statsOf, s));
   const of = (...types: EpisodeType[]) => open.find((s) => s.episode !== undefined && types.includes(s.episode.type));
   const pick = outcome === 'won' ? of('story') ?? of('place', 'attack') : of('attack');
   return pick?.id ?? null;
@@ -110,7 +129,8 @@ export type EpisodeEntry = {
   state: 'seen' | 'locked';
   /**
    * For a locked one, where and when it is met: the hunts it follows first (unmet), then its
-   * `requires` and an attack's wait for his first 결속 장면, met or not; a stand-in's reason last.
+   * `requires` and an attack's wait for his first 결속 장면, met or not, then who must go on the
+   * hunt ("출격: …", unmet: it is judged at a hunt's end); a stand-in's reason last.
    * Empty for a seen one that plays.
    */
   conditions: ConditionView[];
@@ -129,7 +149,8 @@ function whereLine(pack: ContentPack, s: SceneDef): ConditionView {
  * no known companion last, data order within. A seen episode is `seen` with no conditions, unless
  * it stands in for content this boot does not have (SceneDef `standIn`): then `locked` with the
  * reason, since a replay would show the stand-in's text. An unseen one is `locked` with where it
- * is met (whereLine), its conditions and an attack's wait (gateOf), and a stand-in's reason last.
+ * is met (whereLine), its conditions, an attack's wait (gateOf), who must go on the hunt, and a
+ * stand-in's reason last.
  * The caller leaves out the companions still to join (gallery.ts onRoster).
  * @example episodeEntries(pack, progress, statsOf(ctx)).filter(e => e.char === 'taeho')
  */
@@ -148,7 +169,9 @@ export function episodeEntries(pack: ContentPack, p: Progress, statsOf: (char: s
       const seen = p.seenScenes.includes(s.id);
       const own = seen ? [] : [whereLine(pack, s), ...s.requires.map((c) => describeCondition(c, pack, p, statsOf))];
       const gate = seen ? null : gateOf(pack, p, s, statsOf);
-      const conditions = [...own, ...(gate ? [gate] : []), ...(stand ? [stand] : [])];
+      const cast = seen ? [] : castOf(s);
+      const crew = cast.length > 0 ? [{ text: `출격: ${cast.map((id) => characterName(pack, id)).join(', ')}`, met: false }] : [];
+      const conditions = [...own, ...(gate ? [gate] : []), ...crew, ...(stand ? [stand] : [])];
       return {
         id: s.id,
         char: s.char && s.char in pack.characters ? s.char : null,

@@ -121,6 +121,23 @@ describe('fixedAndEpisodeProblems (통합 8)', () => {
     ]);
   });
 
+  it('names an episode cast that is not a list, names an unknown character, or one twice', () => {
+    // Arrange
+    const pack = valid();
+    pack.scenes.ep_gym = { ...pack.scenes.ep_gym, episode: { type: 'place', place: 'gym', cast: ['kai', 'nobody', 'kai'] } };
+    pack.scenes.ep_two = { ...pack.scenes.ep_gym, id: 'ep_two', episode: { type: 'place', place: 'gym', cast: 'kai' as unknown as string[] } };
+
+    // Act
+    const errs = fixedAndEpisodeProblems(pack);
+
+    // Assert
+    expect(errs).toEqual([
+      "scenes.ep_gym.episode.cast: unknown character 'nobody'",
+      'scenes.ep_gym.episode.cast: a character twice',
+      'scenes.ep_two.episode.cast: not a list of characters',
+    ]);
+  });
+
   it('names an episode a chapter lists as a node, and an `episode` on a scene that is not one', () => {
     // Arrange
     const pack = valid();

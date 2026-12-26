@@ -7,7 +7,7 @@ import { bondScene } from '../../../src/core/care';
 import { nextBond, replayable, bondEntries } from '../../../src/core/bond';
 import { chapterNodes } from '../../../src/core/chapter';
 import { validatePack } from '../../../src/core/content';
-import { EPISODE_TYPE_NAMES, episodeEntries, episodeOpen, firstBond, followsRun, huntEpisode } from '../../../src/core/episodes';
+import { EPISODE_TYPE_NAMES, castOf, episodeEntries, episodeOpen, firstBond, followsRun, huntEpisode, sortied } from '../../../src/core/episodes';
 import { galleryEntries } from '../../../src/core/gallery';
 import { runTitle, sceneTitle } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
@@ -50,7 +50,10 @@ function episodePack(): ContentPack {
 
 const statsFor = (pack: ContentPack, p: Progress) => (char: string) => effectiveStats(char, p, pack);
 const seen = (p: Progress, ...ids: string[]): Progress => ({ ...p, seenScenes: [...p.seenScenes, ...ids] });
-const pick = (pack: ContentPack, p: Progress, outcome: 'won' | 'lost', runId = 'ch1_hunt1') => huntEpisode(pack, p, statsFor(pack, p), runId, outcome);
+/** Every companion of the pack: the party of a hunt everyone went on. */
+const everyone = (pack: ContentPack) => Object.keys(pack.characters);
+const pick = (pack: ContentPack, p: Progress, outcome: 'won' | 'lost', runId = 'ch1_hunt1', party = everyone(pack)) =>
+  huntEpisode(pack, p, statsFor(pack, p), runId, party, outcome);
 
 describe('the episode pack used below', () => {
   it('is a valid pack', () => {
@@ -107,6 +110,32 @@ describe('huntEpisode', () => {
     const pack = markStandIns(episodePack(), new Map([['ep_story', 'missing' as const]]));
     expect(pick(pack, newProgress(pack), 'won')).toBe('ep_place_kai');
   });
+
+  it('skips an episode whose companion did not go on the hunt', () => {
+    const pack = episodePack();
+    const noKai = everyone(pack).filter((id) => id !== 'kai');
+    // ep_story and ep_place_kai are kai's: a hunt without him goes on to the one of no companion.
+    expect(pick(pack, newProgress(pack), 'won', 'ch1_hunt1', noKai)).toBe('ep_place_all');
+    expect(pick(pack, seen(newProgress(pack), 'kai_adult_1'), 'lost', 'ch1_hunt1', noKai)).toBeNull();
+    expect(pick(pack, seen(newProgress(pack), 'kai_adult_1'), 'lost', 'ch1_hunt1', ['kai'])).toBe('ep_attack_kai');
+  });
+
+  it('skips an episode of several companions unless its whole cast went on the hunt', () => {
+    const pack = episodePack();
+    pack.scenes.ep_place_all.episode = { type: 'place', place: 'gym', cast: ['kai', 'ren'] };
+    const p = seen(newProgress(pack), 'ep_story', 'ep_place_kai');
+    expect(pick(pack, p, 'won', 'ch1_hunt1', ['kai'])).toBeNull();
+    expect(pick(pack, p, 'won', 'ch1_hunt1', ['ren', 'kai'])).toBe('ep_place_all');
+  });
+});
+
+describe('castOf / sortied', () => {
+  it('needs the scene\'s companion, then its cast, once each', () => {
+    expect(castOf({ char: 'kai', episode: { type: 'place', cast: ['ren', 'kai'] } })).toEqual(['kai', 'ren']);
+    expect(castOf({ episode: { type: 'place' } })).toEqual([]);
+    expect(sortied({ char: 'kai', episode: { type: 'place' } }, ['ren'])).toBe(false);
+    expect(sortied({ episode: { type: 'place' } }, [])).toBe(true);
+  });
 });
 
 describe('episodeOpen / firstBond / followsRun', () => {
@@ -160,7 +189,17 @@ describe('episodeEntries (회상)', () => {
     expect(byId.ep_story.state).toBe('locked');
     const hunt = runTitle(pack, 'ch1_hunt1');
     expect(byId.ep_story.conditions[0]).toEqual({ text: `${hunt} 승리 뒤`, met: false });
-    expect(byId.ep_attack_kai.conditions.map((c) => c.text)).toEqual([`${hunt} 뒤`, '결속 장면: 카이 · 1단계 열람']);
+    expect(byId.ep_attack_kai.conditions.map((c) => c.text)).toEqual([`${hunt} 뒤`, '결속 장면: 카이 · 1단계 열람', '출격: 카이']);
+    // An episode of no companion and no cast needs no one on the hunt.
+    expect(byId.ep_place_all.conditions.map((c) => c.text)).toEqual([`${hunt} 승리 뒤`]);
+  });
+
+  it('names everyone an episode of several companions needs on the hunt', () => {
+    const pack = episodePack();
+    pack.scenes.ep_place_all.episode = { type: 'place', place: 'gym', cast: ['kai', 'ren'] };
+    const p = newProgress(pack);
+    const e = episodeEntries(pack, p, statsFor(pack, p)).find((x) => x.id === 'ep_place_all')!;
+    expect(e.conditions.at(-1)).toEqual({ text: '출격: 카이, 렌', met: false });
   });
 
   it('names the hunts an episode follows past the first by how many more', () => {

@@ -62,7 +62,8 @@ const EPISODE_KINDS: readonly string[] = ['story', 'place', 'attack'];
 /**
  * What is wrong with the 통합 할 일 8 parts of pack `p` (validatePack adds these to its own): a
  * chapter's or a run's `fixed` must be a list of up to FIXED_MAX characters the pack knows, none
- * twice; an episode's `episode` must name a known type, runs the pack has and a place as text; an
+ * twice; an episode's `episode` must name a known type, runs the pack has, a place as text and a
+ * cast of known characters, none twice; an
  * attack must name its companion (it waits for his first 결속 장면); an episode raises no stat
  * (정하실 것 9: only the 결속 장면 do); only an episode has an `episode`; and no chapter lists an
  * episode as a node (it plays after hunts and in 회상, not from the chapter list). Messages are
@@ -103,6 +104,13 @@ export function fixedAndEpisodeProblems(p: ContentPack): string[] {
     }
     if (ep.place !== undefined && (typeof ep.place !== 'string' || ep.place === '')) errs.push(`${w}.episode.place: not a place name`);
     if (ep.type === 'attack' && s.char === undefined) errs.push(`${w}.char: an attack names the companion it falls on`);
+    if (ep.cast !== undefined) {
+      if (!isStrList(ep.cast)) errs.push(`${w}.episode.cast: not a list of characters`);
+      else {
+        for (const id of ep.cast) if (!Object.hasOwn(p.characters, id)) errs.push(`${w}.episode.cast: unknown character '${id}'`);
+        if (new Set(ep.cast).size !== ep.cast.length) errs.push(`${w}.episode.cast: a character twice`);
+      }
+    }
   }
   return errs;
 }

@@ -14,19 +14,20 @@
 
 ```ts
 SceneDef.kind: 'story' | 'adult' | 'episode'
-SceneDef.episode?: { type: 'story' | 'place' | 'attack'; runs?: string[]; place?: string }
+SceneDef.episode?: { type: 'story' | 'place' | 'attack'; runs?: string[]; place?: string; cast?: string[] }
 RunDef.fixed?: string[]      // 이 토벌의 고정 동료. 빈 목록은 '고정 없음'
 ChapterDef.fixed?: string[]  // 이 장 토벌들의 고정 동료
 ```
 
 - `episode.runs`는 이벤트가 따라오는 토벌, `episode.place`는 장소: `RunDef.stage`(전투 배경 이름)가 같은 모든 토벌을 따라온다.
+- 이벤트는 그 동료(`char`)가 출격한 토벌만 따라온다. 여러 동료가 나오는 이벤트는 `episode.cast`(그 토벌에 모두 출격해야 하는 동료)를 적는다. 회상의 잠긴 카드는 "출격: 무진"처럼 적는다.
 - `type`: `story` 이야기 이벤트(이긴 뒤), `place` 장소 이벤트(이긴 뒤: 서비스씬, 친밀 이벤트), `attack` 습격 이벤트(이기거나 진 뒤, 성인 장면, 그 동료의 첫 결속 장면을 본 뒤부터).
 - `RunDef.next`의 모양(`{ scene }`)은 바꾸지 않는다. 예전 빌드의 팩 검사가 `next.scene`을 읽어서, 모양을 바꾸면 그 빌드가 팩을 버린다. 그래서 '이긴 토벌 뒤 장면 하나'를 넓히는 일은 새 칸(`episode`)으로 한다.
 - 저장 형식은 그대로다. 본 이벤트는 `seenScenes`에 들어간다.
 
 ## 3. 규칙 (`src/core/episodes.ts`, `party.ts`, `care.ts`)
 
-- `huntEpisode(pack, p, statsOf, runId, 'won' | 'lost')`: 이긴 토벌은 따라오는 열린 이야기 이벤트 먼저, 없으면 장소나 습격 이벤트. 진 토벌(전투를 한 번이라도 한 것)은 습격 이벤트만. 종류 안에서는 데이터 순서. 열린 이벤트 = 그 부팅에 진짜 대본이 있고(stand-in 아님), 안 봤고, 조건이 맞고, 습격이면 그 동료의 첫 결속 장면을 봤음. 결과 화면은 토벌의 `next` 이야기를 먼저 묻고, 그게 없을 때만 이벤트를 권한다.
+- `huntEpisode(pack, p, statsOf, runId, party, 'won' | 'lost')`: 그 토벌에 출격한 동료(`party`)의 이벤트만. 이긴 토벌은 따라오는 열린 이야기 이벤트 먼저, 없으면 장소나 습격 이벤트. 진 토벌(전투를 한 번이라도 한 것)은 습격 이벤트만. 종류 안에서는 데이터 순서. 열린 이벤트 = 그 부팅에 진짜 대본이 있고(stand-in 아님), 안 봤고, 조건이 맞고, 습격이면 그 동료의 첫 결속 장면을 봤음. 결과 화면은 토벌의 `next` 이야기를 먼저 묻고, 그게 없을 때만 이벤트를 권한다.
 - 이벤트 장면의 진짜 대본은 R2에서만 온다(사용자가 편집 앱으로 모든 이벤트 대사를 씀). 그래서 `standIns`는 설치 팩이 대본을 주지 않는 이벤트를 성인 장면처럼 `missing`으로 둔다. 저장소에는 더미 대본만 둔다.
 - 처음 볼 때 오르는 능력치는 단계 장면에만 둔다: 이벤트의 `onComplete.statBonus`는 팩 검사가 거부한다. 호감도는 줄 수 있고, 한 동료의 이벤트면 결속 보상 패널이 그것을 보여 준다.
 - `episodeEntries(pack, p, statsOf)`: 회상의 이벤트 목록. 동료 순서, 동료 없는 이벤트는 마지막. 본 것은 다시 보기, 안 본 것은 잠긴 카드에 어디서 만나는지("머슬팩토리 토벌 승리 뒤", 습격은 "머슬팩토리 토벌 뒤")와 조건, 습격의 첫 결속 장면 조건.
