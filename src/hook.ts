@@ -13,6 +13,9 @@
 //   ?seed=<n>           the seed, instead of data/config.json's (src/core/seed.ts chooseSeed)
 //   ?updateEvery=<ms>   check for a content release and an APK that often (config contentCheckMs, appCheckMs)
 //   ?updateGap=<ms>     coming back to the game checks again once this long has passed (config resumeCheckGapMs)
+//   ?artWait=<ms>       a story waits that long for its own pictures, and that long once more for what has not
+//                       come (config storyArtTimeoutMs, storyArtRetryMs); window.__funchArtDelay (src/env.d.ts)
+//                       holds their reading back as a slow device does
 //
 // Players never see any of it. window.game is set once the game can be driven; a library that
 // starts after the page loads (Phaser, PixiJS) sets it then, and until then window.game is the
