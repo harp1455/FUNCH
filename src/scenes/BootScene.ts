@@ -379,7 +379,8 @@ export class BootScene extends Phaser.Scene {
 
   /**
    * The pictures only a story shows, bundled and installed: their keys now, their bytes when a story
-   * asks. They are read from the pack installed at that moment, as an update may have replaced it.
+   * asks. The installed list does not change while the game runs (a fetched release is switched in
+   * at the next start, src/core/update.ts commitStaged), so they always come from this start's pack.
    */
   private async storyArt(files: FileStore, packId: string, timeoutMs: number): Promise<StoryArt> {
     const manifest = await withTimeout(readLocalManifest(files, packId).catch(() => null), timeoutMs, null);
