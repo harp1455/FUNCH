@@ -6,6 +6,7 @@ import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
+import type { RosterCardView } from '../../src/scenes/RosterPicker';
 import type { UpdateView } from '../../src/scenes/updatePopup';
 import type { BaseState, Btn, Rect } from './game';
 
@@ -251,6 +252,14 @@ export type PartyView = {
   mode: 'edit' | 'sortie';
   runId: string | null;
   max: number;
+  /**
+   * 고정 출격 (통합 할 일 8): the members who stand in the first slots and never leave (core party.ts
+   * fixedMembers), and headed for a run the overheated one who must be calmed first (core care.ts
+   * hotFixed), else null: the primary (먼저 진정) sends him to the care room, or, opened from the
+   * event hub, stays 출격 and off.
+   */
+  fixed: string[];
+  hotFixed: string | null;
   slots: (string | null)[];
   selected: string;
   /** The shown member's level, and the detail panel: its tab, what he learns, and what comes next by level and by 강화. */
@@ -277,12 +286,19 @@ export type PartyView = {
   upgradeBond: ({ kind: 'opens'; sceneId: string; title: string; line: string } | { kind: 'meets'; sceneId: string; title: string; condition: string; line: string }) | null;
   /** "새 결속 장면" after a 강화 that opened one: the scene, 지금 보기 (bond-play) and 나중에 (bond-later). */
   bondCall: { sceneId: string; title: string; play: Btn; later: Btn } | null;
-  targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
+  /** `roster`: the 전체 명단 button (it opens RosterPicker). */
+  targets: { back: Rect; menu: Btn; wallet: Rect; roster: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
   art: { slots: (string | null)[]; chips: Record<string, string | null> };
   /** The dark frames after the owned chips, in order: who is still to come, and whether a season brings him (기간 한정). */
   toCome: { id: string; limited: boolean }[];
 };
+
+/**
+ * 전체 명단 (RosterPicker) while it is open, null once it has closed: the cards of the page it
+ * shows, with the words after each member's role (['편성 중'], ['고정'], ['고정', '과열'], ...).
+ */
+export type RosterView = { cards: RosterCardView[] };
 
 /** The run hub between battles (Task 14b). */
 export type RunView = {
@@ -521,6 +537,7 @@ export type Screens = BaseState & {
   gallery?: GalleryView;
   story?: StoryView;
   party?: PartyView;
+  roster?: RosterView | null;
   run?: RunView;
   battle?: BattleView;
   augment?: AugmentView;

@@ -10,11 +10,21 @@ import { viewArea } from '../ui/layout';
 import { addText, fitText } from '../ui/text';
 import { TextField } from '../ui/TextField';
 import { getCtx } from './ctx';
+import { publishState } from './hookState';
 
 const roles = ['전체', '공격', '방어', '지원'] as const;
 const pageSize = 12;
-/** The open picker's name among the scene's objects. */
+/** The state tag of a 고정 출격 member: his card here, and on the party screen his slot and chip. */
+export const FIXED_LABEL = '고정';
+/** The open picker's name among the scene's objects, and its key in window.game.state (hookState). */
 const NAME = 'roster';
+
+/**
+ * What the open picker publishes as window.game.state.roster (null once it closes): each card of
+ * the page it shows, in order, with where it is and the words after his role on it, such as
+ * ['편성 중'], ['고정'] or ['고정', '과열'] (drawn joined by "   /   ").
+ */
+export type RosterCardView = { id: string; status: string[]; rect: { x: number; y: number; w: number; h: number } };
 
 /** Presentation categories, independent of the combat rules. */
 export function roleOf(id: string, pack: ContentPack): string {
@@ -33,10 +43,14 @@ export function rosterOpen(scene: Phaser.Scene): boolean {
 /**
  * The searchable member list over a screen (편성, 케어, 회상); only the visible page has portrait cards.
  * A tap on a card closes it and gives the member to `pick`. With `party` each card says whether he
- * is in it; without, how tired he is.
+ * is in it; without, how tired he is. A member of `fixed` (고정 출격, core party.ts fixedMembers)
+ * says "고정" (and "과열" after it while he is overheated); what a tap on him does is `pick`'s (the
+ * party screen keeps him). While it is open, the page it shows is published as
+ * window.game.state.roster ({ cards: RosterCardView[] }), and null once it closes.
+ * @example openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft, this.fixed)
  */
 export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected: string,
-  pick: (id: string) => void, party?: readonly string[]): void {
+  pick: (id: string) => void, party?: readonly string[], fixed: readonly string[] = []): void {
   if (rosterOpen(scene)) return;
   const { theme: t, pack, progress, tuning } = getCtx(scene), col = t.colors, v = viewArea(scene);
   const box = scene.add.container(0, 0).setDepth(800).setName(NAME);
@@ -53,6 +67,7 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
   const close = () => {
     input.destroy();
     box.destroy();
+    publishState(scene, NAME, null);
   };
 
   const btn = (x: number, y: number, width: number, label: string, onTap: () => void) => {
@@ -82,6 +97,7 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
     next.setDisabled(page + 1 >= n);
     count.setText((page + 1) + ' / ' + n);
     if (!matches.length) content.add(addText(scene, t, 'label', '조건에 맞는 대원이 없습니다', col.textDim).setPosition(960, 520).setOrigin(0.5));
+    const cards: RosterCardView[] = [];
     matches.slice(page * pageSize, (page + 1) * pageSize).forEach((id, i) => {
       const x = 92 + i % 6 * 292, y = 194 + Math.floor(i / 6) * 352;
       const face = faceArt(art, id);
@@ -101,11 +117,15 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
       const name = addText(scene, t, 'cue', '', col.paper).setPosition(x + 16, y + 222);
       fitText(name, characterName(pack, id), { w: 232, h: 44 });
       const hot = isOverheated(progress, id, tuning);
-      const status = party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `피로 ${fatigueOf(progress, id)}`;
-      const tag = addText(scene, t, 'caption', roleOf(id, pack) + '   /   ' + status, hot ? col.danger : col.flare).setPosition(x + 16, y + 274);
+      const status = fixed.includes(id) ? (hot ? [FIXED_LABEL, '과열'] : [FIXED_LABEL])
+        : [party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `피로 ${fatigueOf(progress, id)}`];
+      const tag = addText(scene, t, 'caption', '', hot ? col.danger : col.flare).setPosition(x + 16, y + 274);
+      fitText(tag, [roleOf(id, pack), ...status].join('   /   '), { w: 236, h: 32 });
       content.add([image, name, tag]);
       if (id === selected) content.add(scene.add.graphics().lineStyle(4, hexToInt(col.surge)).strokeRoundedRect(x, y, 268, 324, 6));
+      cards.push({ id, status, rect: { x, y, w: 268, h: 324 } });
     });
+    publishState(scene, NAME, { cards } satisfies { cards: RosterCardView[] });
   }
   paint();
 }

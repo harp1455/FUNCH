@@ -1,4 +1,4 @@
-import { openRoster, roleOf, rosterOpen } from './RosterPicker';
+import { FIXED_LABEL, openRoster, roleOf, rosterOpen } from './RosterPicker';
 // Party — 편성 (docs/ui/ui-direction.md §3.6, R13, R26; spec 2026-12-22-battle-break §9), over the
 // place the hunt is in. Eye path: the party row on top (the team now) → the owned row under it (who
 // could swap in) → the detail panel → the primary button.
@@ -6,7 +6,15 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             a member's picture fills the whole card, his number and level on top and, on a dark
 //             band at its foot, his name, 전투력 and the attack types he can strike with; an empty
 //             slot is an unlit frame with a cross and "비어 있음". The member shown in the detail
-//             panel has the gold edge. A slot tap shows that member there.
+//             panel has the gold edge. A slot tap shows that member there. State tags down a
+//             member's left edge under his number: gold "고정" for a 고정 출격 member, "과열" for an
+//             overheated one.
+//   fixed     고정 출격 (통합 할 일 8, spec 2026-12-26-hunt-episodes-fixed-sortie §4): the hunt's fixed
+//             members (core party.ts fixedMembers: the run's own, else its chapter's; editing only,
+//             the lobby's chapter's) stand in the first slots (withFixed) and never leave: a tap on
+//             one's chip keeps him and the note says "<이름은/는> 고정 출격이라 뺄 수 없어요". An
+//             overheated fixed member stays in his slot too. A hunt no chapter lists fixes no one
+//             unless its own RunDef has fixed.
 //   owned     one 136x144 chip per roster character, his face over his name, his level in the
 //             corner (drag scrolls when the row overflows); a dark frame for each character who has
 //             not joined yet (core/eventViews.ts charactersToCome): no face, no name, except one a
@@ -14,7 +22,8 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             open or in its reward days, and is left out once it has closed (spec 2026-12-23 D8).
 //             A tap puts the character into the first empty slot, or takes a member
 //             out (the slots after it close up); either way the detail panel shows that character. A
-//             full party takes no one and says so. Members carry the verdigris "편성" tag.
+//             full party takes no one and says so. Members carry the verdigris "편성" tag, fixed
+//             members a gold "고정" one instead; 전체 명단 (RosterPicker) says "고정" for them too.
 //   foes      headed for a run: its enemies beside the owned row, with their weaknesses — a mark is
 //             lit when someone in the party can strike it, so what to bring is a real choice.
 //   detail    PartyDetail: six stats, each upgrade bought through a confirm popup (buyUpgrade),
@@ -27,7 +36,8 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             Bought, a 강화 that opened one (bondsOpened) asks "새 결속 장면" once LearnCall has
 //             gone: 지금 보기 plays it (the story comes back here), 나중에 closes.
 //   summary   total 전투력 (core combatPower, weights from config), "편성 n / partyMax", the attack
-//             types the party covers and a note line: why 편성 완료 is off, or that the party is full.
+//             types the party covers and a note line: why 편성 완료 is off, that the party is full,
+//             that a 고정 출격 member cannot leave, or which fixed member must be calmed first (먼저 진정).
 //   primary   the draft party is saved as progress.party only here, never with 0 members
 //             (disabled, and the note says why). Opened from the lobby's 출격 the screen carries
 //             { runId }: then the primary reads 출격 and saves and starts the Run scene with
@@ -35,7 +45,15 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             seen yet (RunDef `intro`, core/story.ts runIntro) plays that first, with { sceneId,
 //             run }, and the story's end starts the run. Until then it stays 편성 완료 (save,
 //             back to the lobby) with "출격 준비 중" beside the label. Opened without a run (the
-//             lobby's 편성 tile, ?scene=Party) it is 편성 완료.
+//             lobby's 편성 tile, ?scene=Party) it is 편성 완료. Headed for a run while a fixed member
+//             is overheated (core care.ts hotFixed) it reads 먼저 진정, the note line says "<이름이/가>
+//             과열이라 진정해야 출격할 수 있어요", and the tap saves the draft and opens the care room on
+//             him (Care { char }), where 과열 진정 is; the hunt itself would not start (beginRun).
+//             Opened from the event hub (a season hunt whose RunDef fixes him) it stays 출격 but off,
+//             with that note: the care room leads back only to the lobby and the way back to the hub
+//             would be lost, so the player goes back to the hub himself.
+//   address   ?scene=Party&run=<id> (a test or dev address) opens the screen headed for that run, on
+//             its first start only.
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
 //             here are already saved. Opened for an event's hunt (`from: 'Event'`, eventRoute.ts) it
 //             returns to the event hub instead, and 출격 carries that way back into the run. A
@@ -44,16 +62,18 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 import * as Phaser from 'phaser';
 import { bondsOpened, firstViewGains, nextBond, type BondGoal } from '../core/bond';
 import { statsAsked, upgradeBond, type UpgradeBond } from '../core/bondChange';
-import { isOverheated } from '../core/care';
+import { hotFixed, isOverheated } from '../core/care';
+import { josa } from '../core/format';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
 import { EVENT_LIMITED_TEXT, seasonShut } from '../core/events';
 import { charactersToCome, type CharacterToCome } from '../core/eventViews';
 import { levelOf, newlyLearned } from '../core/growth';
-import { ATTACK_TYPES, attackTypesOf, combatPower, isPartyValid, partyPower, runFoes, statRows, toggleMember } from '../core/party';
+import { ATTACK_TYPES, attackTypesOf, combatPower, fixedMembers, isPartyValid, partyPower, runFoes, statRows, toggleMember, withFixed } from '../core/party';
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
 import { runIntro } from '../core/story';
 import type { AttackType, StatBlock } from '../core/types';
-import { isImplemented } from '../startup';
+import { params } from '../hook';
+import { isImplemented, startSceneFromAddress } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
 import { drawTypePlate } from '../ui/battleMarks';
@@ -77,6 +97,7 @@ import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { PartyDetail, openUpgrade } from './PartyDetail';
+import type { CareData } from './CareScene';
 import type { StoryData } from './StoryScene';
 import { uiBounds } from './uiBounds';
 
@@ -91,6 +112,8 @@ export type PartyData = { runId?: string; from?: 'Event'; eventId?: string; draf
 const BACK = { x: 72, y: 16 } as const;
 /** The primary's label for a season hunt whose event is over. */
 const SHUT_LABEL = '기간 종료';
+/** The primary's label headed for a run while a 고정 출격 member is overheated: it opens his care room. */
+const CALM_LABEL = '먼저 진정';
 const TITLE = { x: 184, cy: 48 } as const;
 /** The party row: partyMax slots share this width, gutters of space[5] between them. */
 const SLOTS = { x: 72, y: 182, w: 1060, h: 472 } as const;
@@ -106,6 +129,8 @@ const FOES = { w: 616, cellW: 280, pic: 74 } as const;
 const NOTE = { x: 72, cy: 871 } as const;
 /** The summary's type plates beside a run's enemies: smaller, with each name under its plate (band px). */
 const NARROW_PLATE = { size: 36, y: 80, nameY: 119 } as const;
+/** The state tags down a slot's left edge under its number (고정, 과열): size, first top, gap. */
+const SLOT_TAG = { w: 72, h: 30, y: 60, gap: 6 } as const;
 /** The cross of an empty slot: arm length and stroke. */
 const CROSS = { arm: 34, stroke: 4 } as const;
 /** How dark the place behind the screen is. */
@@ -135,6 +160,10 @@ export class PartyScene extends Phaser.Scene {
   /** The event hub to go back to (a hunt opened from it), else null for the lobby. */
   private hub: EventReturn | null = null;
   private max = 0;
+  /** The 고정 출격 members (core party.ts fixedMembers): they stand in the first slots and never leave. */
+  private fixed: string[] = [];
+  /** True once the screen has looked at the address for `?run=` (addressRun): only its first start may. */
+  private addressRead = false;
   /** The party being edited; saved as progress.party only by the primary button. */
   private draft: string[] = [];
   /** The character the detail panel shows. */
@@ -159,6 +188,8 @@ export class PartyScene extends Phaser.Scene {
   private shut = false;
   private back!: Button;
   private menu!: Button;
+  /** 전체 명단: the searchable roster list (RosterPicker). */
+  private rosterButton!: Button;
   private wallet!: ResourceBar;
   private modal: Modal | null = null;
   /** Which popup `modal` is: the 강화 confirm, or the "새 결속 장면" a bought 강화 opened. */
@@ -196,14 +227,19 @@ export class PartyScene extends Phaser.Scene {
     this.foeCells = [];
     this.input.enabled = true;
     this.max = ctx.tuning.partyMax;
-    this.runId = data?.runId && ctx.pack.runs[data.runId] ? data.runId : null;
+    const fromAddress = this.addressRun(), asked = data?.runId ?? fromAddress;
+    this.runId = asked && ctx.pack.runs[asked] ? asked : null;
     this.hub = this.runId ? eventReturnOf(data) : null;
-    if (data?.runId && !this.runId) console.warn(`party: unknown run '${data.runId}'; editing the party only`);
+    if (asked && !this.runId) console.warn(`party: unknown run '${asked}'; editing the party only`);
     const roster = this.roster(ctx);
+    // 고정 출격 (통합 할 일 8): the hunt's (or, editing only, the lobby's chapter's) fixed members.
+    this.fixed = fixedMembers(ctx.pack, ctx.progress, this.runId, this.max);
     // 과열 (spec 2026-12-21-lobby-care-overheat §2): an overheated member cannot sortie, so a draft for a
-    // run leaves him out; editing the party only keeps him where he is.
+    // run leaves him out, except a fixed member, who stays (the primary sends him to 과열 진정);
+    // editing the party only keeps him where he is. The fixed members stand first.
     const start = Array.isArray(data?.draft) ? data.draft : ctx.progress.party;
-    this.draft = start.filter(id => roster.includes(id) && (this.runId === null || !this.hot(id, ctx))).slice(0, this.max);
+    const kept = start.filter(id => roster.includes(id) && (this.runId === null || this.fixed.includes(id) || !this.hot(id, ctx)));
+    this.draft = withFixed(kept, this.fixed, this.max);
     this.selected = data?.selected && roster.includes(data.selected) ? data.selected : this.draft[0] ?? roster[0] ?? '';
     this.note = '';
     centerCamera(this);
@@ -227,10 +263,10 @@ export class PartyScene extends Phaser.Scene {
     this.ownedW = OWNED.w;
     this.add.graphics().fillGradientStyle(hexToInt(col.bg), hexToInt(col.bg), hexToInt(col.bg), hexToInt(col.bg), 0, 0.98, 0, 0.98)
       .fillRect(950, 0, 1200, 1080).setDepth(-1);
-    new Button(this, ROSTER.x, ROSTER.y, {
+    this.rosterButton = new Button(this, ROSTER.x, ROSTER.y, {
       label: '전체 명단  +', width: ROSTER.w, height: ROSTER.h, variant: 'secondary', theme: t,
-      onTap: () => openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft),
-    });
+      onTap: () => openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft, this.fixed),
+    }).setName('roster-list');
     addText(this, t, 'labelSmall', '출격 대원', col.paper).setPosition(72, 116);
     entering.push(this.makeOwnedRow(roster));
     if (this.runId) entering.push(this.makeFoes(this.runId));
@@ -258,6 +294,17 @@ export class PartyScene extends Phaser.Scene {
   }
 
   // --- building ------------------------------------------------------------------------------
+
+  /**
+   * `?run=<id>` (a test or dev address, as runSession.ts defaultRunId reads it for the run screens)
+   * on the screen's first start when the address opened it (`?scene=Party`); undefined on every
+   * later start, so a 편성 tile after it never heads for that run.
+   */
+  private addressRun(): string | undefined {
+    if (this.addressRead) return undefined;
+    this.addressRead = true;
+    return startSceneFromAddress() === 'Party' ? params.get('run') ?? undefined : undefined;
+  }
 
   /** The roster characters the pack knows, in roster order. */
   private roster(ctx: GameCtx = getCtx(this)): string[] {
@@ -302,8 +349,10 @@ export class PartyScene extends Phaser.Scene {
       fitText(name, characterName(ctx.pack, id), { w: CHIP.w - 2 * sp[2], h: 34 });
       const level = addText(this, t, 'numberSmall', `LV ${levelOf(ctx.progress, id, ctx.tuning)}`, col.gold).setOrigin(0, 0.5).setPosition(left + sp[3], top + 32);
       const lv = this.add.container(0, 0, [this.add.graphics().fillStyle(hexToInt(col.bg), 0.78).fillRect(left + 2, top + 18, level.width + 2 * sp[3] - 4, 28), level]);
-      const tagFace = this.add.graphics().fillStyle(hexToInt(col.accent2)).fillRect(0, 0, CHIP.tagW, CHIP.tagH);
-      const tagText = addText(this, t, 'caption', '편성', col.bg).setOrigin(0.5).setPosition(CHIP.tagW / 2, CHIP.tagH / 2);
+      // A member's tag: verdigris 편성, or gold 고정 for a 고정 출격 member (he is always in the party).
+      const fixed = this.fixed.includes(id);
+      const tagFace = this.add.graphics().fillStyle(hexToInt(fixed ? col.gold : col.accent2)).fillRect(0, 0, CHIP.tagW, CHIP.tagH);
+      const tagText = addText(this, t, 'caption', fixed ? FIXED_LABEL : '편성', col.bg).setOrigin(0.5).setPosition(CHIP.tagW / 2, CHIP.tagH / 2);
       const tag = this.add.container(CHIP.w / 2 - CHIP.tagW, top, [tagFace, tagText]);
       const hit = this.add.zone(0, 0, CHIP.w, CHIP.h).setInteractive({ useHandCursor: true });
       const heat = this.hot(id, ctx) ? [addStateTag(this, t, { x: left, y: top + 50, w: 72, h: 30 }, '과열', col.danger)] : [];
@@ -425,13 +474,18 @@ export class PartyScene extends Phaser.Scene {
     return this.runId !== null && seasonShut(ctx.pack, ctx.clock.now()).runs.has(this.runId);
   }
 
-  /** The primary button: 출격 for a run once Run exists, else 편성 완료; 기간 종료 for a season hunt that closed (see the file comment). */
+  /**
+   * The primary button: 출격 for a run once Run exists, else 편성 완료; 기간 종료 for a season hunt
+   * that closed; 먼저 진정 headed for a run while a 고정 출격 member is overheated, unless the event hub
+   * opened it (heldAtHub: then it stays off; see the file comment).
+   */
   private makeCta(): Button {
     const t = this.theme, r = slots(t).cta;
     const sortie = this.runId !== null && isImplemented('Run');
     this.shut = this.runShut();
-    this.ctaLabel = this.shut ? SHUT_LABEL : sortie ? '출격' : '편성 완료';
-    this.ctaSub = this.runId !== null && !sortie && !this.shut ? '출격 준비 중' : '';
+    const calm = !this.shut && this.hub === null && this.calmFirst().length > 0;
+    this.ctaLabel = this.shut ? SHUT_LABEL : calm ? CALM_LABEL : sortie ? '출격' : '편성 완료';
+    this.ctaSub = this.runId !== null && !sortie && !this.shut && !calm ? '출격 준비 중' : '';
     this.cta = new Button(this, r.x, r.y, {
       label: this.ctaLabel, variant: 'primary', sub: this.ctaSub || undefined, theme: t, onTap: () => this.complete(),
     }).setName('cta');
@@ -468,15 +522,44 @@ export class PartyScene extends Phaser.Scene {
       f.weak.forEach((type, i) => drawTypePlate(f.g, t, type, f.x + 17 + i * 42, f.y, 34, has.has(type)));
     }
     const empty = this.draft.length === 0;
-    const note = empty ? '한 명 이상 편성하세요' : this.note;
-    fitText(s.note.setColor(empty ? col.text : col.textDim), note, { w: BAND.w - 2 * sp[3], h: 34 });
+    // A hot 고정 출격 member's line stands whenever no tap has just said something else.
+    const hotNote = this.note ? '' : this.calmNote(ctx);
+    const warn = empty || hotNote !== '';
+    const note = empty ? '한 명 이상 편성하세요' : this.note || hotNote;
+    fitText(s.note.setColor(warn ? col.text : col.textDim), note, { w: BAND.w - 2 * sp[3], h: 34 });
     s.dot.clear();
     if (note) {
       const d = sp[3];
-      s.dot.fillStyle(hexToInt(empty ? col.danger : col.textDim)).fillCircle(NOTE.x + d / 2, NOTE.cy, d / 2);
+      s.dot.fillStyle(hexToInt(warn ? col.danger : col.textDim)).fillCircle(NOTE.x + d / 2, NOTE.cy, d / 2);
     }
-    this.cta.setDisabled(this.shut || !isPartyValid(this.draft, this.max));
+    this.cta.setDisabled(this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub(ctx));
     this.wallet.setCurrency(ctx.progress.currency);
+  }
+
+  /**
+   * The 고정 출격 members who must be calmed before this screen's hunt can start (core care.ts
+   * hotFixed), in fixed order; [] when it heads for no run (editing only sends no one to care).
+   */
+  private calmFirst(ctx: GameCtx = getCtx(this)): string[] {
+    return this.runId === null ? [] : hotFixed(ctx.progress, this.fixed, ctx.tuning);
+  }
+
+  /**
+   * True when a hot 고정 출격 member holds a hunt the event hub opened: the primary stays off, as the
+   * care room it would open leads back only to the lobby (see the file comment).
+   */
+  private heldAtHub(ctx: GameCtx = getCtx(this)): boolean {
+    return this.hub !== null && !this.shut && this.calmFirst(ctx).length > 0;
+  }
+
+  /** The note line for calmFirst: "<A가> 과열이라 진정해야 출격할 수 있어요" (all of them named), or '' when there is none. */
+  private calmNote(ctx: GameCtx = getCtx(this)): string {
+    if (this.shut) return '';
+    const names = this.calmFirst(ctx).map(id => characterName(ctx.pack, id));
+    if (names.length === 0) return '';
+    const who = names.length === 1 ? names[0]
+      : `${names.slice(0, -2).map(n => `${n}, `).join('')}${josa(names[names.length - 2], '과와')} ${names[names.length - 1]}`;
+    return `${josa(who, '이가')} 과열이라 진정해야 출격할 수 있어요`;
   }
 
   /** True when `id` is overheated (he cannot be put in the party). */
@@ -517,6 +600,13 @@ export class PartyScene extends Phaser.Scene {
       const types = attackTypesOf(id, ctx.progress, ctx.pack, ctx.tuning);
       types.forEach((type, k) => drawTypePlate(marks, t, type, w - sp[3] - 14 - (types.length - 1 - k) * 32, foot - 14, 28, true));
       v.content.add([face, shade, no, name, lv, power, label, marks]);
+      // State tags down the left edge under the number: 고정 (a 고정 출격 member), 과열.
+      const tags: [string, string][] = [];
+      if (this.fixed.includes(id)) tags.push([FIXED_LABEL, col.gold]);
+      if (this.hot(id, ctx)) tags.push(['과열', col.danger]);
+      tags.forEach(([word, color], k) => v.content.add(
+        addStateTag(this, t, { x: 0, y: SLOT_TAG.y + k * (SLOT_TAG.h + SLOT_TAG.gap), w: SLOT_TAG.w, h: SLOT_TAG.h }, word, color),
+      ));
     } else {
       const g = this.add.graphics(), outer = framePoints(w, h, t.shape.frameCut), cx = w / 2, cy = h / 2 - sp[5], a = CROSS.arm, k = CROSS.stroke;
       g.fillStyle(hexToInt(col.bg), 0.74).fillPoints(vecs(outer), true)
@@ -528,7 +618,10 @@ export class PartyScene extends Phaser.Scene {
 
   // --- actions -------------------------------------------------------------------------------
 
-  /** A chip tap: in or out of the party (first empty slot); the detail panel shows that character. */
+  /**
+   * A chip tap: in or out of the party (first empty slot); the detail panel shows that character. A
+   * 고정 출격 member stays, and the note line says so.
+   */
   private tapChip(id: string): void {
     if (this.leaving || this.modal || this.gameMenu) return;
     if (!this.draft.includes(id) && this.hot(id)) {
@@ -538,10 +631,11 @@ export class PartyScene extends Phaser.Scene {
       this.publish();
       return;
     }
-    const r = toggleMember(this.draft, id, this.max);
+    const r = toggleMember(this.draft, id, this.max, this.fixed);
     this.draft = r.party;
     this.selected = id;
-    this.note = r.change === 'full' ? `편성은 최대 ${this.max}명입니다` : '';
+    const name = characterName(getCtx(this).pack, id);
+    this.note = r.change === 'full' ? `편성은 최대 ${this.max}명입니다` : r.change === 'fixed' ? `${josa(name, '은는')} 고정 출격이라 뺄 수 없어요` : '';
     this.refresh();
     this.publish();
   }
@@ -666,10 +760,12 @@ export class PartyScene extends Phaser.Scene {
 
   /**
    * The primary: saves the draft as progress.party, then 출격 — the run's intro story first while
-   * it is unseen (RunDef `intro`), else the Run — or back to the lobby.
+   * it is unseen (RunDef `intro`), else the Run — or back to the lobby. 먼저 진정 (a 고정 출격 member
+   * overheated, calmFirst) saves it too and opens the care room on him; from the event hub such a
+   * member holds the hunt and nothing happens (heldAtHub).
    */
   private complete(): void {
-    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max)) return;
+    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub()) return;
     if (this.runShut()) {
       // The season closed while the screen was up: no new hunt.
       this.shut = true;
@@ -680,6 +776,8 @@ export class PartyScene extends Phaser.Scene {
     }
     const ctx = getCtx(this), next = { ...ctx.progress, party: [...this.draft] };
     void commitProgress(this, next);
+    const calm = this.hub === null ? this.calmFirst(ctx)[0] : undefined;
+    if (calm) { this.go('Care', { char: calm } satisfies CareData); return; }
     if (this.runId === null || !isImplemented('Run')) { this.leave(); return; }
     // The run's intro story comes first while it is unseen (story.ts runIntro); its end starts the run.
     const intro = isImplemented('Story') ? runIntro(ctx.pack, next, this.runId) : null;
@@ -701,7 +799,7 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Story' | 'Event', data?: object): void {
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Event' | 'Care', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.modal?.close();
@@ -722,6 +820,8 @@ export class PartyScene extends Phaser.Scene {
       mode: this.runId ? 'sortie' : 'edit',
       runId: this.runId,
       max: this.max,
+      fixed: [...this.fixed],
+      hotFixed: this.shut ? null : this.calmFirst(ctx)[0] ?? null,
       slots: Array.from({ length: this.max }, (_, i) => this.draft[i] ?? null),
       art: { slots: this.slotViews.map(v => v.art), chips: Object.fromEntries([...this.chips].map(([id, c]) => [id, c.art])) },
       toCome: this.toCome.map(c => ({ ...c })),
@@ -761,6 +861,7 @@ export class PartyScene extends Phaser.Scene {
         back: this.back.bounds(),
         menu: btn(this.menu),
         wallet: this.wallet.bounds(),
+        roster: this.rosterButton.bounds(),
         slots: this.slotViews.map(v => ({ ...v.rect })),
         chips: Object.fromEntries([...this.chips].map(([id, c]) => [id, { ...c.rect, x: c.rect.x + this.row.x }])),
       },
