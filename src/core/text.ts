@@ -38,3 +38,18 @@ export function personalizeLine(line: ScriptLine, who: PlayerNames): ScriptLine 
   if (line.choice) out.choice = line.choice.map((c) => ({ ...c, text: fillNames(c.text, who) }));
   return out;
 }
+
+/** The first and last precomposed Hangul syllables (가 to 힣), and how many endings each initial-vowel pair has. */
+const HANGUL = { first: 0xac00, last: 0xd7a3, finals: 28 } as const;
+
+/**
+ * `word` followed by the subject particle its last syllable takes: 가 after a vowel, 이 after a final
+ * consonant (받침). A word that does not end in a Hangul syllable gets 이(가).
+ * @example withSubject('강태호') // '강태호가'
+ * @example withSubject('백이준') // '백이준이'
+ */
+export function withSubject(word: string): string {
+  const end = word.trimEnd(), code = end.codePointAt(end.length - 1) ?? 0;
+  if (code < HANGUL.first || code > HANGUL.last) return `${word}이(가)`;
+  return `${word}${(code - HANGUL.first) % HANGUL.finals === 0 ? '가' : '이'}`;
+}

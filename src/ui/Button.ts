@@ -8,7 +8,7 @@ import {
   bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, type Pt,
 } from './shapes';
 import { drawCoin, drawIcon, type LineIcon } from './marks';
-import { addText, setTextColor } from './text';
+import { addText, fitText, setTextColor } from './text';
 import { holdProgress } from './timing';
 import { loadTheme, type ColorToken, type Theme } from './theme';
 
@@ -210,6 +210,23 @@ export class Button extends Phaser.GameObjects.Container {
     return this;
   }
 
+  /**
+   * Primary only: like setSub, but the note shrinks (down to `minScale`, then is cut with "…") so it
+   * ends clear of the chevrons at the right. Does nothing on a button made without a note.
+   * @example cta.fitSub('제1장 4화 「수상한 지원자」');
+   */
+  fitSub(text: string, minScale = 0.75): this {
+    if (!this.sub) return this;
+    this.sub.setScale(1).setText(text);
+    this.placeLabel();
+    if (text === '') return this;
+    // The chevrons as draw() strokes them: tips 30 and 50 in from the right edge, arms chevron x 1.45, 8 wide.
+    const chevrons = 50 + (this.theme.shape.chevron * 1.45) / Math.SQRT2 + 4;
+    const room = this.faceW / 2 - chevrons - this.theme.space[4] - this.sub.x;
+    fitText(this.sub, text, { w: Math.max(1, room), h: this.sub.height }, minScale);
+    return this;
+  }
+
   /** The label as shown now. */
   get labelText(): string {
     return this.label.text;
@@ -218,6 +235,13 @@ export class Button extends Phaser.GameObjects.Container {
   /** The note after the label, or null when the button has none. */
   get subText(): string | null {
     return this.sub?.text ?? null;
+  }
+
+  /** The world rect the note after the label covers as drawn (scaled), or null when the button has none. */
+  subBounds(): Rect | null {
+    if (!this.sub) return null;
+    const b = this.sub.getBounds();
+    return { x: b.x, y: b.y, w: b.width, h: b.height };
   }
 
   /** Changes the label. */

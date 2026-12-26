@@ -117,12 +117,13 @@ export function bannerEvent(pack: ContentPack, now: number): EventDef | null {
 }
 
 /**
- * One event node as the event hub lists it: chapter.ts NodeView, plus whether only the event's
- * period lets the player play it (`limited`: every node but a scene already seen, which stays
- * open for replay after the event), and whether it can be started now (`playable`: while the
- * event is open every node not locked; at any other time only a scene already seen, a replay).
+ * One event node as the event hub lists it: chapter.ts NodeView (less its chapter-only main-path
+ * fields, `main` and `introOf`), plus whether only the event's period lets the player play it
+ * (`limited`: every node but a scene already seen, which stays open for replay after the event),
+ * and whether it can be started now (`playable`: while the event is open every node not locked; at
+ * any other time only a scene already seen, a replay).
  */
-export type EventNodeView = NodeView & { limited: boolean; playable: boolean };
+export type EventNodeView = Omit<NodeView, 'main' | 'introOf'> & { limited: boolean; playable: boolean };
 
 /**
  * True when the player has finished node `n`: seen its scene, or done the quest its run completes
