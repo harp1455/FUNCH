@@ -649,17 +649,20 @@ const BALLPARK = `(?<!${NOT_BALLPARK.slice(0, -2)})구장`;
 
 /**
  * Words in a scene's background note, and the drawing that shows such a place (null: none does, and
- * the story shows the street); the first match wins. Outside a building (its front, its door or
- * entrance, its outside) there is no inside drawing; inside notes ('찜질방 불가마 앞', '야구장 더그아웃
- * 앞') keep theirs. A rooftop is the open city under the sky: the street's drawing.
+ * the story shows the street); the first match wins. Outside a building, a dormitory, a gym or the
+ * branch (its front, its door or entrance, its outside) there is no inside drawing: the street. The
+ * jjimjilbang and the ballpark are drawn as a whole, their front and entrance too ('찜질방 입구, 낮',
+ * '폐장한 야구장 앞, 밤'), as their story pictures stand for every part of them (data/backdrops.json
+ * bg_jjimjilbang, bg_ballpark_night) and the drawing takes their place until those are installed
+ * (spec 2026-12-26-chapter-advance-design §2). A rooftop is the open city under the sky: the street's drawing.
  */
 const PLACE_WORDS: readonly (readonly [RegExp, string | null])[] = [
   [/재개발/, 'redevelopment'],
   [/옥상/, 'redevelopment'],
-  [new RegExp(`(건물|헬스장|숙소|지부|찜질방|사우나|한증막|야구장|${BALLPARK})( 건물)? ?(앞|입구|정문|밖|바깥|외관)`), null],
   [/찜질방|불가마|사우나|한증막/, 'sauna'],
   // As the picture's row: a note that names one of NOT_BALLPARK anywhere is no ballpark (its 관중석 neither).
   [new RegExp(`^(?!.*${NOT_BALLPARK}).*(야구장|${BALLPARK}|관중석|더그아웃|마운드)`), 'ballpark'],
+  [/(건물|헬스장|숙소|지부)( 건물)? ?(앞|입구|정문|밖|바깥|외관)/, null],
   [/헬스장|머슬팩토리|훈련실|운동/, 'gym'],
   [/숙소|공용실|복도|사무실|지부/, 'dorm'],
 ];

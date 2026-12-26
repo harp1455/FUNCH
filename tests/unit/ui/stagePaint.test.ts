@@ -27,13 +27,21 @@ describe('placeOf', () => {
 
   it('shows no inside drawing outside a building, and keeps it for what stands inside', () => {
     // Outside: the street shows (StoryStage falls back to it when placeOf has nothing).
-    for (const words of ['폐장한 야구장 앞, 밤', '야구장 입구', '찜질방 입구, 낮', '찜질방 앞', '사우나 건물 앞', '구장 정문', '숙소 입구']) {
+    for (const words of ['숙소 입구', '숙소 앞, 밤', '지부 건물 앞', '헬스장 정문', '낡은 건물 밖']) {
       expect(placeOf(words), words).toBeNull();
     }
     // Inside, even with 앞 in the note.
     expect(placeOf('찜질방 불가마 앞, 밤')).toBe('sauna');
     expect(placeOf('야구장 더그아웃 앞')).toBe('ballpark');
     expect(placeOf('훈련실 문 앞, 새벽')).toBe('gym');
+  });
+
+  it('draws the jjimjilbang and the ballpark whole, their front and entrance too, as their story pictures stand for all of them', () => {
+    // data/backdrops.json bg_jjimjilbang and bg_ballpark_night take these notes; until they are installed the drawing does.
+    for (const words of ['찜질방 입구, 낮', '찜질방 앞', '사우나 건물 앞', '한증막 밖']) expect(placeOf(words), words).toBe('sauna');
+    for (const words of ['폐장한 야구장 앞, 밤', '야구장 입구', '구장 정문']) expect(placeOf(words), words).toBe('ballpark');
+    // Not a court that only ends in 구장.
+    expect(placeOf('축구장 앞, 밤')).toBeNull();
   });
 
   it('takes 구장 alone for a ballpark, but not the other courts and fields that end in it', () => {
