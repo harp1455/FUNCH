@@ -78,6 +78,7 @@ import { showContentNote } from '../platform/contentNote';
 import { setSaveNotice } from '../platform/saveNotice';
 import { askAdult } from './adultGate';
 import { BootCard } from './bootCard';
+import { uiBounds } from './uiBounds';
 import { CTX_KEY, type GameCtx, type StoryArt } from './ctx';
 import { firstDownloadCard } from './firstDownload';
 import { publishGlobalState, publishState } from './hookState';
@@ -154,7 +155,7 @@ export class BootScene extends Phaser.Scene {
     centerCamera(this);
     // Boot's own card hides the page's boot mark while it is up; the mark comes back when it goes.
     const card = new BootCard(this, theme, { shown: hideBootMark, cleared: showBootMark });
-    const step = (view: unknown): void => publishState(this, 'boot', view);
+    const step = (view: unknown): void => this.step(view);
 
     // 1. The 19+ question (critique 45): nothing is asked of a server before the answer, and the
     // answer is on the device before Boot goes on (a reload right after must not ask again).
@@ -325,6 +326,12 @@ export class BootScene extends Phaser.Scene {
     this.scene.start(note?.resume === 'Lobby' || note?.resume === 'Title' ? note.resume : startSceneFromAddress());
   }
 
+  /** Publishes what Boot shows (window.game.state.boot) and where its words and buttons are (.bounds). */
+  private step(view: unknown): void {
+    publishState(this, 'boot', view);
+    publishState(this, 'bounds', uiBounds(this));
+  }
+
   /**
    * The first launch's content download on Boot's card: resolves with how it ended (fetched and
    * staged, put off, or nothing to fetch). Never rejects.
@@ -337,7 +344,7 @@ export class BootScene extends Phaser.Scene {
   }): Promise<FirstRunOutcome> {
     // The run is made with the card's drawing as its listener, which asks for the run when a button is built.
     const holder: { run: FirstRun | null } = { run: null };
-    const render = firstDownloadCard(card, () => holder.run!, view => publishState(this, 'boot', view));
+    const render = firstDownloadCard(card, () => holder.run!, view => this.step(view));
     const run = holder.run = startFirstRun<Manifest>({ ...o, onChange: render });
     return run.done;
   }

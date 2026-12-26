@@ -50,7 +50,10 @@ async function popup(page: Page, phase: ContentPopupView['phase']): Promise<Cont
 
 /** Waits until no content popup is open on the title. */
 const closed = (page: Page): Promise<void> =>
-  expect.poll(async () => (await stateNow(page))?.title?.modal ?? 'gone', { timeout: 5_000 }).toBeNull();
+  expect.poll(async () => {
+    const s = await stateNow(page);
+    return s?.title ? s.title.modal : 'no title';
+  }, { timeout: 5_000 }).toBeNull();
 
 test('@dist a small release is fetched without a word; the title asks, and 지금 적용 reloads once with a note', async ({ page }) => {
   const r = next();
@@ -334,14 +337,18 @@ test('@dist a release this app cannot boot with is never installed, and nothing 
 });
 
 test('@dist the app update offer waits behind the content question', async ({ page }) => {
-  // A stand-in updater with a newer build (window.__funchUpdater, as update.spec.ts sets it).
+  // A stand-in updater with a newer build (window.__funchUpdater, as update.spec.ts sets it). Its
+  // latest.json answers once the test lets it (window.__appGo), so the content question is up first.
   await page.addInitScript((url: string) => {
     const latest = { build: 99, version: '0.1.0', commit: 'abc1234', apk: 'funch-99.apk', sha256: 'ab'.repeat(32), size: 4_200_000 };
-    (window as unknown as Record<string, unknown>).__funchUpdater = {
+    const w = window as unknown as Record<string, unknown>;
+    const go = new Promise<void>((r) => { w.__appGo = r; });
+    w.__funchUpdater = {
       installedBuild: async () => 1,
       canInstall: async () => true,
       fetchText: async (asked: string) => {
         if (asked !== url) throw new Error(`not the release's latest.json: ${asked}`);
+        await go;
         return JSON.stringify(latest);
       },
       download: async () => undefined,
@@ -355,6 +362,7 @@ test('@dist the app update offer waits behind the content question', async ({ pa
   const errors = await open(page, 'seed=1');
   await arrive<View>(page, 'Title');
   const ask = await popup(page, 'ready');
+  await page.evaluate(() => (window as unknown as { __appGo: () => void }).__appGo());
   await page.waitForTimeout(1200); // the app update is known by now, and waits
   let s = await state<View>(page);
   expect(s.title!.modal).toBe('content');

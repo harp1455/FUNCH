@@ -8,14 +8,18 @@ import { expect, test } from '@playwright/test';
 import { formatBytes } from '../../src/core/format';
 import { EVIDENCE, arrive, bootCard, bootView, expectInsideSafe, open, seed, seedSave, state, tapCard, type BaseState } from './game';
 import {
-  QUIET, TINY, contentLog, emptyPack, fetched, letGo, loads, publish, release, serve, textureSize, type ContentState,
+  QUIET, TINY, contentLog, emptyPack, fetched, letGo, loads, png, publish, release, serve, textureSize, type ContentState,
 } from './contentServer';
 import type { Screens } from './screens';
 
 type View = Screens & BaseState & ContentState;
 
-/** Three pictures: the title's figure and two thumbnails. */
-const ART = { 'title_key.png': { data: TINY }, 'thumb_test_01.png': { data: TINY }, 'thumb_test_02.png': { data: TINY } };
+/** Three pictures, each its own bytes: the title's figure (4×6) and two thumbnails (7×2, 5×3). */
+const ART = {
+  'title_key.png': { data: TINY },
+  'thumb_test_01.png': { data: png(7, 2, [60, 160, 120]) },
+  'thumb_test_02.png': { data: png(5, 3, [200, 120, 40]) },
+};
 
 test('@first the first launch asks with the size; 받기 shows the progress and reaches the title with the release, without a reload', async ({ page }) => {
   const r = release('1.0.2', ART);
@@ -106,7 +110,7 @@ test('@first a download that fails says so, and 다시 받기 fetches only what 
   await arrive<View>(page, 'Title');
   expect((await fetched(page)).slice(before).filter(u => u !== 'manifest.json')).toEqual([r.url('thumb_test_02.png').replace(/^.*\/live\//, '')]);
   expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
-  expect(await textureSize(page, 'thumb_test_02')).toEqual({ w: 4, h: 6 });
+  expect(await textureSize(page, 'thumb_test_02')).toEqual({ w: 5, h: 3 });
   expect(loaded.n).toBe(1);
   expect(errors).toEqual([]);
 });
