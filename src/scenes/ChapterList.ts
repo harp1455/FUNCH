@@ -1,12 +1,15 @@
 // The lobby's 이야기 popup: once a second chapter has opened, a tab for each chapter from the first
 // to the lobby's (spec 2026-12-26-chapter-advance-design §4; secondary Buttons, the one shown
-// selected), opening on the lobby's; under them, how far the chapter shown has come (본편, and
+// selected), opening on the lobby's, under the title of the chapter shown (no number over it then:
+// the tabs name the chapters); under them, how far the chapter shown has come (본편, and
 // 결속 장면 when it has any, each done of all: §1); then every node of that chapter, one row each —
 // its number, a kind chip, its title, a status line (what it does, 완료, or the first missing
 // condition) and, when it can be played, an action button on the right (a lock mark when it
 // cannot). The rows that do not fit page by drag or wheel (ui/RowPager.ts, as the event list
-// does), and the list opens with the next node in view; a chapter with no node yet says its story
-// is still to come. The row of the next node on the main path carries the ember marker. The lobby
+// does), and the list opens with the next node in view (with none, the first row that can still be
+// played for the first time, so a 결속 장면 waiting on a later page shows); a chapter with no node
+// yet says its story is still to come, in the middle of the room the rows would take. The row of
+// the next node on the main path carries the ember marker. The lobby
 // decides what each action does (some lead to scenes later tasks build: those come disabled as
 // "준비 중"); an earlier chapter's rows play and replay as the lobby's own.
 import type * as Phaser from 'phaser';
@@ -45,7 +48,7 @@ export const CHAPTER_SOON = '다음 이야기는 준비 중이에요';
 /** What a row's button does. */
 export type NodeAction = { label: string; enabled: boolean; run: () => void };
 
-/** One chapter the list can show: its id, its title ("제1장") and its eyebrow ("CHAPTER 01"). */
+/** One chapter the list can show: its id, its title ("제1장") and its eyebrow ("CHAPTER 01", shown over the title only while there are no tabs). */
 export type ChapterTab = { id: string; title: string; eyebrow: string };
 
 /** What the list shows and does. */
@@ -69,7 +72,7 @@ export type ChapterListOptions = {
   /** The status line of an open node (what it does), e.g. "호감도 +5". */
   openText: (n: NodeView) => string;
   onClose: () => void;
-  /** Called after the list changed by itself (a tab, a page): the lobby publishes again. */
+  /** Called after the list changed by itself (a tab, a page) or came to rest after its entrance: the lobby publishes again. */
   onChange?: () => void;
 };
 
@@ -131,7 +134,9 @@ export class ChapterList {
     const line = (k: 'numberSmall' | 'subheading'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
     this.countsH = Math.round(t.text.caption.size * t.text.caption.lineHeight) + sp[4];
     const tabsH = tabbed ? TAB.h + sp[5] : 0;
-    const head = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5] + tabsH + this.countsH;
+    // The eyebrow (the chapter's number) over the title only with no tabs: with them, the tabs and the title name the chapter.
+    const eyebrowH = tabbed ? 0 : line('numberSmall') + sp[2];
+    const head = 2 * sp[6] + eyebrowH + line('subheading') + sp[5] + tabsH + this.countsH;
     const room = SAFE.h - 2 * sp[6] - head;
     const n = Math.max(1, ...opts.chapters.map((c) => opts.nodes(c.id).length), opts.nodes(this.chapter).length);
     // Every row on one page while they fit at ROW_MIN; past that, ROW_MIN rows that page.
@@ -141,8 +146,10 @@ export class ChapterList {
     const h = head + fit * this.rowH;
     const rect: Rect = this.rect = { x: LIST_X, y: Math.round((SAFE.h - h) / 2), w: LIST_W, h };
     const tab = opts.chapters.find((c) => c.id === this.chapter);
-    this.modal = new Modal(scene, rect, { title: tab?.title ?? this.chapter, eyebrow: tab?.eyebrow ?? '', theme: t, onClose: opts.onClose });
+    this.modal = new Modal(scene, rect, { title: tab?.title ?? this.chapter, eyebrow: tabbed ? '' : tab?.eyebrow ?? '', theme: t, onClose: opts.onClose });
     this.modal.closeButton?.setName('chapter-close');
+    // Where the tabs and rows are is read once the panel has come to rest.
+    this.modal.once(Modal.OPENED, () => opts.onChange?.());
     const top = this.modal.contentRect();
     if (tabbed) {
       opts.chapters.forEach((c, i) => {
@@ -157,7 +164,9 @@ export class ChapterList {
     this.modal.panel.add(this.head);
     const rowsTop = top.y + tabsH + this.countsH;
     this.area = { x: top.x, y: rowsTop, w: top.w, h: fit * this.rowH };
-    this.emptyLine = addText(scene, t, 'body', CHAPTER_SOON, t.colors.textDim).setPosition(top.x, top.y + tabsH + sp[4]).setVisible(false);
+    // In the middle of the room the counts and rows take, as wide as the panel's content.
+    const soonRoom: Rect = { x: top.x, y: top.y + tabsH, w: top.w, h: this.countsH + this.area.h };
+    this.emptyLine = addText(scene, t, 'body', CHAPTER_SOON, t.colors.textDim).setOrigin(0.5).setPosition(soonRoom.x + soonRoom.w / 2, soonRoom.y + soonRoom.h / 2).setVisible(false);
     this.modal.panel.add(this.emptyLine);
     this.pager = new RowPager(scene, this.modal.panel, this.area, this.rowH, {
       theme: t, count: () => this.shown.length,
@@ -166,7 +175,7 @@ export class ChapterList {
       onScroll: () => opts.onChange?.(),
     }, { x: rect.x + this.area.x, y: rect.y + this.area.y });
     this.refresh();
-    this.pager.reveal(this.shown.findIndex((nd) => nd.id === this.nextId));
+    this.pager.reveal(this.focus());
   }
 
   /** The counts under the title as shown now: 본편, then 결속 장면 when the chapter has any. */
@@ -214,16 +223,27 @@ export class ChapterList {
     this.pager.refresh();
   }
 
-  /** Shows chapter `id` (a tab): its title and number over the list, its counts and its rows from the next node. */
+  /** Shows chapter `id` (a tab): its title over the list, its counts and its rows from the next node (focus()). */
   private show(id: string): void {
     if (id === this.chapter || this.modal.closing) return;
     const tab = this.opts.chapters.find((c) => c.id === id);
     this.chapter = id;
-    if (tab) this.modal.setTitle(tab.title).setEyebrow(tab.eyebrow);
+    if (tab) this.modal.setTitle(tab.title);
     this.pager.first = 0;
     this.refresh();
-    this.pager.reveal(this.shown.findIndex((n) => n.id === this.nextId));
+    this.pager.reveal(this.focus());
     this.opts.onChange?.();
+  }
+
+  /**
+   * The row the list opens with in view: the next node's; with none (the main path done or waiting),
+   * the first scene or run not done yet whose button takes a tap (a 결속 장면 not seen yet, say; a
+   * care row stays open for good and is no such thing); else -1 (the top).
+   */
+  private focus(): number {
+    const next = this.shown.findIndex((n) => n.id === this.nextId);
+    if (next >= 0) return next;
+    return this.shown.findIndex((n) => (n.type === 'scene' || n.type === 'run') && n.state === 'open' && this.opts.actionFor(n)?.enabled === true);
   }
 
   /** Row `i` of the chapter shown, its top at `y` in the pager, `w` wide (less the scroll bar's gutter while the rows page). */

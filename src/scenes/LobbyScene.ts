@@ -46,7 +46,7 @@ import { galleryEntries, galleryHasNew, onRoster } from '../core/gallery';
 import { nextBond, statsFor, type BondGoal } from '../core/bond';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
-import { SCENE_KIND_NAMES, characterName, formatCondition, runSummary } from '../core/labels';
+import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
 import { wordOf } from '../core/lines';
 import { runFoes } from '../core/party';
 import { sortieDraft } from '../core/sortie';
@@ -62,6 +62,7 @@ import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, pipRow, slots, viewArea, type Rect } from '../ui/layout';
 import { addNewTag, addStateTag, drawBar, drawDiamond, drawDot, type LineIcon } from '../ui/marks';
+import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { chevronPoints, framePoints, slantOffset } from '../ui/shapes';
@@ -648,8 +649,9 @@ export class LobbyScene extends Phaser.Scene {
     const action = this.primary = this.mainAction(ctx, nodes);
     const bossLeft = this.paintGoal(ctx, nodes, action.step);
     // Up to the boss as drawn (his claws can reach left of his slot), a space[4] gap before him: a
-    // longer scene title (its 「」, critique 47) shrinks, then is cut.
-    const nextText = soon ? CHAPTER_SOON : next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다';
+    // longer scene title (its 「」, critique 47) shrinks, then is cut. The card's title names the
+    // chapter, so a scene's title goes without it ("7화 「김 서린 휴게실」", core inChapter).
+    const nextText = soon ? CHAPTER_SOON : next ? `다음 — ${inChapter(next.title, chapter?.title)}` : '이 장의 이야기를 모두 마쳤습니다';
     const nextEnd = Math.min(GOAL_BOSS.x, bossLeft === null ? GOAL_BOSS.x : bossLeft - sp[4]);
     fitText(this.goal.next, nextText, { w: nextEnd - this.goal.next.x, h: this.goal.nextH }, 0.8);
     // The diamonds stop where the 다음 line does: a long main path closes their gaps, then shrinks them (pipRow).
@@ -684,13 +686,14 @@ export class LobbyScene extends Phaser.Scene {
 
   /**
    * The goal card's picture: the place of the hunt and its boss (a shadow while it is locked). The
-   * hunt is the step's when the step is a run, else the chapter's next one (core sortieRun: the first
-   * not won, else the last); a chapter with no hunt shows the dormitory. Returns where the boss's
-   * drawing begins on the left (card x, inside his frame's empty edge: ui/inkEdge.ts), or null
-   * with no boss.
+   * hunt is the step's when the step is a run of this chapter, else the chapter's next one (core
+   * sortieRun: the first not won, else the last); a chapter with no hunt shows the dormitory, and so
+   * does one with no node yet (준비 중), although its primary replays an earlier chapter's hunt: the
+   * card speaks of this chapter. Returns where the boss's drawing begins on the left (card x, inside
+   * his frame's empty edge: ui/inkEdge.ts), or null with no boss.
    */
   private paintGoal(ctx: GameCtx, nodes: readonly NodeView[], step: NextStep): number | null {
-    const node = step.kind === 'run' ? step.node : sortieRun(nodes)?.node;
+    const node = step.kind === 'run' && nodes.includes(step.node) ? step.node : sortieRun(nodes)?.node;
     const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), run = node?.ref, def = run ? ctx.pack.runs[run] : undefined;
     const key = placeTexture(this, t, 'lobby-goal', stageTexture(this, def?.stage ?? PLACE.name), r.w, r.h, (w, h) => framePoints(w, h, t.shape.frameCut));
     box.add(this.add.image(0, 0, key).setOrigin(0).setScale(1 / BAKE));
@@ -886,9 +889,9 @@ export class LobbyScene extends Phaser.Scene {
       actionFor: n => this.actionFor(n),
       openText: n => this.openText(n),
       onClose: () => { this.list = null; this.publish(); },
+      // Also once the panel has come to rest after its entrance (Modal.OPENED): its tabs' and rows' rects are final then.
       onChange: () => this.publish(),
     });
-    this.time.delayedCall(t.motion.panelIn.ms, () => this.publish());
     this.publish();
   }
 
@@ -936,7 +939,8 @@ export class LobbyScene extends Phaser.Scene {
       if (this.opened === card) this.opened = null;
       this.publish();
     });
-    this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
+    // Where 확인 is, once the card has come to rest after its entrance.
+    card.modal.once(Modal.OPENED, () => this.publish());
   }
 
   /** True while the lobby is leaving or something is open over it (a list, a card or a popup, the menu, the title picker). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PACK_LIMITS, castOf, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
-import { runTitle, sceneTitle } from '../../../src/core/labels';
+import { inChapter, runTitle, sceneTitle } from '../../../src/core/labels';
 import { loadTestPack } from '../fixtures/pack';
 import type { Condition, ContentPack } from '../../../src/core/types';
 
@@ -691,6 +691,16 @@ describe('base pack content', () => {
       '제1장 6화 「불가마」', '제1장 7화 「김 서린 휴게실」', '제1장 8화 「구장의 주인」', '제1장 9화 「결산」',
     ]);
     for (const id of ['ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
+  });
+
+  it('leaves the chapter title out of a title shown in a card that names the chapter (inChapter)', () => {
+    const ch1 = base.chapters.ch1.title;
+    expect(inChapter(sceneTitle(base, 'ch1_sauna_after'), ch1)).toBe('7화 「김 서린 휴게실」');
+    // A hunt's title, another chapter's title, a title that only starts with the same letters, no chapter: as they are.
+    expect(inChapter(runTitle(base, 'ch1_sauna'), ch1)).toBe(runTitle(base, 'ch1_sauna'));
+    expect(inChapter('제2장 1화 「새 지부」', ch1)).toBe('제2장 1화 「새 지부」');
+    expect(inChapter(`${ch1}의 끝`, ch1)).toBe(`${ch1}의 끝`);
+    expect(inChapter(sceneTitle(base, 'ch1_intro'), undefined)).toBe(sceneTitle(base, 'ch1_intro'));
   });
 
   it('reads the story scripts from the md files: prologue and 발령, no held script, valid', () => {
