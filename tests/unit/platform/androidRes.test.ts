@@ -3,14 +3,15 @@
 // committed files (a repo-consistency check, like tests/unit/ui/preview-sync.test.ts):
 //   - every drawable, mipmap or xml a resource file or the manifest names is in the project, and a
 //     picture is there at every density, in the size its density asks for;
-//   - the launcher icon has its three layers, and the Capacitor template's own icon and splash
-//     pictures are gone;
+//   - the launcher icon has its three layers, the start screen draws the logo layer, and the
+//     Capacitor template's own icon and splash pictures are gone;
 //   - the launch theme shows the mark on the navy and nothing else over it;
 //   - the backup rules leave out the downloaded content and nothing else.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DENSITIES, ICON_OUTPUTS, LAYERS, outputPath, pixels } from '../../../tools/icon/outputs.mjs';
+import { layerProblem } from '../../../tools/icon/layerFile.mjs';
 
 const root = resolve(__dirname, '../../..');
 const MAIN = 'android/app/src/main';
@@ -83,14 +84,22 @@ describe('Android resources', () => {
     expect(DENSITIES.map(d => pixels(ICON_OUTPUTS.find(o => o.name === 'ic_launcher_foreground')!, d))).toEqual([108, 162, 216, 324, 432]);
   });
 
-  it('draws them from the three layer files in tools/icon/src', () => {
-    expect(Object.keys(LAYERS).sort()).toEqual(['background', 'foreground', 'monochrome']);
-    for (const file of Object.values(LAYERS) as string[]) {
-      const svg = read(`tools/icon/src/${file}`);
-      expect(svg, `${file} is a 1024 x 1024 layer`).toMatch(/<svg[^>]*viewBox="0 0 1024 1024"/);
-    }
+  it('draws them from the layer files in tools/icon/src, each a 1024 x 1024 layer', () => {
+    expect(Object.keys(LAYERS).sort()).toEqual(['background', 'foreground', 'mark', 'monochrome']);
+    const problems = (Object.values(LAYERS) as string[])
+      .map(file => layerProblem(file, readFileSync(resolve(root, 'tools/icon/src', file))))
+      .filter(Boolean);
+    expect(problems).toEqual([]);
     const used = new Set(ICON_OUTPUTS.flatMap(o => o.layers as string[]));
-    expect([...used].sort()).toEqual(['background', 'foreground', 'monochrome']);
+    expect([...used].sort()).toEqual(['background', 'foreground', 'mark', 'monochrome']);
+  });
+
+  it('shows the logo on the start screen, whatever the icon\'s foreground is', () => {
+    // index.html's #boot-mark shows the FUNCH logo right after; the system start screen leads into it.
+    expect(ICON_OUTPUTS.find(o => o.name === 'splash_mark')?.layers).toEqual(['mark']);
+    // The themed icon is one colour, where a face does not read: it stays a shape (an SVG).
+    expect(LAYERS.mark).toMatch(/\.svg$/);
+    expect(LAYERS.monochrome).toMatch(/\.svg$/);
   });
 
   it('gives the launcher icon its three layers, the themed one included', () => {
