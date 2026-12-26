@@ -8,7 +8,7 @@ import {
   bladePoints, chevronPoints, clipLeftOf, insetPolygon, notchPoints, platePoints, slantOffset, tagPoints, type Pt,
 } from './shapes';
 import { drawCoin, drawIcon, type LineIcon } from './marks';
-import { addText, setTextColor } from './text';
+import { addText, fitText, setTextColor } from './text';
 import { holdProgress } from './timing';
 import { loadTheme, type ColorToken, type Theme } from './theme';
 
@@ -21,8 +21,23 @@ const TILE_MARK = 60;
 const COIN = 11;
 /** A plate's line icon before its label (ButtonOptions.mark): its size and the gap after it. */
 const PLATE_MARK = { size: 30, gap: 10 } as const;
-/** The primary's two chevrons: their tips' insets from the face's right edge, their line width, and their arm as a share of shape.chevron. */
-const PRIMARY_CHEVRONS = { tips: [30, 50], stroke: 8, arm: 1.45 } as const;
+
+/**
+ * The primary button's two chevrons at its right end (§3.2): each tip's distance in from the right
+ * edge (world px), the arm as a multiple of the theme's `shape.chevron`, and the stroke width.
+ * draw() strokes them and fitSub keeps the note clear of them, both from these numbers.
+ */
+export const PRIMARY_CHEVRONS = { tips: [30, 50], arm: 1.45, stroke: 8 } as const;
+
+/**
+ * How far in from the primary button's right edge its chevrons reach as drawn, stroke included
+ * (world px), for a theme's `shape.chevron`.
+ * @example const room = faceW - primaryChevronReach(theme.shape.chevron);
+ */
+export function primaryChevronReach(chevron: number): number {
+  const c = PRIMARY_CHEVRONS;
+  return Math.max(...c.tips) + (chevron * c.arm) / Math.SQRT2 + c.stroke / 2;
+}
 
 /** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
 export type PlateIcon = 'back' | 'menu' | 'pause';
@@ -41,7 +56,7 @@ export type ButtonOptions = {
   width?: number;
   /** Height override. Defaults to the variant's theme size. */
   height?: number;
-  /** Primary only: a short number-font note after the label, e.g. "2/3". */
+  /** Primary only: a short number-font note after the label, e.g. "머슬팩토리 토벌" (fitSub fits a longer one). */
   sub?: string;
   /** Secondary only: a caption line under the label; label and caption then sit left-aligned (menu tiles). */
   caption?: string;
@@ -71,7 +86,7 @@ export type ButtonOptions = {
  *
  * @example
  * const { cta } = slots(theme);
- * const go = new Button(this, cta.x, cta.y, { label: '출격', variant: 'primary', sub: '토벌 2/3', onTap: () => this.sortie() });
+ * const go = new Button(this, cta.x, cta.y, { label: '출격', variant: 'primary', sub: '머슬팩토리 토벌', onTap: () => this.sortie() });
  * const quit = new Button(this, 72, 936, { label: '토벌 포기', variant: 'danger', onTap: () => this.abandon() });
  * go.setDisabled(true); // e.g. "획득" before a card is picked
  */
@@ -212,6 +227,22 @@ export class Button extends Phaser.GameObjects.Container {
     return this;
   }
 
+  /**
+   * Primary only: like setSub, but the note shrinks (down to `minScale`, then is cut with "…") so it
+   * ends clear of the chevrons at the right. Does nothing on a button made without a note.
+   * @example cta.fitSub('제1장 4화 「수상한 지원자」');
+   */
+  fitSub(text: string, minScale = 0.75): this {
+    if (!this.sub) return this;
+    this.sub.setScale(1).setText(text);
+    this.placeLabel();
+    if (text === '') return this;
+    // Up to the chevrons as draw() strokes them (PRIMARY_CHEVRONS), a space[4] gap before them.
+    const room = this.faceW / 2 - primaryChevronReach(this.theme.shape.chevron) - this.theme.space[4] - this.sub.x;
+    fitText(this.sub, text, { w: Math.max(1, room), h: this.sub.height }, minScale);
+    return this;
+  }
+
   /** The label as shown now. */
   get labelText(): string {
     return this.label.text;
@@ -223,6 +254,22 @@ export class Button extends Phaser.GameObjects.Container {
   }
 
   /**
+   * Primary only: the world x where its chevrons begin as drawn (stroke included), or null for
+   * another variant. The note ends `space[4]` before it (fitSub).
+   */
+  chevronsLeft(): number | null {
+    if (this.variant !== 'primary') return null;
+    return this.getWorldTransformMatrix().tx + this.faceW - primaryChevronReach(this.theme.shape.chevron);
+  }
+
+  /** The world rect the note after the label covers as drawn (scaled), or null when the button has none. */
+  subBounds(): Rect | null {
+    if (!this.sub) return null;
+    const b = this.sub.getBounds();
+    return { x: b.x, y: b.y, w: b.width, h: b.height };
+  }
+
+  /**
    * Primary only: true when the note after the label (`sub`) ends at least space[4] short of the
    * chevrons, so it can be read whole; true for a button with no note. For a caller that puts a
    * longer note elsewhere (the result screen's event name).
@@ -230,8 +277,7 @@ export class Button extends Phaser.GameObjects.Container {
    */
   get subFits(): boolean {
     if (!this.sub) return true;
-    const arm = this.theme.shape.chevron * PRIMARY_CHEVRONS.arm / Math.SQRT2;
-    const chevrons = this.faceW / 2 - Math.max(...PRIMARY_CHEVRONS.tips) - arm - PRIMARY_CHEVRONS.stroke / 2;
+    const chevrons = this.faceW / 2 - primaryChevronReach(this.theme.shape.chevron);
     return this.sub.x + this.sub.width <= chevrons - this.theme.space[4];
   }
 
@@ -366,8 +412,8 @@ export class Button extends Phaser.GameObjects.Container {
         g.fillStyle(hexToInt(this.c(this.pressed ? col.surge : col.paper)));
         g.fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
         g.lineStyle(PRIMARY_CHEVRONS.stroke, hexToInt(this.c(this.pressed ? col.ink : col.surge)));
-        for (const inset of PRIMARY_CHEVRONS.tips) {
-          g.strokePoints(vecs(chevronPoints(w / 2 - inset, 0, sh.chevron * PRIMARY_CHEVRONS.arm, 'right')), false);
+        for (const tip of PRIMARY_CHEVRONS.tips) {
+          g.strokePoints(vecs(chevronPoints(w / 2 - tip, 0, sh.chevron * PRIMARY_CHEVRONS.arm, 'right')), false);
         }
         setTextColor(this.label, this.c(col.ink));
         if (this.sub) setTextColor(this.sub, this.c(col.bg));

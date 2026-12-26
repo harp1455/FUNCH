@@ -121,7 +121,9 @@ test('@care back from the care room, a team chip still brings that member to the
   expect(errors).toEqual([]);
 });
 
-test('@care with everyone overheated nobody can sortie; 과열 진정 calms him with his calm line when no new scene waits', async ({ page }) => {
+test('@care with everyone overheated the lobby still leads to the next story; 과열 진정 calms him with his calm line when no new scene waits', async ({ page }) => {
+  // An older save: the first hunt won before its intro 「첫 출동」 existed, 「첫 과열」 not seen yet (so
+  // taeho_adult_1 still waits and 과열 진정 has no scene to play or offer again).
   await seed(page, seedSave({
     party: ['taeho', 'ijun'], questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'],
     fatigue: { taeho: OVERHEAT, ijun: OVERHEAT }, careLeft: 1,
@@ -129,7 +131,11 @@ test('@care with everyone overheated nobody can sortie; 과열 진정 calms him 
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.overheated).toBe(true);
-  expect(s.lobby!.buttons.sortie).toMatchObject({ enabled: false, sub: '전원 과열' });
+  // The next step is 「첫 출동」, the story it never saw: a story needs nobody, so the primary leads
+  // there although every member is overheated (spec 2026-12-26-chapter-advance-design §1). A hunt's
+  // 출격 is off with 전원 과열 then, and on again after a calm: chapter.spec.ts.
+  const story = { kind: 'scene', ref: 'ch1_amp', replay: false };
+  expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', enabled: true, step: story });
   expect(s.lobby!.buttons.care.caption).toBe('과열 2명 · 진정 필요');
   expect(s.lobby!.team.map(c => [c.id, c.overheated])).toEqual([['taeho', true], ['ijun', true]]);
   await settle(page);
@@ -160,8 +166,11 @@ test('@care with everyone overheated nobody can sortie; 과열 진정 calms him 
 
   await tap(page, s.care!.back.rect);
   s = await arrive(page, 'Lobby');
+  // One calmed, one still overheated: the tile and the team row say so; the primary still leads to the story.
   expect(s.lobby!.overheated).toBe(false);
-  expect(s.lobby!.buttons.sortie.sub).not.toBe('전원 과열'); // (the next hunt itself still waits on 무진's story)
+  expect(s.lobby!.buttons.care.caption).toBe('과열 1명 · 진정 필요');
+  expect(s.lobby!.team.map(c => [c.id, c.overheated])).toEqual([['taeho', false], ['ijun', true]]);
+  expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', enabled: true, step: story });
   expect(errors).toEqual([]);
 });
 
@@ -257,7 +266,8 @@ test('@care 무진: his rampage hunt tires the party, the result goes on to his 
   test.setTimeout(300_000);
   const HUNT = runs.ch1_mujin;
   await seed(page, seedSave({
-    party: ['taeho', 'ijun'], questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro', 'ch1_mujin'],
+    // Up to his story, through the bridge scenes, so the lobby's primary goes to his hunt.
+    party: ['taeho', 'ijun'], questsDone: ['q_ch1_hunt1'], seenScenes: [...PAST_FIRSTHEAT, 'ch1_mujin'],
     exp: { taeho: 420, ijun: 420 }, // level 5: AUTO without 막기 is sure to win this hunt
   }));
   const errors = await open(page, 'scene=Lobby&seed=1');

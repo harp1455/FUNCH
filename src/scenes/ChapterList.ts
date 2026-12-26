@@ -1,10 +1,12 @@
-// The lobby's 이야기 popup: every node of the current chapter, one row each — its number, a kind
-// chip, its title, a status line (what it does, 완료, or the first missing condition) and, when
-// it can be played, an action button on the right (a lock mark when it cannot). The row of the
-// next node on the main path carries the ember marker. The lobby decides what each action does
-// (some lead to scenes later tasks build: those come disabled as "준비 중").
+// The lobby's 이야기 popup: under the title, how far the chapter has come (본편, and 결속 장면 when
+// it has any, each done of all: spec 2026-12-26-chapter-advance-design §1); then every node of the
+// current chapter, one row each — its number, a kind chip, its title, a status line (what it does,
+// 완료, or the first missing condition) and, when it can be played, an action button on the right
+// (a lock mark when it cannot). The row of the next node on the main path carries the ember
+// marker. The lobby decides what each action does (some lead to scenes later tasks build: those
+// come disabled as "준비 중").
 import type * as Phaser from 'phaser';
-import type { NodeView } from '../core/chapter';
+import type { ChapterCounts, NodeView } from '../core/chapter';
 import { formatCondition } from '../core/labels';
 import { doneStandInText } from '../core/standIn';
 import { Button } from '../ui/Button';
@@ -28,6 +30,8 @@ const KIND_W = 104;
 const COL_TITLE = 216;
 /** The row action button. */
 const ACTION = { w: 200, h: 72 } as const;
+/** The counts line under the title: the gap between its two counts (world px). */
+const COUNTS = { gap: 48 } as const;
 
 /** What a row's button does. */
 export type NodeAction = { label: string; enabled: boolean; run: () => void };
@@ -43,6 +47,8 @@ export type ChapterListOptions = {
   nodes: () => NodeView[];
   /** The id of the next main-path node (the ember marker), or null. */
   nextId: () => string | null;
+  /** How far the chapter has come (core chapterCounts); called again on refresh(). */
+  counts: () => ChapterCounts;
   /** A row's button, or null for a locked node (it gets a lock mark). */
   actionFor: (n: NodeView) => NodeAction | null;
   /** The status line of an open node (what it does), e.g. "호감도 +5". */
@@ -61,6 +67,10 @@ export class ChapterList {
   private readonly rows: Phaser.GameObjects.Container;
   /** This chapter's row height. */
   private readonly rowH: number;
+  /** The counts line's height (one caption line and the gap under it): the rows start below it. */
+  private readonly countsH: number;
+  /** The counts as last shown ('본편 3 / 7', then '결속 장면 1 / 2' when there are any). */
+  private shownCounts: string[] = [];
 
   /** Opens the popup, sized to the chapter's node count and centred on the screen, `space[6]` clear of its top and bottom. */
   constructor(scene: Phaser.Scene, opts: ChapterListOptions) {
@@ -68,7 +78,8 @@ export class ChapterList {
     this.opts = opts;
     const t = opts.theme, sp = t.space;
     const line = (k: 'numberSmall' | 'subheading'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
-    const head = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5];
+    this.countsH = Math.round(t.text.caption.size * t.text.caption.lineHeight) + sp[4];
+    const head = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5] + this.countsH;
     const n = Math.max(1, opts.nodes().length);
     this.rowH = Math.max(ROW_MIN, Math.min(ROW_H, Math.floor((SAFE.h - 2 * sp[6] - head) / n)));
     const h = head + n * this.rowH;
@@ -80,12 +91,27 @@ export class ChapterList {
     this.refresh();
   }
 
-  /** Rebuilds every row from `nodes()` (after a care tap, states can change). */
+  /** The counts under the title as shown now: 본편, then 결속 장면 when the chapter has any. */
+  countTexts(): string[] {
+    return [...this.shownCounts];
+  }
+
+  /** Rebuilds the counts and every row from `counts()` and `nodes()` (after a care tap, states can change). */
   refresh(): void {
     const t = this.opts.theme, col = t.colors, sp = t.space, s = this.scene, rowH = this.rowH;
     this.rows.removeAll(true);
     this.actions.clear();
-    const b = this.modal.contentRect();
+    const top = this.modal.contentRect();
+    // 본편 d / n and 결속 장면 d / n: two captions side by side, not one joined line.
+    const c = this.opts.counts();
+    this.shownCounts = [`본편 ${c.main.done} / ${c.main.total}`, ...(c.bond.total > 0 ? [`결속 장면 ${c.bond.done} / ${c.bond.total}`] : [])];
+    let x = top.x;
+    for (const text of this.shownCounts) {
+      const label = addText(s, t, 'caption', text, col.textDim).setPosition(x, top.y);
+      this.rows.add(label);
+      x += label.width + COUNTS.gap;
+    }
+    const b = { ...top, y: top.y + this.countsH, h: top.h - this.countsH };
     const next = this.opts.nextId();
     this.opts.nodes().forEach((n, i) => {
       const y = b.y + i * rowH, cy = y + rowH / 2;

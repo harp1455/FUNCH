@@ -177,6 +177,9 @@ async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1, extra
   return h;
 }
 
+/** The stories seen up to 무진's (his hunt next): saveOf's, with the bridge scenes 「첫 출동」 and 「첫 과열」. */
+const PAST_MUJIN_STORY = ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin'];
+
 /** Title, greeting, lobby, party, care, gallery, story; the way into a hunt with its pick and hub. */
 async function screens() {
   for (const [name, scene, query] of [
@@ -190,7 +193,8 @@ async function screens() {
     if (scene === 'Party') { await h.tap(s.party.detail.tabs.learn); await h.step(20); await h.shot('05-party-skills'); }
     await h.close();
   }
-  const h = await play('scene=Lobby');
+  // Through the bridge scenes too, so the lobby's primary button (core nextStep) is 출격 to 무진's hunt.
+  const h = await play('scene=Lobby', undefined, undefined, undefined, { save: { seenScenes: PAST_MUJIN_STORY } });
   await h.tap((await h.arrive('Lobby')).lobby.buttons.sortie.rect);
   await h.shot('03-lobby');
   let s = await h.arrive('Party');

@@ -9,11 +9,16 @@
 // The right column holds the chapter goal card, four menu tiles (편성 / 회상 / 이야기 / 케어), the
 // team row (each member's face, 피로도 and 과열; a tap features him and keeps him as the 대표 동료,
 // Settings.lobbyRep, who then stands here and greets on the next launches too, critique 66; his
-// chip wears a 대표 tag) and the fixed primary 출격 (off when every member is overheated); the top band
+// chip wears a 대표 tag) and the primary button, which follows the next step (core/chapter.ts
+// nextStep, spec 2026-12-26-chapter-advance-design §1): 출격 to the next hunt or a replay of the
+// last one won (off when every member is overheated; the party screen opens with the saved party and
+// any member new since, core/sortie.ts), 이야기 to the next story, 케어 when a companion calls, off
+// with the condition it waits on when nothing can be played; the top band
 // holds the player plate, the wallet and the menu plate (GameMenu, with 타이틀로). 케어 opens the
 // care room (CareScene) on the featured member; its caption counts the care chances, or the
-// overheated. 이야기 (and the goal card) opens the chapter's node list. Eye path (Z): face → name
-// and readouts → goal card → 출격.
+// overheated. 이야기 (and the goal card) opens the chapter's node list; its caption, the goal card's
+// diamonds and its 다음 line count and name the main path only (stories and hunts, not 결속 장면).
+// Eye path (Z): face → name and readouts → goal card → the primary button.
 // Season events (spec 2026-12-23-season-events §2.5, D4 and D10): an 이벤트 plate left of
 // the wallet always opens the event hub (EventScene), with a dot while an open event has something
 // to play or a reward waits; while an event is open or in its reward days its banner stands under
@@ -26,7 +31,7 @@
 // comes in while nothing is open (src/scenes/contentWatch.ts); the event notice comes after both.
 import * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
-import { chapterIdOf, chapterNodes, chapterNumber, nextNode, sortieRun, type NodeView } from '../core/chapter';
+import { chapterCounts, chapterIdOf, chapterNodes, chapterNumber, nextNode, nextStep, sortieRun, type NextStep, type NodeView } from '../core/chapter';
 import { PHASE_NAMES } from '../core/eventHub';
 import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
 import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
@@ -39,8 +44,9 @@ import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, runSummary } from '../core/labels';
 import { wordOf } from '../core/lines';
 import { runFoes } from '../core/party';
+import { sortieDraft } from '../core/sortie';
 import { canUpgrade } from '../core/stats';
-import { personalizeLine } from '../core/text';
+import { personalizeLine, withSubject } from '../core/text';
 import { shownTitle } from '../core/titles';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
@@ -54,6 +60,7 @@ import { addNewTag, addStateTag, drawBar, drawDiamond, drawDot, type LineIcon } 
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { chevronPoints, framePoints, slantOffset } from '../ui/shapes';
+import { inkLeft } from '../ui/inkEdge';
 import { addVeiledStage, foeLook, stageTexture } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -108,6 +115,8 @@ const BANNER = { x: PLAYER_PLATE.x, y: 96, w: PLAYER_PLATE.w, h: 168, pad: 16, g
 const EVENT_ENTRY = { w: 176, gap: 16 } as const;
 /** The dot on the 이벤트 plate and the banner: its radius and its inset from their top-right corner. */
 const EVENT_DOT = { r: 9, inset: 6 } as const;
+/** A Phaser rectangle (getBounds) as a published Rect. */
+const rectOf = (r: Phaser.Geom.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height });
 /** Draws for the lobby's lines: not a game rule, so Math.random is fine here. */
 const talkRng = (): number => Math.random();
 
@@ -116,6 +125,9 @@ const bondWords = (goal: BondGoal | null): string =>
   goal === null ? '다음 결속 준비 중' : goal.ready ? '지금 볼 수 있어요' : `조건 ${goal.met}/${goal.total}`;
 
 type TileKey = 'party' | 'gallery' | 'story' | 'care';
+
+/** What the primary button shows for the next step and where a tap on it goes (LobbyScene.mainAction). */
+type MainAction = { step: NextStep; label: string; sub: string; enabled: boolean; go: (() => void) | null };
 
 /** The lobby. */
 export class LobbyScene extends Phaser.Scene {
@@ -128,9 +140,13 @@ export class LobbyScene extends Phaser.Scene {
   private wallet!: ResourceBar;
   private tiles!: Record<TileKey, Button>;
   private sortie!: Button;
+  /** The primary button's step as last painted (published for the checks). */
+  private primary: MainAction | null = null;
   private menu!: Button;
   /** The 케어 tile's caption as last set (published for the checks). */
   private careCaption = '';
+  /** The 이야기 tile's caption as last set: the chapter and its main path done of all (published for the checks). */
+  private storyCaption = '';
   /** The 회상 tile's counts as last set: scenes unlocked and not seen, and all it counts (published for the checks). */
   private galleryCount = { fresh: 0, total: 0 };
   private newTag!: Phaser.GameObjects.Container;
@@ -159,7 +175,11 @@ export class LobbyScene extends Phaser.Scene {
   private talkTimer: Phaser.Time.TimerEvent | null = null;
   /** The menu popup, while it is open. */
   private gameMenu: GameMenu | null = null;
-  private goal!: { next: Phaser.GameObjects.Text; nextH: number; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container };
+  private goal!: {
+    next: Phaser.GameObjects.Text; nextH: number; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container;
+    /** Where the boss's drawing begins on the left, in card x (paintGoal), or null with no boss. */
+    bossLeft: number | null;
+  };
   private list: ChapterList | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
@@ -201,6 +221,7 @@ export class LobbyScene extends Phaser.Scene {
     this.talkText = '';
     this.talkTimer = null;
     this.bondGoal = null;
+    this.primary = null;
     this.input.enabled = true;
     this.featured = lobbyChar(this.registry, ctx.progress, ctx.pack, ctx.settings.lobbyRep);
     centerCamera(this);
@@ -248,14 +269,11 @@ export class LobbyScene extends Phaser.Scene {
     wrap(this.tiles.story);
     wrap(this.tiles.care);
     wrap(this.makeTeam(ctx));
-    const run = this.sortieNode(ctx);
-    const partyReady = isImplemented('Party');
+    // The primary: made with a note (a Button only has one when it is made with one); refresh()
+    // writes the step's label and note, and a tap works the step out again (goNext).
     const cta = { x: GOAL_CARD.x, y: 905 };
     this.sortie = new Button(this, cta.x, cta.y, {
-      label: '출격', variant: 'primary', theme: t, width: GOAL_CARD.w, height: 134,
-      sub: !partyReady ? '준비 중' : run ? run.sub : undefined,
-      disabled: !partyReady || !run || run.node.state === 'locked',
-      onTap: () => { if (run && this.ableCount() > 0) this.go('Party', { runId: run.node.ref }); },
+      label: '출격', variant: 'primary', theme: t, width: GOAL_CARD.w, height: 134, sub: ' ', onTap: () => this.goNext(),
     }).setName('sortie');
     wrap(this.sortie);
     this.refresh();
@@ -509,7 +527,7 @@ export class LobbyScene extends Phaser.Scene {
     hit.on('pointerout', () => panel.setSelected(false));
     hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
     panel.add(hit);
-    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture };
+    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null };
     return panel;
   }
 
@@ -519,10 +537,71 @@ export class LobbyScene extends Phaser.Scene {
     return chapterNodes(ctx.pack, ctx.progress, statsOf(ctx));
   }
 
-  /** The run 출격 heads for (core sortieRun: the first run not done, else a replay), with its "토벌 i/n" note. */
-  private sortieNode(ctx: GameCtx): { node: NodeView; sub: string } | null {
-    const r = sortieRun(this.nodes(ctx));
-    return r ? { node: r.node, sub: `토벌 ${r.n}/${r.of}` } : null;
+  /**
+   * The primary button for the next step (core nextStep, spec 2026-12-26-chapter-advance-design §1
+   * table): its label and note, whether it takes a tap, and where the tap goes.
+   * - care: 케어, "<이름>가 부르고 있어요", to the care room on him.
+   * - scene: 이야기, the scene's title, to the story screen.
+   * - run: 출격, "<토벌 이름> 토벌" or, a replay, "<이름> 다시 토벌" (a run with no name: its node
+   *   title, "<제목> 다시"); to the party screen for it, its draft the saved party with any member
+   *   new since (departFor). Off with 전원 과열 while every member is overheated.
+   * - wait: 출격, off, with the first condition the blocked node waits on (or no note).
+   * A screen this build does not have keeps the button off with 준비 중. 통합 8 adds its
+   * fixed-companion check here. Nothing calls to the care room yet (lead: 통합 7 PR 3) and the lobby
+   * shows one chapter, so no earlier chapter's runs are offered for a replay.
+   */
+  private mainAction(ctx: GameCtx = getCtx(this), nodes: readonly NodeView[] = this.nodes(ctx)): MainAction {
+    const step = nextStep(nodes, { lead: null, earlier: [] });
+    const soon = (key: 'Care' | 'Story' | 'Party'): boolean => !isImplemented(key);
+    switch (step.kind) {
+      case 'care':
+        return soon('Care') ? { step, label: '케어', sub: '준비 중', enabled: false, go: null } : {
+          step, label: '케어', sub: `${withSubject(characterName(ctx.pack, step.char))} 부르고 있어요`, enabled: true,
+          go: () => this.go('Care', { char: step.char }),
+        };
+      case 'scene':
+        return soon('Story') ? { step, label: '이야기', sub: '준비 중', enabled: false, go: null } : {
+          step, label: '이야기', sub: step.node.title, enabled: true, go: () => this.go('Story', { sceneId: step.node.ref }),
+        };
+      case 'run': {
+        if (soon('Party')) return { step, label: '출격', sub: '준비 중', enabled: false, go: null };
+        const name = ctx.pack.runs[step.node.ref]?.name, able = this.ableCount(ctx) > 0;
+        const sub = !able ? '전원 과열' : !step.replay ? step.node.title : name ? `${name} 다시 토벌` : `${step.node.title} 다시`;
+        return { step, label: '출격', sub, enabled: able, go: () => this.departFor(step.node.ref) };
+      }
+      case 'wait': {
+        const waits = step.node?.conditions.find(c => !c.met);
+        return { step, label: '출격', sub: waits ? formatCondition(waits) : '', enabled: false, go: null };
+      }
+    }
+  }
+
+  /** A tap on the primary button: the next step as it is at this moment (care in the lobby can change it). */
+  private goNext(): void {
+    const a = this.mainAction();
+    if (a.enabled) a.go?.();
+  }
+
+  /**
+   * To the party screen for a sortie on run `runId`, its draft the saved party plus any member new
+   * since (core sortieDraft): only the party screen saves the party, so one who joined since would
+   * otherwise wait outside it.
+   */
+  private departFor(runId: string): void {
+    const ctx = getCtx(this);
+    this.go('Party', { runId, draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
+  }
+
+  /** The primary button's step as the checks read it: its kind, what it points at, and whether it is a replay. */
+  private stepView(): { kind: NextStep['kind']; ref: string | null; replay: boolean } | null {
+    const s = this.primary?.step;
+    if (!s) return null;
+    switch (s.kind) {
+      case 'care': return { kind: s.kind, ref: s.char, replay: false };
+      case 'scene': return { kind: s.kind, ref: s.node.ref, replay: false };
+      case 'run': return { kind: s.kind, ref: s.node.ref, replay: s.replay };
+      case 'wait': return { kind: s.kind, ref: s.node?.ref ?? null, replay: false };
+    }
   }
 
   /** Re-reads progress into every readout: 결속, affection, 피로도, goal card, tile captions, NEW tag, team row, wallet. */
@@ -548,18 +627,20 @@ export class LobbyScene extends Phaser.Scene {
     drawBar(f.bar, t, { x: f.barX, y: f.value.y - barH / 2, w: f.barW, h: barH }, fat / max, hot ? col.danger : col.accent);
     f.tag.setVisible(hot);
 
-    // Goal card: what comes next, and one diamond per scene/run node (done filled, next outlined in gold).
-    const nodes = this.nodes(ctx), next = nextNode(nodes), main = nodes.filter(n => n.type === 'scene' || n.type === 'run');
-    // Up to the boss picture: a longer scene title (its 「」, critique 47) shrinks, then is cut.
+    // Goal card: what comes next, and one diamond per main-path node (done filled, next outlined in gold).
+    const nodes = this.nodes(ctx), next = nextNode(nodes), main = nodes.filter(n => n.main), counts = chapterCounts(nodes);
+    const action = this.primary = this.mainAction(ctx, nodes);
+    const bossLeft = this.paintGoal(ctx, nodes, action.step);
+    // Up to the boss as drawn (his claws can reach left of his slot), a space[4] gap before him: a
+    // longer scene title (its 「」, critique 47) shrinks, then is cut.
     const nextText = next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다';
-    fitText(this.goal.next, nextText, { w: GOAL_BOSS.x - this.goal.next.x, h: this.goal.nextH }, 0.8);
+    const nextEnd = Math.min(GOAL_BOSS.x, bossLeft === null ? GOAL_BOSS.x : bossLeft - sp[4]);
+    fitText(this.goal.next, nextText, { w: nextEnd - this.goal.next.x, h: this.goal.nextH }, 0.8);
     const g = this.goal.marks.clear(), r = sp[2], at = this.goal.marksAt;
     main.forEach((n, i) => {
       const done = n.state === 'done', isNext = n === next;
       drawDiamond(g, t, at.x + r + i * (2 * r + sp[2]), at.y, r, done || isNext ? col.gold : col.panelEdge, done);
     });
-
-    this.paintGoal(ctx);
 
     // Tiles.
     // As the gallery lists them: a member still to join has no cards yet (gallery.ts onRoster).
@@ -571,34 +652,41 @@ export class LobbyScene extends Phaser.Scene {
     this.galleryCount = { fresh, total: entries.length };
     this.newTag.setVisible(galleryHasNew(entries));
     const chapterId = chapterIdOf(ctx.pack, p), chapter = ctx.pack.chapters[chapterId];
-    this.tiles.story.setCaption(`${chapter?.title ?? chapterId} · ${main.filter(n => n.state === 'done').length} / ${main.length}`);
+    this.storyCaption = `${chapter?.title ?? chapterId} · ${counts.main.done} / ${counts.main.total}`;
+    this.tiles.story.setCaption(this.storyCaption);
     // 케어: the care room; the caption counts the overheated, else the care chances left.
     const hotCount = overheatedIds(p, ctx.pack, ctx.tuning).length;
     this.careCaption = hotCount > 0 ? `과열 ${hotCount}명 · 진정 필요` : `케어 기회 ${p.careLeft} / ${ctx.tuning.careMax}`;
     this.tiles.care.setCaption(this.careCaption).setDisabled(this.featured === '');
     this.paintTeam(ctx);
-    // 출격 is off when nobody can go (every member overheated).
-    const run = this.sortieNode(ctx), able = this.ableCount(ctx);
-    if (run && isImplemented('Party')) {
-      this.sortie.setDisabled(run.node.state === 'locked' || able === 0);
-      this.sortie.setSub(able === 0 ? '전원 과열' : run.sub);
-    }
+    // The primary: the next step (mainAction); a scene title too long for it shrinks, then is cut.
+    this.sortie.setLabel(action.label).setDisabled(!action.enabled).fitSub(action.sub);
     this.wallet.setCurrency(p.currency);
     this.list?.refresh();
   }
 
-  /** The goal card's picture: the place of the hunt 출격 heads for, and its boss (a shadow while it is locked). */
-  private paintGoal(ctx: GameCtx): void {
-    const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), node = this.sortieNode(ctx)?.node, run = node?.ref, def = run ? ctx.pack.runs[run] : undefined;
+  /**
+   * The goal card's picture: the place of the hunt and its boss (a shadow while it is locked). The
+   * hunt is the step's when the step is a run, else the chapter's next one (core sortieRun: the first
+   * not won, else the last); a chapter with no hunt shows the dormitory. Returns where the boss's
+   * drawing begins on the left (card x, inside his frame's empty edge: ui/inkEdge.ts), or null
+   * with no boss.
+   */
+  private paintGoal(ctx: GameCtx, nodes: readonly NodeView[], step: NextStep): number | null {
+    const node = step.kind === 'run' ? step.node : sortieRun(nodes)?.node;
+    const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), run = node?.ref, def = run ? ctx.pack.runs[run] : undefined;
     const key = placeTexture(this, t, 'lobby-goal', stageTexture(this, def?.stage ?? PLACE.name), r.w, r.h, (w, h) => framePoints(w, h, t.shape.frameCut));
     box.add(this.add.image(0, 0, key).setOrigin(0).setScale(1 / BAKE));
     const boss = run ? runFoes(ctx.pack, run).filter(f => f.last).at(-1) : undefined;
-    if (!boss) return;
+    this.goal.bossLeft = null;
+    if (!boss) return null;
     const look = foeLook(this, boss.id, GOAL_BOSS);
     const img = this.add.image(GOAL_BOSS.x + GOAL_BOSS.w / 2, GOAL_BOSS.y + GOAL_BOSS.h, look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
     // A hunt still locked keeps its boss a shadow: the story has not shown him yet.
     if (node?.state === 'locked') img.setTint(hexToInt(mix(t.colors.bg, t.colors.accent, 0.12)));
     box.add(img);
+    const left = img.x - img.displayWidth * img.originX;
+    return this.goal.bossLeft = left + inkLeft(this, look.key) * img.displayWidth;
   }
 
   // --- actions -------------------------------------------------------------------------------
@@ -770,6 +858,7 @@ export class LobbyScene extends Phaser.Scene {
       title: chapter?.title ?? chapterId,
       nodes: () => this.nodes(),
       nextId: () => nextNode(this.nodes())?.id ?? null,
+      counts: () => chapterCounts(this.nodes()),
       actionFor: n => this.actionFor(n),
       openText: n => this.openText(n),
       onClose: () => { this.list = null; this.publish(); },
@@ -789,7 +878,7 @@ export class LobbyScene extends Phaser.Scene {
     const done = n.state === 'done';
     switch (n.type) {
       case 'scene': return isImplemented('Story') ? { label: done ? '다시 보기' : '보기', enabled: true, run: () => this.go('Story', { sceneId: n.ref }) } : soon;
-      case 'run': return isImplemented('Party') ? { label: done ? '다시 토벌' : '출격', enabled: true, run: () => this.go('Party', { runId: n.ref }) } : soon;
+      case 'run': return isImplemented('Party') ? { label: done ? '다시 토벌' : '출격', enabled: true, run: () => this.departFor(n.ref) } : soon;
       case 'interact': return { label: '케어', enabled: true, run: () => this.go('Care', { char: n.ref }) };
       case 'minigame': return soon;
     }
@@ -886,7 +975,10 @@ export class LobbyScene extends Phaser.Scene {
       })),
       buttons: {
         party: btn(this.tiles.party), gallery: { ...btn(this.tiles.gallery), isNew: this.newTag.visible, ...this.galleryCount },
-        story: btn(this.tiles.story), care: { ...btn(this.tiles.care), caption: this.careCaption }, sortie: { ...btn(this.sortie), sub: this.sortie.subText },
+        story: { ...btn(this.tiles.story), caption: this.storyCaption }, care: { ...btn(this.tiles.care), caption: this.careCaption }, sortie: {
+          ...btn(this.sortie), sub: this.sortie.subText, label: this.sortie.labelText, step: this.stepView(), subRect: this.sortie.subBounds(),
+          chevronsX: this.sortie.chevronsLeft(),
+        },
         menu: btn(this.menu),
       },
       wallet: this.wallet.bounds(),
@@ -915,6 +1007,10 @@ export class LobbyScene extends Phaser.Scene {
       } : null,
       titlePicker: this.picker?.view() ?? null,
       nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, btn(b)])) : {},
+      chapterList: this.list ? { counts: this.list.countTexts() } : null,
+      goalNext: this.goal.next.text,
+      goalNextRect: rectOf(this.goal.next.getBounds()),
+      goalBossLeft: this.goal.bossLeft === null ? null : this.goal.picture.getWorldTransformMatrix().tx + this.goal.bossLeft,
     });
     publishState(this, 'bounds', uiBounds(this));
   }
