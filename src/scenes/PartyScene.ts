@@ -19,7 +19,13 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             lit when someone in the party can strike it, so what to bring is a real choice.
 //   detail    PartyDetail: six stats, each upgrade bought through a confirm popup (buyUpgrade),
 //             saved at once (commitProgress) and counted off the wallet; or his skills and traits.
-//             When a 강화 teaches him something, LearnCall says so across the screen.
+//             When a 강화 teaches him something, LearnCall says so across the screen. 다음 결속 over
+//             its foot: his next 결속 장면 (core/bond.ts nextBond) and how far along, the stats it
+//             asks marked on their rows (통합 할 일 5).
+//   bond      the popup says when the 강화 would open one of his 결속 장면 ("이 강화로 결속 장면이
+//             열려요" and its title) or meet one of its conditions (core/bondChange.ts upgradeBond).
+//             Bought, a 강화 that opened one (bondsOpened) asks "새 결속 장면" once LearnCall has
+//             gone: 지금 보기 plays it (the story comes back here), 나중에 closes.
 //   summary   total 전투력 (core combatPower, weights from config), "편성 n / partyMax", the attack
 //             types the party covers and a note line: why 편성 완료 is off, or that the party is full.
 //   primary   the draft party is saved as progress.party only here, never with 0 members
@@ -36,6 +42,8 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             season hunt no open event leads to any more (core/events.ts seasonShut at
 //             ctx.clock.now(): the event closed meanwhile) is not started: the primary reads 기간 종료, off.
 import * as Phaser from 'phaser';
+import { bondsOpened, firstViewGains, nextBond, type BondGoal } from '../core/bond';
+import { statsAsked, upgradeBond, type UpgradeBond } from '../core/bondChange';
 import { isOverheated } from '../core/care';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
 import { EVENT_LIMITED_TEXT, seasonShut } from '../core/events';
@@ -52,8 +60,8 @@ import { drawTypePlate } from '../ui/battleMarks';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
-import { centerCamera, slots, type Rect } from '../ui/layout';
-import type { Modal } from '../ui/Modal';
+import { SAFE, centerCamera, slots, type Rect } from '../ui/layout';
+import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { addStateTag, drawLock } from '../ui/marks';
@@ -103,6 +111,10 @@ const CROSS = { arm: 34, stroke: 4 } as const;
 const VEIL = 0.46;
 /** A season character's frame edge (ember, faint: the gold edge is the picked chip's). */
 const LIMITED_EDGE_ALPHA = 0.45;
+/** The "새 결속 장면" popup: its width and its two buttons' widths (§3.2: a popup's primary is 360). */
+const BOND_CALL = { w: 800, laterW: 280, playW: 360 } as const;
+/** The popup lines a 강화 gets for its 결속 장면 (UpgradeBond kinds). */
+const UPGRADE_BOND_LINES: Record<UpgradeBond['kind'], string> = { opens: '이 강화로 결속 장면이 열려요', meets: '결속 장면 조건 하나를 채워요' };
 
 /** One party slot: its face (the member's picture), what is written on it, and the gold edge of the detail panel's member. */
 type SlotView = { box: Phaser.GameObjects.Container; content: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect; art: string | null };
@@ -110,6 +122,8 @@ type SlotView = { box: Phaser.GameObjects.Container; content: Phaser.GameObjects
 type ChipView = { body: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container; rect: Rect; art: string | null };
 /** One enemy of the run on the foes strip: its weaknesses' marks. */
 type FoeCell = { g: Phaser.GameObjects.Graphics; weak: readonly AttackType[]; x: number; y: number };
+/** The "새 결속 장면" popup a bought 강화 opened: the scene and its two buttons. */
+type BondCall = { sceneId: string; title: string; play: Button; later: Button };
 
 /** The party screen. */
 export class PartyScene extends Phaser.Scene {
@@ -146,8 +160,19 @@ export class PartyScene extends Phaser.Scene {
   private menu!: Button;
   private wallet!: ResourceBar;
   private modal: Modal | null = null;
+  /** Which popup `modal` is: the 강화 confirm, or the "새 결속 장면" a bought 강화 opened. */
+  private modalKind: 'upgrade' | 'bond' = 'upgrade';
   private gameMenu: GameMenu | null = null;
   private confirm: Button | null = null;
+  /** The selected character's next 결속 장면 (null: none left), as the detail panel shows it. */
+  private bond: BondGoal | null = null;
+  /** What the open 강화 popup says about his 결속 장면, if anything. */
+  private upgradeBond: UpgradeBond | null = null;
+  /** A 결속 장면 the bought 강화 opened, waiting for the popup and LearnCall to go before it is asked. */
+  private pendingBond: { sceneId: string; title: string } | null = null;
+  /** True while LearnCall says what a bought 강화 taught. */
+  private learning = false;
+  private bondCall: BondCall | null = null;
 
   constructor() { super('Party'); }
 
@@ -156,8 +181,14 @@ export class PartyScene extends Phaser.Scene {
     this.ready = false;
     this.leaving = false;
     this.modal = null;
+    this.modalKind = 'upgrade';
     this.gameMenu = null;
     this.confirm = null;
+    this.bond = null;
+    this.upgradeBond = null;
+    this.pendingBond = null;
+    this.learning = false;
+    this.bondCall = null;
     this.slotViews = [];
     this.chips = new Map();
     this.toCome = [];
@@ -416,7 +447,11 @@ export class PartyScene extends Phaser.Scene {
       c.edge.setVisible(id === this.selected);
       c.tag.setVisible(this.draft.includes(id));
     }
-    if (this.selected) this.detail.show(this.selected, ctx.progress, ctx.pack, ctx.tuning);
+    if (this.selected) {
+      this.detail.show(this.selected, ctx.progress, ctx.pack, ctx.tuning);
+      this.bond = nextBond(ctx.pack, ctx.progress, stats, this.selected, ctx.clock.now());
+      this.detail.showBond(this.bond, statsAsked(ctx.pack, this.bond, this.selected));
+    } else this.bond = null;
 
     const s = this.summary;
     s.power.setText(formatNumber(partyPower(this.draft, stats, weights)));
@@ -525,10 +560,21 @@ export class PartyScene extends Phaser.Scene {
     const ctx = getCtx(this);
     const row = statRows(this.selected, ctx.progress, ctx.pack).find(r => r.stat === stat);
     if (!row || !row.affordable) return;
+    // What this 강화 would do for his 결속 장면 (the popup says it before he buys).
+    const after = buyUpgrade(ctx.progress, this.selected, stat, ctx.pack);
+    const bond = this.upgradeBond = 'error' in after ? null : upgradeBond(ctx.pack, ctx.progress, after, this.selected, ctx.clock.now());
     const { modal, confirm } = openUpgrade(this, this.theme, {
       name: characterName(ctx.pack, this.selected), row, currency: ctx.progress.currency,
-    }, () => this.buy(stat), () => { this.modal = null; this.confirm = null; this.publish(); });
+      bond: bond ? { line: UPGRADE_BOND_LINES[bond.kind], detail: bond.kind === 'opens' ? bond.title : bond.condition } : undefined,
+    }, () => this.buy(stat), () => {
+      this.modal = null;
+      this.confirm = null;
+      this.upgradeBond = null;
+      this.callBondWhenFree();
+      this.publish();
+    });
     this.modal = modal;
+    this.modalKind = 'upgrade';
     this.confirm = confirm;
     this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
     this.publish();
@@ -544,9 +590,15 @@ export class PartyScene extends Phaser.Scene {
     this.modal.close();
     if ('error' in next) return;
     const id = this.selected, learned = newlyLearned(id, ctx.progress, next, ctx.pack, ctx.tuning);
+    // A 결속 장면 this 강화 opened is asked about once the popup and LearnCall have gone.
+    const opened = bondsOpened(ctx.pack, ctx.progress, next, ctx.clock.now(), id)[0];
+    this.pendingBond = opened ? { sceneId: opened.id, title: opened.title } : null;
     void commitProgress(this, next);
     this.refresh();
-    if (learned.length > 0) callLearned(this, this.theme, ctx.pack, characterName(ctx.pack, id), learned, () => this.publish());
+    if (learned.length > 0) {
+      this.learning = true;
+      callLearned(this, this.theme, ctx.pack, characterName(ctx.pack, id), learned, () => { this.learning = false; this.callBondWhenFree(); this.publish(); });
+    }
     const value = this.detail.valueText(stat), t = this.theme;
     if (value && before?.gain != null) {
       const m = t.motion.damagePop, at = value.getWorldTransformMatrix();
@@ -555,6 +607,58 @@ export class PartyScene extends Phaser.Scene {
       this.tweens.add({ targets: pop, y: pop.y - t.space[7], alpha: 0, duration: m.ms, ease: m.ease, onComplete: () => pop.destroy() });
     }
     this.publish();
+  }
+
+  /** Asks about the 결속 장면 a bought 강화 opened, once no popup, LearnCall or menu is up. */
+  private callBondWhenFree(): void {
+    if (!this.pendingBond || this.modal || this.learning || this.gameMenu || this.leaving) return;
+    const scene = this.pendingBond;
+    this.pendingBond = null;
+    this.openBondCall(scene.sceneId, scene.title);
+  }
+
+  /**
+   * "새 결속 장면": the scene's title and what seeing it first gives, then 나중에 (closes) and 지금
+   * 보기 (plays it; the story comes back to this screen).
+   */
+  private openBondCall(sceneId: string, title: string): void {
+    const t = this.theme, col = t.colors, sp = t.space, ctx = getCtx(this), def = ctx.pack.scenes[sceneId];
+    const line = (k: 'subheading' | 'label' | 'caption'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
+    const gains = def ? firstViewGains(ctx.pack, def) : [];
+    const h = 2 * sp[6] + line('subheading') + sp[5] + line('label') + (gains.length ? sp[3] + line('caption') : 0) + sp[6] + t.sizes.buttonH;
+    const modal = new Modal(this, { x: (SAFE.w - BOND_CALL.w) / 2, y: Math.round((SAFE.h - h) / 2), w: BOND_CALL.w, h }, {
+      title: '새 결속 장면', closeLabel: null, theme: t,
+      onClose: () => { if (this.modal === modal) this.modal = null; this.bondCall = null; this.publish(); },
+    });
+    const b = modal.contentRect(), parts: Phaser.GameObjects.GameObject[] = [];
+    const name = addText(this, t, 'label', '', col.text).setOrigin(0, 0.5).setPosition(b.x, b.y + line('label') / 2);
+    fitText(name, title, { w: b.w, h: line('label') });
+    parts.push(name);
+    if (gains.length) {
+      const gain = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(b.x, b.y + line('label') + sp[3] + line('caption') / 2);
+      fitText(gain, `처음 볼 때 ${gains.join(', ')}`, { w: b.w, h: line('caption') });
+      parts.push(gain);
+    }
+    const by = b.y + b.h - t.sizes.buttonH;
+    const play = new Button(this, b.x + b.w - BOND_CALL.playW, by, {
+      label: '지금 보기', variant: 'primary', width: BOND_CALL.playW, theme: t, onTap: () => this.playBond(sceneId),
+    }).setName('bond-play');
+    const later = new Button(this, play.x - sp[5] - BOND_CALL.laterW, by, {
+      label: '나중에', variant: 'secondary', width: BOND_CALL.laterW, height: t.sizes.buttonH, theme: t, onTap: () => { if (!modal.closing) modal.close(); },
+    }).setName('bond-later');
+    parts.push(play, later);
+    modal.panel.add(parts);
+    this.modal = modal;
+    this.modalKind = 'bond';
+    this.bondCall = { sceneId, title, play, later };
+    this.time.delayedCall(t.motion.panelIn.ms, () => this.publish());
+    this.publish();
+  }
+
+  /** 지금 보기 on "새 결속 장면": the scene, which comes back to this screen at its end. */
+  private playBond(sceneId: string): void {
+    if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'bond') return;
+    this.go('Story', { sceneId, from: 'Party' } satisfies StoryData);
   }
 
   /**
@@ -590,7 +694,7 @@ export class PartyScene extends Phaser.Scene {
   /** The menu popup (settings, help). */
   private openMenu(): void {
     if (this.leaving || this.modal || this.gameMenu) return;
-    this.gameMenu = new GameMenu(this, this.theme, { onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.publish(); } });
+    this.gameMenu = new GameMenu(this, this.theme, { onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.callBondWhenFree(); this.publish(); } });
     this.publish();
   }
 
@@ -635,9 +739,21 @@ export class PartyScene extends Phaser.Scene {
       count: this.summary.count.text,
       note: this.summary.note.text,
       cta: { ...btn(this.cta), label: this.ctaLabel, sub: this.ctaSub },
-      modal: this.modal ? 'upgrade' : this.gameMenu ? 'menu' : null,
+      modal: this.modal ? this.modalKind : this.gameMenu ? 'menu' : null,
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
       confirm: this.confirm ? btn(this.confirm) : null,
+      bond: this.bond ? {
+        sceneId: this.bond.sceneId, title: this.bond.title, ready: this.bond.ready, met: this.bond.met, total: this.bond.total, ratio: this.bond.ratio,
+        ...this.detail.bondView(),
+      } : null,
+      upgradeBond: this.modal && this.modalKind === 'upgrade' && this.upgradeBond ? {
+        ...this.upgradeBond, line: UPGRADE_BOND_LINES[this.upgradeBond.kind],
+      } : null,
+      bondCall: this.bondCall ? {
+        sceneId: this.bondCall.sceneId, title: this.bondCall.title,
+        play: { rect: this.bondCall.play.bounds(), enabled: !this.bondCall.play.disabled && !this.modal?.closing },
+        later: { rect: this.bondCall.later.bounds(), enabled: !this.bondCall.later.disabled && !this.modal?.closing },
+      } : null,
       targets: {
         back: this.back.bounds(),
         menu: btn(this.menu),

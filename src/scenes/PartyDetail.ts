@@ -5,11 +5,16 @@
 //   능력치 · 강화  a row for each stat the pack sells an upgrade for: its glyph, name and value, the
 //               rise the next level brings in mint, a lamp for every level (lit: bought) and one
 //               강화 button with the price in it. A maxed stat's button reads MAX. The stats with no
-//               upgrade share a strip under the rows.
+//               upgrade share a strip under the rows. Over the foot, 다음 결속 (통합 할 일 5): his next
+//               결속 장면's title, "조건 n/m" (열림 once it can be played) and a bar, or 다음 결속 준비
+//               중; a row whose stat that scene still asks for says so beside its name ("결속 23").
 //   스킬 · 특성  LearnBoard: every skill and trait, the ones to come with when he learns them.
 // The popup (Modal) confirms a purchase: the value before and after, the price and the wallet
-// before and after; 강화 buys, 취소 closes.
+// before and after, and when the 강화 opens one of his 결속 장면 or meets one of its conditions, a
+// line that says so; 강화 buys, 취소 closes.
 import type * as Phaser from 'phaser';
+import type { BondGoal } from '../core/bond';
+import type { StatAsk } from '../core/bondChange';
 import { levelView, nextLearns, trainedOf } from '../core/growth';
 import { STAT_NAMES, characterName, formatStat } from '../core/labels';
 import { combatPower, statRows, type StatRow } from '../core/party';
@@ -40,6 +45,8 @@ const UPGRADE = { w: 168, h: 68 } as const;
 const STRIP = { h: 76, gap: 14 } as const;
 /** The foot of the panel, with the growth bars. */
 const FOOT_H = 92;
+/** 다음 결속 just over the foot (stats tab): its height, the room kept over it, the middle of its line and the bar's top and height (from its top). */
+const BOND_ROW = { h: 58, gap: 12, lineY: 20, barY: 40, barH: 8 } as const;
 /** The header over the panel's top edge: its height, the name's share, a tab's width, a tab's touch height. */
 const HEAD = { h: 174, nameW: 420, tabW: 222, touch: 88 } as const;
 /** The board's margin inside the panel. */
@@ -54,6 +61,9 @@ const POPUP_PRIMARY_W = 360;
 const POPUP_W = 800;
 /** One stat's moving parts. */
 type Cell = {
+  /** The stat's name, and the mark beside it when his next 결속 장면 asks for this stat (showBond). */
+  name: Phaser.GameObjects.Text;
+  ask: Phaser.GameObjects.Text | null;
   value: Phaser.GameObjects.Text;
   gain: Phaser.GameObjects.Text;
   level: Phaser.GameObjects.Text;
@@ -101,6 +111,9 @@ export class PartyDetail {
   private readonly powerLabel: Phaser.GameObjects.Text;
   private readonly tabs = new Map<DetailTab, { face: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text; rect: Rect }>();
   private readonly bars: { g: Phaser.GameObjects.Graphics; what: Phaser.GameObjects.Text; left: Phaser.GameObjects.Text; x: number; y: number; w: number }[] = [];
+  /** 다음 결속: its title, its count (or 열림), its bar, where the bar goes, and the stats it marks. */
+  private readonly bond: { title: Phaser.GameObjects.Text; count: Phaser.GameObjects.Text; head: Phaser.GameObjects.Text; g: Phaser.GameObjects.Graphics; bar: Rect };
+  private asked: (keyof StatBlock)[] = [];
   private tab: DetailTab = 'stats';
 
   /** Makes the panel (empty until show()) and adds it to the scene. */
@@ -115,7 +128,7 @@ export class PartyDetail {
     this.panel.add([this.statsBox, this.board.box]);
     const grown = stats.filter(x => sold.has(x)), fixed = stats.filter(x => !sold.has(x));
     const rows = scene.add.graphics(), strip = fixed.length ? STRIP.h + 8 : 0;
-    const rowH = Math.min(ROW.h, (foot - ROW.top - strip) / Math.max(1, grown.length));
+    const rowH = Math.min(ROW.h, (foot - BOND_ROW.h - BOND_ROW.gap - ROW.top - strip) / Math.max(1, grown.length));
     this.statsBox.add(rows);
     grown.forEach((stat, i) => {
       const y = ROW.top + i * rowH;
@@ -124,6 +137,18 @@ export class PartyDetail {
     });
     const top = ROW.top + grown.length * rowH + (grown.length ? 4 : 0), w = (rect.w - 2 * pad - (fixed.length - 1) * STRIP.gap) / Math.max(1, fixed.length);
     fixed.forEach((stat, i) => this.cells.set(stat, this.makeTile(stat, { x: pad + i * (w + STRIP.gap), y: top, w, h: STRIP.h }, rows)));
+    // 다음 결속, just over the foot: "다음 결속", the scene's title, its count on the right, the bar under them.
+    const by = foot - BOND_ROW.h;
+    rows.fillStyle(hexToInt(col.panelEdge), 0.56).fillRect(pad, by, rect.w - 2 * pad, 1);
+    const bondHead = addText(scene, t, 'caption', '다음 결속', col.textDim).setOrigin(0, 0.5).setPosition(pad, by + BOND_ROW.lineY);
+    this.bond = {
+      head: bondHead,
+      title: addText(scene, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(pad + bondHead.width + sp[4], by + BOND_ROW.lineY),
+      count: addText(scene, t, 'caption', '', col.gold).setOrigin(1, 0.5).setPosition(rect.w - pad, by + BOND_ROW.lineY),
+      g: scene.add.graphics(),
+      bar: { x: pad, y: by + BOND_ROW.barY, w: rect.w - 2 * pad, h: BOND_ROW.barH },
+    };
+    this.statsBox.add([bondHead, this.bond.title, this.bond.count, this.bond.g]);
 
     this.name = addText(scene, t, 'heading', '', col.paper).setOrigin(0, 0.5).setPosition(0, 29);
     this.level = addText(scene, t, 'numberStat', '', col.flare).setOrigin(0, 0.5);
@@ -163,6 +188,11 @@ export class PartyDetail {
       tab: this.tab, tabs: Object.fromEntries([...this.tabs].map(([id, x]) => [id, x.rect])) as Record<DetailTab, Rect>,
       learns: this.board.view(), level: this.level.text, next: this.bars.map(b => `${b.what.text} · ${b.left.text}`),
     };
+  }
+
+  /** What 다음 결속 says (`shown`: its title, or 다음 결속 준비 중; `count`: 조건 n/m or 열림) and the stats it marks (for the checks). */
+  bondView(): { shown: string; count: string; asks: (keyof StatBlock)[] } {
+    return { shown: this.bond.title.text, count: this.bond.count.text, asks: [...this.asked] };
   }
 
   /** Shows `tab`: its contents, and its face joined to the panel under a gold edge. */
@@ -219,6 +249,35 @@ export class PartyDetail {
     }
   }
 
+  /**
+   * Shows 다음 결속 for the character show() shows: `goal` (core/bond.ts nextBond; null: none left)
+   * and the stats it still asks of him (core/bondChange.ts statsAsked), each marked beside its
+   * row's name with the value asked. Call it after show(): the marks fit between name and value.
+   */
+  showBond(goal: BondGoal | null, asks: readonly StatAsk[]): void {
+    const t = this.theme, col = t.colors, sp = t.space, b = this.bond;
+    b.g.clear();
+    if (goal) {
+      b.count.setText(goal.ready ? '열림' : `조건 ${goal.met}/${goal.total}`);
+      fitText(b.title.setColor(col.text), goal.title, { w: b.count.x - b.count.width - sp[4] - b.title.x, h: t.text.labelSmall.size * 1.4 });
+      drawBar(b.g, t, b.bar, goal.ready ? 1 : goal.ratio, col.gold);
+    } else {
+      b.count.setText('');
+      fitText(b.title.setColor(col.textDim), '다음 결속 준비 중', { w: b.bar.w - b.head.width - sp[4], h: t.text.labelSmall.size * 1.4 });
+    }
+    this.asked = [];
+    for (const [stat, cell] of this.cells) {
+      const ask = asks.find(a => a.stat === stat);
+      if (!cell.ask) continue;
+      if (!ask || !cell.button) { cell.ask.setText(''); continue; }
+      // Between the name and the value: as much room as the value leaves.
+      const x = cell.name.x + cell.name.width + sp[3];
+      cell.ask.setPosition(x, cell.name.y);
+      fitText(cell.ask, `결속 ${ask.target}`, { w: VALUE_X - cell.value.width - sp[3] - x, h: t.text.caption.size * t.text.caption.lineHeight });
+      this.asked.push(stat);
+    }
+  }
+
   /** The levels bought (`have` of `max`) as a row of lamps under the stat's name, ending where the count begins; one bar when there are too many to tell apart. */
   private paintLamps(cell: Cell, have: number, max: number): void {
     const col = this.theme.colors, x = this.theme.space[5] + ROW.tile + this.theme.space[4], w = VALUE_X - x - 64, gap = 4, each = (w - (max - 1) * gap) / Math.max(1, max);
@@ -249,10 +308,11 @@ export class PartyDetail {
     const gain = addText(s, t, 'numberSmall', '', col.accent2).setOrigin(0, 0.5).setPosition(VALUE_X + sp[3], cy - 13);
     const level = addText(s, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(VALUE_X, cy + 24);
     const lamps = s.add.graphics();
+    const ask = addText(s, t, 'caption', '', col.gold).setOrigin(0, 0.5).setPosition(textX, cy - 14);
     const button = new Button(s, w - sp[5] - UPGRADE.w, cy - UPGRADE.h / 2, { label: '강화', variant: 'secondary', price: '', width: UPGRADE.w, height: UPGRADE.h, theme: t, onTap })
       .setName(`upgrade-${stat}`);
-    this.statsBox.add([glyph, name, value, gain, level, lamps, button]);
-    return { value, gain, level, lamps, y: cy, button };
+    this.statsBox.add([glyph, name, value, gain, level, lamps, ask, button]);
+    return { name, ask, value, gain, level, lamps, y: cy, button };
   }
 
   /** The tile of a stat with no upgrade in the strip under the rows, its face drawn on `g`. */
@@ -264,7 +324,7 @@ export class PartyDetail {
     const value = addText(s, t, 'numberStat', '', col.text).setOrigin(1, 0.5).setPosition(r.x + r.w - sp[4], cy);
     const none = addText(s, t, 'caption', '', col.textDim), lamps = s.add.graphics();
     this.statsBox.add([glyph, name, value, none, lamps]);
-    return { value, gain: none, level: none, lamps, y: cy, button: null };
+    return { name, ask: null, value, gain: none, level: none, lamps, y: cy, button: null };
   }
 }
 
@@ -276,6 +336,11 @@ export type UpgradeOffer = {
   row: StatRow;
   /** The wallet now. */
   currency: number;
+  /**
+   * When the 강화 opens one of his 결속 장면 or meets one of its conditions (core/bondChange.ts
+   * upgradeBond): the line that says so and what it names (the scene's title, the condition).
+   */
+  bond?: { line: string; detail: string };
 };
 
 /**
@@ -285,9 +350,10 @@ export type UpgradeOffer = {
  */
 export function openUpgrade(scene: Phaser.Scene, theme: Theme, offer: UpgradeOffer, onConfirm: () => void, onClose: () => void): { modal: Modal; confirm: Button } {
   const t = theme, col = t.colors, sp = t.space, r = offer.row;
-  const line = (k: 'numberSmall' | 'subheading' | 'numberLarge' | 'numberStat'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
+  const line = (k: 'numberSmall' | 'subheading' | 'numberLarge' | 'numberStat' | 'body'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
+  const bondH = offer.bond ? sp[5] + line('body') : 0;
   const h = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5]
-    + line('numberLarge') + sp[5] + line('numberStat') + sp[6] + t.sizes.buttonH;
+    + line('numberLarge') + sp[5] + line('numberStat') + bondH + sp[6] + t.sizes.buttonH;
   const modal = new Modal(scene, { x: (SAFE.w - POPUP_W) / 2, y: Math.round((SAFE.h - h) / 2), w: POPUP_W, h }, {
     title: `${offer.name} ${STAT_NAMES[r.stat]} 강화`, eyebrow: `LV ${r.level} → ${r.level + 1}`, closeLabel: '취소', theme: t, onClose,
   });
@@ -317,6 +383,15 @@ export function openUpgrade(scene: Phaser.Scene, theme: Theme, offer: UpgradeOff
     .setOrigin(1, 0.5).setPosition(b.x + b.w, costY);
   add(after);
   add(addText(scene, t, 'caption', '보유', col.textDim).setOrigin(1, 0.5).setPosition(after.x - after.width - sp[3], costY));
+
+  // What the 강화 does for his 결속 장면: the line in gold, then the scene or the condition it names.
+  if (offer.bond) {
+    const bondY = costY + line('numberStat') / 2 + sp[5] + line('body') / 2;
+    const say = addText(scene, t, 'body', offer.bond.line, col.gold).setOrigin(0, 0.5).setPosition(b.x, bondY);
+    const what = addText(scene, t, 'body', '', col.text).setOrigin(0, 0.5).setPosition(say.x + say.width + sp[4], bondY);
+    fitText(what, offer.bond.detail, { w: b.x + b.w - what.x, h: line('body') });
+    [say, what].forEach(add);
+  }
 
   const confirm = new Button(scene, b.x + b.w - POPUP_PRIMARY_W, b.y + b.h - t.sizes.buttonH, {
     label: '강화', variant: 'primary', width: POPUP_PRIMARY_W, theme: t, onTap: onConfirm,
