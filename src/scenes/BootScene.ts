@@ -56,6 +56,7 @@ import { isStoryPicture } from '../ui/storyArt';
 import { SAFE, centerCamera } from '../ui/layout';
 import { addText } from '../ui/text';
 import { loadTheme } from '../ui/theme';
+import { hideBootMark } from '../platform/bootMark';
 import { showContentNote } from '../platform/contentNote';
 import { setSaveNotice } from '../platform/saveNotice';
 import { CTX_KEY, type GameCtx, type StoryArt } from './ctx';
@@ -102,6 +103,7 @@ export class BootScene extends Phaser.Scene {
    * the theme itself will not load, in a plain fallback style (the only style not from theme.json).
    */
   private showError(e: unknown): void {
+    hideBootMark();
     console.error(`boot: the game could not start: ${e instanceof Error ? e.message : String(e)}`);
     try {
       centerCamera(this);
@@ -264,6 +266,7 @@ export class BootScene extends Phaser.Scene {
     if (note !== null) showContentNote(theme);
     publishGlobalState(this.registry, 'contentNote', note?.version ?? null);
     showContent();
+    hideBootMark();
     this.scene.start(note?.resume === 'Lobby' || note?.resume === 'Title' ? note.resume : startSceneFromAddress());
   }
 

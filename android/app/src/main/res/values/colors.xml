@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The game's background, data/theme.json colors.bg. Written again here because resources cannot
+         read that file; tests/unit/platform/bootColors.test.ts fails when the two differ. -->
+    <color name="funch_bg">#080E1C</color>
+</resources>
