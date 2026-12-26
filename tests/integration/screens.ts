@@ -4,6 +4,8 @@
 import type { BondRewardView } from '../../src/scenes/bondReward';
 import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
+import type { ChapterOpenView } from '../../src/scenes/chapterOpenPopup';
+import type { ChapterListView } from '../../src/scenes/ChapterList';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
 import type { RosterCardView } from '../../src/scenes/RosterPicker';
@@ -117,7 +119,11 @@ export type LobbyView = {
     label?: string; step?: LobbyStep | null; subRect?: Rect | null; chevronsX?: number | null;
   }>;
   wallet: Rect;
-  modal: 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
+  modal: 'chapterOpen' | 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
+  /** The chapter-open card while it is open (src/scenes/chapterOpenPopup.ts ChapterOpenView): once after a commit moved the chapter on. */
+  chapterOpen: ChapterOpenView | null;
+  /** The chapter the lobby shows (core chapterIdOf), and whether it has no node yet (준비 중). */
+  chapter: { id: string; soon: boolean };
   /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
   fatigue: number;
   overheated: boolean;
@@ -151,10 +157,15 @@ export type LobbyView = {
   update: UpdateView | null;
   /** The content popup while it is open (src/scenes/contentPopup.ts ContentPopupView). */
   content: ContentPopupView | null;
-  /** Each node row's button while the chapter list is open (an empty object when it is closed). */
+  /** Each node row's button in view while the chapter list is open (an empty object when it is closed); rows paged out of view have none. */
   nodeActions: Record<string, Btn>;
-  /** The chapter list while it is open: the counts under its title ('본편 3 / 7', then '결속 장면 1 / 2' when it has any). */
-  chapterList: { counts: string[] } | null;
+  /**
+   * The chapter list while it is open (src/scenes/ChapterList.ts ChapterListView): the counts under
+   * its title ('본편 3 / 7', then '결속 장면 1 / 2' when it has any; none for a chapter with no node),
+   * the chapter shown, its tabs (once there are two chapters), the rows in view, the line for an
+   * empty chapter and the scroll bar while the rows page.
+   */
+  chapterList: ChapterListView | null;
   /** The goal card's 다음 line as shown ('다음 — <title>', or the words for a chapter whose story is done). */
   goalNext: string;
   /** Where the 다음 line is drawn (world, as scaled to fit), and where the goal card's boss drawing begins on the left (world x; null with no boss). */

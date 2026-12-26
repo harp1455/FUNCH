@@ -51,6 +51,7 @@ export class Modal extends Phaser.GameObjects.Container {
   private readonly top: number;
   private readonly onClose?: () => void;
   private readonly titleText: Phaser.GameObjects.Text;
+  private readonly eyebrowText: Phaser.GameObjects.Text | null = null;
 
   /** Makes the modal, adds it to the scene and plays its entrance. */
   constructor(scene: Phaser.Scene, rect: Rect, opts: ModalOptions) {
@@ -66,7 +67,7 @@ export class Modal extends Phaser.GameObjects.Container {
     const c = this.panel.content();
     let y = c.y;
     if (opts.eyebrow) {
-      const eb = addText(scene, t, 'caption', opts.eyebrow, t.colors.flare).setPosition(c.x, y);
+      const eb = this.eyebrowText = addText(scene, t, 'caption', opts.eyebrow, t.colors.flare).setPosition(c.x, y);
       this.panel.add(eb);
       y += eb.height + t.space[2];
     }
@@ -109,6 +110,17 @@ export class Modal extends Phaser.GameObjects.Container {
    */
   setTitle(text: string): this {
     this.titleText.setText(text);
+    return this;
+  }
+
+  /**
+   * Rewrites the eyebrow over the title (a popup that shows one of several things, e.g. the story
+   * list's chapter tabs). Only a modal made with an eyebrow has one to rewrite; one line, so nothing
+   * below it moves.
+   * @example modal.setEyebrow('CHAPTER 02');
+   */
+  setEyebrow(text: string): this {
+    this.eyebrowText?.setText(text);
     return this;
   }
 
