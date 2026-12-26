@@ -44,8 +44,9 @@
 //             after the label when it fits there (Button subFits), else on a line just over the
 //             button row, its kind of event dim before it, cut with "…"; the board then stands that
 //             band higher. The unlock card's 지금 보기 hides, as it does for 이야기 계속.
-//   buttons   다시 토벌 (Secondary: the same run again with its 고정 출격 members and the saved party)
-//             and 로비로 (Primary). While a 고정 출격 member of the run (core party.ts fixedMembers) is
+//   buttons   다시 토벌 (Secondary: the same run again with its 고정 출격 members and the saved party;
+//             its rematch once its quest is done, core/rematch.ts huntRunId, as the lobby sends it)
+//             and 로비로 (Primary). While a 고정 출격 member of that run (core party.ts fixedMembers) is
 //             overheated the run cannot start (core care.ts hotFixed), so the secondary is 케어로 on
 //             him, and the note at the board's foot says he must calm down first.
 //             When nobody can go (the run has no 고정 출격 member, and every one in the saved party
@@ -76,6 +77,7 @@ import { josa } from '../core/format';
 import { characterName, runTitle, sceneTitle } from '../core/labels';
 import { LOSS_CAUSE_NAMES, lossHelp, lossTip, type LossHelp } from '../core/lossTip';
 import { fixedMembers } from '../core/party';
+import { huntRunId } from '../core/rematch';
 import { lostInRow, type Progress } from '../core/progress';
 import { finishRun } from '../core/run';
 import { playable } from '../core/standIn';
@@ -459,11 +461,13 @@ export class ResultScene extends Phaser.Scene {
    * the note says he must calm down first (정하실 것 8). When the rest leaves nobody, the button
    * goes where the player can fix it: the party screen while another roster member can go, else the
    * care room (his overheated first member). A season hunt no open event leads to any more is not
-   * started again (SHUT_RETRY).
+   * started again (SHUT_RETRY). The run that would go out is `runId`'s rematch once its quest is done
+   * in `p` (core/rematch.ts huntRunId: the first win over 폭주한 무진 is not fought again), so its
+   * fixed members decide.
    */
   private retryWay(ctx: GameCtx, p: Progress, runId: string): RetryWay {
     if (huntShut(ctx, runId)) return SHUT_RETRY;
-    const fixed = fixedMembers(ctx.pack, p, runId, ctx.tuning.partyMax);
+    const fixed = fixedMembers(ctx.pack, p, huntRunId(ctx.pack, p, runId), ctx.tuning.partyMax);
     const hotFix = hotFixed(p, fixed, ctx.tuning)[0];
     if (hotFix !== undefined) {
       return { to: 'Care', label: '케어로', note: `${josa(characterName(ctx.pack, hotFix), '이가')} 과열이라 먼저 진정해야 출격할 수 있어요`, char: hotFix };
@@ -810,6 +814,7 @@ export class ResultScene extends Phaser.Scene {
    * overheated 고정 출격 member; 편성으로 / 케어로 when nobody can go. 다시 토벌 and 편성으로 keep the
    * way back to the event hub; the care room does not take it (both 케어로 go there alone).
    * A season hunt whose event closed while this screen was up is not started: the button turns off.
+   * The run started is this one's rematch once its quest is done (core/rematch.ts huntRunId).
    */
   private again(): void {
     if (this.rewards.retry.to !== null && huntShut(getCtx(this), this.rewards.runId)) {
@@ -818,9 +823,10 @@ export class ResultScene extends Phaser.Scene {
       this.publish();
       return;
     }
-    const { to, char } = this.rewards.retry, back = carry(this.rewards.back);
-    if (to === 'Run') this.go('Run', { runId: this.rewards.runId, ...back });
-    else if (to === 'Party') this.go('Party', { runId: this.rewards.runId, ...back });
+    const ctx = getCtx(this), { to, char } = this.rewards.retry, back = carry(this.rewards.back);
+    const runId = huntRunId(ctx.pack, ctx.progress, this.rewards.runId);
+    if (to === 'Run') this.go('Run', { runId, ...back });
+    else if (to === 'Party') this.go('Party', { runId, ...back });
     else if (to === 'Care') this.go('Care', char ? { char } : undefined);
   }
 

@@ -19,7 +19,7 @@ import type { Screen, Screens } from './screens';
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
 const config = read<Record<'overheatAt' | 'partyMax', { value: number }>>('data/config.json');
 const theme = read<{ space: number[] }>('data/theme.json');
-const runs = read<Record<string, { name?: string; completesQuest?: string; intro?: { scene: string } }>>('data/base/runs.json');
+const runs = read<Record<string, { name?: string; completesQuest?: string; intro?: { scene: string }; rematch?: string; fixed?: string[] }>>('data/base/runs.json');
 const scenes = read<Record<string, { kind: 'story' | 'adult'; next?: { run: string } }>>('data/base/scenes.json');
 const characters = read<Record<string, { name: string; joins?: unknown[] }>>('data/base/characters.json');
 const chapters = read<Record<string, { title: string; nodes: { id: string; type: string; ref: string }[] }>>('data/base/chapters.json');
@@ -124,6 +124,37 @@ test('@lobby an overheated companion no hunt fixes leaves the primary on 출격'
   expect(s.progress!.fatigue[MUJIN]).toBeGreaterThanOrEqual(config.overheatAt.value);
   expect(s.lobby!.buttons.care.caption).toBe('과열 1명 · 진정 필요');
   expect(s.lobby!.buttons.sortie).toMatchObject({ label: '출격', enabled: true, step: { kind: 'run', ref: 'ch1_sauna', replay: false } });
+  expect(errors).toEqual([]);
+});
+
+test('@lobby a replay that goes out as its rematch asks 먼저 진정 for the rematch\'s fixed companion', async ({ page }) => {
+  // Arrange: chapter 1 fixes no one here (freePartyPack), while 재개발 구역's rematch fixes 태호 and
+  // 이준 itself (data/base/runs.json). 무진 has joined and 6화 is held back (it waits on the last
+  // hunt's quest), so the primary replays 재개발 구역, which goes out as its rematch (core/rematch.ts
+  // huntRunId); 태호 is overheated.
+  const rematch = runs.ch1_mujin.rematch!;
+  expect(runs[rematch].fixed).toEqual(PARTY);
+  const raw = read<Record<string, Record<string, unknown>>>('data/base/scenes.json');
+  const sauna = CH1.find(n => n.type === 'scene' && (raw[n.ref] as { next?: { run?: string } }).next?.run === 'ch1_sauna')!.ref;
+  const pack = freePartyPack() as { version: string; scenes: Record<string, unknown> };
+  pack.scenes[sauna] = { ...raw[sauna], requires: [{ kind: 'quest', id: runs.ch1_ballpark.completesQuest! }] };
+  await seedPack(page, pack);
+  await seed(page, seedSave({
+    seenScenes: [...PAST_FIRSTHEAT, 'ch1_mujin', JOIN_SCENE], questsDone: [runs[FIRST_HUNT].completesQuest!, runs.ch1_mujin.completesQuest!],
+    flags: [JOIN_MUJIN], roster: [...PARTY, MUJIN], party: PARTY, fatigue: { taeho: config.overheatAt.value },
+  }));
+  const errors = await open(page, 'scene=Lobby');
+  let s = await arrive(page, 'Lobby');
+
+  // Assert: the rematch would not start without 태호, so the primary calls him to 과열 진정.
+  expect(s.lobby!.buttons.sortie).toMatchObject({
+    label: '먼저 진정', sub: `${subject(characters.taeho.name)} 과열이에요`, enabled: true, step: { kind: 'care', ref: 'taeho', why: 'calm' },
+  });
+
+  // Act / Assert
+  await tap(page, s.lobby!.buttons.sortie.rect);
+  s = await arrive(page, 'Care');
+  expect(s.care!.selected).toBe('taeho');
   expect(errors).toEqual([]);
 });
 
