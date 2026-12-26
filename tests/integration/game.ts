@@ -62,6 +62,8 @@ export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBo
   eventClaims?: string[];
   titles?: string[];
   title?: string;
+  /** Per hunt, by run id, its record: `lost` is how many runs of it were lost in a row (optional in every version). */
+  hunts?: Record<string, { lost?: number }>;
 };
 
 /** A whole v3 save (PROGRESS_VERSION 3 is the format under test) for the base pack, with overrides. */

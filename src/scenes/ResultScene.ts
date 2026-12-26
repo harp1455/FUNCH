@@ -22,6 +22,19 @@
 //             first unmet condition; dropped like the tally when the rows leave no room, ⑤ the unlock
 //             card when the rewards just unlocked a scene (NEW, "새 결속 장면이 열렸어요" and the title,
 //             "외 n개" for more) with 지금 보기, which plays the first of them; no unlock step for a lost run.
+//   loss      (spec 2026-12-26-battle-teaching §5) a lost run's board, after 재화: ⑥ 진 까닭 when a
+//             battle was lost (or given up on the pause panel) — the cause's name and the tip for it
+//             (core/lossTip.ts lossTip; the run session's `loss` says why and whether AUTO was on, it
+//             is not saved), ⑦ the streak help once the hunt has been lost tuning.lossHelpAt times in
+//             a row (core lossHelp on progress.ts lostInRow): "같은 토벌에서 n번 연달아 졌다", what it
+//             would change, and 넉넉하게로 바꾸기 / 자동으로 바꾸기, which stores 막기 판정 as the menu
+//             and the pause panel do (commitSettings) and then reads 넉넉하게로 바꿨다, off; with
+//             막기 판정 자동 already it points to 편성·강화 instead. Both heights are in the board's
+//             fixed sum; on a board too crowded for the tip's lines (exp rows under EXP_ROWS.floor:
+//             five members, the help and the overheat note) 진 까닭 keeps its head line alone.
+//             편성·강화 (Secondary, left of the secondary) opens the party screen for this run on
+//             every lost run that fought a battle, lit when the help points to it; not when the
+//             secondary is 편성으로 already. A run given up before its first battle shows none of these.
 //   buttons   다시 토벌 (Secondary: the same run again with the saved party) and 로비로 (Primary).
 //             When nobody in the saved party can go (every one overheated) the secondary is
 //             편성으로 (the party screen for this run) while another member can, else 케어로 (the
@@ -31,8 +44,9 @@
 //             A season hunt whose events are all past their open days (core/events.ts seasonShut, at
 //             ctx.clock.now()) cannot be started again: 다시 토벌 stays off with a note saying so.
 //   rhythm    bannerSlash → exp rows (stagger + countUp) → LearnCall → medals and currency countUp →
-//             다음 결속 (panelIn, its bar countUp) → unlock card rewardReveal → the buttons wake. A
-//             tap after skipGuard jumps to the end of the part playing.
+//             다음 결속 (panelIn, its bar countUp) → 진 까닭 and the help (panelIn) → unlock card
+//             rewardReveal → the buttons wake. A tap after skipGuard jumps to the end of the part
+//             playing.
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
 import { bondRise, type BondRise } from '../core/bondChange';
@@ -44,7 +58,8 @@ import type { RunTally, Medal } from '../core/grade';
 import { medalsOf } from '../core/grade';
 import { levelView, newlyLearned, type LearnView } from '../core/growth';
 import { characterName, runTitle } from '../core/labels';
-import type { Progress } from '../core/progress';
+import { LOSS_CAUSE_NAMES, lossHelp, lossTip, type LossHelp } from '../core/lossTip';
+import { lostInRow, type Progress } from '../core/progress';
 import { finishRun } from '../core/run';
 import { playable } from '../core/standIn';
 import { effectiveStats } from '../core/stats';
@@ -58,14 +73,14 @@ import { addNewTag, drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints, type Pt } from '../ui/shapes';
 import { addEmbers, addVeiledStage } from '../ui/stage';
-import { addText, fitText, formatNumber } from '../ui/text';
-import type { Theme } from '../ui/theme';
+import { addText, fitText, formatNumber, textMetrics } from '../ui/text';
+import type { TextStyleToken, Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
-import { commitProgress, getCtx, type GameCtx } from './ctx';
+import { commitProgress, commitSettings, getCtx, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { carry, hubData, type EventReturn } from './eventRoute';
-import { getRun, setRun } from './runSession';
+import { getRun, setRun, type RunLoss } from './runSession';
 import { uiBounds } from './uiBounds';
 
 // §3.10 layout (world px).
@@ -77,10 +92,14 @@ const SIDE_SCALE = 0.8;
 /** The multiply tint on the members beside the MVP, so the MVP reads first. */
 const SIDE_TINT = 0xa8a8a8;
 const MEDALS = { x: 72, y: 920, w: 312, h: 104, gap: 16 } as const;
-/** The board stands on `bottom` and grows up to `y` with what is on it: head, exp rows, tally, coin, unlock card, note. */
+/** The board stands on `bottom` and grows up to `y` with what is on it: head, exp rows, tally, coin, 다음 결속 or 진 까닭 and the help, unlock card, note. */
 const BOARD = { x: 1128, y: 104, w: 720, bottom: 904, head: 68, foot: 24, gap: 16 } as const;
-/** An exp row's height: as tall as the board allows, at most `max`; under `min` the tally makes way. */
-const EXP_ROWS = { min: 92, max: 160 } as const;
+/**
+ * An exp row's height: as tall as the board allows, at most `max`; under `min` the tally makes way.
+ * Under `floor` a row's 피로도 line would run into the next row's EXP number (makeExpRow: the lines
+ * sit 0.3 and 0.27 of the row from its middle), so a lost run's 진 까닭 then keeps only its head line.
+ */
+const EXP_ROWS = { min: 92, max: 160, floor: 78 } as const;
 /** What the battles counted up, when the rows leave the room. */
 const TALLY_H = 96;
 const COIN_H = 76;
@@ -89,6 +108,10 @@ const UNLOCK_H = 112;
 const UNLOCK_PLAY = { w: 220, inset: 12 } as const;
 /** The 다음 결속 block (won runs): its height, the middles of its head line and its condition line, the bar's top and height. */
 const BOND = { h: 92, headY: 16, barY: 38, barH: 8, lineY: 72 } as const;
+/** The 진 까닭 block (lost runs): the middle of its head line, the top of its tip lines (body text, a line box each), its height with the head line alone. */
+const TIP = { headY: 14, linesY: 32, headOnly: 28 } as const;
+/** The streak help (lost runs): its height (its button's), the middles of its two lines, its button's width. */
+const HELP = { h: 88, lineY: 24, hintY: 62, buttonW: 280 } as const;
 /** The overheat note's line at the board's foot. */
 const HOT_NOTE_H = 36;
 const NEW_TAG = { w: 88, h: 34 } as const;
@@ -120,6 +143,12 @@ type Rewards = {
   back: EventReturn | null;
   /** Won runs: the member the run took furthest toward his next 결속 장면 (bondRise), else null. */
   bond: BondRise | null;
+  /** A run lost in a battle (or given up on its pause panel): why, whether AUTO was on, and the tip's lines; else null. */
+  tip: (RunLoss & { lines: string[] }) | null;
+  /** A lost run that fought a battle, once its hunt was lost lossHelpAt times in a row: the help it offers (lossHelp); else null. */
+  help: LossHelp | null;
+  /** Whether 편성·강화 is offered: a lost run that fought a battle, unless the secondary is 편성으로 already. */
+  offerParty: boolean;
 };
 
 /** The 다음 결속 block: its container, and `show(r)` draws its bar at ratio r. */
@@ -130,6 +159,9 @@ type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained:
 
 /** The secondary button: the same run again, or (nobody can go) the party screen or the care room; `to` null keeps it off. */
 type RetryWay = { to: 'Run' | 'Party' | 'Care' | null; label: string; note: string | null; char: string | null };
+
+/** The height of one line of text style `token` (its line box: size x lineHeight, ui/text.ts textMetrics). */
+const lineBox = (t: Theme, token: TextStyleToken): number => textMetrics(t.text[token]).fontSize;
 
 /** True when run `runId` is a season hunt that no open event leads to at ctx.clock.now() (core/events.ts seasonShut). */
 const huntShut = (ctx: GameCtx, runId: string): boolean => seasonShut(ctx.pack, ctx.clock.now()).runs.has(runId);
@@ -153,6 +185,13 @@ export class ResultScene extends Phaser.Scene {
   private unlockPlay: Button | null = null;
   /** The 다음 결속 block's member and scene when the board has room for it, else null. */
   private bondShown: BondRise | null = null;
+  /** How many of the tip's lines the 진 까닭 block shows (0: its head line alone, on a crowded board). */
+  private tipShown = 0;
+  /** 편성·강화 on a lost run (Rewards.offerParty), else null. */
+  private partyBtn: Button | null = null;
+  /** The streak help's 막기 판정 button, when the help offers one; and whether it has been pressed. */
+  private helpBtn: Button | null = null;
+  private helpDone = false;
   /** Each reveal step's end state, applied by a skip, and the reveal's own tweens and timer. */
   private finals: (() => void)[] = [];
   private revealTweens: Phaser.Tweens.Tween[] = [];
@@ -175,6 +214,10 @@ export class ResultScene extends Phaser.Scene {
     this.calling = false;
     this.unlockPlay = null;
     this.bondShown = null;
+    this.tipShown = 0;
+    this.partyBtn = null;
+    this.helpBtn = null;
+    this.helpDone = false;
     this.input.enabled = true;
     centerCamera(this);
     const rewards = this.settle(ctx);
@@ -200,7 +243,15 @@ export class ResultScene extends Phaser.Scene {
 
     // The reward board.
     const members = rewards.party.length, unlocks = rewards.won && rewards.unlocked.length > 0, room = BOARD.bottom - BOARD.y - BOARD.head - BOARD.foot;
-    const base = COIN_H + (unlocks ? UNLOCK_H + BOARD.gap : 0) + (rewards.retry.note ? HOT_NOTE_H + BOARD.gap : 0), tallyH = TALLY_H + BOARD.gap;
+    // A lost run's streak help, and its 진 까닭: the head line and a body line box per tip line, or the
+    // head line alone when the exp rows would grow thinner than EXP_ROWS.floor with the lines (five
+    // members, the help and the overheat note): the help, which the result offers first, stays whole.
+    const helpH = rewards.help ? HELP.h + BOARD.gap : 0;
+    const others = COIN_H + helpH + (unlocks ? UNLOCK_H + BOARD.gap : 0) + (rewards.retry.note ? HOT_NOTE_H + BOARD.gap : 0);
+    const tipFull = rewards.tip ? TIP.linesY + rewards.tip.lines.length * lineBox(t, 'body') + BOARD.gap : 0;
+    this.tipShown = rewards.tip && (room - others - tipFull) / members >= EXP_ROWS.floor ? rewards.tip.lines.length : 0;
+    const tipH = !rewards.tip ? 0 : this.tipShown > 0 ? tipFull : TIP.headOnly + BOARD.gap;
+    const base = others + tipH, tallyH = TALLY_H + BOARD.gap;
     // 다음 결속 goes before the tally; either is left out when the exp rows would grow too thin for it.
     const bondH = BOND.h + BOARD.gap, bond = rewards.bond && (room - base - bondH) / members >= EXP_ROWS.min ? rewards.bond : null;
     this.bondShown = bond;
@@ -238,6 +289,19 @@ export class ResultScene extends Phaser.Scene {
       y += bondH;
     }
 
+    let tipBlock: Phaser.GameObjects.Container | null = null;
+    if (rewards.tip) {
+      tipBlock = this.makeTip(rewards.tip.cause, rewards.tip.lines.slice(0, this.tipShown), { x: c.x, y, w: c.w, h: tipH - BOARD.gap });
+      board.add(tipBlock);
+      y += tipH;
+    }
+    let helpBlock: Phaser.GameObjects.Container | null = null;
+    if (rewards.help) {
+      helpBlock = this.makeHelp(rewards.help, { x: c.x, y, w: c.w, h: HELP.h });
+      board.add(helpBlock);
+      y += helpH;
+    }
+
     let unlock: Phaser.GameObjects.Container | null = null;
     if (unlocks) {
       unlock = this.add.container(BOARD.x + c.x, board.y + y);
@@ -265,6 +329,14 @@ export class ResultScene extends Phaser.Scene {
 
     const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
     this.retry = new Button(this, sec.x, sec.y, { label: rewards.retry.label, variant: 'secondary', disabled: true, theme: t, onTap: () => this.again() }).setName('retry');
+    // 편성·강화 left of the secondary, on the same line (a lost run has no medals down there).
+    if (rewards.offerParty) {
+      this.partyBtn = new Button(this, sec.x - sp[5] - sec.w, sec.y, {
+        label: '편성·강화', variant: 'secondary', disabled: true, theme: t, onTap: () => this.toParty(),
+      }).setName('party');
+    }
+    // A help that points to 편성·강화 lights it (or 편성으로, which goes to the same screen).
+    if (rewards.help?.kind === 'party') (this.partyBtn ?? (rewards.retry.to === 'Party' ? this.retry : null))?.setSelected(true);
     if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, rewards.retry.to === null ? col.textDim : col.danger).setOrigin(0, 0.5).setPosition(c.x, y + HOT_NOTE_H / 2));
     // A won run with a `next` scene goes on to that story (e.g. 무진's join after his rampage); else the lobby (or the event hub).
     this.cta = new Button(this, ctaR.x, ctaR.y, {
@@ -272,7 +344,7 @@ export class ResultScene extends Phaser.Scene {
       onTap: () => this.onward(),
     }).setName('cta');
 
-    this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, bond: bondBlock, unlock });
+    this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, bond: bondBlock, tip: tipBlock, help: helpBlock, unlock });
     this.startedAt = this.time.now;
     this.input.on('pointerdown', () => {
       if (!this.revealed && this.time.now - this.startedAt >= t.motion.skipGuard.ms) this.skip();
@@ -307,6 +379,9 @@ export class ResultScene extends Phaser.Scene {
     const story = rs.status === 'won' && next && playable(ctx.pack, next) && !after.seenScenes.includes(next) ? next : null;
     // 다음 결속: who the run took furthest, past the scenes the unlock card names already.
     const bond = rs.status === 'won' ? bondRise(ctx.pack, before, after, rs.party, ctx.clock.now(), new Set(unlocked.map(e => e.id))) : null;
+    // A lost run that fought: why (the battle left it on the session), and the help once the hunt is lost often enough in a row.
+    const lostFought = rs.status === 'lost' && (rs.fought ?? 0) > 0, loss = rs.status === 'lost' ? session.loss : undefined;
+    const retry = this.retryWay(ctx, after, rs.runId);
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story,
@@ -315,9 +390,12 @@ export class ResultScene extends Phaser.Scene {
       learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
       medals: medalsOf(rs, ctx.pack, ctx.tuning), medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
       tally: rs.tally ?? null, dealt: { ...dealt },
-      retry: this.retryWay(ctx, after, rs.runId),
+      retry,
       back: session.back ?? null,
       bond,
+      tip: loss ? { ...loss, lines: lossTip(loss.cause, loss.auto) } : null,
+      help: lostFought ? lossHelp(ctx.settings.block, lostInRow(after, rs.runId), ctx.tuning.lossHelpAt) : null,
+      offerParty: lostFought && retry.to !== 'Party',
     };
   }
 
@@ -403,6 +481,45 @@ export class ResultScene extends Phaser.Scene {
     return { box, show, from: b.before, to: b.after };
   }
 
+  /**
+   * The 진 까닭 block in `r` (board coordinates; lost runs): "진 까닭" and the name of `cause`, then
+   * the tip's `lines` (none on a crowded board), a body line a sentence, shrunk as a whole should a
+   * line be wider than the board.
+   */
+  private makeTip(cause: RunLoss['cause'], lines: readonly string[], r: Rect): Phaser.GameObjects.Container {
+    const t = this.theme, col = t.colors, sp = t.space;
+    const head = addText(this, t, 'caption', '진 까닭', col.textDim).setOrigin(0, 0.5).setPosition(r.x, r.y + TIP.headY);
+    const name = addText(this, t, 'labelSmall', LOSS_CAUSE_NAMES[cause], col.danger).setOrigin(0, 0.5).setPosition(head.x + head.width + sp[4], r.y + TIP.headY);
+    const box = this.add.container(0, 0, [head, name]);
+    if (lines.length > 0) {
+      const text = addText(this, t, 'body', lines.join('\n'), col.text).setPosition(r.x, r.y + TIP.linesY);
+      box.add(text.setScale(Math.min(1, r.w / text.width)));
+    }
+    return box;
+  }
+
+  /**
+   * The streak help in `r` (board coordinates; lost runs): "같은 토벌에서 n번 연달아 졌다" and what the
+   * help would change on the left, and its 막기 판정 button on the right when it offers one.
+   */
+  private makeHelp(help: LossHelp, r: Rect): Phaser.GameObjects.Container {
+    const t = this.theme, col = t.colors, sp = t.space, box = this.add.container(0, 0);
+    const textW = help.offer ? r.w - HELP.buttonW - sp[4] : r.w;
+    const line = addText(this, t, 'caption', '', col.gold).setOrigin(0, 0.5).setPosition(r.x, r.y + HELP.lineY);
+    fitText(line, help.line, { w: textW, h: lineBox(t, 'caption') });
+    const hint = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(r.x, r.y + HELP.hintY);
+    fitText(hint, help.hint, { w: textW, h: lineBox(t, 'caption') });
+    box.add([line, hint]);
+    if (help.offer) {
+      const h = t.sizes.secondaryH;
+      this.helpBtn = new Button(this, r.x + r.w - HELP.buttonW, r.y + (r.h - h) / 2, {
+        label: help.offer.label, variant: 'secondary', width: HELP.buttonW, height: h, disabled: true, theme: t, onTap: () => this.takeHelp(),
+      }).setName('help');
+      box.add(this.helpBtn);
+    }
+    return box;
+  }
+
   /** What the run's battles counted up: rounds, 협공, breaks and blocks, a cell each. */
   private makeTally(y: RunTally, r: Rect): Phaser.GameObjects.Container {
     const t = this.theme, col = t.colors, box = this.add.container(0, 0), g = this.add.graphics(), gap = t.space[3], w = (r.w - 3 * gap) / 4;
@@ -480,7 +597,8 @@ export class ResultScene extends Phaser.Scene {
    */
   private reveal(o: {
     banner: Phaser.GameObjects.Text; slash: Phaser.GameObjects.Graphics; board: Panel; expRows: ExpRow[]; medals: Phaser.GameObjects.Container[];
-    coinRow: Phaser.GameObjects.Container; coinNum: Phaser.GameObjects.Text; bond: BondBlock | null; unlock: Phaser.GameObjects.Container | null;
+    coinRow: Phaser.GameObjects.Container; coinNum: Phaser.GameObjects.Text; bond: BondBlock | null;
+    tip: Phaser.GameObjects.Container | null; help: Phaser.GameObjects.Container | null; unlock: Phaser.GameObjects.Container | null;
   }): void {
     const t = this.theme, mo = t.motion, sp = t.space;
     let at = 0;
@@ -497,7 +615,8 @@ export class ResultScene extends Phaser.Scene {
       this.finals.push(() => show(value));
     };
     // What the second part shows waits unseen.
-    const late: Phaser.GameObjects.Container[] = [...o.medals, o.coinRow, ...(o.bond ? [o.bond.box] : []), ...(o.unlock ? [o.unlock] : [])];
+    const lossParts = [o.tip, o.help].filter((x): x is Phaser.GameObjects.Container => x !== null);
+    const late: Phaser.GameObjects.Container[] = [...o.medals, o.coinRow, ...(o.bond ? [o.bond.box] : []), ...lossParts, ...(o.unlock ? [o.unlock] : [])];
     late.forEach(x => x.setAlpha(0));
     const bx = o.banner.x;
     step([o.banner, o.slash], () => { o.banner.setAlpha(0).setX(bx - sp[8]); o.slash.setAlpha(0); }, { alpha: 1 }, mo.bannerSlash,
@@ -531,6 +650,12 @@ export class ResultScene extends Phaser.Scene {
         }));
         at += mo.panelIn.ms + mo.countUp.ms;
       }
+      // A lost run's 진 까닭, then its help.
+      lossParts.forEach(x => {
+        step([x], () => x.setAlpha(0), { alpha: 1 }, mo.panelIn, () => x.setAlpha(1));
+        at += mo.stagger.ms;
+      });
+      if (lossParts.length > 0) at += mo.panelIn.ms;
       if (o.unlock) {
         const u = o.unlock;
         step([u], () => u.setAlpha(0).setScale(t.shape.pressScale), { alpha: 1, scale: 1 }, mo.rewardReveal, () => u.setAlpha(1).setScale(1));
@@ -587,6 +712,8 @@ export class ResultScene extends Phaser.Scene {
     this.cta.setDisabled(false);
     this.retry.setDisabled(this.rewards.retry.to === null);
     this.unlockPlay?.setDisabled(!this.unlockPlayable());
+    this.partyBtn?.setDisabled(false);
+    this.helpBtn?.setDisabled(this.helpDone);
     this.publish();
   }
 
@@ -618,6 +745,26 @@ export class ResultScene extends Phaser.Scene {
     if (to === 'Run') this.go('Run', { runId: this.rewards.runId, ...back });
     else if (to === 'Party') this.go('Party', { runId: this.rewards.runId, ...back });
     else if (to === 'Care') this.go('Care', char ? { char } : undefined);
+  }
+
+  /** 편성·강화: the party screen for this run (강화 is in it), as 편성으로 opens it. */
+  private toParty(): void {
+    if (!this.revealed) return;
+    this.go('Party', { runId: this.rewards.runId, ...carry(this.rewards.back) });
+  }
+
+  /**
+   * The streak help's button: 막기 판정 is stored as the menu and the pause panel store it
+   * (commitSettings), and the button then says it is done and takes no more taps.
+   */
+  private takeHelp(): void {
+    const offer = this.rewards.help?.offer;
+    if (!this.revealed || this.leaving || this.helpDone || !offer || !this.helpBtn) return;
+    const ctx = getCtx(this);
+    if (ctx.settings.block !== offer.block) commitSettings(this, { ...ctx.settings, block: offer.block });
+    this.helpDone = true;
+    this.helpBtn.setLabel(offer.done).setDisabled(true);
+    this.publish();
   }
 
   /** The primary: on to the story the run leads to, else back to the event hub or the lobby. */
@@ -667,6 +814,13 @@ export class ResultScene extends Phaser.Scene {
         char: this.bondShown.char, sceneId: this.bondShown.sceneId, title: this.bondShown.title,
         before: this.bondShown.before, after: this.bondShown.after, met: this.bondShown.met, total: this.bondShown.total,
       } : null,
+      // A lost run's 진 까닭, streak help and 편성·강화 (spec 2026-12-26-battle-teaching §5).
+      tip: r.tip ? { cause: r.tip.cause, auto: r.tip.auto, text: r.tip.lines.join(' '), shown: this.tipShown } : null,
+      help: r.help ? {
+        kind: r.help.kind, lost: r.help.lost, line: r.help.line, hint: r.help.hint, done: this.helpDone,
+        button: this.helpBtn ? { ...btn(this.helpBtn), label: this.helpBtn.labelText } : null,
+      } : null,
+      party: this.partyBtn ? { ...btn(this.partyBtn), label: this.partyBtn.labelText, lit: this.partyBtn.selected } : null,
     });
     publishState(this, 'bounds', uiBounds(this));
   }
