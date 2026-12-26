@@ -198,7 +198,8 @@ export function restBetween(rs: RunState, p: Progress, pack: ContentPack, tuning
  * 피로도 goes on each member (capped at tuning.overheatAt) and the 케어 기회 refill
  * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2) — but a run given up
  * before it fought a battle (`fought` 0) pays and refills nothing, so 포기 → 다시 토벌
- * cannot farm exp or care chances (review 2026-12-22, 전투 전 포기 보상).
+ * cannot farm exp or care chances (review 2026-12-22, 전투 전 포기 보상). The hunt's record
+ * (progress.ts HuntRecord) counts the loss (`lost` + 1); a win sets an existing `lost` back to 0.
  * @throws Error unless status is 'won' or 'lost'.
  */
 export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: Tuning = defaultTuning): Progress {
@@ -207,6 +208,11 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
   const out = structuredClone(p);
   const won = rs.status === 'won';
   if (!won && (rs.fought ?? 0) === 0) return out;
+  // The hunt's record (HuntRecord.lost): a loss adds one, a win sets it back to 0. A save with no
+  // record gets none from a win, so a player who never lost keeps a save with no `hunts` at all.
+  const record = out.hunts?.[rs.runId];
+  if (!won) out.hunts = { ...out.hunts, [rs.runId]: { ...record, lost: (record?.lost ?? 0) + 1 } };
+  else if (record) out.hunts![rs.runId] = { ...record, lost: 0 };
   const exp = won ? rewards.exp : Math.floor(rewards.exp * tuning.loseExpRatio);
   for (const c of rs.party) out.exp[c] = (out.exp[c] ?? 0) + exp;
   if (won) {
