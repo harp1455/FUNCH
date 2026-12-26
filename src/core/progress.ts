@@ -56,7 +56,26 @@ export type Progress = {
    * means none (no save version change: an older build ignores it).
    */
   repairs?: string[];
+  /**
+   * Per hunt, by run id: its record (HuntRecord). Optional; absent means no record, and so does a
+   * hunt with no entry (no save version change: an older build ignores it, spec
+   * 2026-12-26-battle-teaching §5). finishRun keeps it.
+   */
+  hunts?: Record<string, HuntRecord>;
 };
+
+/**
+ * One hunt's record in the save. Every key is optional, so later builds can add their own (통합
+ * 15: clears, best rounds) and a build that does not know a key keeps the save readable.
+ * - `lost`: runs of this hunt lost in a row (after at least one battle) since it was last won.
+ * @example lostInRow(p, 'ch1_mujin') // p.hunts?.ch1_mujin?.lost ?? 0
+ */
+export type HuntRecord = { lost?: number };
+
+/** How many runs of hunt `runId` were lost in a row (HuntRecord.lost); 0 with no record. */
+export function lostInRow(p: Progress, runId: string): number {
+  return p.hunts?.[runId]?.lost ?? 0;
+}
 
 /** A character's base stats: the stats a join condition is judged on when the caller gives none. */
 const baseStatsOf = (pack: ContentPack) => (char: string): StatBlock =>

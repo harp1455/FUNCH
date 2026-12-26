@@ -193,6 +193,65 @@ describe('finishRun', () => {
   it('throws unless the run is over', () => {
     expect(() => finishRun(startRun(RUN, party, pack, makeRng(1)), newProgress(pack), pack)).toThrow();
   });
+
+  // The hunt record (spec 2026-12-26-battle-teaching §5): 연패 도움 reads how many runs of a hunt
+  // were lost in a row.
+  describe('hunt record', () => {
+    /** A run of RUN lost in its first battle (it was fought). */
+    const lostRun = (seed = 1): RunState => {
+      const rng = makeRng(seed);
+      return onBattleEnd(foughtBattle(startRun(RUN, party, pack, rng), {}), 'lose', {}, pack, rng);
+    };
+
+    it('counts a lost run, and a second one in a row', () => {
+      // Arrange
+      const p = newProgress(pack);
+
+      // Act
+      const once = finishRun(lostRun(), p, pack);
+      const twice = finishRun(lostRun(2), once, pack);
+
+      // Assert
+      expect(once.hunts).toEqual({ [RUN]: { lost: 1 } });
+      expect(twice.hunts).toEqual({ [RUN]: { lost: 2 } });
+      expect('hunts' in p).toBe(false);
+    });
+
+    it('sets the count back to 0 on a win, keeping the other hunts and keys it does not know', () => {
+      // Arrange
+      const p = { ...newProgress(pack), hunts: { [RUN]: { lost: 2, clears: 4 }, other: { lost: 1 } } };
+
+      // Act
+      const out = finishRun(playWin(1), p, pack);
+
+      // Assert
+      expect(out.hunts).toEqual({ [RUN]: { lost: 0, clears: 4 }, other: { lost: 1 } });
+      expect(p.hunts[RUN].lost).toBe(2);
+    });
+
+    it('writes no record for a win when the hunt has none', () => {
+      // Arrange
+      const p = newProgress(pack);
+
+      // Act
+      const out = finishRun(playWin(1), p, pack);
+
+      // Assert
+      expect('hunts' in out).toBe(false);
+    });
+
+    it('does not count a run given up before any battle', () => {
+      // Arrange
+      const p = { ...newProgress(pack), hunts: { [RUN]: { lost: 1 } } };
+      const rng = makeRng(1);
+
+      // Act
+      const out = finishRun(onBattleEnd(startRun(RUN, party, pack, rng), 'lose', {}, pack, rng), p, pack);
+
+      // Assert
+      expect(out.hunts).toEqual({ [RUN]: { lost: 1 } });
+    });
+  });
 });
 
 describe('alliesFor', () => {

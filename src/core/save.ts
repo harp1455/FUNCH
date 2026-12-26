@@ -46,12 +46,18 @@ const isRecordOf = (v: unknown, test: (x: unknown) => boolean): boolean =>
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 /** An upgrade level: a whole number, 0 or more. */
 const isLevel = (x: unknown): boolean => isNum(x) && Number.isInteger(x) && x >= 0;
+/**
+ * A hunt's record (progress.ts HuntRecord): an object whose known keys have their shape; keys this
+ * build does not know are let through, so a later build's additions never make the save unreadable.
+ */
+const isHunt = (x: unknown): boolean => isObj(x) && (x.lost === undefined || isLevel(x.lost));
 
 /**
  * True when every Progress field has the right shape. The optional season fields (eventClaims,
- * titles, title; spec 2026-12-23-season-events §2.3) and `repairs` may be absent, as in every older save
- * and a new game, but when present they are lists of text like the other lists (title: a text):
- * anything else makes the save unreadable, as a wrong type in any field does.
+ * titles, title; spec 2026-12-23-season-events §2.3), `repairs` and `hunts` may be absent, as in every
+ * older save and a new game, but when present they are lists of text like the other lists (title: a
+ * text; hunts: a record per hunt, isHunt): anything else makes the save unreadable, as a wrong type in
+ * any field does.
  */
 function isProgress(v: Raw): v is Progress {
   return (
@@ -75,7 +81,8 @@ function isProgress(v: Raw): v is Progress {
     (v.eventClaims === undefined || isStrArr(v.eventClaims)) &&
     (v.titles === undefined || isStrArr(v.titles)) &&
     (v.title === undefined || typeof v.title === 'string') &&
-    (v.repairs === undefined || isStrArr(v.repairs))
+    (v.repairs === undefined || isStrArr(v.repairs)) &&
+    (v.hunts === undefined || isRecordOf(v.hunts, isHunt))
   );
 }
 
