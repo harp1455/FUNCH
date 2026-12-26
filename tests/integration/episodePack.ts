@@ -30,15 +30,30 @@ export const EP_TITLE: Record<keyof typeof EP, string> = {
   attack: '[시험 변이 운동기구 습격]',
 };
 
+/**
+ * The season event episodePack({ season: true }) adds: open from `opens` to `closes` (KST), its one
+ * node the won test hunt, so the hunt can be started from the event hub (the hunt then completes
+ * `quest`, as an event's run node must); `at` is a time inside it for window.__funchNow.
+ */
+export const SEASON = {
+  id: 'test_ep_season', title: '[시험 시즌]', quest: 'q_test_ep_season',
+  opens: '2030-06-01T05:00:00+09:00', closes: '2030-06-15T05:00:00+09:00',
+  at: Date.parse('2030-06-03T12:00:00+09:00'),
+} as const;
+
 const baseChapters = JSON.parse(readFileSync(resolve('data/base/chapters.json'), 'utf8')) as Record<string, { nodes: unknown[] }>;
 
-/** Options of episodePack: which episodes it has (default all), and chapter ch1's `fixed` (default none). */
-export type EpisodePackOptions = { version?: string; episodes?: (keyof typeof EP)[]; fixed?: string[]; runFixed?: string[] };
+/**
+ * Options of episodePack: which episodes it has (default all), chapter ch1's `fixed` (default none),
+ * and `season`, the season event SEASON over the won test hunt (default none: no `events` at all).
+ */
+export type EpisodePackOptions = { version?: string; episodes?: (keyof typeof EP)[]; fixed?: string[]; runFixed?: string[]; season?: boolean };
 
 /**
  * The pack. With `fixed`, chapter ch1 (the base chapter, its nodes as data/base has them) gets that
  * `fixed` and lists the won test hunt as one more run node, so its party screen fixes them; with
- * `runFixed`, the won hunt fixes those itself.
+ * `runFixed`, the won hunt fixes those itself; with `season`, the pack has the season event SEASON
+ * (its hub starts the won hunt).
  * @example await seedPack(page, episodePack({ fixed: ['taeho', 'ijun'] }))
  */
 export function episodePack(opts: EpisodePackOptions = {}): Record<string, unknown> {
@@ -75,9 +90,18 @@ export function episodePack(opts: EpisodePackOptions = {}): Record<string, unkno
       [HUNT.win]: {
         id: HUNT.win, name: '[시험 체육관]', stage: PLACE, battles: [['test_ep_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 },
         ...(opts.runFixed ? { fixed: opts.runFixed } : {}),
+        ...(opts.season ? { completesQuest: SEASON.quest } : {}),
       },
       [HUNT.lose]: { id: HUNT.lose, name: '[시험 체육관 벽]', stage: PLACE, battles: [['test_ep_wall']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     },
     scenes, scripts, scriptTitles, chapters,
+    ...(opts.season ? {
+      events: {
+        [SEASON.id]: {
+          id: SEASON.id, title: SEASON.title, opens: SEASON.opens, closes: SEASON.closes,
+          nodes: [{ id: 'n1', type: 'run', ref: HUNT.win, requires: [] }],
+        },
+      },
+    } : {}),
   };
 }
