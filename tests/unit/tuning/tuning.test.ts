@@ -72,6 +72,33 @@ describe('tuning: the battle guides (spec 2026-12-26-battle-teaching §1, §3)',
   });
 });
 
+describe('tuning: the lost result\'s streak help (spec 2026-12-26-battle-teaching §5)', () => {
+  it('reads lossHelpAt from the shipped config, a whole number within its range', () => {
+    // Act
+    const t = defaultTuning;
+
+    // Assert
+    expect(t.lossHelpAt).toBe(config.lossHelpAt.value);
+    expect(Number.isInteger(t.lossHelpAt)).toBe(true);
+    expect(config.lossHelpAt.value).toBeGreaterThanOrEqual(config.lossHelpAt.min);
+    expect(config.lossHelpAt.value).toBeLessThanOrEqual(config.lossHelpAt.max);
+    expect([config.lossHelpAt.min, config.lossHelpAt.max, config.lossHelpAt.step]).toEqual([1, 10, 1]);
+  });
+
+  it('helps after the same hunt was lost twice in a row as shipped', () => {
+    expect(defaultTuning.lossHelpAt).toBe(2);
+  });
+
+  it('takes lossHelpAt from a given config and falls back to the shipped value', () => {
+    // Act
+    const given = tuningFrom({ meta: { startChapter: 'ch1' }, lossHelpAt: { value: 4 } });
+    const missing = tuningFrom({ meta: { startChapter: 'ch1' } });
+
+    // Assert
+    expect([given.lossHelpAt, missing.lossHelpAt]).toEqual([4, config.lossHelpAt.value]);
+  });
+});
+
 describe('tuning: battle pacing and hit effects', () => {
   it('reads the battle knobs from the shipped config', () => {
     expect(defaultTuning.battle).toEqual({

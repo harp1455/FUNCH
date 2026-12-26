@@ -426,6 +426,21 @@ export type ResultView = {
    * and after (0..1) and its conditions met of all; null when nobody's went forward or the board has no room.
    */
   bond: { char: string; sceneId: string; title: string; before: number; after: number; met: number; total: number } | null;
+  /**
+   * 진 까닭 (spec 2026-12-26-battle-teaching §5): why the battle that lost the run was lost, whether AUTO
+   * was on, the tip's text (its lines joined by a space) and how many of its lines the board shows (0:
+   * the head line alone, on a board too crowded for them); null for a won run and a run that lost no
+   * battle (given up from the run hub).
+   */
+  tip?: { cause: 'big' | 'rounds' | 'worn'; auto: boolean; text: string; shown: number } | null;
+  /**
+   * The streak help once the hunt was lost lossHelpAt times in a row: which ('easy' / 'auto' offer that
+   * 막기 판정, 'party' points to 편성·강화), the losses in a row, its two lines, whether its button was
+   * pressed, and the button (null for 'party'); null when not due.
+   */
+  help?: { kind: 'easy' | 'auto' | 'party'; lost: number; line: string; hint: string; done: boolean; button: (Btn & { label: string }) | null } | null;
+  /** 편성·강화 on a lost run that fought a battle (null otherwise, or when the secondary is 편성으로): lit when the help points to it. */
+  party?: (Btn & { label: string; lit: boolean }) | null;
 };
 
 /** A row button of the event hub: what it says, whether it can be pressed, and whether it is lit (a reward to claim, a node to play next). */

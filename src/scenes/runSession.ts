@@ -1,10 +1,11 @@
 // The run in progress, shared by the four run screens (Run, Battle, Augment, Result) through the
 // game registry under 'run': the core RunState, the battle toggles the player set (AUTO and 2×
 // carry from battle to battle, and into the next run), and the damage each member has dealt so
-// far (the result screen stands the one who dealt the most in the middle). The rules stay in
-// core/run.ts; this only keeps what they return between screens. Not saved: a run that is left
+// far (the result screen stands the one who dealt the most in the middle), and why a lost run's
+// last battle was lost (the result's tip). The rules stay in core/run.ts; this only keeps what they return between screens. Not saved: a run that is left
 // (the app closed mid-run) is simply gone, like the augments it held (spec §6).
 import type * as Phaser from 'phaser';
+import type { LossCause } from '../core/battleGuide';
 import { sortieParty } from '../core/care';
 import { chapterNodes, sortieRun } from '../core/chapter';
 import { pickAugment, startRun, type RunState } from '../core/run';
@@ -29,7 +30,16 @@ export type RunSession = {
    * there instead of the lobby, and 다시 토벌 keeps it. Absent for every other run.
    */
   back?: EventReturn;
+  /**
+   * Why the run's last battle was lost (spec 2026-12-26-battle-teaching §5), set by the battle that
+   * ends the run lost: the result's tip reads it. Absent for a run that ended any other way (won,
+   * given up from the run hub, the battle rules failing). Like the rest of the session, never saved.
+   */
+  loss?: RunLoss;
 };
+
+/** How the battle that lost a run was lost: its cause (core battleGuide lossCause) and whether AUTO was on then. */
+export type RunLoss = { cause: LossCause; auto: boolean };
 
 /** The run in progress, or null when there is none. */
 export function getRun(scene: Phaser.Scene): RunSession | null {

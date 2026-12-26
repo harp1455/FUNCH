@@ -53,7 +53,9 @@
 //   end       a won battle carries every member's hp (core hpAfterBattle — the fallen as 0) into
 //             onBattleEnd and rests them (restBetween); the run goes on to the augment pick, the run
 //             hub (nothing left to offer) or the result after the last battle; a lost battle ends the
-//             run (result). The augment pick opens over this screen (§3.9): it is launched as the
+//             run (result), and so does 토벌 포기 on the pause panel; either leaves on the run session
+//             why (core lossCause, worn for a fight given up) and whether AUTO was on, for the
+//             result's tip (spec 2026-12-26-battle-teaching §5). The augment pick opens over this screen (§3.9): it is launched as the
 //             승리 band starts and built, hidden, while the band plays (battle feel findings P5), then
 //             opens when the band has passed; the battle stays drawn, paused, under the pick's scrim,
 //             and the pick stops it when it leaves.
@@ -68,7 +70,7 @@ import {
   act, canRally, canUltimate, canUse, comingUp, gathering, intentOf, isDown, previewHit, rally, startBattle, ultimateOf, unitOf, type BattleState, type Block, type Unit,
 } from '../core/battle';
 import { autoAct, autoMove, bestTarget, enemyTarget } from '../core/battleAuto';
-import { GUIDES, GUIDE_POOLS, allyMoment, dueGuide, guideOf, guidePool, type GuideId } from '../core/battleGuide';
+import { GUIDES, GUIDE_POOLS, allyMoment, dueGuide, guideOf, guidePool, lossCause, type GuideId } from '../core/battleGuide';
 import { damageBySource, intentView, popupsOf, splitHits, wordsOf, type IntentView, type WordView } from '../core/battleView';
 import { battleFatigue } from '../core/care';
 import { battleTally } from '../core/grade';
@@ -116,7 +118,7 @@ import { IntentBadge } from './IntentBadge';
 import { OrderStrip, chipTexture } from './OrderStrip';
 import { PausePanel, openGuideHelp } from './PausePanel';
 import { RallyButton, RallyCut } from './Rally';
-import { getRun, sessionFor, setRun, type RunSession } from './runSession';
+import { getRun, sessionFor, setRun, type RunLoss, type RunSession } from './runSession';
 import { SkillBoard, type SkillCellView } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
@@ -1155,7 +1157,10 @@ export class BattleScene extends Phaser.Scene {
     const tired = foughtBattle(this.session.rs, battleFatigue(s, ctx.tuning), battleTally(s));
     const over = onBattleEnd(tired, won ? 'win' : 'lose', hpAfterBattle(tired, allies), ctx.pack, ctx.rng, ultAfterBattle(tired, allies), ctx.tuning);
     const rs = restBetween(over, ctx.progress, ctx.pack, ctx.tuning);
-    this.session = { ...this.session, rs, dealt };
+    // A battle that ends the run lost tells the result why (spec 2026-12-26-battle-teaching §5); a won
+    // battle that left nobody standing (R31) was worn down.
+    const loss: RunLoss | null = rs.status === 'lost' ? { cause: lossCause(s) ?? 'worn', auto: this.session.auto } : null;
+    this.session = { ...this.session, rs, dealt, ...(loss ? { loss } : {}) };
     setRun(this, this.session);
     this.nextScene = rs.status === 'pick' ? 'Augment' : rs.status === 'battle' ? 'Run' : 'Result';
     this.refresh();
@@ -1297,7 +1302,8 @@ export class BattleScene extends Phaser.Scene {
    */
   private forfeit(): void {
     if (this.ended || this.leaving || this.modal) return;
-    this.settleLost(true);
+    // Given up mid-fight: the result's tip reads it as worn down (lossCause is null while it goes on).
+    this.settleLost(true, { cause: lossCause(this.state) ?? 'worn', auto: this.session.auto });
   }
 
   // --- guides --------------------------------------------------------------------------------
@@ -1437,8 +1443,11 @@ export class BattleScene extends Phaser.Scene {
     this.settleLost(begun);
   }
 
-  /** The run is settled as lost from this battle (fail(), forfeit()) and the result opens; `begun` as fail()'s. */
-  private settleLost(begun: boolean): void {
+  /**
+   * The run is settled as lost from this battle (fail(), forfeit()) and the result opens; `begun` as
+   * fail()'s. `loss` is why, for the result's tip (forfeit()); none when the rules failed.
+   */
+  private settleLost(begun: boolean, loss: RunLoss | null = null): void {
     const ctx = getCtx(this);
     this.leaving = true;
     this.ended = true;
@@ -1448,7 +1457,7 @@ export class BattleScene extends Phaser.Scene {
     const rs = this.session.rs;
     // A battle given up still tires those who fought it.
     const fought = begun ? foughtBattle(rs, battleFatigue(this.state, ctx.tuning), battleTally(this.state)) : rs;
-    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(fought, 'lose', {}, ctx.pack, ctx.rng) });
+    if (rs.status === 'battle') setRun(this, { ...this.session, rs: onBattleEnd(fought, 'lose', {}, ctx.pack, ctx.rng), ...(loss ? { loss } : {}) });
     wipeTo(this, this.theme, 'Result');
   }
 

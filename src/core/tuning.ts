@@ -65,6 +65,12 @@ export type Tuning = {
   blockPracticeRetries: number;
   guideToastMs: number;
   /**
+   * The lost result's streak help (spec 2026-12-26-battle-teaching §5, core/lossTip.ts lossHelp): once
+   * the same hunt has been lost this many times in a row, the result offers an easier 막기 판정 (or
+   * points to 편성·강화) before anything else.
+   */
+  lossHelpAt: number;
+  /**
    * Levels (core/growth.ts): the first level-up takes levelExpBase 토벌 experience and each further
    * one levelExpStep more, up to levelMax. Each level adds levelGrowth of the base hp, atk and def,
    * and never less than levelGrowthMin of each (critique 44: 3% of a small stat rounds to nothing).
@@ -284,7 +290,7 @@ type ConfigLike = {
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   heatMax?: Entry; heatStart?: Entry; heatOnBreak?: Entry; weakBonus?: Entry; brokenBonus?: Entry; breakToughen?: Entry; rallyPower?: Entry;
   brokenTurns?: Entry; blockGood?: Entry; blockPerfect?: Entry; blockBreaks?: Entry; blockHeat?: Entry;
-  blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry; blockPracticeSlow?: Entry; blockPracticeRetries?: Entry; guideToastMs?: Entry;
+  blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry; blockPracticeSlow?: Entry; blockPracticeRetries?: Entry; guideToastMs?: Entry; lossHelpAt?: Entry;
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; levelGrowthMin?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
@@ -334,6 +340,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     blockPracticeSlow: (cfg.blockPracticeSlow ?? config.blockPracticeSlow).value,
     blockPracticeRetries: (cfg.blockPracticeRetries ?? config.blockPracticeRetries).value,
     guideToastMs: (cfg.guideToastMs ?? config.guideToastMs).value,
+    lossHelpAt: (cfg.lossHelpAt ?? config.lossHelpAt).value,
     levelMax: (cfg.levelMax ?? config.levelMax).value,
     levelExpBase: (cfg.levelExpBase ?? config.levelExpBase).value,
     levelExpStep: (cfg.levelExpStep ?? config.levelExpStep).value,
