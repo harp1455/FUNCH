@@ -154,7 +154,14 @@ export class BootScene extends Phaser.Scene {
     const warn = (...args: unknown[]): void => console.warn(...args);
     centerCamera(this);
     // Boot's own card hides the page's boot mark while it is up; the mark comes back when it goes.
-    const card = new BootCard(this, theme, { shown: hideBootMark, cleared: showBootMark });
+    // Once a card just shown takes taps, what Boot published about it is published again.
+    const card: BootCard = new BootCard(this, theme, {
+      shown: hideBootMark, cleared: showBootMark,
+      settled: () => {
+        const last = this.lastView;
+        if (last !== null && typeof last === 'object' && 'card' in last) this.step({ ...last, card: card.view() });
+      },
+    });
     const step = (view: unknown): void => this.step(view);
 
     // 1. The 19+ question (critique 45): nothing is asked of a server before the answer, and the
@@ -335,8 +342,12 @@ export class BootScene extends Phaser.Scene {
     this.scene.start(note?.resume === 'Lobby' || note?.resume === 'Title' ? note.resume : startSceneFromAddress());
   }
 
+  /** What Boot last published as window.game.state.boot. */
+  private lastView: unknown = null;
+
   /** Publishes what Boot shows (window.game.state.boot) and where its words and buttons are (.bounds). */
   private step(view: unknown): void {
+    this.lastView = view;
     publishState(this, 'boot', view);
     publishState(this, 'bounds', uiBounds(this));
   }

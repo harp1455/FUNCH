@@ -6,7 +6,7 @@
 // where it stopped. The server is the stand-in of contentServer.ts.
 import { expect, test } from '@playwright/test';
 import { formatBytes } from '../../src/core/format';
-import { EVIDENCE, arrive, bootCard, bootView, expectInsideSafe, open, seed, seedSave, state, tapCard, type BaseState } from './game';
+import { EVIDENCE, arrive, bootCard, bootView, expectInsideSafe, open, seed, seedSave, state, tap, tapCard, type BaseState } from './game';
 import {
   QUIET, TINY, contentLog, emptyPack, fetched, letGo, loads, png, publish, release, serve, textureSize, type ContentState,
 } from './contentServer';
@@ -186,5 +186,27 @@ test('@first a release this app cannot boot with is not installed: it says so, a
   await arrive<View>(page, 'Title');
   expect(log).toContain('download: invalid 1.0.3');
   expect(await textureSize(page, 'title_key')).not.toEqual({ w: 4, h: 6 });
+  expect(errors).toEqual([]);
+});
+
+test('@first a double tap on 받기 does not stop the download it starts', async ({ page }) => {
+  const r = release('1.0.2', ART);
+  await seed(page, seedSave());
+  await serve(page, r.files, { hold: true });
+  const log = contentLog(page);
+  const errors = await open(page, 'seed=1');
+  const ask = await bootCard(page, 'content', 'ask');
+  const get = ask.buttons.find(b => b.name === 'first-get')!;
+  // 그만 받기 is drawn where 받기 was; the second tap lands there a few frames later.
+  await tap(page, get.rect);
+  await page.waitForTimeout(90);
+  await tap(page, get.rect);
+  await page.waitForTimeout(800);
+  const going = await bootCard(page, 'content', 'downloading');
+  expect(going.body).toBe('이야기와 그림을 받고 있습니다.'); // not 받던 파일까지만 받고 멈춥니다.
+  await letGo(page);
+  await arrive<View>(page, 'Title');
+  expect(log).toContain('first run: staged');
+  expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
   expect(errors).toEqual([]);
 });

@@ -4,7 +4,7 @@
 // Every other spec starts past the question (game.ts open sets the seam window.__funchAdult);
 // these open the build without it.
 import { expect, test } from '@playwright/test';
-import { EVIDENCE, arrive, bootCard, bootView, expectInsideSafe, open, state, tapCard } from './game';
+import { EVIDENCE, arrive, bootCard, bootView, expectInsideSafe, open, state, tap, tapCard } from './game';
 import { fetched, release, serve, TINY } from './contentServer';
 import type { Screens } from './screens';
 
@@ -64,5 +64,22 @@ test('@adult nothing is asked of the content server before 예', async ({ page }
   // The first thing asked is the server's list, for the first-run screen.
   await bootCard(page, 'content', 'ask');
   expect(await fetched(page)).toEqual(['manifest.json']);
+  expect(errors).toEqual([]);
+});
+
+test('@adult a double tap on 처음으로 does not answer 예 on the question it leads back to', async ({ page }) => {
+  const errors = await open(page, 'seed=1', 1920, 1080, { adult: false });
+  await bootCard(page, 'adult', 'ask');
+  await tapCard(page, 'adult-no');
+  const refused = await bootCard(page, 'adult', 'refused');
+  const back = refused.buttons.find(b => b.name === 'adult-back')!;
+  // 처음으로 sits where 예 is drawn on the question; the second tap lands there a few frames later.
+  await tap(page, back.rect);
+  await page.waitForTimeout(90);
+  await tap(page, back.rect);
+  await page.waitForTimeout(800);
+  const b = await bootView(page);
+  expect(b).toMatchObject({ step: 'adult', phase: 'ask' });
+  expect((await state(page)).scene).toBe('Boot');
   expect(errors).toEqual([]);
 });

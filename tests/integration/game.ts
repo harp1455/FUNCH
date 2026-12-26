@@ -233,6 +233,8 @@ export type BootView = {
     title: string; body: string; note: string;
     progress: { pct: number; line: string } | null;
     buttons: CardButton[];
+    /** False just after the card was rebuilt, while it takes no taps. */
+    ready: boolean;
   } | null;
   error?: string;
 };
@@ -241,11 +243,11 @@ export type BootView = {
 export const bootView = (page: Page): Promise<BootView | null> =>
   page.evaluate(() => ((window.game?.state as { boot?: BootView } | undefined)?.boot ?? null)).catch(() => null);
 
-/** Waits until Boot's card is in `phase` of `step`, and returns what it shows. */
+/** Waits until Boot's card is in `phase` of `step` and takes taps, and returns what it shows. */
 export async function bootCard(page: Page, step: BootView['step'], phase: string): Promise<NonNullable<BootView['card']>> {
   await expect.poll(async () => {
     const b = await bootView(page);
-    return b?.step === step && b.phase === phase && !!b.card;
+    return b?.step === step && b.phase === phase && !!b.card && b.card.ready;
   }, { timeout: 15_000 }).toBe(true);
   return (await bootView(page))!.card!;
 }
