@@ -73,8 +73,17 @@ export type NodeView = { id: string; type: string; ref: string; kind: string; ti
 /** The lobby (Task 12): featured character, chapter nodes, tiles, 출격 and the chapter list. */
 export type LobbyView = {
   ready: boolean;
-  /** `art`: the standing picture shown (null: the placeholder). */
-  featured: { id: string; name: string; affection: number; art: string | null };
+  /**
+   * `art`: the standing picture shown (null: the placeholder). `kept`: he is the 대표 동료 the
+   * settings keep (Settings.lobbyRep). `bond`: his next 결속 장면 the name band's bar fills toward
+   * (core/bond.ts nextBond; null: none left); `bondText` the words beside the bar ("조건 3/4",
+   * "지금 볼 수 있어요", "다음 결속 준비 중"); `bondHint` the first condition still unmet (null: none shown).
+   */
+  featured: {
+    id: string; name: string; affection: number; art: string | null; kept: boolean;
+    bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number } | null;
+    bondText: string; bondHint: string | null;
+  };
   nodes: NodeView[];
   /** `fresh` and `total` (회상 only): the scenes its caption counts as new, and all it counts. */
   buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number }>;
