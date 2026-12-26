@@ -1,5 +1,5 @@
 import { openRoster, rosterOpen } from './RosterPicker';
-// Gallery — 회상 (docs/ui/ui-direction.md §3.12, R11). Every adult scene, grouped by character
+// Gallery — 회상 (docs/ui/ui-direction.md §3.12, R11). Every adult scene (결속 장면), grouped by character
 // (filter tabs: 전체 + each character), as 408x300 cards in a four-column grid in one of three
 // states: seen (thumbnail + gold check: replay), unlocked but unseen (NEW tag, gold frame that
 // flashes once, "미열람": play), locked (hatched face, lock, "LOCKED · 조건 N" and up to two
@@ -21,9 +21,20 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // has not seen is left out while its event is not open (core/eventViews.ts galleryVisible), and one
 // whose event is open or in its reward days carries "기간 한정" after its title (core/eventViews.ts
 // limitedScenes), as of ctx.clock.now() when the gallery opens.
+// 이벤트 장면 (통합 할 일 8, spec 2026-12-26-hunt-episodes-fixed-sortie §4; core/episodes.ts
+// episodeEntries, members who have joined and the ones of no one): after a tab's 결속 cards, when the
+// tab has any, a header row "이벤트" with "본 이벤트 n / m" on the right, then the episode cards in the
+// same grid. 전체 lists every 결속 card, then every episode; a member's tab his 결속 cards, then his
+// episodes; the 이벤트 tab (shown when some episode is of no one, always among the tabs: before the
+// 전체 명단 button when the members fill the row) only the episodes of no one. A seen episode card
+// plays like a seen 결속 card and names its kind (이야기, 장소, 습격 이벤트) on its picture; a locked
+// one is hatched with "아직 못 본 이벤트", where it is met (the hunt it follows) and its next
+// condition, and a tap lists them all. The "n / m 해금" count counts 결속 장면 only, as the lobby's
+// 회상 tile does.
 import * as Phaser from 'phaser';
 import { EVENT_LIMITED_TEXT } from '../core/events';
 import { galleryVisible, limitedScenes } from '../core/eventViews';
+import { EPISODE_TYPE_NAMES, episodeEntries, type EpisodeEntry } from '../core/episodes';
 import { galleryEntries, onRoster, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
 import { isImplemented } from '../startup';
@@ -61,6 +72,14 @@ const COND_BAR_W = 200;
 const TEASER_LINES = 2;
 /** The full condition list popup. */
 const COND_MODAL = { x: 480, w: 960 } as const;
+/** The 이벤트 header row over a tab's episode cards: its height and the gap under it to the cards. */
+const EVENTS_HEAD = { h: 56, gap: 16 } as const;
+/** The 이벤트 tab's filter id (episodes of no one). */
+const EVENTS_TAB = 'events';
+/** How many tab places the row has (the last one goes to the 전체 명단 button when they do not all fit). */
+const TAB_ROOM = 8;
+/** The locked episode card's head, and the condition popup's eyebrow over one. */
+const EPISODE_LOCKED = '아직 못 본 이벤트';
 /** Draw order: the grid scrolls under the header and the bottom band. */
 const DEPTH = { grid: 1, cover: 5, header: 6 } as const;
 
@@ -70,6 +89,12 @@ type LockedLook = { preview: LockedArtKind; art: ArtPick | null; teaser: string 
 /** The look of a card that teases nothing: a seen or new card, or any card with 잠긴 장면 예고 off. */
 const PLAIN: LockedLook = { preview: 'none', art: null, teaser: null };
 
+/** A card of the grid: a 결속 장면 (gallery.ts) or an 이벤트 장면 (episodes.ts). */
+type CardEntry = GalleryEntry | EpisodeEntry;
+
+/** The episode behind a card, or null for a 결속 card. */
+const episodeOf = (e: CardEntry): EpisodeEntry | null => ('type' in e ? e : null);
+
 /** The recollection gallery. */
 export class GalleryScene extends Phaser.Scene {
   private theme!: Theme;
@@ -77,12 +102,16 @@ export class GalleryScene extends Phaser.Scene {
   private leaving = false;
   private filter = 'all';
   private entries: GalleryEntry[] = [];
+  /** The episodes of members who have joined and of no one (episodes.ts episodeEntries). */
+  private episodes: EpisodeEntry[] = [];
   /** The entries tagged 기간 한정 (their event is open or in its reward days). */
   private limited = new Set<string>();
   /** Each entry's locked-card tease (PLAIN for an open card or with the setting off). */
   private looks = new Map<string, LockedLook>();
   private grid!: Phaser.GameObjects.Container;
   private cards = new Map<string, Rect>();
+  /** Where the tab's 이벤트 header row is in the grid (unscrolled), or null when the tab has no episodes. */
+  private eventsHead: Rect | null = null;
   private tabs = new Map<string, Button>();
   /** Opens the whole roster when there are more members than tabs. */
   private picker: Button | null = null;
@@ -103,12 +132,14 @@ export class GalleryScene extends Phaser.Scene {
     this.modal = null;
     this.gameMenu = null;
     this.cards = new Map();
+    this.eventsHead = null;
     this.tabs = new Map();
     this.picker = null;
     this.scrollMax = 0;
     this.input.enabled = true;
     const now = ctx.clock.now();
     this.entries = onRoster(galleryVisible(galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.pack, ctx.progress, now), ctx.progress);
+    this.episodes = onRoster(episodeEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.progress);
     const tagged = limitedScenes(ctx.pack, now);
     this.limited = new Set(this.entries.filter(e => tagged.has(e.id)).map(e => e.id));
     this.looks = new Map();
@@ -138,23 +169,29 @@ export class GalleryScene extends Phaser.Scene {
       label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),
     }).setName('menu').setDepth(DEPTH.header);
 
-    // Filter tabs: 전체 and every member who has joined, the selected one framed in gold.
-    const ids = ['all', ...Object.keys(ctx.pack.characters).filter(id => ctx.progress.roster.includes(id))];
-    if (ids.length > 8) {
-      this.picker = new Button(this, TABS.x + 7 * TABS.pitch, TABS.y, {
+    // Filter tabs: 전체, every member who has joined and 이벤트 (episodes of no one), the selected one framed in gold.
+    // When they do not all fit, the last place goes to 전체 명단 and 이벤트 keeps the place before it.
+    const members = Object.keys(ctx.pack.characters).filter(id => ctx.progress.roster.includes(id));
+    const events = this.episodes.some(e => e.char === null) ? [EVENTS_TAB] : [];
+    const ids = ['all', ...members, ...events];
+    const crowded = ids.length > TAB_ROOM;
+    if (crowded) {
+      this.picker = new Button(this, TABS.x + (TAB_ROOM - 1) * TABS.pitch, TABS.y, {
         label: '전체 명단', variant: 'secondary', width: 240, height: TABS.h, theme: t,
-        onTap: () => openRoster(this, ids.slice(1), this.filter, id => this.setFilter(id)),
-      }).setDepth(DEPTH.header);
+        onTap: () => openRoster(this, members, this.filter, id => this.setFilter(id)),
+      }).setName('roster-picker').setDepth(DEPTH.header);
     }
-    ids.slice(0, ids.length > 8 ? 7 : 8).forEach((id, i) => {
+    const shownTabs = crowded ? [...ids.slice(0, TAB_ROOM - 1 - events.length), ...events] : ids;
+    shownTabs.forEach((id, i) => {
+      const label = id === 'all' ? '전체' : id === EVENTS_TAB ? '이벤트' : characterName(ctx.pack, id);
       const b = new Button(this, TABS.x + i * TABS.pitch, TABS.y, {
-        label: id === 'all' ? '전체' : characterName(ctx.pack, id), variant: 'secondary', width: TABS.w, height: TABS.h, theme: t,
+        label, variant: 'secondary', width: TABS.w, height: TABS.h, theme: t,
         onTap: () => this.setFilter(id),
       }).setName(`tab-${id}`).setDepth(DEPTH.header);
       this.tabs.set(id, b);
     });
 
-    // "n / m 해금", right-aligned on the tabs' line.
+    // "n / m 해금" (결속 장면 only), right-aligned on the tabs' line.
     const unlocked = this.entries.filter(e => e.state !== 'locked').length;
     const cy = TABS.y + TABS.h / 2;
     const word = addText(this, t, 'caption', '해금', col.textDim).setOrigin(1, 0.5).setPosition(COUNT_RIGHT, cy).setDepth(DEPTH.header);
@@ -181,47 +218,84 @@ export class GalleryScene extends Phaser.Scene {
   }
 
   /**
-   * The cards of the tab shown, built again: dealt in one after another (`deal`), or at once where
-   * the grid is scrolled now (a setting changed under the menu).
+   * The cards of the tab shown, built again: its 결속 cards, then (when it has episodes) the 이벤트
+   * header row and its episode cards; dealt in one after another (`deal`), or at once where the grid
+   * is scrolled now (a setting changed under the menu).
    */
   private drawCards(deal: boolean): void {
     const t = this.theme, m = t.motion, id = this.filter;
     this.grid.removeAll(true);
     this.cards.clear();
+    this.eventsHead = null;
     this.ready = false;
-    const shown = this.entries.filter(e => id === 'all' || e.char === id);
-    if (shown.length === 0) {
+    const bonds = id === EVENTS_TAB ? [] : this.entries.filter(e => id === 'all' || e.char === id);
+    const eps = this.episodes.filter(e => id === 'all' || (id === EVENTS_TAB ? e.char === null : e.char === id));
+    if (bonds.length === 0 && eps.length === 0) {
       this.grid.add(addText(this, t, 'body', '이 동료의 결속 장면은 아직 없습니다.', t.colors.textDim).setPosition(GRID.x, GRID.y));
     }
-    shown.forEach((e, i) => {
-      const x = GRID.x + (i % GRID.cols) * GRID.pitchX, y = GRID.y + Math.floor(i / GRID.cols) * GRID.pitchY;
-      const card = this.makeCard(e, x, y);
-      this.cards.set(e.id, { x, y, w: CARD.w, h: CARD.h });
-      if (!deal) return;
-      card.setAlpha(0).setY(y + t.space[5]);
-      this.tweens.add({
-        targets: card, alpha: 1, y, duration: m.cardDeal.ms, ease: m.cardDeal.ease, delay: i * m.stagger.ms,
-        onComplete: i === shown.length - 1 ? () => { this.ready = true; this.publish(); } : undefined,
+    // What deals in, in order: each card and the header row, at the y it comes to rest on.
+    const dealt: { obj: Phaser.GameObjects.Container; y: number }[] = [];
+    const place = (list: readonly CardEntry[], top: number): number => {
+      list.forEach((e, i) => {
+        const x = GRID.x + (i % GRID.cols) * GRID.pitchX, y = top + Math.floor(i / GRID.cols) * GRID.pitchY;
+        dealt.push({ obj: this.makeCard(e, x, y), y });
+        this.cards.set(e.id, { x, y, w: CARD.w, h: CARD.h });
       });
-    });
-    const rows = Math.ceil(shown.length / GRID.cols);
-    this.scrollMax = Math.max(0, GRID.y + rows * GRID.pitchY - (GRID.pitchY - CARD.h) - GRID.bottom);
+      // The bottom edge of the last row.
+      return top + Math.ceil(list.length / GRID.cols) * GRID.pitchY - (GRID.pitchY - CARD.h);
+    };
+    let bottom = bonds.length > 0 ? place(bonds, GRID.y) : GRID.y;
+    if (eps.length > 0) {
+      const headY = bonds.length > 0 ? bottom + (GRID.pitchY - CARD.h) : GRID.y;
+      dealt.push({ obj: this.makeEventsHead(eps, headY), y: headY });
+      this.eventsHead = { x: GRID.x, y: headY, w: COUNT_RIGHT - GRID.x, h: EVENTS_HEAD.h };
+      bottom = place(eps, headY + EVENTS_HEAD.h + EVENTS_HEAD.gap);
+    }
+    if (deal) {
+      dealt.forEach(({ obj, y }, i) => {
+        obj.setAlpha(0).setY(y + t.space[5]);
+        this.tweens.add({
+          targets: obj, alpha: 1, y, duration: m.cardDeal.ms, ease: m.cardDeal.ease, delay: i * m.stagger.ms,
+          onComplete: i === dealt.length - 1 ? () => { this.ready = true; this.publish(); } : undefined,
+        });
+      });
+    }
+    this.scrollMax = Math.max(0, bottom - GRID.bottom);
     this.grid.y = Math.max(-this.scrollMax, Math.min(0, this.grid.y));
-    if (shown.length === 0 || !deal) this.ready = true;
+    if (dealt.length === 0 || !deal) this.ready = true;
     this.publish();
+  }
+
+  /**
+   * The 이벤트 header row at grid y `y`: "이벤트" on the left, "본 이벤트 n / m" (the tab's seen
+   * episodes of all its episodes) right-aligned with the grid, in the type of the "n / m 해금" count,
+   * over a hairline.
+   */
+  private makeEventsHead(eps: readonly EpisodeEntry[], y: number): Phaser.GameObjects.Container {
+    const t = this.theme, col = t.colors, sp = t.space, cy = EVENTS_HEAD.h / 2;
+    const head = this.add.container(0, y);
+    this.grid.add(head);
+    const g = this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(GRID.x, EVENTS_HEAD.h - t.shape.edge, COUNT_RIGHT - GRID.x, t.shape.edge);
+    const label = addText(this, t, 'labelSmall', '이벤트', col.text).setOrigin(0, 0.5).setPosition(GRID.x, cy);
+    const seen = eps.filter(e => e.state === 'seen').length;
+    const total = addText(this, t, 'numberStat', `/ ${eps.length}`, col.textDim).setOrigin(1, 0.5).setPosition(COUNT_RIGHT, cy);
+    const n = addText(this, t, 'numberStat', String(seen), col.text).setOrigin(1, 0.5).setPosition(total.x - total.width - sp[2], cy);
+    const word = addText(this, t, 'caption', '본 이벤트', col.textDim).setOrigin(1, 0.5).setPosition(n.x - n.width - sp[3], cy);
+    head.add([g, label, word, n, total]);
+    return head;
   }
 
   /** Works out every entry's locked-card tease again for the settings now (lockedLook). */
   private lookAgain(): void {
-    for (const e of this.entries) this.looks.set(e.id, this.lockedLook(e));
+    for (const e of [...this.entries, ...this.episodes]) this.looks.set(e.id, this.lockedLook(e));
   }
 
   /**
-   * How a locked card of `e` teases with 잠긴 장면 예고 on: the first picture of the scene's thumbnail
+   * How a locked card of `e` (a 결속 or an episode card) teases with 잠긴 장면 예고 on: the first picture of the scene's thumbnail
    * and the character's face whose pixels can be read (softArt.ts), and the script's teaser line.
    * PLAIN for an open card or with the setting off.
    */
-  private lockedLook(e: GalleryEntry): LockedLook {
+  private lockedLook(e: CardEntry): LockedLook {
     const ctx = getCtx(this);
     if (e.state !== 'locked' || ctx.settings.lockedPreview !== 'on') return PLAIN;
     const art = lockedArtCandidates(textureResolver(this.textures), e.id, e.char).find(c => canSoften(this, c.pick.key)) ?? null;
@@ -237,9 +311,13 @@ export class GalleryScene extends Phaser.Scene {
     this.drawCards(false);
   }
 
-  /** One card at (x, y), its state drawn as §3.12 describes; tapping plays it or lists its conditions. */
-  private makeCard(e: GalleryEntry, x: number, y: number): Phaser.GameObjects.Container {
-    const t = this.theme, col = t.colors, sp = t.space;
+  /**
+   * One card at (x, y), its state drawn as §3.12 describes; tapping plays it or lists its conditions.
+   * An episode card is seen or locked (never NEW): seen, its kind on the picture's top-left corner;
+   * locked, the "아직 못 본 이벤트" face.
+   */
+  private makeCard(e: CardEntry, x: number, y: number): Phaser.GameObjects.Container {
+    const t = this.theme, col = t.colors, sp = t.space, ep = episodeOf(e);
     const card = this.add.container(x, y);
     this.grid.add(card);
     const g = this.add.graphics();
@@ -263,6 +341,8 @@ export class GalleryScene extends Phaser.Scene {
       if (!isImplemented('Story')) {
         card.add(addText(this, t, 'caption', '재생 준비 중', col.textDim).setOrigin(1, 0).setPosition(CARD.w - sp[5], sp[5]));
       }
+      // An episode names its kind on the picture, clear of the lock's and 재생 준비 중's corner.
+      if (ep?.type) card.add(addPill(this, t, sp[5], sp[5], EPISODE_TYPE_NAMES[ep.type], col.text, 'line'));
     } else {
       // The tease's soft picture under everything else, or the hatch when there is none (or it cannot be painted).
       const look = this.looks.get(e.id) ?? PLAIN;
@@ -274,7 +354,7 @@ export class GalleryScene extends Phaser.Scene {
         drawHatch(g, t, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }, sp[3] + sp[1] / 2);
       }
       drawLock(g, t, CARD.w - LOCK.right - LOCK.size, LOCK.top, LOCK.size, col.textDim);
-      this.lockedFace(card, g, e, look.teaser);
+      this.lockedFace(card, g, e, look.teaser, ep !== null);
     }
 
     // Name row: title (with 기간 한정 after it for a season scene), then a check (seen) or 미열람 (new) on the right.
@@ -303,20 +383,21 @@ export class GalleryScene extends Phaser.Scene {
       if (p.getDistance() > t.space[4]) return; // a drag scrolled the grid: not a tap
       if (p.worldY < this.gridTop() || p.worldY >= GRID.bottom) return; // the card is under a cover there
       if (playable) this.play(e.id);
-      else this.openConditions(e);
+      else this.openConditions(e, ep ? EPISODE_LOCKED : `LOCKED · 조건 ${e.conditions.length}`);
     });
     card.add(hit);
     return card;
   }
 
   /**
-   * "LOCKED · 조건 N", then the teaser in quotes (on at most two lines) when there is one, then the
-   * conditions (missing first): up to two lines and a third that points at the popup, or only the
-   * first one under a teaser.
+   * "LOCKED · 조건 N" (an episode: "아직 못 본 이벤트"), then the teaser in quotes (on at most two lines)
+   * when there is one, then the conditions (missing first): a 결속 card up to two lines, or one and a
+   * line that points at the popup; an episode up to two lines (its first is where it is met), and a
+   * line that points at the popup for the rest; only the first one under a teaser.
    */
-  private lockedFace(card: Phaser.GameObjects.Container, g: Phaser.GameObjects.Graphics, e: GalleryEntry, teaser: string | null): void {
+  private lockedFace(card: Phaser.GameObjects.Container, g: Phaser.GameObjects.Graphics, e: CardEntry, teaser: string | null, episode: boolean): void {
     const t = this.theme, col = t.colors, sp = t.space;
-    const head = addText(this, t, 'numberSmall', `LOCKED · 조건 ${e.conditions.length}`, col.textDim).setPosition(sp[6] - sp[1], sp[5] + sp[1]);
+    const head = addText(this, t, 'numberSmall', episode ? EPISODE_LOCKED : `LOCKED · 조건 ${e.conditions.length}`, col.textDim).setPosition(sp[6] - sp[1], sp[5] + sp[1]);
     card.add(head);
     let y = head.y + head.height + sp[4];
     if (teaser !== null) {
@@ -328,11 +409,15 @@ export class GalleryScene extends Phaser.Scene {
     }
     const ordered = [...e.conditions.filter(c => !c.met), ...e.conditions.filter(c => c.met)];
     const lines: (ConditionView | string)[] = teaser !== null ? ordered.slice(0, 1)
-      : ordered.length <= 2 ? ordered : [ordered[0], `외 ${ordered.length - 1}개 — 눌러서 보기`];
+      : ordered.length <= 2 ? ordered
+      : episode ? [ordered[0], ordered[1], `외 ${ordered.length - 2}개는 눌러서 보기`]
+      : [ordered[0], `외 ${ordered.length - 1}개 — 눌러서 보기`];
     for (const c of lines) {
       const met = typeof c !== 'string' && c.met;
       const dot = typeof c === 'string' ? col.danger : met ? col.accent2 : col.danger;
       const text = addText(this, t, 'caption', typeof c === 'string' ? c : c.text, met ? col.textDim : col.text).setPosition(head.x + sp[3] + sp[3], y);
+      // An episode's where-line names a hunt: kept on its one line inside the card.
+      if (episode) fitText(text, text.text, { w: CARD.w - text.x - head.x, h: text.height }, 0.8);
       g.fillStyle(hexToInt(dot)).fillRect(head.x, y + (text.height - sp[3]) / 2, sp[3], sp[3]);
       card.add(text);
       y += text.height;
@@ -384,15 +469,15 @@ export class GalleryScene extends Phaser.Scene {
     wipeTo(this, this.theme, 'Story', { sceneId, from: 'Gallery' });
   }
 
-  /** The full condition list of a locked scene. */
-  private openConditions(e: GalleryEntry): void {
+  /** The full condition list of a locked scene, under `eyebrow` ("LOCKED · 조건 N", an episode's "아직 못 본 이벤트"). */
+  private openConditions(e: CardEntry, eyebrow: string): void {
     if (this.modal || this.gameMenu || this.leaving) return;
     const t = this.theme, col = t.colors, sp = t.space;
     const line = (k: 'numberSmall' | 'subheading' | 'body'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
     const rowH = line('body') + sp[5];
     const h = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5] + e.conditions.length * rowH;
     const modal = this.modal = new Modal(this, { x: COND_MODAL.x, y: Math.round((SAFE.h - h) / 2), w: COND_MODAL.w, h }, {
-      title: e.title, eyebrow: `LOCKED · 조건 ${e.conditions.length}`, theme: t,
+      title: e.title, eyebrow, theme: t,
       onClose: () => { this.modal = null; this.publish(); },
     });
     const b = modal.contentRect();
@@ -442,6 +527,11 @@ export class GalleryScene extends Phaser.Scene {
         missing: e.conditions.filter(c => !c.met).map(formatCondition),
         preview: (this.looks.get(e.id) ?? PLAIN).preview, teaser: (this.looks.get(e.id) ?? PLAIN).teaser,
       })),
+      // The episodes of the gallery (all tabs), in the order 전체 lists them.
+      episodes: this.episodes.map(e => ({
+        id: e.id, char: e.char, title: e.title, type: e.type, state: e.state,
+        missing: e.conditions.filter(c => !c.met).map(formatCondition),
+      })),
       unlocked: this.entries.filter(e => e.state !== 'locked').length,
       total: this.entries.length,
       targets: {
@@ -449,8 +539,9 @@ export class GalleryScene extends Phaser.Scene {
         menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
         wallet: this.wallet.bounds(),
         tabs: Object.fromEntries([...this.tabs].map(([id, b]) => [id, b.bounds()])),
-        // Where each card is on screen now (the grid scrolled by `scroll`).
+        // Where each card (결속 and episode) is on screen now (the grid scrolled by `scroll`), and the 이벤트 header row.
         cards: Object.fromEntries([...this.cards].map(([id, r]) => [id, { ...r, y: r.y + this.grid.y }])),
+        eventsHead: this.eventsHead ? { ...this.eventsHead, y: this.eventsHead.y + this.grid.y } : null,
       },
       scroll: this.grid.y === 0 ? 0 : -this.grid.y,
       scrollMax: this.scrollMax,

@@ -146,7 +146,7 @@ export type LobbyView = {
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {
   ready: boolean;
-  /** The tab shown: 'all' or a character id. */
+  /** The tab shown: 'all', a character id, or 'events' (the 이벤트 tab). */
   filter: string;
   /**
    * `limited`: the card carries 기간 한정 (its season event is open or in its reward days).
@@ -158,8 +158,20 @@ export type GalleryView = {
     id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[];
     preview: 'thumb' | 'face' | 'none'; teaser: string | null;
   }[];
-  /** Each card's rect on screen now (scrolled with the grid), and each filter tab by its id ('all' or a member who has joined). */
-  targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect> };
+  /**
+   * The 이벤트 장면 (통합 할 일 8, core/episodes.ts episodeEntries) of members who have joined and of
+   * no one (`char` null: the 이벤트 tab), in the order 전체 lists them. `type`: its kind, or null.
+   * `missing`: a locked one's unmet conditions, where it is met first (formatCondition).
+   */
+  episodes: {
+    id: string; char: string | null; title: string; type: 'story' | 'place' | 'attack' | null; state: 'seen' | 'locked'; missing: string[];
+  }[];
+  /**
+   * Each card's rect on screen now (scrolled with the grid; episode cards too), and each filter tab
+   * by its id ('all', a member who has joined, or 'events' for the 이벤트 tab). `eventsHead`: the
+   * 이벤트 header row over the tab's episode cards on screen now, or null when the tab has none.
+   */
+  targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect>; eventsHead: Rect | null };
   unlocked: number;
   total: number;
   /** How far the grid is scrolled down, and how far it can be. */
