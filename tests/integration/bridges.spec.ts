@@ -11,7 +11,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedSave, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, bootCard, expectInsideSafe, hold, open, seed, seedSave, state as stateOf, tap, tapCard } from './game';
 import { mdScript } from './mdScripts';
 import {
   advanceTo, anyReady, choicesUp, complete, depart, leave, next, playToResult, quitStory, settle, skipToEnd, takeFirst, type HuntDef,
@@ -178,6 +178,9 @@ test('@story on a boot that only stands in for 강태호 · 1단계, 「첫 과�
   });
   await seed(page, seedSave({ seenScenes: [...PAST_INTRO, AMP], questsDone: [HUNT.completesQuest], party: PARTY }));
   const errors = await open(page, `scene=Story&script=${FIRSTHEAT}`, W, H);
+  // Nothing is installed and the server does not answer: the first-run screen says so, and 나중에 goes on.
+  await bootCard(page, 'content', 'offline');
+  await tapCard(page, 'first-later');
   let s = await arrive(page, 'Story');
   expect(s.story).toMatchObject({ sceneId: FIRSTHEAT, replay: false, standIn: null });
 
