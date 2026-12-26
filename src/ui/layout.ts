@@ -66,6 +66,24 @@ export function rowXs(n: number, w: number, gap: number, center: number): number
   return Array.from({ length: n }, (_, i) => x0 + i * (w + gap));
 }
 
+/**
+ * A row of `n` marks of radius `r` with `gap` between them that must fit in `room` px: as they are
+ * while they fit; else the gaps close, down to half a radius, and the row fills the room; else the
+ * marks shrink with their half-radius gaps until it does. Returns the radius, the distance from one
+ * mark's centre to the next, and the row's width (0 for no mark). The lobby goal card's diamonds
+ * stop before the boss this way however long the chapter's main path is.
+ * @example pipRow(13, 179, 8, 8) // { r: 5.59…, step: 13.98…, w: 179 }: chapter 1's thirteen diamonds
+ */
+export function pipRow(n: number, room: number, r: number, gap: number): { r: number; step: number; w: number } {
+  if (n <= 0) return { r, step: 2 * r + gap, w: 0 };
+  const width = (rr: number, g: number): number => n * 2 * rr + (n - 1) * g;
+  if (width(r, gap) <= room) return { r, step: 2 * r + gap, w: width(r, gap) };
+  const tight = Math.min(gap, r / 2);
+  if (n > 1 && width(r, tight) <= room) return { r, step: 2 * r + (room - n * 2 * r) / (n - 1), w: room };
+  const s = room / width(r, tight);
+  return { r: r * s, step: (2 * r + tight) * s, w: room };
+}
+
 /** §3.1 grid: 12 columns between the outer margins (`space[9]`), gutters of `space[5]`. */
 const GRID_COLUMNS = 12;
 

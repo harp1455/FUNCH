@@ -60,7 +60,7 @@ import { BAKE, addFigure, placeTexture } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
-import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
+import { centerCamera, pipRow, slots, viewArea, type Rect } from '../ui/layout';
 import { addNewTag, addStateTag, drawBar, drawDiamond, drawDot, type LineIcon } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
@@ -185,6 +185,8 @@ export class LobbyScene extends Phaser.Scene {
     next: Phaser.GameObjects.Text; nextH: number; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container;
     /** Where the boss's drawing begins on the left, in card x (paintGoal), or null with no boss. */
     bossLeft: number | null;
+    /** Where the row of diamonds ends on the right, in card x (refresh). */
+    marksEnd: number;
   };
   private list: ChapterList | null = null;
   /** The chapter-open card (a commit moved the player on to the next chapter), while it is open. */
@@ -536,7 +538,7 @@ export class LobbyScene extends Phaser.Scene {
     hit.on('pointerout', () => panel.setSelected(false));
     hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
     panel.add(hit);
-    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null };
+    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null, marksEnd: no.x + no.width + sp[4] };
     return panel;
   }
 
@@ -650,11 +652,13 @@ export class LobbyScene extends Phaser.Scene {
     const nextText = soon ? CHAPTER_SOON : next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다';
     const nextEnd = Math.min(GOAL_BOSS.x, bossLeft === null ? GOAL_BOSS.x : bossLeft - sp[4]);
     fitText(this.goal.next, nextText, { w: nextEnd - this.goal.next.x, h: this.goal.nextH }, 0.8);
-    const g = this.goal.marks.clear(), r = sp[2], at = this.goal.marksAt;
+    // The diamonds stop where the 다음 line does: a long main path closes their gaps, then shrinks them (pipRow).
+    const g = this.goal.marks.clear(), at = this.goal.marksAt, row = pipRow(main.length, nextEnd - at.x, sp[2], sp[2]);
     main.forEach((n, i) => {
       const done = n.state === 'done', isNext = n === next;
-      drawDiamond(g, t, at.x + r + i * (2 * r + sp[2]), at.y, r, done || isNext ? col.gold : col.panelEdge, done);
+      drawDiamond(g, t, at.x + row.r + i * row.step, at.y, row.r, done || isNext ? col.gold : col.panelEdge, done);
     });
+    this.goal.marksEnd = at.x + row.w;
 
     // Tiles.
     // As the gallery lists them: a member still to join has no cards yet (gallery.ts onRoster).
@@ -1055,6 +1059,7 @@ export class LobbyScene extends Phaser.Scene {
       goalNext: this.goal.next.text,
       goalNextRect: rectOf(this.goal.next.getBounds()),
       goalBossLeft: this.goal.bossLeft === null ? null : this.goal.picture.getWorldTransformMatrix().tx + this.goal.bossLeft,
+      goalMarksEnd: this.goal.picture.getWorldTransformMatrix().tx + this.goal.marksEnd,
     });
     publishState(this, 'bounds', uiBounds(this));
   }

@@ -171,6 +171,8 @@ export type LobbyView = {
   /** Where the 다음 line is drawn (world, as scaled to fit), and where the goal card's boss drawing begins on the left (world x; null with no boss). */
   goalNextRect: Rect;
   goalBossLeft: number | null;
+  /** Where the goal card's row of diamonds (one a main-path node) ends on the right (world x): before the boss, as the 다음 line. */
+  goalMarksEnd: number;
 };
 
 /** The lobby primary button's next step (LobbyView buttons.sortie.step). */
