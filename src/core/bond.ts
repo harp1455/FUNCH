@@ -11,7 +11,8 @@ import { describeCondition, modsLine, sceneTitle, type ConditionView } from './l
 import type { Progress } from './progress';
 import { standInCondition } from './standIn';
 import { effectiveStats } from './stats';
-import type { ContentPack, SceneDef, StatBlock } from './types';
+import { sceneHeat } from './story';
+import type { ContentPack, HeatChange, SceneDef, StatBlock } from './types';
 
 /** The scene a companion's bond goes to next, and how far along he is. */
 export type BondGoal = {
@@ -124,20 +125,31 @@ export function replayable(pack: ContentPack, p: Progress, char: string): SceneD
 }
 
 /**
- * What seeing `scene` for the first time gives, as lines for the reward panel: its stat bonus
- * ("강태호 공격력 +3"), its affection ("백이준 호감도 +2") and its onComplete.heat ("카이 히트 +40");
- * [] when it gives none. (The release of his 히트 a 결속 장면 gives depends on the save, so the
- * reward panel adds it: bondView.ts bondReward.)
+ * What seeing `scene` for the first time gives, as lines for the reward panel and the 새 결속 장면
+ * call: its stat bonus ("강태호 공격력 +3"), its affection ("백이준 호감도 +2") and its
+ * onComplete.heat, one row per character ("카이 히트 +40"); [] when it gives none. `heat` is the
+ * change a first view actually makes on the save it starts from (story.ts firstViewHeat: after the
+ * release, each change clamped, none for a character it leaves where he was); without it, each
+ * character's changes as the data gives them, summed. (The release of his 히트 a 결속 장면 gives
+ * depends on the save, so the reward panel adds it: bondView.ts bondReward.)
  * @example firstViewGains(pack, pack.scenes.taeho_adult_1) // ['강태호 공격력 +3']
+ * @example firstViewGains(pack, scene, firstViewHeat(progress, scene, tuning)) // [..., '백이준 히트 -34']
  */
-export function firstViewGains(pack: ContentPack, scene: SceneDef): string[] {
+export function firstViewGains(pack: ContentPack, scene: SceneDef, heat: readonly HeatChange[] = dataHeat(scene)): string[] {
   const out: string[] = [];
   const name = (id: string): string => pack.characters[id]?.name ?? id;
+  const sign = (n: number): string => `${n > 0 ? '+' : ''}${n}`;
   const bonus = scene.onComplete.statBonus;
   if (bonus && Object.keys(bonus.mods).length > 0) out.push(`${name(bonus.char)} ${modsLine({ mods: bonus.mods })}`);
   const aff = scene.onComplete.affection;
-  if (aff && aff.delta !== 0) out.push(`${name(aff.char)} 호감도 ${aff.delta > 0 ? '+' : ''}${aff.delta}`);
-  const heat = scene.onComplete.heat;
-  if (heat && heat.delta !== 0) out.push(`${name(heat.char)} 히트 ${heat.delta > 0 ? '+' : ''}${heat.delta}`);
+  if (aff && aff.delta !== 0) out.push(`${name(aff.char)} 호감도 ${sign(aff.delta)}`);
+  for (const h of heat) if (h.delta !== 0) out.push(`${name(h.char)} 히트 ${sign(h.delta)}`);
   return out;
+}
+
+/** `scene`'s onComplete.heat summed per character, in the order it first names each; none that sums to 0. */
+function dataHeat(scene: SceneDef): HeatChange[] {
+  const sums = new Map<string, number>();
+  for (const h of sceneHeat(scene)) sums.set(h.char, (sums.get(h.char) ?? 0) + h.delta);
+  return [...sums].map(([char, delta]) => ({ char, delta })).filter((h) => h.delta !== 0);
 }

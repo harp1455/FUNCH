@@ -46,10 +46,10 @@ import { calmOverheat, fatigueOf, isOverheated } from '../core/care';
 import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
 import { sortieDraft } from '../core/sortie';
-import { advance, atEnd, backlog, chainTarget, current, finishStory, releasedBy, stageAt, startStory, type StoryCursor } from '../core/story';
+import { advance, atEnd, backlog, chainTarget, current, finishStory, firstViewHeat, releasedBy, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
 import type { Progress } from '../core/progress';
-import type { SceneDef, ScriptLine } from '../core/types';
+import type { HeatChange, SceneDef, ScriptLine } from '../core/types';
 import { params } from '../hook';
 import { textureResolver } from '../ui/art';
 import { loadArt } from '../ui/artLoad';
@@ -509,9 +509,11 @@ export class StoryScene extends Phaser.Scene {
     // reward panel says so when it was above 0 and no calm already did.
     const who = this.replay ? null : releasedBy(this.def);
     const released = who !== null && fatigueOf(calmed, who) > 0;
+    // …and the 히트 its onComplete.heat actually moves, read before finishStory applies it.
+    const heat = this.replay ? [] : firstViewHeat(calmed, this.def, ctx.tuning);
     const next = this.replay ? calmed : finishStory(calmed, this.cur, this.def, ctx.tuning);
     if (next !== ctx.progress) void commitProgress(this, next);
-    const reward = this.rewardOf(calming, released);
+    const reward = this.rewardOf(calming, released, heat);
     if (reward) this.reward = new BondRewardPanel(this, this.theme, reward, DEPTH.reward, () => { this.publish(); this.goOn(next); });
     this.publish();
     if (!reward) this.goOn(next);
@@ -519,12 +521,13 @@ export class StoryScene extends Phaser.Scene {
 
   /**
    * What the reward panel shows for the play that just ended (core/bondView.ts bondReward), or null:
-   * the next goal is read on the progress just committed (the context's).
+   * `heat` is what its onComplete.heat changed (core/story.ts firstViewHeat), and the next goal is
+   * read on the progress just committed (the context's).
    */
-  private rewardOf(calming: boolean, released: boolean): BondReward | null {
+  private rewardOf(calming: boolean, released: boolean, heat: readonly HeatChange[]): BondReward | null {
     const ctx = getCtx(this), char = this.def.char;
     const goal = char === undefined ? null : nextBond(ctx.pack, ctx.progress, statsOf(ctx), char, ctx.clock.now());
-    return bondReward(ctx.pack, this.def, { firstView: !this.replay, calm: calming ? ctx.tuning.overheatAffection : null, released }, goal);
+    return bondReward(ctx.pack, this.def, { firstView: !this.replay, calm: calming ? ctx.tuning.overheatAffection : null, released, heat }, goal);
   }
 
   /** After the end (and its reward panel): into the run, on to the chained scene, or back. */

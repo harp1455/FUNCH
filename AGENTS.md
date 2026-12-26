@@ -17,7 +17,8 @@ FUNCH는 성인용 현대 판타지 수집형 RPG와 비주얼 노벨이다. Pha
 
 **UI나 연출을 고치는 일이면 먼저 [`docs/handoff/07-gpt-ui.md`](docs/handoff/07-gpt-ui.md)를 끝까지 읽는다.**
 
-**대본, 틀, 대사, 케어·과열·결속 같은 시스템을 고치는 일이면 먼저 [`design/world-rules.md`](design/world-rules.md)(세계관 규칙: 히트는 풀어 줘야만 빠진다, 담당관은 싸우지 않고 특수 체질도 아니다 등)와 [`design/game-structure.md`](design/game-structure.md)(게임 구조)를 읽는다.** 둘이 다른 문서와 어긋나면 이 둘이 맞다.
+**대본, 틀, 대사, 케어·과열·결속 같은 시스템을 고치는 일이면 먼저 [`design/world-rules.md`](design/world-rules.md)를 읽는다.** 세계관 규칙(히트, 과열, 진정, 담당관, 포지션)은 이 문서가 기준이고, 옛 초안과 어긋나면 이 문서가 맞다.
+[`design/game-structure.md`](design/game-structure.md)는 모든 시스템을 모은 요약이라 코드, `data/`, 새 설계서보다 늦을 수 있다. 숫자는 `data/`가 맞고, 시스템을 바꾸면 이 문서도 고친다.
 
 ## 명령
 

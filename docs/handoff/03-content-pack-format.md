@@ -1,7 +1,7 @@
 # 03 · 장면 대본을 콘텐츠 팩 형식으로 (대본 JSON · 장면 정의 · 성인 팩 · 배포 서버)
 
 - 작성일·조사일: 2026-12-19 (Task 17)
-- 기준 코드·데이터: `src/core/types.ts`(`ScriptLine`, `SceneDef`, `Condition`, `ContentPack`), `src/core/content.ts`(`validatePack`, `mergePacks`), `src/core/update.ts`(`Manifest`, 설치 위치), `data/base/*.json`(형식 예), `data/config.json`(`meta.contentBaseUrl`, `meta.appVersion`)
+- 기준 코드·데이터: `src/core/types.ts`(`ScriptLine`, `SceneDef`, `Condition`, `ContentPack`), `src/core/content.ts`(`validatePack`, `mergePacks`), `src/core/packCheck.ts`(습격·히트 검사), `src/core/story.ts`(`finishStory`: 처음 볼 때의 히트), `src/core/update.ts`(`Manifest`, 설치 위치), `data/base/*.json`(형식 예), `data/config.json`(`meta.contentBaseUrl`, `meta.appVersion`)
 - 글자 수 규칙: `docs/ui/ui-direction.md` §4.4 (방향 문서는 사용자 검토 대기 중. 바뀌면 4.3의 한도를 다시 확인한다)
 - 이 문서의 예시는 모두 수위가 없다. 성인 장면 자리에는 `[성인 장면 대사]` 같은 자리표시만 쓴다.
 
@@ -151,12 +151,12 @@
 | 필드 | 필수 | 뜻 |
 |---|---|---|
 | `id` | 필수 | 장면 id. **`scenes`의 키와 같게** 쓴다 |
-| `kind` | 필수 | `"story"` 또는 `"adult"` |
+| `kind` | 필수 | `"story"`(이야기), `"adult"`(결속 장면) 또는 `"episode"`(토벌 뒤 이벤트 장면, `episode.type`이 `story`·`place`·`attack`) |
 | `char` | 선택 | 주인공 캐릭터 id. 갤러리 캐릭터 필터에 쓴다 |
 | `stage` | 선택 | 성인 장면 단계(1 = 짧고 가벼운, 2 = 더 길고 강한, 사양서 §8) |
 | `requires` | 필수 | 해금 조건 목록. **모두** 충족해야 열린다. 없으면 `[]` |
 | `script` | 필수 | `scripts`의 대본 키 |
-| `onComplete` | 필수 | 처음 끝까지 봤을 때 **한 번만** 붙는 보상. 갤러리에서 다시 봐도 또 붙지 않는다. 없으면 `{}`. 항목: `statBonus`(`{ "char", "mods": { "atk": 3 } }`, 영구 능력치), `setFlags`(켤 플래그 목록), `affection`(`{ "char", "delta" }`) |
+| `onComplete` | 필수 | 처음 끝까지 봤을 때 **한 번만** 붙는 보상. 갤러리에서 다시 봐도 또 붙지 않는다. 없으면 `{}`. 항목: `statBonus`(`{ "char", "mods": { "atk": 3 } }`, 영구 능력치), `setFlags`(켤 플래그 목록), `affection`(`{ "char", "delta" }`), `heat`(동료의 히트를 올리거나 내림, 아래 "히트 바꾸기") |
 
 **조건 종류 (`Condition`)**
 
@@ -185,7 +185,34 @@
 }
 ```
 
-장면을 장(chapter)의 흐름에 넣으려면 `chapters.<id>.nodes`에 `{ "id": "n12", "type": "scene", "ref": "ch1_spar", "requires": [] }`를 추가한다(노드 `id`는 그 장에서 겹치지 않게). 로비의 장 목록은 한 화면에 11줄까지만 들어가고 `ch1`은 이미 11줄이라, 노드를 더하려면 새 장을 만들거나 다른 노드를 뺀다. 검사(7절)는 노드 수를 보지 않는다. 수위 없는 장면이면 Claude에게 맡겨도 된다.
+**히트 바꾸기 (`onComplete.heat`)**
+
+히트는 케어 방의 동료 게이지다(0~과열 한도 `data/config.json`의 `overheatAt`, 저장 칸 이름은 옛 이름 `fatigue`). 전투의 열기와는 다른 것이다. 세계관 규칙은 `design/world-rules.md`에 있다.
+
+- 두 가지로 적을 수 있다. 바꿀 동료가 하나면 객체 하나, 여럿이면 목록으로 적는다. 예전 형식(객체 하나)도 그대로 읽는다.
+
+```json
+"onComplete": { "heat": { "char": "taeho", "delta": 100 } }
+```
+
+```json
+"onComplete": { "heat": [ { "char": "taeho", "delta": 100 }, { "char": "ijun", "delta": -100 } ] }
+```
+
+- `delta`는 정수다. 양수는 히트를 올리고(과열 한도에 닿으면 과열이 된다), 음수는 내린다(다른 점화자가 풀어 준 것).
+- 장면을 **처음 끝까지 봤을 때 한 번만** 적힌 순서대로 하나씩 더한다. 하나 더할 때마다 0과 과열 한도 사이에서 멈춘다. 그래서 과열 한도가 100일 때 50에서 `+90`, `-30`을 차례로 더하면 100에서 한 번 멈춘 뒤 70이 된다.
+- 다시 보기(회상, 과열 진정의 다시 보기·빨리 보기), 대체 장면(콘텐츠를 받아야 열리는 장면), 중간에 나가기는 히트를 바꾸지 않는다.
+- 결속 장면과 동료 한 명의 이벤트 장면이 끝난 뒤 뜨는 보상 판은 실제로 바뀐 만큼만 동료마다 한 줄씩 보여 준다(예: `백이준 히트 -34`). 편성 화면에서 강화로 장면이 열릴 때 뜨는 「새 결속 장면」 창은 같은 것을 한 줄에 이어 보여 준다. 둘 다 그 장면이 풀어 주는 동료의 히트가 0보다 크면 `강태호 히트 0` 같은 해소 줄도 붙인다. 이미 0인 동료를 내리거나 과열인 동료를 올리면 아무것도 바뀌지 않으므로 줄이 없다. 이야기 장면에는 보상 판이 없다.
+- 예: 「첫 과열」(`ch1_firstheat`)은 위의 목록을 쓴다. 태호가 이준을 화면 밖에서 풀어 주므로 이준은 0이 되고, 태호는 자기 열을 풀지 못한 채 과열로 남는다. 이어지는 「강태호 · 1단계」를 처음 끝까지 보면 태호의 히트가 0이 된다.
+
+**처음 끝까지 보면 히트가 풀리는 장면**
+
+- 결속 장면(`kind` `"adult"`)과 습격 이벤트(`kind` `"episode"`, `episode.type` `"attack"`)를 **처음 끝까지 보면** 그 장면 `char`의 히트가 0이 된다. 어느 화면에서 열든 같다. 습격 이벤트는 변이체에게 덮쳐져 쌓인 히트를 그 이벤트 안에서 풀어 주기 때문이다. 풀어 주는 쪽이 다른 동료여도 그 동료의 히트는 바꾸지 않는다.
+- 이 해소가 먼저이고, 그다음 `onComplete.heat`를 더한다.
+- 그래서 이런 장면은 자기 `char`의 히트를 `onComplete.heat`로 **올리면 안 된다**(검사 오류, 7.1). 음수는 괜찮지만 이미 0이라 바뀌는 것이 없다. 다른 동료의 히트는 올려도 내려도 된다.
+- 장소 이벤트, 이야기 이벤트, 이야기 장면은 `onComplete.heat`로 적은 것만 바뀐다.
+
+장면을 장(chapter)의 흐름에 넣으려면 `chapters.<id>.nodes`에 `{ "id": "n18", "type": "scene", "ref": "ch1_spar", "requires": [] }`를 추가한다(노드 `id`는 그 장에서 겹치지 않게). 로비의 장 목록은 줄이 넘치면 끌어서 넘겨 본다(`ch1`은 16줄). 새 노드는 이야기 노드 뒤, 결속 장면 노드 앞에 붙인다(앞에 끼우면 뒤의 '몇 화' 번호가 바뀐다). 검사(7절)는 노드 수를 보지 않는다. 수위 없는 장면이면 Claude에게 맡겨도 된다.
 
 ## 6. 성인 팩 = `pack.json`
 
@@ -262,10 +289,10 @@
 | 캐릭터 | `base`의 6개 능력치가 모두 숫자(`hp`는 0보다 크고 나머지는 0 이상. `"100"`처럼 따옴표 친 글자는 안 됨). `skills`의 스킬이 있어야 한다. 복장 `id`는 글이고, 복장 `requires`의 조건이 5절 조건 규칙에 맞아야 한다 `learns`(레벨이나 강화로 배우는 스킬 `{ "skill", "level" 또는 "trained" }`)의 스킬이 있어야 하고 이미 가진 스킬이면 안 된다. 시작 스킬과 합쳐 4개까지. `traits`(특성)는 목록이고, 항목마다 `id`·`name`·`text`가 비어 있지 않은 글이어야 한다(빠지면 편성 화면이 열리지 않는다). `perks`는 아래 증강과 같은 규칙, `resist`는 속성 이름에 줄어드는 비율 |
 | 스킬 | `kind`에 맞는 `target`만: `damage`는 `enemy`·`allEnemies`, `heal`·`guard`는 `ally`·`self`. `power`는 0 이상 숫자, `cooldown`은 0 이상 정수 선택 필드: `type`은 `strike`·`rush`·`grip`, `element`는 `fire`·`metal`·`claw`, `heat`는 정수(양수는 모으고 음수는 쓴다), `breaks`·`hits`·`counter`·`drain`은 0 이상 숫자 |
 | 적 | `base`는 캐릭터와 같은 규칙. `pattern`이 비어 있지 않고, 그 스킬이 있어야 한다 선택 필드: `weak`은 공격 유형 목록, `posture`는 0 이상 정수, `rage.at`은 0과 1 사이, `rage.pattern`은 비어 있지 않고 그 스킬이 있어야 한다 |
-| 토벌 | `battles`가 1판 이상, 판마다 적이 1~3마리이고(화면에 나란히 설 수 있는 수) 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자. `completesQuest`는 글. `next.scene`(이긴 뒤 결과 화면의 「이야기 계속」이 여는 장면, 처음 한 번)은 있는 장면이어야 하고, `intro.scene`(파티 화면의 출격이 토벌보다 먼저 한 번 트는 장면, 끝나면 토벌이 시작되고 나가면 파티 화면으로 돌아감)은 있는 이야기(`story`) 장면이어야 한다 선택 필드 `stage`(장소 그림 `gym`·`redevelopment`·`dorm`), `openingPick`(첫 판 전에 증강 고르기), `par`(속전속결 메달의 라운드 수)는 검사하지 않는다. 모르는 장소는 재개발 구역으로 보인다 |
+| 토벌 | `battles`가 1판 이상, 판마다 적이 1~3마리이고(화면에 나란히 설 수 있는 수) 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자. `completesQuest`는 글. `next.scene`(이긴 뒤 결과 화면의 「이야기 계속」이 여는 장면, 처음 한 번)은 있는 장면이어야 하고, `intro.scene`(파티 화면의 출격이 토벌보다 먼저 한 번 트는 장면, 끝나면 토벌이 시작되고 나가면 파티 화면으로 돌아감)은 있는 이야기(`story`) 장면이어야 하고, 그 장면의 `onComplete.heat`는 히트를 올리면 안 된다(끝나자마자 출격하므로, 동료가 과열되면 토벌이 시작되지 않거나 그 동료가 말없이 빠진다). 선택 필드 `stage`(장소 그림 `gym`·`redevelopment`·`dorm`), `openingPick`(첫 판 전에 증강 고르기), `par`(속전속결 메달의 라운드 수)는 검사하지 않는다. 모르는 장소는 재개발 구역으로 보인다 |
 | 강화(upgrades) | `stat`은 6개 능력치(`hp` `atk` `def` `spd` `crit` `reflect`) 중 하나. `perLevel`은 숫자, `costBase`·`costGrowth`는 0 이상 숫자, `maxLevel`은 0 이상 정수 |
 | 증강 | `mods`는 6개 능력치 이름에 숫자 값. `mods`와 `perks`를 합쳐 3개까지(카드의 효과 줄 수). `tags`는 글 목록, `rarity`는 `common`·`rare`·`epic` `perks`(규칙 변화)는 `src/core/perks.ts`의 `PERK_KEYS`에 있는 이름에 숫자 값 |
-| 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `onComplete.statBonus.mods`는 6개 능력치 이름에 숫자 값, `onComplete.affection.delta`는 숫자(`"2"`처럼 따옴표 친 글자는 안 됨: 저장에 들어가 다음 실행에서 저장을 못 읽게 된다). `onComplete.setFlags`는 글 목록(`[1]`처럼 숫자면 같은 이유로 안 됨). `requires`가 조건 규칙에 맞아야 한다 |
+| 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `onComplete.statBonus.mods`는 6개 능력치 이름에 숫자 값, `onComplete.affection.delta`는 숫자(`"2"`처럼 따옴표 친 글자는 안 됨: 저장에 들어가 다음 실행에서 저장을 못 읽게 된다). `onComplete.setFlags`는 글 목록(`[1]`처럼 숫자면 같은 이유로 안 됨). `onComplete.heat`는 객체 하나 또는 목록이고, 항목마다 캐릭터가 있어야 하고 `delta`는 정수(목록이면 오류 자리에 번호가 붙는다: `onComplete.heat[1].delta`). 결속 장면과 습격 이벤트는 처음 볼 때 자기 `char`의 히트를 풀어 주므로, `onComplete.heat`의 어느 항목도 그 `char`에 양수를 더하면 안 된다. `requires`가 조건 규칙에 맞아야 한다 |
 | 장(chapter) | 노드 `ref`: `scene`은 장면, `run`은 토벌, `interact`는 캐릭터가 있어야 한다(`minigame`은 검사하지 않음). 그 밖의 `type`은 안 된다. 노드 `requires`와 `nextRequires`가 조건 규칙에 맞아야 한다 |
 | 대본 | 1줄 이상. 줄마다 `text`는 글, `speaker`·`direction`은 글, `bg`·`cg`는 글 또는 `null`, `end`는 true/false, `portrait`는 자리(`left` `center` `right`)가 있는 캐릭터 목록. 한 줄의 선택지는 3개까지, 선택지마다 `text`는 글, `set`은 깃발 목록, `affection`은 캐릭터와 숫자 `delta`. 선택지 `goto`와 줄 `goto`가 정수이고 0 이상, 대본 줄 수 미만이어야 한다. 선택지 `affection.char`의 캐릭터가 있어야 한다. 0번 줄에서 닿는 모든 줄이 끝에 닿을 수 있어야 한다(빠져나갈 길 없는 반복은 오류) |
 
@@ -276,6 +303,8 @@ scenes.kai_adult_1.script: unknown script 'kai_adult_1_ful'
 scripts.kai_adult_1_full.choice.goto: out of range 9
 scripts.kai_adult_1_full: line 4 never reaches an end
 scenes.kai_adult_1.onComplete.statBonus.mods: 'atk' is not a number
+scenes.ch1_firstheat.onComplete.heat[1].delta: not a whole number
+scenes.kai_adult_1.onComplete.heat[0]: its first view releases 'kai', so it adds him no 히트
 ```
 
 내려받은 새 팩이 이 검사를 통과하지 못하면 업데이트는 `invalid`로 끝나고, 지금 쓰던 팩과 파일이 그대로 남는다.

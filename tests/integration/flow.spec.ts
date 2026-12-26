@@ -269,7 +269,7 @@ test('@flow once the hunt is done each care action spends a chance and moves aff
   expect(s.care!.heatState).toBe('안정');
   // the captions name the affection, and 히트 only for the action that moves it (함께 훈련)
   expect(s.care!.actions.talk.caption).toBe(`고민을 들어 준다  ·  호감도 +${CARE.talk.affection}`);
-  expect(s.care!.actions.train.caption).toBe(`훈련을 같이 뛴다 · 히트가 오른다  ·  호감도 +${CARE.train.affection}  히트 +${CARE.train.fatigue}`);
+  expect(s.care!.actions.train.caption).toBe(`훈련을 같이 뛴다  ·  호감도 +${CARE.train.affection}  히트 +${CARE.train.fatigue}`);
   s = await careAction(page, 'talk');
   s = await careAction(page, 'meal');
   s = await careAction(page, 'rest');

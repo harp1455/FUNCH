@@ -3,11 +3,11 @@ import { openRoster } from './RosterPicker';
 // care room: pick a member, then a care action, and he answers.
 //   top band  back plate, title, the 케어 기회 left (diamonds and "n / careMax") and the menu plate.
 //   members   the roster down the left (400 x 132 cards): face, name, 호감도, a 히트 bar (the gauge
-//             Progress.fatigue), and a blood 과열 tag on the overheated (or what keeps his care
-//             closed). A tap selects.
+//             Progress.fatigue, coloured by his state: accent2 안정, accent 달아오름, danger 과열), and
+//             a blood 과열 tag on the overheated (or what keeps his care closed). A tap selects.
 //   standing  the selected member in the middle, cut by the screen's bottom edge.
 //   status    top right: name, his state (안정 / 달아오름 / 과열; tuning heatWarm), 호감도, 히트 / overheatAt with its
-//             bar, and his next 결속 장면 (core/bond.ts nextBond, 통합 할 일 5): its title, a bar of
+//             bar (in his state's colour, as on his card), and his next 결속 장면 (core/bond.ts nextBond, 통합 할 일 5): its title, a bar of
 //             how far along he is over every condition (not affection alone, critique 새4), and up to
 //             two unmet conditions; 지금 볼 수 있어요 with 지금 보기 (bond-play) when it can be played and
 //             he is not overheated (과열 진정으로 볼 수 있어요 while he is); 다음 결속 준비 중 when none
@@ -30,10 +30,12 @@ import { openRoster } from './RosterPicker';
 import * as Phaser from 'phaser';
 import { bondsOpened, nextBond, replayable, type BondGoal } from '../core/bond';
 import { BOND_TEXT, bondMissing } from '../core/bondView';
-import { CARE_ACTIONS, applyCare, bondScene, calmOverheat, careLock, fatigueOf, isOverheated } from '../core/care';
+import { CARE_ACTIONS, applyCare, bondScene, calmOverheat, careLock, fatigueOf, isOverheated, type CareAction } from '../core/care';
 import { characterName, formatCondition } from '../core/labels';
 import { poolId } from '../core/lines';
+import type { Progress } from '../core/progress';
 import { personalizeLine } from '../core/text';
+import type { Tuning } from '../core/tuning';
 import type { ScriptLine } from '../core/types';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
@@ -85,6 +87,32 @@ const DEPTH = { dim: 50, flash: 55, box: 60 } as const;
  */
 function heatState(hot: boolean, warm: boolean): '과열' | '달아오름' | '안정' {
   return hot ? '과열' : warm ? '달아오름' : '안정';
+}
+
+/**
+ * Where his 히트 stands (heatState, heatTone): `hot` at overheatAt, `warm` from tuning heatWarm's
+ * share of it. The member card and the status panel read it the same way.
+ */
+function heatLevel(p: Progress, id: string, tuning: Pick<Tuning, 'overheatAt' | 'heatWarm'>): { hot: boolean; warm: boolean } {
+  return { hot: isOverheated(p, id, tuning), warm: fatigueOf(p, id) >= tuning.overheatAt * tuning.heatWarm };
+}
+
+/**
+ * The theme colour of his 히트 (heatState's three states): danger at 과열, accent from heatWarm,
+ * else accent2. The member card's bar, the status panel's bar and its state word all take it.
+ */
+function heatTone({ hot, warm }: { hot: boolean; warm: boolean }): 'danger' | 'accent' | 'accent2' {
+  return hot ? 'danger' : warm ? 'accent' : 'accent2';
+}
+
+/**
+ * A care action's caption under its button, and its answer when no line pool has one: what it
+ * does, then what it adds (호감도, and 히트 for 함께 훈련).
+ * @example actionLine(CARE_ACTIONS[3]) // '훈련을 같이 뛴다  ·  호감도 +4  히트 +10'
+ */
+function actionLine(a: CareAction): string {
+  const sign = (n: number): string => (n >= 0 ? `+${n}` : `−${-n}`);
+  return `${a.text}  ·  호감도 ${sign(a.affection)}${a.fatigue !== 0 ? `  히트 ${sign(a.fatigue)}` : ''}`;
 }
 
 type Card = { panel: Panel; content: Phaser.GameObjects.Container; id: string };
@@ -245,7 +273,7 @@ export class CareScene extends Phaser.Scene {
     const max = ctx.tuning.overheatAt, f = fatigueOf(p, c.id), hot = isOverheated(p, c.id, ctx.tuning);
     const bar = this.add.graphics();
     const barR = { x, y: well.y + well.h - sp[5], w: LIST.w - x - sp[4] - 64, h: sp[2] };
-    drawBar(bar, t, barR, f / max, hot ? col.danger : f / max >= ctx.tuning.heatWarm ? col.accent : col.accent2);
+    drawBar(bar, t, barR, f / max, col[heatTone(heatLevel(p, c.id, ctx.tuning))]);
     const num = addText(this, t, 'numberSmall', `${f}`, hot ? col.danger : col.textDim).setOrigin(1, 0.5).setPosition(LIST.w - sp[4], barR.y + barR.h / 2);
     const label = addText(this, t, 'caption', hot ? '과열' : '히트', hot ? col.danger : col.textDim).setPosition(x, barR.y - sp[2] - t.text.caption.size);
     c.content.add([name, aff, bar, num, label]);
@@ -324,22 +352,22 @@ export class CareScene extends Phaser.Scene {
 
     const s = this.status, max = ctx.tuning.overheatAt, f = fatigueOf(p, id), hot = isOverheated(p, id, ctx.tuning);
     s.name.setText(characterName(ctx.pack, id));
-    const warm = f >= max * ctx.tuning.heatWarm;
-    s.state.setText(heatState(hot, warm)).setColor(hot ? col.danger : warm ? col.accent : col.accent2);
+    const level = heatLevel(p, id, ctx.tuning), tone = heatTone(level);
+    s.state.setText(heatState(level.hot, level.warm)).setColor(col[tone]);
     s.affection.setText(String(p.affection[id] ?? 0));
     s.fatigue.setText(`${f} / ${max}`).setColor(hot ? col.danger : col.text);
     // Both bars start after the wider number (64 / 100) and end at the panel's right edge.
     const bx = s.fatigue.x + BAR_X, right = s.bondCount.x;
     s.bars.clear();
-    drawBar(s.bars, t, { x: bx, y: s.fatigue.y - sp[1], w: right - bx, h: sp[2] }, f / max, hot ? col.danger : col.accent);
+    // His 히트 bar takes his state's colour, as his member card's bar does.
+    drawBar(s.bars, t, { x: bx, y: s.fatigue.y - sp[1], w: right - bx, h: sp[2] }, f / max, col[tone]);
     this.paintBond(ctx, id, hot, bx);
 
     // Actions, or the 과열 note and 과열 진정.
     const lock = careLock(ctx.pack, p, statsOf(ctx), id);
     for (const a of CARE_ACTIONS) {
       const b = this.actions.get(a.id)!;
-      const sign = (n: number): string => (n >= 0 ? `+${n}` : `−${-n}`);
-      const caption = lock ? formatCondition(lock) : `${a.text}  ·  호감도 ${sign(a.affection)}${a.fatigue !== 0 ? `  히트 ${sign(a.fatigue)}` : ''}`;
+      const caption = lock ? formatCondition(lock) : actionLine(a);
       this.captions.set(a.id, caption);
       b.setVisible(!hot).setCaption(caption);
       b.setDisabled(hot || lock !== null || p.careLeft < 1);
@@ -409,7 +437,7 @@ export class CareScene extends Phaser.Scene {
     this.refresh();
     this.pop(`호감도 +${r.action.affection}`);
     if (this.opened.length > 0) this.celebrate();
-    const line = freshPoolLine(this, ctx.pack, poolId.care(actionId, id), this.rng) ?? { text: `${r.action.label} — ${r.action.text}` };
+    const line = freshPoolLine(this, ctx.pack, poolId.care(actionId, id), this.rng) ?? { text: `${r.action.label} — ${actionLine(r.action)}` };
     this.showAnswer(line);
   }
 
@@ -543,9 +571,11 @@ export class CareScene extends Phaser.Scene {
       art: this.standingArt,
       careLeft: p.careLeft,
       heatState: this.selected ? this.status.state.text : '',
+      heatTone: this.selected ? heatTone(heatLevel(p, this.selected, ctx.tuning)) : '',
       members: this.cards.map(c => ({
         id: c.id, rect: { x: LIST.x, y: c.panel.y, w: LIST.w, h: LIST.h }, fatigue: fatigueOf(p, c.id),
         overheated: isOverheated(p, c.id, ctx.tuning), affection: p.affection[c.id] ?? 0,
+        tone: heatTone(heatLevel(p, c.id, ctx.tuning)),
       })),
       actions: Object.fromEntries([...this.actions].map(([k, b]) => [k, { ...btn(b), caption: this.captions.get(k) ?? '' }])),
       calm: btn(this.calm),

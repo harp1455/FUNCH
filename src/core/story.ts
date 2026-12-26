@@ -4,7 +4,7 @@ import { completeScene, type Progress } from './progress';
 import { playable } from './standIn';
 import { effectiveStats } from './stats';
 import { defaultTuning, type Tuning } from './tuning';
-import type { ContentPack, SceneDef, ScriptLine, StatBlock } from './types';
+import type { ContentPack, HeatChange, SceneDef, ScriptLine, StatBlock } from './types';
 
 export type { ScriptLine };
 
@@ -242,21 +242,62 @@ export function releasedBy(scene: SceneDef): string | null {
 }
 
 /**
+ * A scene's onComplete.heat as a list in data order: the one change, or the list of them (a pack
+ * may give either form); [] when it has none (null, which validatePack lets through, reads as none).
+ * @example sceneHeat(pack.scenes.ch1_firstheat) // [{ char: 'taeho', delta: 100 }, { char: 'ijun', delta: -100 }]
+ */
+export function sceneHeat(scene: Pick<SceneDef, 'onComplete'>): readonly HeatChange[] {
+  const h = scene.onComplete.heat;
+  return h === undefined || h === null ? [] : Array.isArray(h) ? h : [h];
+}
+
+/**
+ * `p` with the 히트 part of a first full view of `scene` (finishStory): its release (releasedBy,
+ * only when he had some, so a save gains no empty entry), then each onComplete.heat change in
+ * order, kept within 0..tuning.overheatAt. A change that moves nothing (a negative one on 0, a
+ * positive one at 과열) writes nothing, so it adds no empty entry either. Input untouched.
+ */
+function viewHeat(p: Progress, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'>): Progress {
+  const who = releasedBy(scene);
+  let out = who !== null && fatigueOf(p, who) > 0 ? { ...p, fatigue: { ...p.fatigue, [who]: 0 } } : p;
+  for (const h of sceneHeat(scene)) {
+    const next = addFatigue(out, { [h.char]: h.delta }, tuning);
+    if (fatigueOf(next, h.char) !== fatigueOf(out, h.char)) out = next;
+  }
+  return out;
+}
+
+/**
+ * What onComplete.heat does on a first full view of `scene` from progress `p`, as finishStory
+ * applies it: after the release (releasedBy), each change in order and clamped, then one entry per
+ * character (in the order the scene first names him) with the change actually made; none for a
+ * character it left where the release put him. [] where finishStory records nothing: a replay
+ * (`scene` already seen) or a stand-in. The reward panel and the 새 결속 장면 call show these
+ * (core/bond.ts firstViewGains).
+ * @example firstViewHeat({ ...p, fatigue: { ijun: 34 } }, pack.scenes.ch1_firstheat, tuning)
+ *          // [{ char: 'taeho', delta: 100 }, { char: 'ijun', delta: -34 }]
+ */
+export function firstViewHeat(p: Progress, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'> = defaultTuning): HeatChange[] {
+  if (p.seenScenes.includes(scene.id) || scene.standIn !== undefined) return [];
+  const from = viewHeat(p, { ...scene, onComplete: {} }, tuning), to = viewHeat(p, scene, tuning);
+  return [...new Set(sceneHeat(scene).map((h) => h.char))]
+    .map((char) => ({ char, delta: fatigueOf(to, char) - fatigueOf(from, char) }))
+    .filter((h) => h.delta !== 0);
+}
+
+/**
  * Progress once a scene has played to the end. The first time: the choices' flags and
  * affection (applyStory), then the scene's onComplete with `seenScenes` (completeScene), then
  * 히트: a 결속 장면 or an attack episode releases its character's to 0 (releasedBy; only when he
- * had some, so a save gains no empty entry), and after that onComplete.heat is added, kept within
- * 0..tuning.overheatAt. A replay — the scene already in `seenScenes` — changes nothing and returns
- * `p` itself, so a scene's bonus, its choices and its 히트 count once. (The calm 과열 진정 gives is
- * the caller's: StoryScene applies calmOverheat before this.)
+ * had some, so a save gains no empty entry), and after that each onComplete.heat change (one, or
+ * a list in order: sceneHeat) is added, kept within 0..tuning.overheatAt (viewHeat). A replay —
+ * the scene already in `seenScenes` — changes nothing and returns `p` itself, so a scene's bonus,
+ * its choices and its 히트 count once; so does a scene that stands in for content this boot does
+ * not have (SceneDef standIn: never recorded). (The calm 과열 진정 gives is the caller's: StoryScene
+ * applies calmOverheat before this.)
  * @example if (next === 'done') void commitProgress(this, finishStory(ctx.progress, cur, scene, ctx.tuning));
  */
 export function finishStory(p: Progress, cur: StoryCursor, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'> = defaultTuning): Progress {
-  if (p.seenScenes.includes(scene.id)) return p;
-  let out = completeScene(applyStory(p, cur), scene);
-  const who = releasedBy(scene);
-  if (who !== null && fatigueOf(out, who) > 0) out = { ...out, fatigue: { ...out.fatigue, [who]: 0 } };
-  const heat = scene.onComplete.heat;
-  if (heat && heat.delta !== 0) out = addFatigue(out, { [heat.char]: heat.delta }, tuning);
-  return out;
+  if (p.seenScenes.includes(scene.id) || scene.standIn !== undefined) return p;
+  return viewHeat(completeScene(applyStory(p, cur), scene), scene, tuning);
 }

@@ -53,6 +53,16 @@ export function conditionChecker(p: ContentPack): (where: string, conds: readonl
   };
 }
 
+/**
+ * The changes of a scene's onComplete.heat as given, in order: the one change, or each of a list
+ * (both forms are allowed); [] when it is absent (or null, which the game reads as absent).
+ * Unchecked: validatePack checks each entry.
+ * @example heatEntries([{ char: 'taeho', delta: 100 }, { char: 'ijun', delta: -100 }]).length // 2
+ */
+export function heatEntries(heat: unknown): unknown[] {
+  return heat === undefined || heat === null ? [] : Array.isArray(heat) ? heat : [heat];
+}
+
 /** The most 고정 출격 members a chapter or a run may name (통합 할 일 8: "고정캐릭터 1~3명"). */
 export const FIXED_MAX = 3;
 
@@ -68,7 +78,7 @@ const EPISODE_KINDS: readonly string[] = ['story', 'place', 'attack'];
  * (정하실 것 9: only the 결속 장면 do); only an episode has an `episode`; no chapter lists an
  * episode as a node (it plays after hunts and in 회상, not from the chapter list); and a scene
  * whose first view releases its character's 히트 (a 결속 장면 or an attack, story.ts releasedBy)
- * adds him none through onComplete.heat (a negative one is allowed). Messages are
+ * adds him none through any change of its onComplete.heat (a negative one is allowed). Messages are
  * `<collection>.<id>.<field>: <problem>`, in pack order.
  * @example fixedAndEpisodeProblems(pack) // [] for a valid pack
  */
@@ -93,10 +103,15 @@ export function fixedAndEpisodeProblems(p: ContentPack): string[] {
   for (const s of Object.values(p.scenes)) {
     const w = `scenes.${s.id}`, ep = s.episode as unknown;
     // Mirrors story.ts releasedBy (kept apart: this module stays free of the game's rule modules).
+    // Every change of a list is checked, each under its own index (onComplete.heat[1]).
     const heat = s.onComplete.heat as unknown;
     const releases = s.char !== undefined && (s.kind === 'adult' || (s.kind === 'episode' && isObj(ep) && ep.type === 'attack'));
-    if (releases && isObj(heat) && heat.char === s.char && isNum(heat.delta) && heat.delta > 0) {
-      errs.push(`${w}.onComplete.heat: its first view releases '${s.char}', so it adds him no 히트`);
+    if (releases) {
+      heatEntries(heat).forEach((h, i) => {
+        if (!isObj(h) || h.char !== s.char || !isNum(h.delta) || h.delta <= 0) return;
+        const at = Array.isArray(heat) ? `${w}.onComplete.heat[${i}]` : `${w}.onComplete.heat`;
+        errs.push(`${at}: its first view releases '${s.char}', so it adds him no 히트`);
+      });
     }
     if (s.kind !== 'episode') {
       if (ep !== undefined) errs.push(`${w}.episode: only an episode scene has one`);

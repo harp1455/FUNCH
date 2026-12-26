@@ -7,7 +7,7 @@ import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import {
-  advance, applyStory, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor,
+  advance, applyStory, atEnd, backlog, current, finishStory, firstViewHeat, sceneHeat, stageAt, startStory, type StoryCursor,
 } from '../../../src/core/story';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { ContentPack, EpisodeType, SceneDef, ScriptLine } from '../../../src/core/types';
@@ -346,6 +346,88 @@ describe('finishStory and 히트 (Progress.fatigue)', () => {
     const pk = withScenes(scene, other);
     expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80 } }, 'kai_adult_x').fatigue.kai).toBe(0);
     expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80, ren: 10 } }, 'kai_adult_y').fatigue).toEqual({ kai: 0, ren: 35 });
+  });
+
+  it('a list of onComplete.heat changes applies each in order on the first view, each kept within 0..overheatAt', () => {
+    // Arrange: one raises kai to 과열 while ren is released (「첫 과열」's shape); the other clamps on the way.
+    const both: SceneDef = { id: 'heat_both', kind: 'story', requires: [], script: 'heat_both', onComplete: { heat: [{ char: 'kai', delta: 100 }, { char: 'ren', delta: -100 }] } };
+    const steps: SceneDef = { id: 'heat_steps', kind: 'story', requires: [], script: 'heat_steps', onComplete: { heat: [{ char: 'kai', delta: 90 }, { char: 'kai', delta: -30 }] } };
+    const pk = withScenes(both, steps);
+
+    // Act
+    const out = play(pk, { ...newProgress(pk), fatigue: { kai: 20, ren: 35 } }, 'heat_both');
+    const stepped = play(pk, { ...newProgress(pk), fatigue: { kai: 50 } }, 'heat_steps');
+
+    // Assert: kai at 과열, ren at 0; and 50 + 90 stops at 100 before the −30, so 70 (the sum +60 at once would stop at 100)
+    expect(out.fatigue).toEqual({ kai: T.overheatAt, ren: 0 });
+    expect(stepped.fatigue.kai).toBe(T.overheatAt - 30);
+  });
+
+  it('the release comes before every change of a list', () => {
+    const scene: SceneDef = {
+      ...base.scenes.kai_adult_1, id: 'kai_adult_z', script: 'kai_adult_z',
+      onComplete: { heat: [{ char: 'kai', delta: -10 }, { char: 'ren', delta: 25 }] },
+    };
+    const pk = withScenes(scene);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80, ren: 10 } }, 'kai_adult_z').fatigue).toEqual({ kai: 0, ren: 35 });
+  });
+
+  it('a change that moves nothing writes no entry: a negative one on no 히트, a positive one at 과열', () => {
+    const scene: SceneDef = { id: 'heat_none', kind: 'story', requires: [], script: 'heat_none', onComplete: { heat: [{ char: 'ren', delta: -100 }, { char: 'kai', delta: 5 }] } };
+    const pk = withScenes(scene);
+    expect(play(pk, newProgress(pk), 'heat_none').fatigue).toEqual({ kai: 5 });
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: T.overheatAt } }, 'heat_none').fatigue).toEqual({ kai: T.overheatAt });
+  });
+
+  it('a list applies once: a replay and a stand-in change no 히트', () => {
+    // Arrange
+    const scene: SceneDef = { id: 'heat_list', kind: 'story', requires: [], script: 'heat_list', onComplete: { heat: [{ char: 'kai', delta: 100 }, { char: 'ren', delta: -100 }] } };
+    const pk = withScenes(scene, { ...scene, id: 'heat_stand', standIn: 'unloaded' });
+    const p = { ...newProgress(pk), fatigue: { kai: 20, ren: 35 } };
+
+    // Act
+    const once = play(pk, p, 'heat_list');
+    const again = play(pk, { ...once, fatigue: { kai: 10, ren: 40 } }, 'heat_list');
+    const stand = play(pk, p, 'heat_stand');
+
+    // Assert
+    expect(once.fatigue).toEqual({ kai: T.overheatAt, ren: 0 });
+    expect(again.fatigue).toEqual({ kai: 10, ren: 40 });
+    expect(stand).toBe(p);
+  });
+});
+
+describe('sceneHeat and firstViewHeat (onComplete.heat, one change or a list)', () => {
+  const base = loadTestPack();
+  const story = (id: string, heat: SceneDef['onComplete']['heat']): SceneDef => ({ id, kind: 'story', requires: [], script: id, onComplete: heat === undefined ? {} : { heat } });
+
+  it('sceneHeat reads one change, a list, or none, in data order', () => {
+    expect(sceneHeat(story('a', { char: 'kai', delta: 10 }))).toEqual([{ char: 'kai', delta: 10 }]);
+    expect(sceneHeat(story('b', [{ char: 'kai', delta: 10 }, { char: 'ren', delta: -5 }]))).toEqual([{ char: 'kai', delta: 10 }, { char: 'ren', delta: -5 }]);
+    expect(sceneHeat(story('c', undefined))).toEqual([]);
+    expect(sceneHeat(story('d', []))).toEqual([]);
+  });
+
+  it('firstViewHeat gives the change finishStory makes, clamped, one entry per character, none where nothing moved', () => {
+    // Arrange
+    const scene = story('heat_list', [{ char: 'kai', delta: 90 }, { char: 'ren', delta: -100 }, { char: 'kai', delta: 30 }]);
+    const p = { ...newProgress(base), fatigue: { kai: 40, ren: 35 } };
+
+    // Act
+    const heat = firstViewHeat(p, scene, T);
+
+    // Assert: kai 40 → 100 (clamped) → 100, so +60; ren 35 → 0, so −35; the same as finishStory's result
+    expect(heat).toEqual([{ char: 'kai', delta: 60 }, { char: 'ren', delta: -35 }]);
+    expect(firstViewHeat({ ...p, fatigue: { kai: T.overheatAt } }, scene, T)).toEqual([]);
+  });
+
+  it('firstViewHeat counts after the release, and is empty on a replay and for a stand-in', () => {
+    const adult: SceneDef = { ...base.scenes.kai_adult_1, onComplete: { heat: [{ char: 'kai', delta: -20 }, { char: 'ren', delta: 25 }] } };
+    const p = { ...newProgress(base), fatigue: { kai: 80, ren: 10 } };
+    // kai's release is the reward panel's own row; his −20 moves nothing after it
+    expect(firstViewHeat(p, adult, T)).toEqual([{ char: 'ren', delta: 25 }]);
+    expect(firstViewHeat({ ...p, seenScenes: [adult.id] }, adult, T)).toEqual([]);
+    expect(firstViewHeat(p, { ...adult, standIn: 'missing' }, T)).toEqual([]);
   });
 });
 

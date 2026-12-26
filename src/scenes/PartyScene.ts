@@ -60,8 +60,9 @@ import { FIXED_LABEL, openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             season hunt no open event leads to any more (core/events.ts seasonShut at
 //             ctx.clock.now(): the event closed meanwhile) is not started: the primary reads 기간 종료, off.
 import * as Phaser from 'phaser';
-import { bondsOpened, firstViewGains, nextBond, type BondGoal } from '../core/bond';
+import { bondsOpened, nextBond, type BondGoal } from '../core/bond';
 import { statsAsked, upgradeBond, type UpgradeBond } from '../core/bondChange';
+import { callGains } from '../core/bondView';
 import { hotFixed, isOverheated } from '../core/care';
 import { josa } from '../core/format';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
@@ -139,6 +140,13 @@ const VEIL = 0.46;
 const LIMITED_EDGE_ALPHA = 0.45;
 /** The "새 결속 장면" popup: its width and its two buttons' widths (§3.2: a popup's primary is 360). */
 const BOND_CALL = { w: 800, laterW: 280, playW: 360 } as const;
+/** A Phaser rectangle (getBounds) as a Rect, for the checks. */
+const rectOf = (r: Phaser.Geom.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+/** The world rect of a modal's content area (Modal.contentRect, which is in its panel's coordinates), for the checks. */
+const worldContent = (m: Modal): Rect => {
+  const p = m.panel.bounds(), c = m.contentRect();
+  return { x: p.x + c.x, y: p.y + c.y, w: c.w, h: c.h };
+};
 /** The popup lines a 강화 gets for its 결속 장면 (UpgradeBond kinds). */
 const UPGRADE_BOND_LINES: Record<UpgradeBond['kind'], string> = { opens: '이 강화로 결속 장면이 열려요', meets: '결속 장면 조건 하나를 채워요' };
 
@@ -148,8 +156,11 @@ type SlotView = { box: Phaser.GameObjects.Container; content: Phaser.GameObjects
 type ChipView = { body: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container; rect: Rect; art: string | null };
 /** One enemy of the run on the foes strip: its weaknesses' marks. */
 type FoeCell = { g: Phaser.GameObjects.Graphics; weak: readonly AttackType[]; x: number; y: number };
-/** The "새 결속 장면" popup a bought 강화 opened: the scene and its two buttons. */
-type BondCall = { sceneId: string; title: string; play: Button; later: Button };
+/**
+ * The "새 결속 장면" popup a bought 강화 opened: the scene, its modal, the 처음 볼 때 line (null when a
+ * first view gives nothing) and its two buttons.
+ */
+type BondCall = { sceneId: string; title: string; modal: Modal; gains: Phaser.GameObjects.Text | null; play: Button; later: Button };
 
 /** The party screen. */
 export class PartyScene extends Phaser.Scene {
@@ -729,7 +740,8 @@ export class PartyScene extends Phaser.Scene {
   private openBondCall(sceneId: string, title: string): void {
     const t = this.theme, col = t.colors, sp = t.space, ctx = getCtx(this), def = ctx.pack.scenes[sceneId];
     const line = (k: 'subheading' | 'label' | 'caption'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
-    const gains = def ? firstViewGains(ctx.pack, def) : [];
+    // what seeing it first would change now, 히트 as this save would take it, his release included (bondView.ts callGains)
+    const gains = def ? callGains(ctx.pack, ctx.progress, def, ctx.tuning) : [];
     const h = 2 * sp[6] + line('subheading') + sp[5] + line('label') + (gains.length ? sp[3] + line('caption') : 0) + sp[6] + t.sizes.buttonH;
     const modal = new Modal(this, { x: (SAFE.w - BOND_CALL.w) / 2, y: Math.round((SAFE.h - h) / 2), w: BOND_CALL.w, h }, {
       title: '새 결속 장면', closeLabel: null, theme: t,
@@ -739,8 +751,9 @@ export class PartyScene extends Phaser.Scene {
     const name = addText(this, t, 'label', '', col.text).setOrigin(0, 0.5).setPosition(b.x, b.y + line('label') / 2);
     fitText(name, title, { w: b.w, h: line('label') });
     parts.push(name);
+    let gain: Phaser.GameObjects.Text | null = null;
     if (gains.length) {
-      const gain = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(b.x, b.y + line('label') + sp[3] + line('caption') / 2);
+      gain = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(b.x, b.y + line('label') + sp[3] + line('caption') / 2);
       fitText(gain, `처음 볼 때 ${gains.join(', ')}`, { w: b.w, h: line('caption') });
       parts.push(gain);
     }
@@ -755,7 +768,7 @@ export class PartyScene extends Phaser.Scene {
     modal.panel.add(parts);
     this.modal = modal;
     this.modalKind = 'bond';
-    this.bondCall = { sceneId, title, play, later };
+    this.bondCall = { sceneId, title, modal, gains: gain, play, later };
     this.time.delayedCall(t.motion.panelIn.ms, () => this.publish());
     this.publish();
   }
@@ -864,6 +877,8 @@ export class PartyScene extends Phaser.Scene {
       } : null,
       bondCall: this.bondCall ? {
         sceneId: this.bondCall.sceneId, title: this.bondCall.title,
+        gains: this.bondCall.gains ? { text: this.bondCall.gains.text, rect: rectOf(this.bondCall.gains.getBounds()) } : null,
+        content: worldContent(this.bondCall.modal),
         play: { rect: this.bondCall.play.bounds(), enabled: !this.bondCall.play.disabled && !this.modal?.closing },
         later: { rect: this.bondCall.later.bounds(), enabled: !this.bondCall.later.disabled && !this.modal?.closing },
       } : null,

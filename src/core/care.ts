@@ -40,8 +40,9 @@ export type CareAction = {
   affection: number;
   /**
    * 히트 change (Progress.fatigue): 0 for talk, meal and rest (affection only), positive for a
-   * training session. Never lowers it: applyCare adds no negative value (only 과열 진정 and the
-   * first full view of his 결속 장면 release it).
+   * training session. Never lowers it: applyCare adds no negative value. Only 과열 진정, the first
+   * full view of his 결속 장면 or of an attack episode on him, and a negative onComplete.heat on a
+   * scene's first full view lower it (Progress.fatigue).
    */
   fatigue: number;
 };

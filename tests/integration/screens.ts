@@ -65,7 +65,13 @@ export type CareView = {
   careLeft: number;
   /** The selected member's state word in the status panel: 안정, 달아오름 (tuning heatWarm) or 과열; '' with none selected. */
   heatState: string;
-  members: { id: string; rect: Rect; fatigue: number; overheated: boolean; affection: number }[];
+  /**
+   * The theme colour of the selected member's 히트 bar and state word in the status panel: accent2
+   * (안정), accent (달아오름) or danger (과열); '' with none selected. Each member card's bar takes
+   * its member's (`members[].tone`).
+   */
+  heatTone: '' | 'accent2' | 'accent' | 'danger';
+  members: { id: string; rect: Rect; fatigue: number; overheated: boolean; affection: number; tone: 'accent2' | 'accent' | 'danger' }[];
   /** care-<id> buttons by action id; `caption` is its text and gains, or the condition it waits on. */
   actions: Record<string, Btn & { visible: boolean; caption: string }>;
   calm: Btn & { visible: boolean };
@@ -323,8 +329,12 @@ export type PartyView = {
   bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number; shown: string; count: string; asks: Stat[] } | null;
   /** While the 강화 popup is up: what it says the 강화 does for his 결속 장면 (opens one, or meets a condition), else null. */
   upgradeBond: ({ kind: 'opens'; sceneId: string; title: string; line: string } | { kind: 'meets'; sceneId: string; title: string; condition: string; line: string }) | null;
-  /** "새 결속 장면" after a 강화 that opened one: the scene, 지금 보기 (bond-play) and 나중에 (bond-later). */
-  bondCall: { sceneId: string; title: string; play: Btn; later: Btn } | null;
+  /**
+   * "새 결속 장면" after a 강화 that opened one: the scene, the 처음 볼 때 line as drawn (`text`, after
+   * fitText) and where (null when a first view gives nothing), the popup's content rect (world),
+   * 지금 보기 (bond-play) and 나중에 (bond-later).
+   */
+  bondCall: { sceneId: string; title: string; gains: { text: string; rect: Rect } | null; content: Rect; play: Btn; later: Btn } | null;
   /** `roster`: the 전체 명단 button (it opens RosterPicker). */
   targets: { back: Rect; menu: Btn; wallet: Rect; roster: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */

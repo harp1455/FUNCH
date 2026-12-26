@@ -217,6 +217,12 @@ export type EpisodeDef = {
 };
 
 /**
+ * One change to a character's 히트 (Progress.fatigue) that a scene's first full view makes
+ * (SceneDef onComplete.heat): `delta` is added to `char`'s gauge, kept within 0..tuning overheatAt.
+ */
+export type HeatChange = { char: string; delta: number };
+
+/**
  * A story, adult or episode scene; `script` is a key of `ContentPack.scripts`. An `episode` is an
  * 이벤트 장면 (통합 할 일 8): played after a hunt when its `episode` says so (core/episodes.ts), seen
  * again in 회상, never by 과열 진정, never a chapter node, and its first view raises no stat.
@@ -245,13 +251,14 @@ export type SceneDef = {
     setFlags?: string[];
     affection?: { char: string; delta: number };
     /**
-     * Added once, on the first full view, to that character's 히트 gauge (Progress.fatigue, the
-     * 과열 gauge of core/care.ts; NOT the battle's team 열기, BattleState.heat), after the release a
-     * 결속 장면 or an attack episode gives (story.ts finishStory), and kept within 0..tuning
-     * overheatAt. A whole number; negative is a release by someone else (another 점화자). A delta
-     * of overheatAt or more brings him to 과열 (「첫 과열」).
+     * Added once, on the first full view, to characters' 히트 gauges (Progress.fatigue, the 과열
+     * gauge of core/care.ts; NOT the battle's team 열기, BattleState.heat): one change, or a list of
+     * them applied in order (story.ts sceneHeat), after the release a 결속 장면 or an attack episode
+     * gives (story.ts finishStory), each kept within 0..tuning overheatAt. Each delta is a whole
+     * number; a negative one is a release by someone else (another 점화자), and one of overheatAt
+     * or more brings him to 과열 (「첫 과열」: 태호 +100, 이준 −100).
      */
-    heat?: { char: string; delta: number };
+    heat?: HeatChange | HeatChange[];
   };
   /**
    * Set by the game at boot, never by a pack (standIn.ts markStandIns replaces any value a pack
@@ -270,8 +277,8 @@ export type StandIn = 'missing' | 'unloaded';
 
 /**
  * A chapter: an ordered node list, plus what unlocks the next chapter. The lobby's chapter list
- * (scenes/ChapterList.ts) shrinks its rows to fit the screen, down to 11 rows at most; a longer
- * chapter would run off it.
+ * (scenes/ChapterList.ts) shrinks its rows to fit the screen, down to its smallest row; the rows
+ * past that page by drag or wheel (ui/RowPager.ts), so a chapter may have any number of nodes.
  */
 export type ChapterDef = {
   id: string;

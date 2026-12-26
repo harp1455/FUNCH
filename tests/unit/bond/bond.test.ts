@@ -6,7 +6,8 @@ import { bondEntries, bondsOpened, conditionRatio, firstViewGains, nextBond, rep
 import { eventTime } from '../../../src/core/events';
 import { mergePacks } from '../../../src/core/packMerge';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
-import type { ContentPack } from '../../../src/core/types';
+import { firstViewHeat } from '../../../src/core/story';
+import type { ContentPack, SceneDef } from '../../../src/core/types';
 import { loadTestPack } from '../fixtures/pack';
 import { loadSeasonPack } from '../fixtures/season';
 
@@ -143,6 +144,25 @@ describe('firstViewGains', () => {
     const s = { ...pack.scenes.kai_adult_1, onComplete: { affection: { char: 'ren', delta: 2 } } };
     expect(firstViewGains(pack, s)).toEqual(['렌 호감도 +2']);
     expect(firstViewGains(pack, { ...s, onComplete: {} })).toEqual([]);
+  });
+
+  it('names onComplete.heat once per character: the data\'s changes summed, or the change a save actually takes', () => {
+    // Arrange: 「첫 과열」's shape, plus a second change on the first character.
+    const s: SceneDef = {
+      id: 'heat_list', kind: 'story', requires: [], script: 'heat_list',
+      onComplete: { heat: [{ char: 'kai', delta: 100 }, { char: 'ren', delta: -100 }, { char: 'kai', delta: -20 }] },
+    };
+    const p = { ...newProgress(pack), fatigue: { kai: 50, ren: 34 } };
+    /** 과열 at 100: kai 50 + 100 stops at 100, then −20 leaves him at 80. */
+    const T = { overheatAt: 100 };
+
+    // Act / Assert: with no save, as the data gives it; with one, what finishStory would change (clamped).
+    expect(firstViewGains(pack, s)).toEqual(['카이 히트 +80', '렌 히트 -100']);
+    expect(firstViewGains(pack, s, firstViewHeat(p, s, T))).toEqual(['카이 히트 +30', '렌 히트 -34']);
+    // no row for a character nothing moved, and none at all on a replay
+    expect(firstViewGains(pack, s, firstViewHeat({ ...p, fatigue: { kai: 50 } }, s, T))).toEqual(['카이 히트 +30']);
+    expect(firstViewGains(pack, s, firstViewHeat({ ...p, seenScenes: [s.id] }, s, T))).toEqual([]);
+    expect(firstViewGains(pack, { ...s, onComplete: { heat: [{ char: 'kai', delta: 10 }, { char: 'kai', delta: -10 }] } })).toEqual([]);
   });
 });
 

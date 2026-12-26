@@ -287,6 +287,32 @@ describe('validatePack: numbers that reach the save', () => {
     }))).toEqual([]);
   });
 
+  it('accepts onComplete.heat as a list of changes, and an empty one', () => {
+    expect(validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = [{ char: 'kai', delta: 100 }, { char: 'ren', delta: -100 }];
+      p.scenes.kai_adult_1.onComplete.heat = [];
+    }))).toEqual([]);
+  });
+
+  it('checks every change of a heat list, each under its own index', () => {
+    // Arrange: a good first change, then an unknown character, a delta that is not whole, and no object.
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = [
+        { char: 'kai', delta: 100 },
+        { char: 'ghost', delta: -100 },
+        { char: 'ren', delta: 2.5 },
+        5 as unknown as { char: string; delta: number },
+      ];
+    }));
+
+    // Assert
+    expect(errs).toEqual([
+      "scenes.ch1_intro.onComplete.heat[1]: unknown character 'ghost'",
+      'scenes.ch1_intro.onComplete.heat[2].delta: not a whole number',
+      'scenes.ch1_intro.onComplete.heat[3]: not a character and a whole number',
+    ]);
+  });
+
   it('reports a scene affection delta that is not a number', () => {
     const errs = validatePack(packWith((p) => {
       p.scenes.kai_adult_1.onComplete.affection = { char: 'kai', delta: '1' as unknown as number };
@@ -666,14 +692,27 @@ describe('base pack content', () => {
     expect(validatePack(p)).toEqual(["runs.ch1_mujin.intro: scene 'taeho_adult_1' is not a story scene"]);
   });
 
+  it('validatePack flags a run whose intro raises 히트: its end goes straight into the sortie', () => {
+    // Arrange: 「첫 출동」 overheating 태호 would stop the hunt it leads into; lowering 히트 there is fine.
+    const p = loadBasePack();
+    p.scenes.ch1_amp.onComplete = { heat: [{ char: 'ijun', delta: -10 }, { char: 'taeho', delta: 100 }] };
+    const lowers = loadBasePack();
+    lowers.scenes.ch1_amp.onComplete = { heat: { char: 'taeho', delta: -10 } };
+
+    // Act / Assert
+    expect(validatePack(p)).toEqual(['runs.ch1_hunt1.intro: its scene raises 히트, which can stop the sortie it leads into']);
+    expect(validatePack(lowers)).toEqual([]);
+  });
+
   it('has the bridge scenes: 「첫 출동」 before the first hunt, 「첫 과열」 after it, chaining into 태호 1단계', () => {
     expect(base.runs.ch1_hunt1).toMatchObject({ intro: { scene: 'ch1_amp' }, next: { scene: 'ch1_firstheat' } });
     expect(base.scenes.ch1_amp).toMatchObject({ kind: 'story', script: 'ch1_amp', requires: [], onComplete: {} });
     expect(base.scenes.ch1_firstheat).toMatchObject({
       kind: 'story', script: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }], next: { scene: 'taeho_adult_1' },
     });
-    // 「첫 과열」 brings 태호 to 과열 on its first view (onComplete.heat, at least overheatAt); 1단계 then releases it
-    expect(base.scenes.ch1_firstheat.onComplete).toEqual({ heat: { char: 'taeho', delta: 100 } });
+    // 「첫 과열」 brings 태호 to 과열 on its first view (onComplete.heat, at least overheatAt), and 이준, whom
+    // 태호 releases off-screen, to 0; 태호's 1단계 then releases his
+    expect(base.scenes.ch1_firstheat.onComplete).toEqual({ heat: [{ char: 'taeho', delta: 100 }, { char: 'ijun', delta: -100 }] });
     expect(base.scenes.taeho_adult_1.requires).toEqual([{ kind: 'quest', id: 'q_ch1_hunt1' }, { kind: 'sceneSeen', id: 'ch1_firstheat' }]);
     for (const id of ['ch1_amp', 'ch1_firstheat']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n10')).toEqual({ id: 'n10', type: 'scene', ref: 'ch1_amp', requires: [{ kind: 'sceneSeen', id: 'ch1_intro' }] });

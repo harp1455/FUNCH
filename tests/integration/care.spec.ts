@@ -149,6 +149,9 @@ test('@care with everyone overheated the lobby still leads to the next story; �
   expect(s.care!.calm).toMatchObject({ visible: true, enabled: true });
   for (const a of Object.values(s.care!.actions)) expect(a.visible).toBe(false);
   expect(s.care!.heatState).toBe('과열');
+  // the status panel's 히트 bar is in danger, as his member card's is
+  expect(s.care!.heatTone).toBe('danger');
+  expect(s.care!.members.find(m => m.id === 'taeho')!.tone).toBe('danger');
   await settle(page);
   await page.screenshot({ path: `${EVIDENCE}/care-overheated.png` });
   // taeho_adult_1 still waits on 「첫 과열」: no scene is played, his calm line shows instead.
@@ -473,15 +476,25 @@ test('@care 빨리 보기 with two seen scenes: chips pick the one seen last fir
 
 test('@care the status panel names his next 결속 장면 over every condition: after 1단계, 2단계 and its unmet attack (critique 새4)', async ({ page }) => {
   // Arrange: 2단계's affection met, so an affection-only bar would read full; its hunt and attack are not.
+  // Some 히트 below heatWarm's share, so both his bars show 안정's colour.
   const S2 = scenes.taeho_adult_2;
   const aff = S2.requires.find(r => r.kind === 'affection')!.gte!;
   const atk = S2.requires.find(r => r.kind === 'stat')!;
   const have = characters.taeho.base[atk.stat!] + (TAEHO_1_BONUS.mods[atk.stat!] ?? 0);
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_TAEHO_1, sceneBonuses: { taeho: TAEHO_1_BONUS.mods }, affection: { taeho: aff } }));
+  const calmHeat = Math.floor(OVERHEAT * config.heatWarm.value / 2);
+  await seed(page, seedSave({
+    questsDone: ['q_ch1_hunt1'], seenScenes: PAST_TAEHO_1, sceneBonuses: { taeho: TAEHO_1_BONUS.mods }, affection: { taeho: aff }, fatigue: { taeho: calmHeat },
+  }));
   const errors = await open(page, 'scene=Care');
 
   // Act
   const s = await arrive(page, 'Care');
+
+  // Assert: 안정 with some 히트, the panel's bar in his card bar's colour (accent2, not 달아오름's accent).
+  expect(calmHeat).toBeGreaterThan(0);
+  expect(s.care!.heatState).toBe('안정');
+  expect(s.care!.heatTone).toBe('accent2');
+  expect(s.care!.members.find(m => m.id === 'taeho')).toMatchObject({ fatigue: calmHeat, tone: 'accent2' });
 
   // Assert: 2단계 with two of its four conditions met, not a full bar, and the attack among the missing.
   const b = s.care!.bond!;
@@ -504,7 +517,8 @@ test('@care 지금 보기 plays his ready 결속 장면; the reward panel names 
   const errors = await open(page, 'scene=Care');
   let s = await arrive(page, 'Care');
   expect(s.care!.heatState).toBe('달아오름');
-  expect(s.care!.members.find(m => m.id === 'taeho')).toMatchObject({ fatigue: warm, overheated: false });
+  expect(s.care!.heatTone).toBe('accent');
+  expect(s.care!.members.find(m => m.id === 'taeho')).toMatchObject({ fatigue: warm, overheated: false, tone: 'accent' });
   expect(s.care!.bond).toMatchObject({ sceneId: 'taeho_adult_1', ready: true, missing: [] });
   expect(s.care!.play).toMatchObject({ visible: true, enabled: true });
   expectTouchable(s.care!.play.rect);
@@ -536,6 +550,7 @@ test('@care 지금 보기 plays his ready 결속 장면; the reward panel names 
   expect(s.progress!.fatigue.taeho).toBe(0);
   expect(s.progress!.affection.taeho ?? 0).toBe(0);
   expect(s.care!.heatState).toBe('안정');
+  expect(s.care!.heatTone).toBe('accent2');
   expect(s.care!.bond).toMatchObject({ sceneId: 'taeho_adult_2', ready: false });
   expect(errors).toEqual([]);
 });
