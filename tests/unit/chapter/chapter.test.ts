@@ -1,7 +1,8 @@
 // Vitest: the lobby's chapter view — every node of the current chapter with its kind, title and
 // state (done / open / locked with the missing conditions), minigame nodes left out, the main
-// path apart from the 결속 장면 (NodeView main, chapterCounts), a run's intro story (introOf), and
-// the next step (nextStep, nextNode; spec 2026-12-26-chapter-advance-design §1).
+// path apart from the 결속 장면 by scene kind (NodeView main and bond, chapterCounts; any other kind
+// is neither), a run's intro story (introOf), and the next step (nextStep, nextNode; spec
+// 2026-12-26-chapter-advance-design §1).
 import { describe, expect, it } from 'vitest';
 import {
   chapterCounts, chapterIdOf, chapterNodes, chapterNumber, nextNode, nextStep, sortieRun, type NodeView,
@@ -31,6 +32,17 @@ function withIntro(): Pack {
   return pk;
 }
 
+/**
+ * The fixture with an open scene of a kind this build does not know (통합 8 adds `episode`), as the
+ * chapter's first node `n0`, asking nothing. Cast through unknown: SceneDef's kind does not list it.
+ */
+function withOtherKind(): Pack {
+  const pk = structuredClone(pack);
+  pk.scenes.ch1_other = { id: 'ch1_other', kind: 'episode' as unknown as 'story', requires: [], script: 'ch1_intro', onComplete: {} };
+  pk.chapters.ch1.nodes.unshift({ id: 'n0', type: 'scene', ref: 'ch1_other', requires: [] });
+  return pk;
+}
+
 describe('chapterNodes', () => {
   it('lists every node of the current chapter in order, with kind and title, less the minigame', () => {
     const nodes = nodesFor(newProgress(pack));
@@ -49,10 +61,22 @@ describe('chapterNodes', () => {
     expect(nodesFor(newProgress(pack)).some((n) => n.type === 'minigame' || n.id === 'n4')).toBe(false);
   });
 
-  it('marks the stories and runs as the main path, the 결속 장면 and care apart', () => {
-    expect(nodesFor(newProgress(pack)).map((n) => [n.id, n.main])).toEqual([
-      ['n1', true], ['n2', true], ['n3', false], ['n5', false], ['n6', false],
+  it('marks the stories and runs as the main path, the 결속 장면 apart, and care as neither', () => {
+    expect(nodesFor(newProgress(pack)).map((n) => [n.id, n.main, n.bond])).toEqual([
+      ['n1', true, false], ['n2', true, false], ['n3', false, false], ['n5', false, true], ['n6', false, true],
     ]);
+  });
+
+  it('marks a scene of any other kind as neither main path nor 결속 장면 (통합 8 adds one)', () => {
+    // Arrange: an open scene of a kind this build does not know, as the first node.
+    const pk = withOtherKind();
+
+    // Act
+    const node = nodesOf(pk, newProgress(pack)).find((n) => n.id === 'n0')!;
+
+    // Assert
+    expect(node).toMatchObject({ type: 'scene', state: 'open', main: false, bond: false });
+    expect('introOf' in node).toBe(false);
   });
 
   it('names the run a story scene is the intro of, and only that scene', () => {
@@ -148,11 +172,20 @@ describe('nextStep', () => {
     expect(nextStep(nodesOf(pk, { ...p, seenScenes: ['ch1_intro', 'ch1_amp'] }))).toMatchObject({ kind: 'run', replay: false, node: { id: 'n2' } });
   });
 
-  it('passes over an intro story whose run is won already (an older save) or still locked', () => {
+  it('points at an intro story still unseen whose run is won already (an older save)', () => {
+    // Arrange: the hunt was won before its intro existed; the intro is open and unseen.
     const pk = withIntro();
-    // won: nothing else is open, so the hunt again
-    expect(nextStep(nodesOf(pk, pastHunt()))).toMatchObject({ kind: 'run', replay: true, node: { id: 'n2' } });
-    // locked: the hunt also waits on a quest nobody has, and nothing else is open
+    const nodes = nodesOf(pk, pastHunt());
+    expect(nodes.find((n) => n.id === 'n10')!.state).toBe('open');
+
+    // Act / Assert: the story, not a replay of the hunt; once seen, the hunt again.
+    expect(nextStep(nodes)).toMatchObject({ kind: 'scene', node: { id: 'n10', ref: 'ch1_amp' } });
+    expect(nextStep(nodesOf(pk, { ...pastHunt(), seenScenes: ['ch1_intro', 'ch1_amp'] }))).toMatchObject({ kind: 'run', replay: true, node: { id: 'n2' } });
+  });
+
+  it('passes over an intro story whose run is still locked', () => {
+    const pk = withIntro();
+    // the hunt also waits on a quest nobody has, and nothing else is open
     pk.chapters.ch1.nodes.find((n) => n.id === 'n2')!.requires.push({ kind: 'quest', id: 'q_later' });
     const step = nextStep(nodesOf(pk, { ...newProgress(pack), seenScenes: ['ch1_intro'] }));
     expect(step).toMatchObject({ kind: 'wait', node: { id: 'n2', state: 'locked' } });
@@ -212,6 +245,12 @@ describe('nextStep', () => {
     expect(step.kind === 'wait' && step.node!.conditions.filter((c) => !c.met).map(formatCondition)).toEqual(['퀘스트: q_later 완료']);
   });
 
+  it('never points at a scene of another kind, even open and first in the list', () => {
+    expect(nextStep(nodesOf(withOtherKind(), newProgress(pack)))).toMatchObject({ kind: 'scene', node: { id: 'n1', ref: 'ch1_intro' } });
+    // with the main path done, the hunt again rather than that scene
+    expect(nextStep(nodesOf(withOtherKind(), pastHunt()))).toMatchObject({ kind: 'run', replay: true, node: { id: 'n2' } });
+  });
+
   it('waits with no node for a chapter with no node', () => {
     expect(nextStep([])).toEqual({ kind: 'wait', node: null });
   });
@@ -268,10 +307,38 @@ describe('nextNode', () => {
     expect(nextNode(nodesFor(pastHunt()))).toBeNull();
   });
 
-  it('is null while it waits', () => {
+  it('is the first main-path node still locked while it waits (the one the button names)', () => {
     const pk = structuredClone(pack);
     pk.chapters.ch1.nodes[0].requires = [{ kind: 'quest', id: 'q_later' }];
-    expect(nextNode(nodesOf(pk, newProgress(pack)))).toBeNull();
+    expect(nextNode(nodesOf(pk, newProgress(pack)))).toMatchObject({ id: 'n1', state: 'locked' });
+  });
+
+  it('is the first main-path node still locked while the button replays a hunt: a story still to come is named', () => {
+    // Arrange: a story after the hunt that waits on a quest nobody has; the hunt won.
+    const pk = structuredClone(pack);
+    pk.scenes.ch1_more = { id: 'ch1_more', kind: 'story', requires: [], script: 'ch1_intro', onComplete: {} };
+    pk.chapters.ch1.nodes.push({ id: 'n7', type: 'scene', ref: 'ch1_more', requires: [{ kind: 'quest', id: 'q_later' }] });
+    const nodes = nodesOf(pk, pastHunt());
+
+    // Act / Assert
+    expect(nextStep(nodes)).toMatchObject({ kind: 'run', replay: true, node: { id: 'n2' } });
+    expect(nextNode(nodes)).toMatchObject({ id: 'n7', state: 'locked' });
+  });
+
+  it('is the story that stands in for content this boot does not have, while the hunt before it is replayed', () => {
+    // Arrange: the base pack booted without its downloaded content: 「첫 과열」 stands in (locked).
+    const base = loadBasePack();
+    base.scenes.ch1_firstheat = { ...base.scenes.ch1_firstheat, standIn: 'unloaded' };
+    const p = { ...newProgress(base), seenScenes: ['ch1_intro', 'ch1_amp'], questsDone: ['q_ch1_hunt1'] };
+    const nodes = chapterNodes(base, p, (c) => effectiveStats(c, p, base));
+
+    // Act / Assert: the button replays 머슬팩토리; the 다음 line names 「첫 과열」.
+    expect(nextStep(nodes)).toMatchObject({ kind: 'run', replay: true, node: { ref: 'ch1_hunt1' } });
+    expect(nextNode(nodes)).toMatchObject({ ref: 'ch1_firstheat', state: 'locked' });
+  });
+
+  it('is never a scene of another kind', () => {
+    expect(nextNode(nodesOf(withOtherKind(), pastHunt()))).toBeNull();
   });
 });
 
@@ -280,6 +347,10 @@ describe('chapterCounts', () => {
     expect(chapterCounts(nodesFor(newProgress(pack)))).toEqual({ main: { done: 0, total: 2 }, bond: { done: 0, total: 2 } });
     const p = { ...pastHunt(), seenScenes: ['ch1_intro', 'kai_adult_1'] };
     expect(chapterCounts(nodesFor(p))).toEqual({ main: { done: 2, total: 2 }, bond: { done: 1, total: 2 } });
+  });
+
+  it('counts a scene of another kind in neither', () => {
+    expect(chapterCounts(nodesOf(withOtherKind(), newProgress(pack)))).toEqual({ main: { done: 0, total: 2 }, bond: { done: 0, total: 2 } });
   });
 
   it('counts an intro story on the main path, and nothing for an empty chapter', () => {

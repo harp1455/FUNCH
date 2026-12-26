@@ -108,11 +108,12 @@ export type LobbyView = {
    * `label` and `step` (sortie, the primary button, only): its label (출격 / 이야기 / 케어) and the next
    * step it follows (core/chapter.ts nextStep): the kind, what it points at (a run or scene id, the
    * companion for care, the blocked node's ref or null for wait) and whether a run is a replay;
-   * `subRect` where its note is drawn (it shrinks to fit before the chevrons).
+   * `subRect` where its note is drawn (it shrinks to fit before the chevrons), `chevronsX` the world x
+   * where its chevrons begin as drawn (src/ui/Button.ts PRIMARY_CHEVRONS).
    */
   buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & {
     isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number;
-    label?: string; step?: LobbyStep | null; subRect?: Rect | null;
+    label?: string; step?: LobbyStep | null; subRect?: Rect | null; chevronsX?: number | null;
   }>;
   wallet: Rect;
   modal: 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
@@ -155,6 +156,9 @@ export type LobbyView = {
   chapterList: { counts: string[] } | null;
   /** The goal card's 다음 line as shown ('다음 — <title>', or the words for a chapter whose story is done). */
   goalNext: string;
+  /** Where the 다음 line is drawn (world, as scaled to fit), and where the goal card's boss drawing begins on the left (world x; null with no boss). */
+  goalNextRect: Rect;
+  goalBossLeft: number | null;
 };
 
 /** The lobby primary button's next step (LobbyView buttons.sortie.step). */

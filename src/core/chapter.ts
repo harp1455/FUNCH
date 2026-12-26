@@ -25,10 +25,13 @@ export type NodeView = {
   /** The node's conditions (and, for a scene node, the scene's own), met or not, in data order. */
   conditions: ConditionView[];
   /**
-   * On the main path (본편): a story scene or a run. 결속 장면 (adult scenes) and care nodes are
-   * not; they are counted apart (chapterCounts) and the next step never points at them.
+   * On the main path (본편): a run, or a scene node whose scene is a story (`kind: 'story'`). Nothing
+   * else is: not a 결속 장면, a care node, or a scene of any other kind (통합 8 adds `episode`), and
+   * the next step never points at them.
    */
   main: boolean;
+  /** A 결속 장면: a scene node whose scene is an adult scene (`kind: 'adult'`). chapterCounts counts these apart. */
+  bond: boolean;
   /**
    * A story scene that a run node of the same chapter plays first (RunDef `intro`, e.g. 「첫 출동」
    * before 머슬팩토리): that run's id. The party screen's 출격 plays it, so nextStep points at the run
@@ -41,7 +44,7 @@ export type NodeView = {
 export type NextStepOptions = {
   /** A companion who calls the player to the care room (spec §5: 태호's guide), or null for none. */
   lead?: string | null;
-  /** The run nodes of the chapters before this one, in pack order: where a replay is found when this chapter has none. */
+  /** The run nodes of the chapters before this one, in pack order: where a replay is found when this chapter has no run won. */
   earlier?: readonly NodeView[];
 };
 
@@ -95,11 +98,13 @@ export function chapterNodes(
     const stand = standInCondition(scene);
     const state: NodeState = done ? 'done' : !stand && evaluate(conds, p, statsOf).ok ? 'open' : 'locked';
     const views = conds.map((c) => describeCondition(c, pack, p, statsOf));
-    const main = n.type === 'run' || (n.type === 'scene' && scene?.kind !== 'adult');
+    // By the scene's kind, never by "not adult": a kind added later is neither (spec §1).
+    const main = n.type === 'run' || (n.type === 'scene' && scene?.kind === 'story');
+    const bond = n.type === 'scene' && scene?.kind === 'adult';
     const introOf = n.type === 'scene' && main ? intros.get(n.ref) : undefined;
     return {
       id: n.id, type: n.type, ref: n.ref, ...labelsOf(pack, n.type, n.ref), state,
-      conditions: stand ? [...views, stand] : views, main, ...(introOf !== undefined ? { introOf } : {}),
+      conditions: stand ? [...views, stand] : views, main, bond, ...(introOf !== undefined ? { introOf } : {}),
     };
   });
 }
@@ -119,16 +124,17 @@ function labelsOf(pack: ContentPack, type: NodeView['type'], ref: string): { kin
  *   태호's first guide there (spec §5); 통합 8 adds `why: 'calm'` (a fixed companion overheated).
  * - `scene`: the first open main-path story scene, in list order.
  * - `run` with `replay: false`: the first open run. A story scene that is a run's intro (NodeView
- *   `introOf`) is never the target: while it is open and not seen and its run is open, the step is
- *   that run (the party screen's 출격 plays the intro first); otherwise it is passed over.
+ *   `introOf`) is the target only once its run is won (an older save won the run before the intro
+ *   existed): while the intro is open and not seen and its run is open, the step is that run (the
+ *   party screen's 출격 plays the intro first); while its run is locked it is passed over.
  * - `run` with `replay: true`: with nothing open on the main path, the last run of this chapter
- *   already won, else the last won among `opts.earlier` (earlier chapters' run nodes in pack
- *   order).
+ *   already won; when this chapter has none won, the last won among `opts.earlier` (earlier
+ *   chapters' run nodes in pack order, so the nearest earlier chapter with a run won).
  * - `wait`: nothing to play or replay; `node` is the first main-path node still locked (the one
- *   whose condition the button names), else the first one not done, else null.
+ *   whose condition the button names), else the first one not done, else null (blockedNode).
  * The list's order picks, not "the first not done": an open story is the target even while the
- * next run still waits. Options are an object so later steps can add theirs (통합 14 will leave
- * 의뢰 runs out).
+ * next run still waits. Scenes that are neither story nor 결속 장면 (NodeView `main` false) are never
+ * a step. Options are an object so later steps can add theirs (통합 14 will leave 의뢰 runs out).
  * @example const step = nextStep(chapterNodes(pack, progress, statsOf), { lead: null, earlier: [] });
  */
 export function nextStep(nodes: readonly NodeView[], opts: NextStepOptions = {}): NextStep {
@@ -138,6 +144,7 @@ export function nextStep(nodes: readonly NodeView[], opts: NextStepOptions = {})
     if (n.introOf !== undefined) {
       const run = nodes.find((r) => r.type === 'run' && r.ref === n.introOf);
       if (run?.state === 'open') return { kind: 'run', node: run, replay: false };
+      if (run?.state === 'done') return { kind: 'scene', node: n };
       continue;
     }
     return n.type === 'run' ? { kind: 'run', node: n, replay: false } : { kind: 'scene', node: n };
@@ -145,18 +152,31 @@ export function nextStep(nodes: readonly NodeView[], opts: NextStepOptions = {})
   const lastWon = (list: readonly NodeView[]): NodeView | undefined => list.filter((n) => n.type === 'run' && n.state === 'done').at(-1);
   const again = lastWon(nodes) ?? lastWon(opts.earlier ?? []);
   if (again) return { kind: 'run', node: again, replay: true };
+  return { kind: 'wait', node: blockedNode(nodes) };
+}
+
+/**
+ * The main-path node that holds the chapter up when nothing on it can be played: the first one
+ * still locked, else the first one not done, else null (every main-path node done).
+ */
+function blockedNode(nodes: readonly NodeView[]): NodeView | null {
   const waiting = nodes.filter((n) => n.main && n.state !== 'done');
-  return { kind: 'wait', node: waiting.find((n) => n.state === 'locked') ?? waiting[0] ?? null };
+  return waiting.find((n) => n.state === 'locked') ?? waiting[0] ?? null;
 }
 
 /**
  * The node the lobby's goal card names on its 다음 line and the chapter list marks with the ember:
- * the one nextStep points at when it is a story scene or a run not yet won; null for a replay, a
- * wait (the goal card then says the chapter's story is done) or a care call.
+ * the one nextStep points at when it is a story scene or a run not yet won; on a replay or a wait,
+ * the main-path node that holds the chapter up (the first still locked), so a story still to come
+ * is named although the button replays a hunt. Null only when every main-path node is done (the
+ * goal card then says the chapter's story is done). It reads the nodes alone, with no care call
+ * (NextStepOptions `lead`): while a companion calls to the care room, it still names the main path.
+ * @example const next = nextNode(nodes); next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다'
  */
 export function nextNode(nodes: readonly NodeView[]): NodeView | null {
   const s = nextStep(nodes);
-  return s.kind === 'scene' || (s.kind === 'run' && !s.replay) ? s.node : null;
+  if (s.kind === 'scene' || (s.kind === 'run' && !s.replay)) return s.node;
+  return blockedNode(nodes);
 }
 
 /** How far a chapter has come: its main path (본편: stories and runs) and its 결속 장면, each done of all. */
@@ -164,12 +184,12 @@ export type ChapterCounts = { main: { done: number; total: number }; bond: { don
 
 /**
  * The chapter's main-path nodes and its 결속 장면 (adult scene nodes), each counted done of all;
- * care nodes count in neither.
+ * care nodes and scenes of any other kind count in neither.
  * @example const c = chapterCounts(nodes); `제1장 · ${c.main.done} / ${c.main.total}`
  */
 export function chapterCounts(nodes: readonly NodeView[]): ChapterCounts {
   const count = (list: readonly NodeView[]): { done: number; total: number } => ({ done: list.filter((n) => n.state === 'done').length, total: list.length });
-  return { main: count(nodes.filter((n) => n.main)), bond: count(nodes.filter((n) => n.type === 'scene' && !n.main)) };
+  return { main: count(nodes.filter((n) => n.main)), bond: count(nodes.filter((n) => n.bond)) };
 }
 
 /** The chapter's 1-based position in the pack ("CHAPTER 01"), or 0 when the pack has no such chapter. */

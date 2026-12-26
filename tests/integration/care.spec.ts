@@ -122,6 +122,8 @@ test('@care back from the care room, a team chip still brings that member to the
 });
 
 test('@care with everyone overheated the lobby still leads to the next story; 과열 진정 calms him with his calm line when no new scene waits', async ({ page }) => {
+  // An older save: the first hunt won before its intro 「첫 출동」 existed, 「첫 과열」 not seen yet (so
+  // taeho_adult_1 still waits and 과열 진정 has no scene to play or offer again).
   await seed(page, seedSave({
     party: ['taeho', 'ijun'], questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'],
     fatigue: { taeho: OVERHEAT, ijun: OVERHEAT }, careLeft: 1,
@@ -129,10 +131,11 @@ test('@care with everyone overheated the lobby still leads to the next story; �
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.overheated).toBe(true);
-  // The next step is 「첫 과열」, a story: it needs nobody, so the primary leads there although every
-  // member is overheated (spec 2026-12-26-chapter-advance-design §1; a hunt's 출격 is off with
-  // 전원 과열 then, chapter.spec.ts).
-  expect(s.lobby!.buttons.sortie).toMatchObject({ enabled: true, label: '이야기', step: { kind: 'scene', ref: 'ch1_firstheat', replay: false } });
+  // The next step is 「첫 출동」, the story it never saw: a story needs nobody, so the primary leads
+  // there although every member is overheated (spec 2026-12-26-chapter-advance-design §1). A hunt's
+  // 출격 is off with 전원 과열 then, and on again after a calm: chapter.spec.ts.
+  const story = { kind: 'scene', ref: 'ch1_amp', replay: false };
+  expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', enabled: true, step: story });
   expect(s.lobby!.buttons.care.caption).toBe('과열 2명 · 진정 필요');
   expect(s.lobby!.team.map(c => [c.id, c.overheated])).toEqual([['taeho', true], ['ijun', true]]);
   await settle(page);
@@ -163,8 +166,11 @@ test('@care with everyone overheated the lobby still leads to the next story; �
 
   await tap(page, s.care!.back.rect);
   s = await arrive(page, 'Lobby');
+  // One calmed, one still overheated: the tile and the team row say so; the primary still leads to the story.
   expect(s.lobby!.overheated).toBe(false);
-  expect(s.lobby!.buttons.sortie.sub).not.toBe('전원 과열'); // (the next step is still the story 「첫 과열」)
+  expect(s.lobby!.buttons.care.caption).toBe('과열 1명 · 진정 필요');
+  expect(s.lobby!.team.map(c => [c.id, c.overheated])).toEqual([['taeho', false], ['ijun', true]]);
+  expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', enabled: true, step: story });
   expect(errors).toEqual([]);
 });
 

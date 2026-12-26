@@ -11,8 +11,9 @@
 // Settings.lobbyRep, who then stands here and greets on the next launches too, critique 66; his
 // chip wears a 대표 tag) and the primary button, which follows the next step (core/chapter.ts
 // nextStep, spec 2026-12-26-chapter-advance-design §1): 출격 to the next hunt or a replay of the
-// last one won (off when every member is overheated), 이야기 to the next story, 케어 when a companion
-// calls, off with the condition it waits on when nothing can be played; the top band
+// last one won (off when every member is overheated; the party screen opens with the saved party and
+// any member new since, core/sortie.ts), 이야기 to the next story, 케어 when a companion calls, off
+// with the condition it waits on when nothing can be played; the top band
 // holds the player plate, the wallet and the menu plate (GameMenu, with 타이틀로). 케어 opens the
 // care room (CareScene) on the featured member; its caption counts the care chances, or the
 // overheated. 이야기 (and the goal card) opens the chapter's node list; its caption, the goal card's
@@ -43,6 +44,7 @@ import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, runSummary } from '../core/labels';
 import { wordOf } from '../core/lines';
 import { runFoes } from '../core/party';
+import { sortieDraft } from '../core/sortie';
 import { canUpgrade } from '../core/stats';
 import { personalizeLine, withSubject } from '../core/text';
 import { shownTitle } from '../core/titles';
@@ -58,6 +60,7 @@ import { addNewTag, addStateTag, drawBar, drawDiamond, drawDot, type LineIcon } 
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { chevronPoints, framePoints, slantOffset } from '../ui/shapes';
+import { inkLeft } from '../ui/inkEdge';
 import { addVeiledStage, foeLook, stageTexture } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -112,6 +115,8 @@ const BANNER = { x: PLAYER_PLATE.x, y: 96, w: PLAYER_PLATE.w, h: 168, pad: 16, g
 const EVENT_ENTRY = { w: 176, gap: 16 } as const;
 /** The dot on the 이벤트 plate and the banner: its radius and its inset from their top-right corner. */
 const EVENT_DOT = { r: 9, inset: 6 } as const;
+/** A Phaser rectangle (getBounds) as a published Rect. */
+const rectOf = (r: Phaser.Geom.Rectangle): Rect => ({ x: r.x, y: r.y, w: r.width, h: r.height });
 /** Draws for the lobby's lines: not a game rule, so Math.random is fine here. */
 const talkRng = (): number => Math.random();
 
@@ -170,7 +175,11 @@ export class LobbyScene extends Phaser.Scene {
   private talkTimer: Phaser.Time.TimerEvent | null = null;
   /** The menu popup, while it is open. */
   private gameMenu: GameMenu | null = null;
-  private goal!: { next: Phaser.GameObjects.Text; nextH: number; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container };
+  private goal!: {
+    next: Phaser.GameObjects.Text; nextH: number; marks: Phaser.GameObjects.Graphics; marksAt: { x: number; y: number }; panel: Panel; picture: Phaser.GameObjects.Container;
+    /** Where the boss's drawing begins on the left, in card x (paintGoal), or null with no boss. */
+    bossLeft: number | null;
+  };
   private list: ChapterList | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
@@ -518,7 +527,7 @@ export class LobbyScene extends Phaser.Scene {
     hit.on('pointerout', () => panel.setSelected(false));
     hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
     panel.add(hit);
-    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture };
+    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null };
     return panel;
   }
 
@@ -533,8 +542,9 @@ export class LobbyScene extends Phaser.Scene {
    * table): its label and note, whether it takes a tap, and where the tap goes.
    * - care: 케어, "<이름>가 부르고 있어요", to the care room on him.
    * - scene: 이야기, the scene's title, to the story screen.
-   * - run: 출격, "<토벌 이름> 토벌" or, a replay, "<이름> 다시 토벌"; to the party screen for it.
-   *   Off with 전원 과열 while every member is overheated.
+   * - run: 출격, "<토벌 이름> 토벌" or, a replay, "<이름> 다시 토벌" (a run with no name: its node
+   *   title, "<제목> 다시"); to the party screen for it, its draft the saved party with any member
+   *   new since (departFor). Off with 전원 과열 while every member is overheated.
    * - wait: 출격, off, with the first condition the blocked node waits on (or no note).
    * A screen this build does not have keeps the button off with 준비 중. 통합 8 adds its
    * fixed-companion check here. Nothing calls to the care room yet (lead: 통합 7 PR 3) and the lobby
@@ -556,8 +566,8 @@ export class LobbyScene extends Phaser.Scene {
       case 'run': {
         if (soon('Party')) return { step, label: '출격', sub: '준비 중', enabled: false, go: null };
         const name = ctx.pack.runs[step.node.ref]?.name, able = this.ableCount(ctx) > 0;
-        const sub = !able ? '전원 과열' : !step.replay ? step.node.title : name ? `${name} 다시 토벌` : '다시 토벌';
-        return { step, label: '출격', sub, enabled: able, go: () => this.go('Party', { runId: step.node.ref }) };
+        const sub = !able ? '전원 과열' : !step.replay ? step.node.title : name ? `${name} 다시 토벌` : `${step.node.title} 다시`;
+        return { step, label: '출격', sub, enabled: able, go: () => this.departFor(step.node.ref) };
       }
       case 'wait': {
         const waits = step.node?.conditions.find(c => !c.met);
@@ -570,6 +580,16 @@ export class LobbyScene extends Phaser.Scene {
   private goNext(): void {
     const a = this.mainAction();
     if (a.enabled) a.go?.();
+  }
+
+  /**
+   * To the party screen for a sortie on run `runId`, its draft the saved party plus any member new
+   * since (core sortieDraft): only the party screen saves the party, so one who joined since would
+   * otherwise wait outside it.
+   */
+  private departFor(runId: string): void {
+    const ctx = getCtx(this);
+    this.go('Party', { runId, draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
   }
 
   /** The primary button's step as the checks read it: its kind, what it points at, and whether it is a replay. */
@@ -610,16 +630,17 @@ export class LobbyScene extends Phaser.Scene {
     // Goal card: what comes next, and one diamond per main-path node (done filled, next outlined in gold).
     const nodes = this.nodes(ctx), next = nextNode(nodes), main = nodes.filter(n => n.main), counts = chapterCounts(nodes);
     const action = this.primary = this.mainAction(ctx, nodes);
-    // Up to the boss picture: a longer scene title (its 「」, critique 47) shrinks, then is cut.
+    const bossLeft = this.paintGoal(ctx, nodes, action.step);
+    // Up to the boss as drawn (his claws can reach left of his slot), a space[4] gap before him: a
+    // longer scene title (its 「」, critique 47) shrinks, then is cut.
     const nextText = next ? `다음 — ${next.title}` : '이 장의 이야기를 모두 마쳤습니다';
-    fitText(this.goal.next, nextText, { w: GOAL_BOSS.x - this.goal.next.x, h: this.goal.nextH }, 0.8);
+    const nextEnd = Math.min(GOAL_BOSS.x, bossLeft === null ? GOAL_BOSS.x : bossLeft - sp[4]);
+    fitText(this.goal.next, nextText, { w: nextEnd - this.goal.next.x, h: this.goal.nextH }, 0.8);
     const g = this.goal.marks.clear(), r = sp[2], at = this.goal.marksAt;
     main.forEach((n, i) => {
       const done = n.state === 'done', isNext = n === next;
       drawDiamond(g, t, at.x + r + i * (2 * r + sp[2]), at.y, r, done || isNext ? col.gold : col.panelEdge, done);
     });
-
-    this.paintGoal(ctx, nodes, action.step);
 
     // Tiles.
     // As the gallery lists them: a member still to join has no cards yet (gallery.ts onRoster).
@@ -647,20 +668,25 @@ export class LobbyScene extends Phaser.Scene {
   /**
    * The goal card's picture: the place of the hunt and its boss (a shadow while it is locked). The
    * hunt is the step's when the step is a run, else the chapter's next one (core sortieRun: the first
-   * not won, else the last); a chapter with no hunt shows the dormitory.
+   * not won, else the last); a chapter with no hunt shows the dormitory. Returns where the boss's
+   * drawing begins on the left (card x, inside his frame's empty edge: ui/inkEdge.ts), or null
+   * with no boss.
    */
-  private paintGoal(ctx: GameCtx, nodes: readonly NodeView[], step: NextStep): void {
+  private paintGoal(ctx: GameCtx, nodes: readonly NodeView[], step: NextStep): number | null {
     const node = step.kind === 'run' ? step.node : sortieRun(nodes)?.node;
     const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), run = node?.ref, def = run ? ctx.pack.runs[run] : undefined;
     const key = placeTexture(this, t, 'lobby-goal', stageTexture(this, def?.stage ?? PLACE.name), r.w, r.h, (w, h) => framePoints(w, h, t.shape.frameCut));
     box.add(this.add.image(0, 0, key).setOrigin(0).setScale(1 / BAKE));
     const boss = run ? runFoes(ctx.pack, run).filter(f => f.last).at(-1) : undefined;
-    if (!boss) return;
+    this.goal.bossLeft = null;
+    if (!boss) return null;
     const look = foeLook(this, boss.id, GOAL_BOSS);
     const img = this.add.image(GOAL_BOSS.x + GOAL_BOSS.w / 2, GOAL_BOSS.y + GOAL_BOSS.h, look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
     // A hunt still locked keeps its boss a shadow: the story has not shown him yet.
     if (node?.state === 'locked') img.setTint(hexToInt(mix(t.colors.bg, t.colors.accent, 0.12)));
     box.add(img);
+    const left = img.x - img.displayWidth * img.originX;
+    return this.goal.bossLeft = left + inkLeft(this, look.key) * img.displayWidth;
   }
 
   // --- actions -------------------------------------------------------------------------------
@@ -852,7 +878,7 @@ export class LobbyScene extends Phaser.Scene {
     const done = n.state === 'done';
     switch (n.type) {
       case 'scene': return isImplemented('Story') ? { label: done ? '다시 보기' : '보기', enabled: true, run: () => this.go('Story', { sceneId: n.ref }) } : soon;
-      case 'run': return isImplemented('Party') ? { label: done ? '다시 토벌' : '출격', enabled: true, run: () => this.go('Party', { runId: n.ref }) } : soon;
+      case 'run': return isImplemented('Party') ? { label: done ? '다시 토벌' : '출격', enabled: true, run: () => this.departFor(n.ref) } : soon;
       case 'interact': return { label: '케어', enabled: true, run: () => this.go('Care', { char: n.ref }) };
       case 'minigame': return soon;
     }
@@ -949,7 +975,10 @@ export class LobbyScene extends Phaser.Scene {
       })),
       buttons: {
         party: btn(this.tiles.party), gallery: { ...btn(this.tiles.gallery), isNew: this.newTag.visible, ...this.galleryCount },
-        story: { ...btn(this.tiles.story), caption: this.storyCaption }, care: { ...btn(this.tiles.care), caption: this.careCaption }, sortie: { ...btn(this.sortie), sub: this.sortie.subText, label: this.sortie.labelText, step: this.stepView(), subRect: this.sortie.subBounds() },
+        story: { ...btn(this.tiles.story), caption: this.storyCaption }, care: { ...btn(this.tiles.care), caption: this.careCaption }, sortie: {
+          ...btn(this.sortie), sub: this.sortie.subText, label: this.sortie.labelText, step: this.stepView(), subRect: this.sortie.subBounds(),
+          chevronsX: this.sortie.chevronsLeft(),
+        },
         menu: btn(this.menu),
       },
       wallet: this.wallet.bounds(),
@@ -980,6 +1009,8 @@ export class LobbyScene extends Phaser.Scene {
       nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, btn(b)])) : {},
       chapterList: this.list ? { counts: this.list.countTexts() } : null,
       goalNext: this.goal.next.text,
+      goalNextRect: rectOf(this.goal.next.getBounds()),
+      goalBossLeft: this.goal.bossLeft === null ? null : this.goal.picture.getWorldTransformMatrix().tx + this.goal.bossLeft,
     });
     publishState(this, 'bounds', uiBounds(this));
   }
