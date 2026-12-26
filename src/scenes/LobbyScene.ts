@@ -49,6 +49,7 @@ import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
 import { wordOf } from '../core/lines';
 import { runFoes } from '../core/party';
+import { huntRunId } from '../core/rematch';
 import { sortieDraft } from '../core/sortie';
 import { canUpgrade } from '../core/stats';
 import { personalizeLine, withSubject } from '../core/text';
@@ -188,6 +189,8 @@ export class LobbyScene extends Phaser.Scene {
     bossLeft: number | null;
     /** Where the row of diamonds ends on the right, in card x (refresh). */
     marksEnd: number;
+    /** The enemy id of the boss the card shows, or null with none (published for the checks). */
+    boss: string | null;
   };
   private list: ChapterList | null = null;
   /** The chapter-open card (a commit moved the player on to the next chapter), while it is open. */
@@ -539,7 +542,7 @@ export class LobbyScene extends Phaser.Scene {
     hit.on('pointerout', () => panel.setSelected(false));
     hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
     panel.add(hit);
-    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null, marksEnd: no.x + no.width + sp[4] };
+    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null, marksEnd: no.x + no.width + sp[4], boss: null };
     return panel;
   }
 
@@ -579,7 +582,8 @@ export class LobbyScene extends Phaser.Scene {
         };
       case 'run': {
         if (soon('Party')) return { step, label: '출격', sub: '준비 중', enabled: false, go: null };
-        const name = ctx.pack.runs[step.node.ref]?.name, able = this.ableCount(ctx) > 0;
+        // A replay names the run that goes out (its rematch once its quest is done, core/rematch.ts).
+        const name = ctx.pack.runs[huntRunId(ctx.pack, ctx.progress, step.node.ref)]?.name, able = this.ableCount(ctx) > 0;
         const sub = !able ? '전원 과열' : !step.replay ? step.node.title : name ? `${name} 다시 토벌` : `${step.node.title} 다시`;
         return { step, label: '출격', sub, enabled: able, go: () => this.departFor(step.node.ref) };
       }
@@ -599,21 +603,29 @@ export class LobbyScene extends Phaser.Scene {
   /**
    * To the party screen for a sortie on run `runId`, its draft the saved party plus any member new
    * since (core sortieDraft): only the party screen saves the party, so one who joined since would
-   * otherwise wait outside it.
+   * otherwise wait outside it. The run that goes out is `runId`'s rematch once its quest is done
+   * (core/rematch.ts huntRunId, critique 30: 무진, joined, is not fought as 폭주한 무진 again); the
+   * party screen holds that id, so the result screen's 다시 토벌 keeps it.
    */
   private departFor(runId: string): void {
     const ctx = getCtx(this);
-    this.go('Party', { runId, draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
+    this.go('Party', { runId: huntRunId(ctx.pack, ctx.progress, runId), draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
   }
 
-  /** The primary button's step as the checks read it: its kind, what it points at, and whether it is a replay. */
-  private stepView(): { kind: NextStep['kind']; ref: string | null; replay: boolean } | null {
+  /**
+   * The primary button's step as the checks read it: its kind, what it points at, and whether it is
+   * a replay; a run step also names the run that goes out (`runId`: the node's run, or its rematch).
+   */
+  private stepView(): { kind: NextStep['kind']; ref: string | null; replay: boolean; runId?: string } | null {
     const s = this.primary?.step;
     if (!s) return null;
     switch (s.kind) {
       case 'care': return { kind: s.kind, ref: s.char, replay: false };
       case 'scene': return { kind: s.kind, ref: s.node.ref, replay: false };
-      case 'run': return { kind: s.kind, ref: s.node.ref, replay: s.replay };
+      case 'run': {
+        const ctx = getCtx(this);
+        return { kind: s.kind, ref: s.node.ref, replay: s.replay, runId: huntRunId(ctx.pack, ctx.progress, s.node.ref) };
+      }
       case 'wait': return { kind: s.kind, ref: s.node?.ref ?? null, replay: false };
     }
   }
@@ -694,11 +706,15 @@ export class LobbyScene extends Phaser.Scene {
    */
   private paintGoal(ctx: GameCtx, nodes: readonly NodeView[], step: NextStep): number | null {
     const node = step.kind === 'run' && nodes.includes(step.node) ? step.node : sortieRun(nodes)?.node;
-    const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), run = node?.ref, def = run ? ctx.pack.runs[run] : undefined;
+    // The run that would go out: its rematch once its quest is done (core/rematch.ts), so the card
+    // shows 거대 염 덩어리, not 폭주한 무진, for 재개발 구역 played again.
+    const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), run = node ? huntRunId(ctx.pack, ctx.progress, node.ref) : undefined;
+    const def = run ? ctx.pack.runs[run] : undefined;
     const key = placeTexture(this, t, 'lobby-goal', stageTexture(this, def?.stage ?? PLACE.name), r.w, r.h, (w, h) => framePoints(w, h, t.shape.frameCut));
     box.add(this.add.image(0, 0, key).setOrigin(0).setScale(1 / BAKE));
     const boss = run ? runFoes(ctx.pack, run).filter(f => f.last).at(-1) : undefined;
     this.goal.bossLeft = null;
+    this.goal.boss = boss?.id ?? null;
     if (!boss) return null;
     const look = foeLook(this, boss.id, GOAL_BOSS);
     const img = this.add.image(GOAL_BOSS.x + GOAL_BOSS.w / 2, GOAL_BOSS.y + GOAL_BOSS.h, look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
@@ -1062,6 +1078,7 @@ export class LobbyScene extends Phaser.Scene {
       chapter: { id: chapterIdOf(ctx.pack, ctx.progress), soon: ctx.pack.chapters[chapterIdOf(ctx.pack, ctx.progress)] !== undefined && this.nodes(ctx).length === 0 },
       goalNext: this.goal.next.text,
       goalNextRect: rectOf(this.goal.next.getBounds()),
+      goalBoss: this.goal.boss,
       goalBossLeft: this.goal.bossLeft === null ? null : this.goal.picture.getWorldTransformMatrix().tx + this.goal.bossLeft,
       goalMarksEnd: this.goal.picture.getWorldTransformMatrix().tx + this.goal.marksEnd,
     });

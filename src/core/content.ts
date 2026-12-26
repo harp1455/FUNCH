@@ -4,6 +4,7 @@ import { poolIds } from './lines';
 import { conditionChecker, fixedAndEpisodeProblems } from './packCheck';
 import { COLLECTIONS } from './packMerge';
 import { PERK_KEYS } from './perks';
+import { rematchProblems } from './rematch';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
 import { STAT_KEYS } from './stats';
 import type { AugmentDef, ChapterDef, Condition, ContentPack, ScriptLine, SkillDef } from './types';
@@ -347,6 +348,8 @@ export function validatePack(p: ContentPack): string[] {
   }
   // 고정 출격 and the episodes (통합 할 일 8).
   errs.push(...fixedAndEpisodeProblems(p));
+  // A run's rematch (통합 할 일 7, core/rematch.ts): an old APK ignores the field and sends the run out again.
+  errs.push(...rematchProblems(p));
   // A title is printed on screen as text (labels.ts sceneTitle): a number or a list there would not be.
   for (const [id, v] of Object.entries(p.scriptTitles ?? {})) {
     if (typeof v !== 'string') errs.push(`scriptTitles.${id}: not text`);

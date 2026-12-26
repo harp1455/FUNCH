@@ -43,6 +43,7 @@ import { bondReward, type BondReward } from '../core/bondView';
 import { calmOverheat, isOverheated } from '../core/care';
 import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
+import { huntRunId } from '../core/rematch';
 import { sortieDraft } from '../core/sortie';
 import { advance, atEnd, backlog, chainTarget, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
@@ -533,7 +534,8 @@ export class StoryScene extends Phaser.Scene {
     else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char, party: this.party, ...carry(this.back) });
     // Into a run's party screen with the sortie draft (core sortieDraft), as the lobby's 출격 opens it:
     // read on the context's progress, the one just committed (withJoined put a new member on the roster there).
-    else wipeTo(this, this.theme, 'Party', { runId: chain.run, draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning), ...carry(this.back) });
+    // The run that goes out is its rematch once its quest is done (core/rematch.ts huntRunId), as from the lobby.
+    else wipeTo(this, this.theme, 'Party', { runId: huntRunId(ctx.pack, ctx.progress, chain.run), draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning), ...carry(this.back) });
   }
 
   // --- checks --------------------------------------------------------------------------------
