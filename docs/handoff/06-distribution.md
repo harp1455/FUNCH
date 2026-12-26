@@ -121,7 +121,7 @@ gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f 
 ## 7. 대본 (R2가 원본)
 
 - 대본 원본은 `funch/upload/scripts/<이름>.md`(이름은 보통 첫 스크립트 ID). 편집 앱이 **대본 서버**(`tools/script-server`, Cloudflare Worker `funch-scripts`)를 거쳐 읽고 쓰고 지운다. 서버는 받은 판(etag) 위에만 쓰고, 목록에서 본 판만 지운다. 설계: `docs/superpowers/specs/2026-12-21-script-server-design.md`.
-- 배포 작업은 그 md를 게임 해석기로 읽어 `pack.json`의 `scripts`에 넣는다(`src/core/uploadScripts.ts`, 같은 id면 md가 이김). 읽지 못하는 md가 있으면 배포가 멈추고, 로그에는 몇 번째 파일 몇째 줄인지만 찍힌다.
+- 배포 작업은 그 md를 게임 해석기로 읽어 `pack.json`의 `scripts`에 넣는다(`src/core/uploadScripts.ts`, 같은 id면 md가 이김). 읽지 못하는 md가 있으면 배포가 멈추고, 로그에는 몇 번째 파일 몇째 줄인지만 찍힌다. 아직 쓰지 않은 틀 줄(`✎`)이 남은 대본은 그대로 배포되고, 로그에 스크립트 ID와 그 줄 번호만 알림으로 찍힌다(`frames: taeho_adult_1 has 3 ✎ lines (12, 14, 16)`, 마지막에 합계. 파일 이름과 줄의 글은 찍지 않는다). 틀 표기는 편집 앱 `FORMAT.md` §7.
 - 저장소의 `design/narrative/scripts/*.md`는 게임에 함께 묶이는 기본판이다. R2 대본이 같은 id를 덮는다. 처음 한 번, 보류가 아닌 저장소 대본을 R2로 옮겼다(`script-server.yml`의 `seed`). 그 뒤로 대본은 R2에서 고친다. 저장소 쪽 대본 표기를 고쳤을 때(예: 2026-12-25 `[연출]`의 메모를 `[메모]`로)는 `refresh`를 켜고 돌린다: R2 사본이 저장소의 예전 판과 한 글자도 다르지 않은(편집 앱에서 아무도 고치지 않은) 것만 새 판으로 바꾸고, 고친 사본은 그대로 두고 그 id를 기록에 남긴 뒤 배포한다. R2에 없는 이름은 넣지 않는다(편집 앱에서 지웠거나 다른 파일로 옮긴 대본이 되살아나 같은 id가 둘이 되면 배포가 멈추므로). 빠진 대본을 넣는 것은 `seed`다. 받은 뒤 편집 앱에서 다시 저장된 사본도 그대로 둔다. 서버 확인이 404가 아닌 오류로 실패하면 `refresh`는 아무것도 쓰지 않고 멈추고, `seed`는 그때까지 넣은 이름만 남기고 멈춘다.
 - 대본 서버 배포: `.github/workflows/script-server.yml` (main에서 `tools/script-server`가 바뀌면 자동). 비밀값 `CLOUDFLARE_API_TOKEN`, `SCRIPT_SERVER_TOKEN`(편집 열쇠), `SCRIPT_SERVER_GH_TOKEN`(FUNCH Actions 읽기·쓰기).
 - 무료 요금제: Workers 하루 10만 요청(넘으면 오류 1027, 과금 없음, 오전 9시에 풀림), R2 쓰기 월 100만 회.

@@ -394,7 +394,9 @@ test('@story the backlog pauses auto while open, and a quick close and reopen ke
 });
 
 test('@story an adult scene plays from the gallery, its bonus applies once and a replay adds nothing', async ({ page }) => {
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], affection: { taeho: 10 } }));
+  // taeho_adult_1 waits on the first hunt and 「첫 과열」 (data/base/scenes.json).
+  const stories = ['ch1_intro', 'ch1_amp', 'ch1_firstheat'];
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: stories }));
   const errors = await open(page, 'scene=Gallery');
   let g = await arrive(page, 'Gallery');
   expect(g.gallery!.entries.find(e => e.id === 'taeho_adult_1')!.state).toBe('new');
@@ -421,10 +423,12 @@ test('@story an adult scene plays from the gallery, its bonus applies once and a
   expect(s.done).toBe(true);
   g = await arrive(page, 'Gallery');
   expect(g.progress!.sceneBonuses).toEqual({ taeho: { atk: 3 } });
-  expect(g.progress!.seenScenes).toEqual(['ch1_intro', 'taeho_adult_1']);
+  expect(g.progress!.seenScenes).toEqual([...stories, 'taeho_adult_1']);
   expect(g.gallery!.entries.find(e => e.id === 'taeho_adult_1')!.state).toBe('seen');
   // The bonus reaches the stats: taeho_adult_2 asks for attack 25, taeho now has 14 + 3.
-  expect(g.gallery!.entries.find(e => e.id === 'taeho_adult_2')!.missing).toEqual(['강태호 공격력 25 이상 (현재 17)']);
+  expect(g.gallery!.entries.find(e => e.id === 'taeho_adult_2')!.missing).toEqual([
+    '퀘스트: 재개발 구역 토벌 완료', '강태호 공격력 25 이상 (현재 17)', '강태호 호감도 30 이상 (현재 0)',
+  ]);
 
   // Replay: plays the same, changes nothing.
   await play();
@@ -434,7 +438,7 @@ test('@story an adult scene plays from the gallery, its bonus applies once and a
   expect(s.done).toBe(true);
   g = await arrive(page, 'Gallery');
   expect(g.progress!.sceneBonuses).toEqual({ taeho: { atk: 3 } });
-  expect(g.progress!.seenScenes).toEqual(['ch1_intro', 'taeho_adult_1']);
+  expect(g.progress!.seenScenes).toEqual([...stories, 'taeho_adult_1']);
   expect(errors).toEqual([]);
 });
 

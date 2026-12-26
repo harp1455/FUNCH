@@ -10,6 +10,17 @@
         "requires": []
       },
       {
+        "id": "n10",
+        "type": "scene",
+        "ref": "ch1_amp",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_intro"
+          }
+        ]
+      },
+      {
         "id": "n2",
         "type": "run",
         "ref": "ch1_hunt1",
@@ -17,6 +28,17 @@
           {
             "kind": "sceneSeen",
             "id": "ch1_intro"
+          }
+        ]
+      },
+      {
+        "id": "n11",
+        "type": "scene",
+        "ref": "ch1_firstheat",
+        "requires": [
+          {
+            "kind": "quest",
+            "id": "q_ch1_hunt1"
           }
         ]
       },
@@ -35,7 +57,12 @@
         "id": "n7",
         "type": "scene",
         "ref": "ch1_mujin",
-        "requires": []
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_firstheat"
+          }
+        ]
       },
       {
         "id": "n8",

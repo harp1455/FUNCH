@@ -6,7 +6,9 @@ import { mergePacks } from '../../../src/core/packMerge';
 import { loadTestPack } from '../fixtures/pack';
 import { loadSeasonPack } from '../fixtures/season';
 import { evaluate } from '../../../src/core/conditions';
-import { galleryEntries, galleryHasNew, newlyUnlocked, nextAffectionGoal } from '../../../src/core/gallery';
+import { loadBasePack } from '../../../src/core/content';
+import { galleryVisible } from '../../../src/core/eventViews';
+import { galleryEntries, galleryHasNew, newlyUnlocked, nextAffectionGoal, onRoster } from '../../../src/core/gallery';
 import { describeCondition, formatCondition, modsLine, questTitle, runSummary, sceneTitle, skillEffect, tagName } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
@@ -204,6 +206,33 @@ describe('galleryEntries', () => {
     const entries = galleryEntries(pack, p, statsFor(pack, p));
     expect(entries.find((x) => x.id === 'kai_adult_1')!.state).toBe('seen');
     expect(galleryHasNew(entries)).toBe(false);
+  });
+});
+
+describe('onRoster', () => {
+  it('keeps the scenes of members on the roster and those with no known character, in order', () => {
+    // Arrange
+    const entries = [{ id: 'a', char: 'kai' }, { id: 'b', char: 'ren' }, { id: 'c', char: null }, { id: 'd', char: 'kai' }];
+
+    // Act
+    const kept = onRoster(entries, { roster: ['kai'] });
+
+    // Assert
+    expect(kept.map((e) => e.id)).toEqual(['a', 'c', 'd']);
+  });
+
+  it('counts the base pack\'s scenes as the gallery lists them: 무진\'s two only once he has joined', () => {
+    // Arrange: the lobby's 회상 tile reads "해금 x / n" off this list, as the gallery screen does.
+    const base = loadBasePack();
+    const fresh = newProgress(base);
+    const joined = { ...fresh, roster: [...fresh.roster, 'mujin'], affection: { ...fresh.affection, mujin: 0 } };
+    const listed = (p: Progress) => onRoster(galleryVisible(galleryEntries(base, p, statsFor(base, p)), base, p, NO_EVENTS_NOW), p);
+
+    // Act / Assert
+    expect(fresh.roster).toEqual(['taeho', 'ijun']);
+    expect(galleryEntries(base, fresh, statsFor(base, fresh))).toHaveLength(6);
+    expect(listed(fresh).map((e) => e.id)).toEqual(['taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2']);
+    expect(listed(joined)).toHaveLength(6);
   });
 });
 

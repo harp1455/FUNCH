@@ -7,10 +7,13 @@
 // that fails ends the checks, and what it says is the public log's text: content ids and a file's
 // place in the sorted list, never a file's name or its text. So only the messages the checks write
 // themselves (UploadError, the problem lists) are printed; an engine's own message, which can quote
-// the bytes it stopped on, never is. Pure: the upload comes in as bytes. No Phaser.
+// the bytes it stopped on, never is. A release that passes also tells which md scripts still have
+// frame (✎) lines to write, by script id and line number only (frameMarksLog): a notice, never a
+// failure. Pure: the upload comes in as bytes. No Phaser.
 import { UploadError, uploadPack, type UploadFile } from './distribution';
 import { PACK_MALFORMED, packProblems } from './boot';
 import { dropBadEvents } from './events';
+import { FRAME_MARK, type FrameMarks } from './frameMarks';
 import { mergePacks } from './packMerge';
 import type { ContentPack } from './types';
 import { withUploadScripts } from './uploadScripts';
@@ -28,6 +31,8 @@ export type PublishCheck =
     /** How many season files and md scripts were read into it. */
     seasons: number;
     scripts: number;
+    /** The md scripts that still have ✎ lines to write, sorted by id (uploadScripts.ts); [] when none. */
+    frames: FrameMarks[];
     /** The pack.json the release ships, as the game reads it. */
     pack: ContentPack;
   }
@@ -87,9 +92,9 @@ export function checkUpload(
     // The message names the file by its place in the list and an entry by its id, never a name or text.
     return { ok: false, log: [`the uploaded seasons could not be read: ${publicMessage(e)}`] };
   }
-  let upload: UploadFile[], scripts: number;
+  let upload: UploadFile[], scripts: number, frames: FrameMarks[];
   try {
-    ({ upload, scripts } = withUploadScripts(base(), seasoned, opts));
+    ({ upload, scripts, frames } = withUploadScripts(base(), seasoned, opts));
   } catch (e) {
     // The message names the file by its place in the list and the line, never its name or text.
     return { ok: false, log: [`the uploaded scripts could not be read: ${publicMessage(e)}`] };
@@ -113,5 +118,36 @@ export function checkUpload(
   }
   // Like the pack's problems, these name ids, never an event's text.
   if (events.length > 0) return { ok: false, log: listed('pack.json has season events the game would leave out', events) };
-  return { ok: true, upload, seasons, scripts, pack };
+  return { ok: true, upload, seasons, scripts, frames, pack };
+}
+
+/**
+ * The log line for one script that still has ✎ lines: its id, how many, and their file line
+ * numbers, at most PUBLISH_PROBLEMS_SHOWN of them (the count is all of them). Never the lines' text
+ * or the file's name: the log is public.
+ * @example frameMarksLine({ id: 'taeho_adult_1', lines: [12, 14, 16] }) // 'frames: taeho_adult_1 has 3 ✎ lines (12, 14, 16)'
+ * @example frameMarksLine({ id: 'x', lines: [9] }) // 'frames: x has 1 ✎ line (9)'
+ */
+export function frameMarksLine(f: FrameMarks): string {
+  const n = f.lines.length;
+  const shown = f.lines.slice(0, PUBLISH_PROBLEMS_SHOWN).map(String);
+  if (n > PUBLISH_PROBLEMS_SHOWN) shown.push(`+${n - PUBLISH_PROBLEMS_SHOWN} more`);
+  return `frames: ${f.id} has ${n} ${FRAME_MARK} line${n === 1 ? '' : 's'} (${shown.join(', ')})`;
+}
+
+/**
+ * What a passing release's log says of its frames: one frameMarksLine per script with ✎ lines,
+ * then a line with the totals; nothing at all when no script has one. A notice for the author: the
+ * release is built either way, and a frame plays on phones as it is (its ✎ lines show).
+ * @example frameMarksLog([{ id: 'a', lines: [7] }, { id: 'b', lines: [9, 11] }])
+ * // ['frames: a has 1 ✎ line (7)', 'frames: b has 2 ✎ lines (9, 11)', 'frames: 3 ✎ lines to write in 2 scripts (a notice, not a failure: they show on phones as they are)']
+ */
+export function frameMarksLog(frames: readonly FrameMarks[]): string[] {
+  const marked = frames.filter((f) => f.lines.length > 0);
+  if (marked.length === 0) return [];
+  const lines = marked.reduce((n, f) => n + f.lines.length, 0);
+  return [
+    ...marked.map(frameMarksLine),
+    `frames: ${lines} ${FRAME_MARK} line${lines === 1 ? '' : 's'} to write in ${marked.length} script${marked.length === 1 ? '' : 's'} (a notice, not a failure: they show on phones as they are)`,
+  ];
 }

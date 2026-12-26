@@ -1,11 +1,13 @@
 // Playwright: the hunt loop's screens (Task 14). @party — the 편성 screen (docs/ui/ui-direction.md
 // §3.6, R13, R26): picking 1..partyMax allies and saving them as progress.party, the detail
 // panel's upgrades (cost in currency, the stat rises and it persists), the empty party that
-// cannot be completed, and 출격 from the lobby on to the run.
+// cannot be completed, and 출격 from the lobby on to the run (a save that has seen the hunt's intro
+// story 「첫 출동」: bridges.spec.ts plays it).
 // @run — the run itself (§3.7-3.10, Task 14b), with ?seed=1 so every run plays the same: the run
 // hub between battles, the battle (enemy intent badges, AUTO, 1x/2x, number popups), the augment
 // pick over the paused battle (3 cards, fewer when the run offers fewer, skipped at 0) and the
-// result (exp per member, currency, unlocks) back to the lobby with the rewards saved; a lost run
+// result (exp per member, currency, the scene a level-up unlocks, the story a first win goes on to)
+// and the lobby with the rewards saved; a lost run
 // and 토벌 포기 end in 토벌 실패 with the reduced exp; the turn band and the order chip when the
 // turn changes side; a won battle that leaves nobody standing never soft-locks the run (R31).
 // Losing, short offers and the wipe use a test-only pack (seedPack): nothing of it is in data/.
@@ -16,14 +18,19 @@ import { resolve } from 'node:path';
 import {
   EVIDENCE, SAFE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, shippedArt, state as stateOf, tap, tapsAtOnce,
 } from './game';
-import { anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, paid, picksOf, playToResult, takeFirst } from './play';
+import { anyReady, autoFast, autoToEnd, battle, depart, expectAugmentOverBattle, leave, paid, picksOf, playToResult, quitStory, takeFirst } from './play';
 import type { BattleView, Screen, Screens } from './screens';
 import type { Rect } from './game';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
-  'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale' | 'careMax' | 'overheatAt' | 'levelExpBase' | 'levelExpStep', { value: number }>;
+  'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale' | 'careMax' | 'overheatAt' | 'levelExpBase' | 'levelExpStep'
+  | 'levelGrowth' | 'levelGrowthMin', { value: number }>;
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
   battles: string[][]; augmentChoices: number; openingPick?: boolean; rewards: { exp: number; currency: number }; completesQuest?: string;
+  intro?: { scene: string }; next?: { scene: string };
+}>;
+const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, {
+  requires: { kind: string; char?: string; stat?: string; gte?: number }[];
 }>;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string; base: Record<string, number>; skills: string[]; ultimate: string; joins?: unknown[] }>;
 const skills = JSON.parse(readFileSync(resolve('data/base/skills.json'), 'utf8')) as Record<string, { target: string; power: number }>;
@@ -180,7 +187,7 @@ test('@party an empty party cannot be completed and says why', async ({ page }) 
 });
 
 test('@party the lobby 출격 opens the screen for its run, and 출격 saves the party and starts the run', async ({ page }) => {
-  await seed(page, seedSave({ seenScenes: ['ch1_intro'] }));
+  await seed(page, seedSave({ seenScenes: ['ch1_intro', 'ch1_amp'] })); // 「첫 출동」 seen: 출격 goes straight to the run
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.buttons.party.enabled).toBe(true);
@@ -216,8 +223,14 @@ test('@party keeps everything inside the safe area on a 20:9 screen', async ({ p
 
 const RUN = 'ch1_hunt1';
 const HUNT = runs[RUN];
+/** The hunt's intro story 「첫 출동」 (seen in the saves that depart, so 출격 goes straight to the run) and 「첫 과열」, where its first win goes on. */
+const AMP = HUNT.intro!.scene;
+const FIRSTHEAT = HUNT.next!.scene;
 const FAST = config.battleFastScale.value;
 const loseExp = (exp: number): number => Math.floor(exp * config.loseExpRatio.value);
+/** A level-grown stat (hp, atk, def) at level `n`: config levelGrowth of the base a level, at least levelGrowthMin (core/stats.ts). */
+const grownAt = (char: string, stat: string, n: number): number =>
+  characters[char].base[stat] + Math.max((n - 1) * config.levelGrowthMin.value, Math.round(characters[char].base[stat] * (n - 1) * config.levelGrowth.value));
 /** The exp that is one hunt short of level `n` (config levelExpBase, levelExpStep). */
 const expShortOf = (n: number): number =>
   Array.from({ length: n - 1 }, (_, i) => config.levelExpBase.value + i * config.levelExpStep.value).reduce((x, y) => x + y, 0) - HUNT.rewards.exp;
@@ -329,9 +342,8 @@ async function battleWhen(page: Page, pick: (b: BattleView) => boolean, timeout 
 test('@run a one-ally run: depart, AUTO battles, an augment after each win, the result, and the lobby with the rewards', async ({ page }) => {
   test.setTimeout(240_000);
   const id = roster[0];
-  // Affection 10 for the first character: winning the run's quest then unlocks his first scene.
   // The hunt is made for two, so the one who goes alone is a trained one: level 8, the hunt short of 9.
-  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [id], affection: { [id]: 10 }, exp: { [id]: expShortOf(9) }, currency: 0 }));
+  await seed(page, seedSave({ seenScenes: ['ch1_intro', AMP], party: [id], exp: { [id]: expShortOf(9) }, currency: 0 }));
   const errors = await open(page, 'scene=Lobby&seed=1');
   let s: State = await depart(page);
   // The hunt opens on an augment pick, and the hub follows it.
@@ -356,14 +368,49 @@ test('@run a one-ally run: depart, AUTO battles, an augment after each win, the 
   });
   expect(s.result!.levels[id]).toEqual([8, 9]);
   const purse = s.result!.currency;
-  expect(s.result!.unlocked).toEqual(['taeho_adult_1']); // quest done + affection 10 (data/base/scenes.json)
+  // The first win unlocks no scene by itself (taeho_adult_1 also waits on 「첫 과열」): the primary goes on to that story.
+  expect(s.result!).toMatchObject({ unlocked: [], story: FIRSTHEAT, cta: { label: '이야기 계속', enabled: true } });
   expect(s.result!.retry.enabled).toBe(true);
   expect(s.progress?.currency).toBe(purse); // saved on arrival
   await page.screenshot({ path: `${EVIDENCE}/t14-run-result-win.png` });
 
+  // 이야기 계속, then 이야기 나가기: the lobby, with the rewards and nothing of the story saved.
   await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: FIRSTHEAT, from: 'Lobby', replay: false });
+  await quitStory(page);
   s = await arrive(page, 'Lobby');
   expect(s.progress?.currency).toBe(purse);
+  expect(s.progress?.questsDone).toEqual([HUNT.completesQuest]);
+  expect(s.progress?.seenScenes).toEqual(['ch1_intro', AMP]);
+  expect(errors).toEqual([]);
+});
+
+test('@run a won hunt that takes a member to a bond scene\'s attack announces the scene on the result, and goes back to the lobby', async ({ page }) => {
+  test.setTimeout(240_000);
+  // ijun_adult_1 waits on 「첫 과열」 (seen), affection (met) and an attack that level 3 gives him:
+  // a replay of the first hunt (its quest done, its stories seen) at level 2, the hunt short of 3.
+  const scene = 'ijun_adult_1', ijun = 'ijun', team = [roster[0], ijun];
+  const atk = scenes[scene].requires.find(r => r.kind === 'stat' && r.char === ijun)!;
+  const affection = scenes[scene].requires.find(r => r.kind === 'affection' && r.char === ijun)!.gte!;
+  expect(grownAt(ijun, atk.stat!, 2)).toBeLessThan(atk.gte!); // level 2 is short of it…
+  expect(grownAt(ijun, atk.stat!, 3)).toBeGreaterThanOrEqual(atk.gte!); // …and level 3 meets it
+  await seed(page, seedSave({
+    seenScenes: ['ch1_intro', AMP, FIRSTHEAT], questsDone: [HUNT.completesQuest!], party: team,
+    affection: { [ijun]: affection }, exp: Object.fromEntries(team.map(c => [c, expShortOf(3)])), currency: 0,
+  }));
+  const errors = await open(page, `scene=Run&run=${RUN}&seed=1`);
+  await playToResult(page, HUNT);
+  let s = await state(page);
+  expect(s.result).toMatchObject({ outcome: 'won', unlocked: [scene], story: null, cta: { label: '로비로' } });
+  expect(s.result!.levels[ijun]).toEqual([2, 3]);
+  await page.waitForTimeout(500); // the unlock card's entrance
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/run-result-unlock.png` });
+
+  await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Lobby');
+  expect(s.lobby!.buttons.gallery.isNew).toBe(true);
   expect(s.progress?.questsDone).toEqual([HUNT.completesQuest]);
   expect(errors).toEqual([]);
 });
@@ -371,7 +418,7 @@ test('@run a one-ally run: depart, AUTO battles, an augment after each win, the 
 test('@run a full party run wins all battles and pays exp to every member', async ({ page }) => {
   test.setTimeout(240_000);
   const team = roster.slice(0, MAX);
-  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: team, currency: 25 }));
+  await seed(page, seedSave({ seenScenes: ['ch1_intro', AMP], party: team, currency: 25 }));
   const errors = await open(page, 'scene=Lobby&seed=1');
   await depart(page);
   await playToResult(page, HUNT);
@@ -380,7 +427,10 @@ test('@run a full party run wins all battles and pays exp to every member', asyn
   expect(s.result).toMatchObject({ outcome: 'won', currency: purse });
   expect(s.result!.exp).toEqual(Object.fromEntries(team.map(c => [c, HUNT.rewards.exp])));
 
+  // 이야기 계속 (the first win's story), left at once: the lobby.
   await tap(page, s.result!.cta.rect);
+  await arrive(page, 'Story');
+  await quitStory(page);
   s = await arrive(page, 'Lobby');
   expect(s.progress?.currency).toBe(25 + purse);
   expect(errors).toEqual([]);

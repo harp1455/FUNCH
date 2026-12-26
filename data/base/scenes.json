@@ -17,58 +17,28 @@
     "onComplete": {},
     "char": "taeho"
   },
-  "taeho_adult_1": {
-    "id": "taeho_adult_1",
-    "kind": "adult",
+  "ch1_amp": {
+    "id": "ch1_amp",
+    "kind": "story",
+    "requires": [],
+    "script": "ch1_amp",
+    "next": { "run": "ch1_hunt1" },
+    "onComplete": {},
+    "char": "taeho"
+  },
+  "ch1_firstheat": {
+    "id": "ch1_firstheat",
+    "kind": "story",
     "requires": [
       {
         "kind": "quest",
         "id": "q_ch1_hunt1"
-      },
-      {
-        "kind": "affection",
-        "char": "taeho",
-        "gte": 10
       }
     ],
-    "script": "taeho_adult_1",
-    "onComplete": {
-      "statBonus": {
-        "char": "taeho",
-        "mods": {
-          "atk": 3
-        }
-      }
-    },
-    "char": "taeho",
-    "stage": 1
-  },
-  "taeho_adult_2": {
-    "id": "taeho_adult_2",
-    "kind": "adult",
-    "requires": [
-      {
-        "kind": "sceneSeen",
-        "id": "taeho_adult_1"
-      },
-      {
-        "kind": "stat",
-        "char": "taeho",
-        "stat": "atk",
-        "gte": 25
-      }
-    ],
-    "script": "taeho_adult_2",
-    "onComplete": {
-      "statBonus": {
-        "char": "taeho",
-        "mods": {
-          "hp": 10
-        }
-      }
-    },
-    "char": "taeho",
-    "stage": 2
+    "script": "ch1_firstheat",
+    "next": { "scene": "taeho_adult_1" },
+    "onComplete": {},
+    "char": "ijun"
   },
   "ch1_mujin": {
     "id": "ch1_mujin",
@@ -112,5 +82,198 @@
         "join_giseok"
       ]
     }
+  },
+  "taeho_adult_1": {
+    "id": "taeho_adult_1",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_hunt1"
+      },
+      {
+        "kind": "sceneSeen",
+        "id": "ch1_firstheat"
+      }
+    ],
+    "script": "taeho_adult_1",
+    "onComplete": {
+      "statBonus": {
+        "char": "taeho",
+        "mods": {
+          "atk": 3
+        }
+      }
+    },
+    "char": "taeho",
+    "stage": 1
+  },
+  "taeho_adult_2": {
+    "id": "taeho_adult_2",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "taeho_adult_1"
+      },
+      {
+        "kind": "quest",
+        "id": "q_ch1_mujin"
+      },
+      {
+        "kind": "stat",
+        "char": "taeho",
+        "stat": "atk",
+        "gte": 25
+      },
+      {
+        "kind": "affection",
+        "char": "taeho",
+        "gte": 30
+      }
+    ],
+    "script": "taeho_adult_2",
+    "onComplete": {
+      "statBonus": {
+        "char": "taeho",
+        "mods": {
+          "hp": 10
+        }
+      }
+    },
+    "char": "taeho",
+    "stage": 2
+  },
+  "ijun_adult_1": {
+    "id": "ijun_adult_1",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "ch1_firstheat"
+      },
+      {
+        "kind": "stat",
+        "char": "ijun",
+        "stat": "atk",
+        "gte": 23
+      },
+      {
+        "kind": "affection",
+        "char": "ijun",
+        "gte": 6
+      }
+    ],
+    "script": "ijun_adult_1",
+    "onComplete": {
+      "statBonus": {
+        "char": "ijun",
+        "mods": {
+          "hp": 10
+        }
+      }
+    },
+    "char": "ijun",
+    "stage": 1
+  },
+  "ijun_adult_2": {
+    "id": "ijun_adult_2",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "ijun_adult_1"
+      },
+      {
+        "kind": "flag",
+        "id": "join_mujin"
+      },
+      {
+        "kind": "stat",
+        "char": "ijun",
+        "stat": "spd",
+        "gte": 16
+      },
+      {
+        "kind": "affection",
+        "char": "ijun",
+        "gte": 30
+      }
+    ],
+    "script": "ijun_adult_2",
+    "onComplete": {
+      "statBonus": {
+        "char": "ijun",
+        "mods": {
+          "atk": 3
+        }
+      }
+    },
+    "char": "ijun",
+    "stage": 2
+  },
+  "mujin_adult_1": {
+    "id": "mujin_adult_1",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "flag",
+        "id": "join_mujin"
+      },
+      {
+        "kind": "stat",
+        "char": "mujin",
+        "stat": "atk",
+        "gte": 20
+      },
+      {
+        "kind": "affection",
+        "char": "mujin",
+        "gte": 8
+      }
+    ],
+    "script": "mujin_adult_1",
+    "onComplete": {
+      "statBonus": {
+        "char": "mujin",
+        "mods": {
+          "hp": 10
+        }
+      }
+    },
+    "char": "mujin",
+    "stage": 1
+  },
+  "mujin_adult_2": {
+    "id": "mujin_adult_2",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "mujin_adult_1"
+      },
+      {
+        "kind": "stat",
+        "char": "mujin",
+        "stat": "hp",
+        "gte": 140
+      },
+      {
+        "kind": "affection",
+        "char": "mujin",
+        "gte": 30
+      }
+    ],
+    "script": "mujin_adult_2",
+    "onComplete": {
+      "statBonus": {
+        "char": "mujin",
+        "mods": {
+          "atk": 3
+        }
+      }
+    },
+    "char": "mujin",
+    "stage": 2
   }
 }
