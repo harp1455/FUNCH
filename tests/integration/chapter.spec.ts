@@ -4,7 +4,7 @@
 // every member is overheated), 출격 to the last hunt won again once the chapter's main path is done,
 // off with 전원 과열 while every member is overheated and on again once one is calmed — the party
 // screen for a sortie takes a member who joined since, and the chapter list counts the main path
-// apart from the 결속 장면, with no minigame row. Every id, title and count the checks expect comes
+// apart from the 결속 장면, with no minigame row, paging chapter 1's rows. Every id, title and count the checks expect comes
 // from data/. Real time (helpers in game.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -116,6 +116,9 @@ test('@lobby with every story of chapter 1 seen and its hunts won the primary is
   expect(s.lobby!.goalBossLeft).not.toBeNull();
   expect(s.lobby!.goalNextRect.w).toBeGreaterThan(0);
   expect(s.lobby!.goalNextRect.x + s.lobby!.goalNextRect.w).toBeLessThanOrEqual(s.lobby!.goalBossLeft!);
+  // So does the row of diamonds, one a main-path node, however many the chapter has.
+  expect(s.lobby!.goalMarksEnd).toBeGreaterThan(s.lobby!.goalNextRect.x);
+  expect(s.lobby!.goalMarksEnd).toBeLessThanOrEqual(s.lobby!.goalBossLeft!);
   const main = mainOf(s.lobby!.nodes);
   expect(s.lobby!.buttons.story.caption).toBe(`제1장 · ${main.length} / ${main.length}`);
   expectInsideSafe(s);
@@ -235,7 +238,10 @@ test('@lobby the chapter list counts the main path and the 결속 장면 apart u
 
   // Assert: two counts, each its own caption on one line, above the first row.
   const counts = [`본편 ${main.filter(n => n.state === 'done').length} / ${main.length}`, `결속 장면 ${bond.filter(n => n.state === 'done').length} / ${bond.length}`];
-  expect(s.lobby!.chapterList).toEqual({ counts });
+  // One chapter so far: no tabs. Chapter 1's rows outnumber what fits, so the list pages them.
+  const list = s.lobby!.chapterList!;
+  expect(list).toMatchObject({ counts, tabs: {}, empty: null, scroll: { first: 0, total: nodes.length } });
+  expect(list.scroll.fit).toBeLessThan(nodes.length);
   const [mainRect, bondRect] = counts.map(c => s.bounds!.find(b => b.name === `text:${c}`)!.rect);
   expect(mainRect, counts[0]).toBeDefined();
   expect(bondRect, counts[1]).toBeDefined();
@@ -243,9 +249,12 @@ test('@lobby the chapter list counts the main path and the 결속 장면 apart u
   expect(bondRect.x).toBeGreaterThan(mainRect.x + mainRect.w);
   const first = s.bounds!.find(b => b.name === 'text:01')!.rect;
   expect(mainRect.y + mainRect.h).toBeLessThanOrEqual(first.y);
-  // One row a node, no more: no minigame row.
-  expect(s.bounds!.filter(b => /^text:\d\d$/.test(b.name)).map(b => b.name)).toEqual(nodes.map((_, i) => `text:${String(i + 1).padStart(2, '0')}`));
-  expect(Object.keys(s.lobby!.nodeActions).every(id => nodes.some(n => n.id === id))).toBe(true);
+  // One row a node, no more (no minigame row), and only the rows in view are drawn: the row numbers
+  // are the two-digit texts in the list's left column, where 01 stands.
+  const inView = nodes.slice(0, list.scroll.fit);
+  expect(s.bounds!.filter(b => /^text:\d\d$/.test(b.name) && Math.abs(b.rect.x - first.x) < 2).map(b => b.name))
+    .toEqual(inView.map((_, i) => `text:${String(i + 1).padStart(2, '0')}`));
+  expect(Object.keys(s.lobby!.nodeActions).every(id => inView.some(n => n.id === id))).toBe(true);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/chapter-list-counts.png` });
   expect(errors).toEqual([]);
