@@ -1,0 +1,104 @@
+// The words the care room's bond block, its 과열 진정 choice and the story's first-view reward panel
+// show for a companion's 결속 goal (통합 할 일 5; core/bond.ts finds the goal): which unmet
+// conditions a short block lists, the line naming the next goal, the calm's effect, and the stage
+// label a replay chip carries. Pure: no Phaser.
+import { firstViewGains, type BondGoal } from './bond';
+import { formatCondition, sceneTitle } from './labels';
+import { standInCondition } from './standIn';
+import type { ContentPack, SceneDef } from './types';
+
+/** How many unmet conditions the care room's bond block lists. */
+export const BOND_MISSING_MAX = 2;
+
+/** The fixed words of the bond block, the reward panel and the 과열 진정 choice. */
+export const BOND_TEXT = {
+  /** The bond block when the goal can be played now. */
+  ready: '지금 볼 수 있어요',
+  /** The bond block when the goal is open but he is overheated: 과열 진정 plays it. */
+  calmReady: '과열 진정으로 볼 수 있어요',
+  /** The bond block and the reward panel when he has no unseen scene left. */
+  none: '다음 결속 준비 중',
+  /** The pop when a care action opened one of his scenes. */
+  opened: '새 결속 장면이 열렸어요',
+  /** The reward panel's row of first-view gains. */
+  gains: '처음 본 보상',
+  /** The reward panel's row of the calm, and the choice popup's title. */
+  calm: '과열 진정',
+} as const;
+
+/**
+ * The unmet conditions of `goal` as the bond block lists them: at most `max` lines in data order
+ * (labels.ts formatCondition, "… 이상 (현재 X)"), except that a scene that only stands in for content
+ * this boot does not have puts its reason first, so the block says why it waits.
+ * @example bondMissing(pack, goal) // ['퀘스트: 재개발 구역 토벌 완료', '강태호 공격력 25 이상 (현재 17)']
+ */
+export function bondMissing(pack: ContentPack, goal: BondGoal, max = BOND_MISSING_MAX): string[] {
+  const unmet = goal.conditions.filter((c) => !c.met);
+  // nextBond puts a stand-in's reason last, and it is never met.
+  const stand = standInCondition(pack.scenes[goal.sceneId]) !== null && unmet.length > 0;
+  const order = stand ? [unmet[unmet.length - 1], ...unmet.slice(0, -1)] : unmet;
+  return order.slice(0, Math.max(0, max)).map(formatCondition);
+}
+
+/**
+ * The reward panel's line about what comes next: the goal's title and how many of its conditions
+ * are met, or 다음 결속 준비 중 when he has no scene left.
+ * @example nextBondLine(goal) // '다음 결속: 강태호 · 2단계, 조건 1/4'
+ */
+export function nextBondLine(goal: BondGoal | null): string {
+  return goal === null ? BOND_TEXT.none : `다음 결속: ${goal.title}, 조건 ${goal.met}/${goal.total}`;
+}
+
+/**
+ * What a 과열 진정 does, as one line: 피로 back to 0 and the affection it adds (tuning overheatAffection).
+ * @example calmEffect(6) // '피로 0, 호감도 +6'
+ */
+export function calmEffect(affection: number): string {
+  return `피로 0, 호감도 ${affection >= 0 ? '+' : ''}${affection}`;
+}
+
+/**
+ * The 과열 진정 choice's note: 다시 보기, 빨리 보기 and 스킵하기 all calm him the same way.
+ * @example calmNote(6) // '어느 쪽을 골라도 같아요. 피로 0, 호감도 +6'
+ */
+export function calmNote(affection: number): string {
+  return `어느 쪽을 골라도 같아요. ${calmEffect(affection)}`;
+}
+
+/**
+ * A replay chip's label: the scene's stage ("1단계"), else its own title, else its id.
+ * @example stageLabel(pack.scenes.taeho_adult_1) // '1단계'
+ */
+export function stageLabel(scene: Pick<SceneDef, 'id' | 'stage' | 'title'>): string {
+  return scene.stage !== undefined ? `${scene.stage}단계` : scene.title || scene.id;
+}
+
+/** What the story's reward panel shows after a 결속 장면 (StoryScene finish). */
+export type BondReward = {
+  /** The scene's title (labels.ts sceneTitle), e.g. "강태호 · 1단계". */
+  title: string;
+  /** What its first view gave (core/bond.ts firstViewGains); empty for a replay. */
+  gains: string[];
+  /** The calm this play saved (calmEffect), or null when it calmed no one. */
+  calm: string | null;
+  /** The line naming his next goal (nextBondLine). */
+  next: string;
+};
+
+/**
+ * The reward panel for `scene` once it has ended, or null when none shows: only an adult scene
+ * has one, and only when this play gave something, a first view's gains (`firstView`; a replay
+ * and a stand-in give none) or a 과열 진정 (`calm`, the affection it added; null when no one was
+ * calmed). `next` is his next goal on the progress this play made (core/bond.ts nextBond).
+ * @example bondReward(pack, pack.scenes.taeho_adult_1, { firstView: true, calm: null }, goal)
+ *          // { title: '강태호 · 1단계', gains: ['강태호 공격력 +3'], calm: null, next: '다음 결속: 강태호 · 2단계, 조건 1/4' }
+ */
+export function bondReward(
+  pack: ContentPack, scene: SceneDef, play: { firstView: boolean; calm: number | null }, next: BondGoal | null,
+): BondReward | null {
+  if (scene.kind !== 'adult') return null;
+  const gains = play.firstView ? firstViewGains(pack, scene) : [];
+  const calm = play.calm === null ? null : calmEffect(play.calm);
+  if (gains.length === 0 && calm === null) return null;
+  return { title: sceneTitle(pack, scene.id), gains, calm, next: nextBondLine(next) };
+}

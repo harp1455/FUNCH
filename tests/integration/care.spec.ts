@@ -6,20 +6,31 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EVIDENCE, arrive as arriveAt, bootCard, expectInsideSafe, open, seed, seedSave, state as stateOf, tap, tapCard } from './game';
+import { EVIDENCE, arrive as arriveAt, bootCard, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap, tapCard, type Rect } from './game';
 import { mdScript } from './mdScripts';
-import { advanceTo, complete, depart, next, passGreeting, playToResult, settle, skipThroughChoices, type HuntDef } from './play';
+import { advanceTo, complete, depart, next, passGreeting, playToResult, settle, skipThroughChoices, story, type HuntDef } from './play';
 import { helpOpen, type Screen, type Screens } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
 const config = read<Record<'overheatAt' | 'overheatAffection' | 'careMax', { value: number }>>('data/config.json');
+const theme = read<{ sizes: { touchMin: number }; motion: Record<'rewardReveal' | 'bondReward', { ms: number }> }>('data/theme.json');
+const careActions = read<{ actions: { id: string; affection: number }[] }>('data/care_actions.json').actions;
 const runs = read<Record<string, HuntDef & { next?: { scene: string } }>>('data/base/runs.json');
-const scenes = read<Record<string, { kind: string; char?: string; requires: { kind: string; char?: string; stat?: string; gte?: number }[] }>>('data/base/scenes.json');
+const scenes = read<Record<string, {
+  kind: string; char?: string; requires: { kind: string; char?: string; stat?: string; gte?: number }[];
+  onComplete: { statBonus?: { char: string; mods: Record<string, number> } };
+}>>('data/base/scenes.json');
 const characters = read<Record<string, { base: Record<string, number> }>>('data/base/characters.json');
 const upgrades = read<{ stat: string; perLevel: number }[]>('data/base/upgrades.json');
 const OVERHEAT = config.overheatAt.value;
+/** The affection a 과열 진정 adds. */
+const CALM = config.overheatAffection.value;
 /** The stories a save has seen once it has watched 「첫 과열」, the first hunt's closing story (taeho_adult_1 waits on it). */
 const PAST_FIRSTHEAT = ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat'];
+/** …and 강태호 · 1단계 too: his next scene (2단계) waits on the next hunt, attack and affection. */
+const PAST_TAEHO_1 = [...PAST_FIRSTHEAT, 'taeho_adult_1'];
+/** 강태호 · 1단계's first-view bonus, as a save that has seen it holds it. */
+const TAEHO_1_BONUS = scenes.taeho_adult_1.onComplete.statBonus!;
 /** The base pack's gallery cards for a roster: its members' adult scenes (core/gallery.ts onRoster). */
 const cardsOf = (roster: readonly string[]): number =>
   Object.values(scenes).filter(x => x.kind === 'adult' && x.char !== undefined && roster.includes(x.char)).length;
@@ -294,5 +305,249 @@ test('@care the story stage stands two speakers left and right and dims the one 
   expect(v.stage.portraits.map(p => [p.char, p.pos])).toEqual([['mujin', 'left'], ['taeho', 'right']]);
   await settle(page);
   await page.screenshot({ path: `${EVIDENCE}/care-stage-two.png` });
+  expect(errors).toEqual([]);
+});
+
+// --- 통합 할 일 5: 과열 진정 다시 보기, the next 결속 장면 in the status panel ---------------------------
+
+/**
+ * A test-only pack (seedPack): a long 결속 장면 of 강태호's, plain dummy lines, so that 빨리 보기's skip
+ * has a while to run. Nothing of it is in data/.
+ */
+const LONG = 'test_calm_long';
+const longPack = {
+  id: 'test_calm', version: '0.1.3',
+  characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
+  scenes: { [LONG]: { id: LONG, kind: 'adult', char: 'taeho', stage: 9, requires: [], script: LONG, onComplete: {} } },
+  scripts: { [LONG]: Array.from({ length: 40 }, (_, i) => ({ text: `[빨리 보기 시험 ${i}]` })) },
+};
+
+/** Taps 과열 진정 and waits until its choice is up and settled; returns what it shows. */
+async function openCalmChoice(page: Page): Promise<NonNullable<NonNullable<Screens['care']>['calmChoice']>> {
+  await tap(page, (await state(page)).care!.calm.rect);
+  await expect.poll(async () => (await state(page)).care?.calmChoice ?? null).not.toBeNull();
+  await settle(page);
+  return (await state(page)).care!.calmChoice!;
+}
+
+/** Every rect is at least the touch minimum each way. */
+const expectTouchable = (...rects: Rect[]): void => {
+  for (const r of rects) {
+    expect(r.w).toBeGreaterThanOrEqual(theme.sizes.touchMin);
+    expect(r.h).toBeGreaterThanOrEqual(theme.sizes.touchMin);
+  }
+};
+
+/** Plays the story that is up through its lines, then waits for its end. */
+async function playThrough(page: Page): Promise<void> {
+  await complete(page);
+  while (!(await next(page)).done) { /* the dummy lines */ }
+}
+
+test('@care 과열 진정 with a seen scene and no new one asks how; 닫기 does nothing, 스킵하기 calms him at once', async ({ page }) => {
+  // Arrange: 강태호 has seen 1단계, 2단계 is still locked, and he is overheated.
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_TAEHO_1, fatigue: { taeho: OVERHEAT }, affection: { taeho: 4 } }));
+  const errors = await open(page, 'scene=Care');
+  await arrive(page, 'Care');
+
+  // Act: 과열 진정 opens the choice, with his one seen scene and no chips.
+  let c = await openCalmChoice(page);
+
+  // Assert
+  expect(c.scenes).toEqual([{ id: 'taeho_adult_1', title: '강태호 · 1단계', rect: null, selected: true }]);
+  expect(c.picked).toBe('taeho_adult_1');
+  expect(c.note).toBe(`어느 쪽을 골라도 같아요. 피로 0, 호감도 +${CALM}`);
+  expect([c.replay.enabled, c.fast.enabled, c.skip.enabled]).toEqual([true, true, true]);
+  expectTouchable(c.replay.rect, c.fast.rect, c.skip.rect, c.close!.rect);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/care-calm-choice-one.png` });
+
+  // 닫기: nothing is saved, and he is still overheated.
+  await tap(page, c.close!.rect);
+  await expect.poll(async () => (await state(page)).care!.calmChoice).toBeNull();
+  let s = await state(page);
+  expect(s.progress).toMatchObject({ fatigue: { taeho: OVERHEAT }, affection: { taeho: 4 } });
+  expect(s.care!.calm).toMatchObject({ visible: true, enabled: true });
+  expect(s.care!.answer).toBeNull();
+
+  // 스킵하기: the calm at once, with his calm line; no scene is played or recorded.
+  c = await openCalmChoice(page);
+  await tap(page, c.skip.rect);
+  await expect.poll(async () => (await state(page)).care?.answer?.text).toBeTruthy();
+  s = await state(page);
+  expect(s.scene).toBe('Care');
+  expect(shown('calm_taeho')).toContain(s.care!.answer!.text);
+  expect(s.progress).toMatchObject({ fatigue: { taeho: 0 }, affection: { taeho: 4 + CALM } });
+  expect(s.progress!.seenScenes).toEqual(PAST_TAEHO_1);
+  await expect.poll(async () => (await state(page)).care!.calmChoice).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@care 다시 보기 plays his seen scene again as a replay, and its end saves the calm and says so', async ({ page }) => {
+  await seed(page, seedSave({
+    questsDone: ['q_ch1_hunt1'], seenScenes: PAST_TAEHO_1, sceneBonuses: { taeho: TAEHO_1_BONUS.mods },
+    fatigue: { taeho: OVERHEAT }, affection: { taeho: 4 },
+  }));
+  const errors = await open(page, 'scene=Care');
+  await arrive(page, 'Care');
+  const c = await openCalmChoice(page);
+
+  // Act: 다시 보기.
+  await tap(page, c.replay.rect);
+  let s = await arrive(page, 'Story');
+
+  // Assert: the scene again, calming him at its end; nothing is saved before it.
+  expect(s.story).toMatchObject({ sceneId: 'taeho_adult_1', from: 'Care', calm: 'taeho', replay: true, fast: false, skip: false });
+  expect(s.progress!.fatigue.taeho).toBe(OVERHEAT);
+  await playThrough(page);
+  const r = (await story(page)).reward!;
+  expect(r).toMatchObject({ title: '강태호 · 1단계', gains: [], calm: `피로 0, 호감도 +${CALM}` });
+  expect(r.next).toMatch(/^다음 결속: 강태호 · 2단계, 조건 \d+\/\d+$/);
+  await page.waitForTimeout(theme.motion.rewardReveal.ms);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/story-bond-reward-calm.png` });
+  s = await arrive(page, 'Care');
+  expect(s.care!.selected).toBe('taeho');
+  expect(s.progress).toMatchObject({ fatigue: { taeho: 0 }, affection: { taeho: 4 + CALM }, sceneBonuses: { taeho: TAEHO_1_BONUS.mods } });
+  expect(s.progress!.seenScenes).toEqual(PAST_TAEHO_1);
+  expect(errors).toEqual([]);
+});
+
+test('@care 빨리 보기 with two seen scenes: chips pick the one seen last first, and the scene opens with skip on', async ({ page }) => {
+  // Arrange: a long test scene of his, seen after 1단계.
+  await seedPack(page, longPack);
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: [...PAST_TAEHO_1, LONG], fatigue: { taeho: OVERHEAT } }));
+  const errors = await open(page, 'scene=Care');
+  await arrive(page, 'Care');
+
+  // Act: the choice, a chip a scene.
+  let c = await openCalmChoice(page);
+
+  // Assert: the one seen last is picked first; a chip picks the other.
+  expect(c.scenes.map(x => [x.id, x.title, x.selected])).toEqual([[LONG, '강태호 · 9단계', true], ['taeho_adult_1', '강태호 · 1단계', false]]);
+  for (const x of c.scenes) expectTouchable(x.rect!);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/care-calm-choice.png` });
+  await tap(page, c.scenes[1].rect!);
+  await expect.poll(async () => (await state(page)).care!.calmChoice!.picked).toBe('taeho_adult_1');
+  await tap(page, c.scenes[0].rect!);
+  await expect.poll(async () => (await state(page)).care!.calmChoice!.picked).toBe(LONG);
+  c = (await state(page)).care!.calmChoice!;
+
+  // 빨리 보기: the scene opens with skip on, which runs to its last page and stops there.
+  await tap(page, c.fast.rect);
+  let s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: LONG, from: 'Care', calm: 'taeho', replay: true, fast: true, skip: true });
+  const last = longPack.scripts[LONG].length - 1;
+  await expect.poll(async () => { const v = await story(page); return [v.line, v.skip]; }, { timeout: 15_000 }).toEqual([last, false]);
+  expect((await next(page)).done).toBe(true);
+  expect((await story(page)).reward).toMatchObject({ gains: [], calm: `피로 0, 호감도 +${CALM}` });
+  s = await arrive(page, 'Care');
+  expect(s.progress).toMatchObject({ fatigue: { taeho: 0 }, affection: { taeho: CALM } });
+  expect(s.progress!.seenScenes).toEqual([...PAST_TAEHO_1, LONG]);
+  expect(errors).toEqual([]);
+});
+
+test('@care the status panel names his next 결속 장면 over every condition: after 1단계, 2단계 and its unmet attack (critique 새4)', async ({ page }) => {
+  // Arrange: 2단계's affection met, so an affection-only bar would read full; its hunt and attack are not.
+  const S2 = scenes.taeho_adult_2;
+  const aff = S2.requires.find(r => r.kind === 'affection')!.gte!;
+  const atk = S2.requires.find(r => r.kind === 'stat')!;
+  const have = characters.taeho.base[atk.stat!] + (TAEHO_1_BONUS.mods[atk.stat!] ?? 0);
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_TAEHO_1, sceneBonuses: { taeho: TAEHO_1_BONUS.mods }, affection: { taeho: aff } }));
+  const errors = await open(page, 'scene=Care');
+
+  // Act
+  const s = await arrive(page, 'Care');
+
+  // Assert: 2단계 with two of its four conditions met, not a full bar, and the attack among the missing.
+  const b = s.care!.bond!;
+  expect(b).toMatchObject({ sceneId: 'taeho_adult_2', title: '강태호 · 2단계', ready: false, met: 2, total: S2.requires.length });
+  expect(b.ratio).toBeGreaterThan(0);
+  expect(b.ratio).toBeLessThan(1);
+  expect(b.missing).toHaveLength(2);
+  expect(b.missing).toContain(`강태호 공격력 ${atk.gte} 이상 (현재 ${have})`);
+  expect(s.care!.play.visible).toBe(false);
+  await settle(page);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/care-bond.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@care 지금 보기 plays his ready 결속 장면; the reward panel names its gain, a tap goes on, and the story comes back here', async ({ page }) => {
+  // Arrange: 1단계 is open and unseen, and he is not overheated.
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_FIRSTHEAT }));
+  const errors = await open(page, 'scene=Care');
+  let s = await arrive(page, 'Care');
+  expect(s.care!.bond).toMatchObject({ sceneId: 'taeho_adult_1', ready: true, missing: [] });
+  expect(s.care!.play).toMatchObject({ visible: true, enabled: true });
+  expectTouchable(s.care!.play.rect);
+  await settle(page);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/care-bond-ready.png` });
+
+  // Act: 지금 보기, then the scene to its end.
+  await tap(page, s.care!.play.rect);
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: 'taeho_adult_1', from: 'Care', calm: null, replay: false, fast: false });
+  await playThrough(page);
+
+  // Assert: the first view's gain and his next goal; a tap (after skipGuard) goes on before the panel would.
+  const bonus = TAEHO_1_BONUS;
+  const r = (await story(page)).reward!;
+  expect(r).toMatchObject({ title: '강태호 · 1단계', gains: [`강태호 공격력 +${bonus.mods.atk}`], calm: null });
+  expect(r.next).toBe(`다음 결속: 강태호 · 2단계, 조건 1/${scenes.taeho_adult_2.requires.length}`);
+  const shownAt = Date.now();
+  await page.waitForTimeout(400);
+  await tap(page, r.rect);
+  await expect.poll(async () => { const v = await state(page); return v.scene === 'Care' && v.care?.ready === true; }, { intervals: [100], timeout: 10_000 }).toBe(true);
+  expect(Date.now() - shownAt).toBeLessThan(theme.motion.rewardReveal.ms + theme.motion.bondReward.ms);
+  s = await state(page);
+  expect(s.care!.selected).toBe('taeho');
+  expect(s.progress!.seenScenes).toEqual(PAST_TAEHO_1);
+  expect(s.progress!.sceneBonuses).toEqual({ taeho: bonus.mods });
+  expect(s.care!.bond).toMatchObject({ sceneId: 'taeho_adult_2', ready: false });
+  expect(errors).toEqual([]);
+});
+
+test('@care a care action that opens his scene flashes the bond block and pops a note, with no popup in the way', async ({ page }) => {
+  // Arrange: 이준's first scene waits only on affection, one 상담 short; his attack is met by 강화.
+  const SCENE = 'ijun_adult_1', IJUN = 'ijun', TALK = careActions.find(a => a.id === 'talk')!;
+  const need = scenes[SCENE].requires.find(r => r.kind === 'affection' && r.char === IJUN)!.gte!;
+  const atk = scenes[SCENE].requires.find(r => r.kind === 'stat' && r.char === IJUN)!;
+  const ups = Math.ceil((atk.gte! - characters[IJUN].base[atk.stat!]) / upgrades.find(u => u.stat === atk.stat)!.perLevel);
+  await seed(page, seedSave({
+    party: ['taeho', IJUN], questsDone: ['q_ch1_hunt1'], seenScenes: PAST_TAEHO_1,
+    affection: { [IJUN]: need - TALK.affection }, upgradeLevels: { [IJUN]: { [atk.stat!]: ups } },
+  }));
+  const errors = await open(page, 'scene=Care');
+  let s = await arrive(page, 'Care');
+  await tap(page, s.care!.members.find(m => m.id === IJUN)!.rect);
+  await expect.poll(async () => (await state(page)).care!.selected).toBe(IJUN);
+  s = await state(page);
+  expect(s.care!.bond).toMatchObject({ sceneId: SCENE, ready: false, missing: [`백이준 호감도 ${need} 이상 (현재 ${need - TALK.affection})`] });
+  expect(s.care!.flashes).toBe(0);
+
+  // Act: one 상담.
+  await tap(page, s.care!.actions.talk.rect);
+  await expect.poll(async () => (await state(page)).care?.answer).not.toBeNull();
+
+  // Assert: the block flashed and the pop says so, over his answer; the scene is ready to play.
+  s = await state(page);
+  expect(s.care).toMatchObject({ opened: [SCENE], flashes: 1, toast: ['새 결속 장면이 열렸어요'] });
+  expect(s.care!.bond).toMatchObject({ sceneId: SCENE, ready: true, missing: [] });
+  await page.waitForTimeout(theme.motion.rewardReveal.ms);
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/care-bond-opened.png` });
+  await expect.poll(async () => {
+    const c = (await state(page)).care!;
+    if (c.answer) await tap(page, c.answer.dialogue);
+    return c.answer === null;
+  }, { intervals: [300] }).toBe(true);
+  s = await state(page);
+  expect(s.care!.play).toMatchObject({ visible: true, enabled: true });
+  // Nothing is in the way: 뒤로 goes back at once.
+  await tap(page, s.care!.back.rect);
+  await arrive(page, 'Lobby');
   expect(errors).toEqual([]);
 });

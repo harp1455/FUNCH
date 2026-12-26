@@ -1,6 +1,8 @@
 // What each screen publishes in window.game.state (the scenes' publish() in src/scenes/), as the
 // Playwright specs read it: one shape per screen, shared by every spec that visits that screen.
 // Only the fields the checks read are listed; a scene may publish more.
+import type { BondRewardView } from '../../src/scenes/bondReward';
+import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
@@ -59,6 +61,20 @@ export type CareView = {
   /** care-<id> buttons by action id; `caption` is its text and gains, or the condition it waits on. */
   actions: Record<string, Btn & { visible: boolean; caption: string }>;
   calm: Btn & { visible: boolean };
+  /** The 과열 진정 choice while it is open (src/scenes/calmChoice.ts CalmChoiceView: 다시 보기, 빨리 보기, 스킵하기). */
+  calmChoice: CalmChoiceView | null;
+  /**
+   * The selected member's next 결속 장면 in the status panel (core/bond.ts nextBond), or null when none
+   * is left (다음 결속 준비 중): `ratio` fills its bar, `missing` is the unmet conditions it lists (two at most).
+   */
+  bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number; missing: string[] } | null;
+  /** 지금 보기 (bond-play): shown while his next scene is ready and he is not overheated. */
+  play: Btn & { visible: boolean };
+  /** The scenes the last care action opened for him, and how many times the bond block flashed. */
+  opened: string[];
+  flashes: number;
+  /** The pop's lines as last published (새 결속 장면이 열렸어요), or null. */
+  toast: string[] | null;
   note: string;
   /** The reaction window after an action, or null. */
   answer: { speaker: string | null; text: string; complete: boolean; dialogue: Rect } | null;
@@ -158,7 +174,9 @@ export type StoryView = {
   standIn: 'missing' | 'unloaded' | null;
   /** The member the scene calms when it ends (과열 진정), or null. */
   calm: string | null;
-  from: 'Lobby' | 'Gallery' | 'Care' | 'Event';
+  /** The scene opened with skip on (과열 진정's 빨리 보기). */
+  fast: boolean;
+  from: 'Lobby' | 'Gallery' | 'Care' | 'Event' | 'Party';
   /** The run the scene is the intro of (RunDef `intro`, from the party screen's 출격): its end starts that run. Null otherwise. */
   run: string | null;
   replay: boolean;
@@ -187,6 +205,8 @@ export type StoryView = {
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
   /** The menu popup while it is open (its `action` is 이야기 나가기). */
   gameMenu: GameMenuView | null;
+  /** The first-view reward panel after a 결속 장면 while it shows (src/scenes/bondReward.ts BondRewardView), else null. */
+  reward: BondRewardView | null;
   done: boolean;
 };
 

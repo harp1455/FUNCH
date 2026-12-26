@@ -21,11 +21,15 @@ import { addText, fitText } from '../ui/text';
 //             rest fade, and the story goes on at its goto. Hidden with the window (숨김).
 //   backlog   every line read so far, names filled in; the window is paused while it is open.
 //   auto/skip auto waits at choices; skip stops at choices and on the scene's last page. Skip runs
-//             through every line ("read lines only" needs read tracking: a later task).
+//             through every line ("read lines only" needs read tracking: a later task). `fast`
+//             (과열 진정's 빨리 보기) opens the scene with skip on.
 //   end       the first time a scene ends, its choices' flags and affection and its onComplete
 //             (bonus, flags) go into progress and are saved (finishStory); a replay changes
 //             nothing, and so does a scene that stands in for content this boot does not have
-//             (SceneDef standIn). A 과열 진정 scene (`calm`) saves the calm with its end only. Then back to the screen it came from, or on to the scene's `next` (another story
+//             (SceneDef standIn). A 과열 진정 scene (`calm`) saves the calm with its end only. When
+//             a 결속 장면's play gave something (a first view's gains, a calm), a small reward panel
+//             over the last frame says what, and what his next goal is (bondReward.ts); it goes on
+//             by itself after motion bondReward, or at a tap. Then back to the screen it came from, or on to the scene's `next` (another story
 //             that keeps the same `from`, once its conditions hold in the new progress (core
 //             chainTarget), or a run's party screen) on a first play only. A run's intro (`run`,
 //             from the party screen's 출격) goes on into that run instead, and leaving it goes back
@@ -33,11 +37,14 @@ import { addText, fitText } from '../ui/text';
 //             the event hub (`from: 'Event'`, with its `eventId`), it goes back to the hub showing
 //             that event, and a chain into a run carries the way back to it (eventRoute.ts).
 import * as Phaser from 'phaser';
+import { nextBond } from '../core/bond';
+import { bondReward, type BondReward } from '../core/bondView';
 import { calmOverheat, isOverheated } from '../core/care';
 import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
 import { advance, atEnd, backlog, chainTarget, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
+import type { Progress } from '../core/progress';
 import type { SceneDef, ScriptLine } from '../core/types';
 import { params } from '../hook';
 import { textureResolver } from '../ui/art';
@@ -52,7 +59,8 @@ import { loadStoryArt, wallClock } from '../ui/storyArtLoad';
 import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
-import { commitProgress, getCtx } from './ctx';
+import { BondRewardPanel } from './bondReward';
+import { commitProgress, getCtx, statsOf } from './ctx';
 import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
@@ -75,8 +83,8 @@ export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string; cal
 
 /** §3.11 choices: left edge, first row, row pitch, size. */
 const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
-/** Draw order: the stage (0), the tap-anywhere zone, the choices' dimmer, the window and menu, choices, the backlog. */
-const DEPTH = { tap: 1, dim: 5, box: 10, choices: 20, backlog: 30 } as const;
+/** Draw order: the stage (0), the tap-anywhere zone, the choices' dimmer, the window and menu, choices, the backlog, the reward panel. */
+const DEPTH = { tap: 1, dim: 5, box: 10, choices: 20, backlog: 30, reward: 40 } as const;
 
 /** The story screen. */
 export class StoryScene extends Phaser.Scene {
@@ -96,6 +104,10 @@ export class StoryScene extends Phaser.Scene {
   /** The scene's name at the top left (labels.ts sceneTitle). */
   private heading = '';
   private replay = false;
+  /** The scene opened with the window's skip on (StoryData `fast`, 과열 진정's 빨리 보기). */
+  private fast = false;
+  /** The first-view reward panel once the scene has ended (bondReward.ts), or null. */
+  private reward: BondRewardPanel | null = null;
   private ready = false;
   private finished = false;
   private stage!: StoryStage;
@@ -141,6 +153,8 @@ export class StoryScene extends Phaser.Scene {
     this.stageSig = -1;
     this.veilSig = -1;
     this.gameMenu = null;
+    this.reward = null;
+    this.fast = data?.fast === true;
     this.input.enabled = true;
     centerCamera(this);
 
@@ -293,7 +307,12 @@ export class StoryScene extends Phaser.Scene {
     this.stage.set(this.stageView(), false);
     this.box.setSheer(this.stage.view!.cg !== null, false);
     this.namePlace();
-    wipeIn(this, t, () => { this.ready = true; this.showLine(); });
+    wipeIn(this, t, () => {
+      this.ready = true;
+      // 빨리 보기: skip runs from the first page (it still stops at a choice and on the last page).
+      if (this.fast) this.box.setSkip(true);
+      this.showLine();
+    });
     this.events.on('update', this.watch, this);
     this.events.once('shutdown', () => this.events.off('update', this.watch, this));
     this.publish();
@@ -462,17 +481,39 @@ export class StoryScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** The scene has ended: progress takes it the first time (and is saved), then back we go. */
+  /**
+   * The scene has ended: progress takes it the first time (and is saved); a 결속 장면 whose play gave
+   * something shows its reward panel first; then back we go, or on.
+   */
   private finish(): void {
     if (this.finished) return;
     this.finished = true;
     this.box.setAuto(false).setSkip(false);
     const ctx = getCtx(this);
     // 과열 진정 counts once the scene is seen to its end (expansion 작업 2), then the scene's own record.
-    const calmed = this.calm && isOverheated(ctx.progress, this.calm, ctx.tuning) ? calmOverheat(ctx.progress, this.calm, ctx.tuning) : ctx.progress;
+    const calming = this.calm !== undefined && isOverheated(ctx.progress, this.calm, ctx.tuning);
+    const calmed = calming ? calmOverheat(ctx.progress, this.calm!, ctx.tuning) : ctx.progress;
     const next = this.replay ? calmed : finishStory(calmed, this.cur, this.def);
     if (next !== ctx.progress) void commitProgress(this, next);
+    const reward = this.rewardOf(calming);
+    if (reward) this.reward = new BondRewardPanel(this, this.theme, reward, DEPTH.reward, () => { this.publish(); this.goOn(next); });
     this.publish();
+    if (!reward) this.goOn(next);
+  }
+
+  /**
+   * What the reward panel shows for the play that just ended (core/bondView.ts bondReward), or null:
+   * the next goal is read on the progress just committed (the context's).
+   */
+  private rewardOf(calming: boolean): BondReward | null {
+    const ctx = getCtx(this), char = this.def.char;
+    const goal = char === undefined ? null : nextBond(ctx.pack, ctx.progress, statsOf(ctx), char, ctx.clock.now());
+    return bondReward(ctx.pack, this.def, { firstView: !this.replay, calm: calming ? ctx.tuning.overheatAffection : null }, goal);
+  }
+
+  /** After the end (and its reward panel): into the run, on to the chained scene, or back. */
+  private goOn(next: Progress): void {
+    const ctx = getCtx(this);
     // A run's intro goes on into its run, and nowhere else.
     if (this.run !== undefined) { wipeTo(this, this.theme, 'Run', { runId: this.run, ...carry(this.back) }); return; }
     // A chained scene opens only when it may (story.ts chainTarget): playable (standIn.ts), its
@@ -522,6 +563,7 @@ export class StoryScene extends Phaser.Scene {
       kind: this.def.kind,
       standIn: this.def.standIn ?? null,
       calm: this.calm ?? null,
+      fast: this.fast,
       from: this.from,
       run: this.run ?? null,
       replay: this.replay,
@@ -547,6 +589,7 @@ export class StoryScene extends Phaser.Scene {
         menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
       },
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
+      reward: this.reward && !this.reward.finished ? this.reward.view() : null,
       done: this.finished,
     });
     publishState(this, 'bounds', uiBounds(this));
