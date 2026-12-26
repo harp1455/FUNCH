@@ -1,6 +1,6 @@
 // Vitest: the pure centring math behind src/ui/layout.ts.
 import { describe, expect, it } from 'vitest';
-import { SAFE, centerOf, computeViewArea, gridSpan, gridX, isInside, pipRow, rowXs, slots } from '../../../src/ui/layout';
+import { NOWHERE, SAFE, centerOf, clipRect, computeViewArea, gridSpan, gridX, isInside, meetClips, pipRow, rowXs, slots } from '../../../src/ui/layout';
 import { loadTheme } from '../../../src/ui/theme';
 
 describe('computeViewArea', () => {
@@ -125,5 +125,60 @@ describe('pipRow', () => {
     expect(pipRow(0, 100, R, GAP).w).toBe(0);
     expect(pipRow(1, 100, R, GAP)).toEqual({ r: 8, step: 24, w: 16 });
     expect(pipRow(1, 10, R, GAP)).toEqual({ r: 5, step: 12.5, w: 10 });
+  });
+});
+
+describe('clipRect and meetClips: what of a scrolled grid shows between its covers', () => {
+  /** 회상's grid band: from the header cover's edge (y 192) to the bottom band (y 1040). */
+  const GRID_BAND = { y: 192, h: 1040 - 192 };
+
+  it('keeps a rect inside the band whole, and any rect whole with no clip', () => {
+    const r = { x: 72, y: 300, w: 400, h: 30 };
+    expect(clipRect(r, GRID_BAND)).toEqual(r);
+    expect(clipRect(r, null)).toEqual(r);
+  });
+
+  it('cuts a text the bottom band covers in part to what shows above it', () => {
+    // Arrange: a where-line from y 1022 to 1053, 13 px of it under the band at y 1040.
+    const r = { x: 124, y: 1022, w: 300, h: 31 };
+
+    // Assert
+    expect(clipRect(r, GRID_BAND)).toEqual({ x: 124, y: 1022, w: 300, h: 18 });
+  });
+
+  it('cuts a text the header cover covers in part to what shows under it', () => {
+    expect(clipRect({ x: 124, y: 180, w: 300, h: 30 }, GRID_BAND)).toEqual({ x: 124, y: 192, w: 300, h: 18 });
+  });
+
+  it('drops a text wholly under a cover, and one that only touches its edge', () => {
+    expect(clipRect({ x: 124, y: 1061, w: 300, h: 31 }, GRID_BAND)).toBeNull();
+    expect(clipRect({ x: 124, y: 1040, w: 300, h: 31 }, GRID_BAND)).toBeNull();
+    expect(clipRect({ x: 124, y: 150, w: 300, h: 42 }, GRID_BAND)).toBeNull();
+  });
+
+  it('cuts nothing sideways without x and w, so a text past the screen edge stays whole', () => {
+    // Arrange: a caption in the fourth column running past x 1920.
+    const r = { x: 1492, y: 400, w: 470, h: 28 };
+
+    // Assert: still 1962 wide at its right edge, so the safe-area check sees it.
+    expect(clipRect(r, GRID_BAND)).toEqual(r);
+    expect(isInside(clipRect(r, GRID_BAND)!)).toBe(false);
+  });
+
+  it('cuts sideways too when the clip gives x and w', () => {
+    expect(clipRect({ x: 1492, y: 400, w: 470, h: 28 }, { ...GRID_BAND, x: 0, w: 1920 })).toEqual({ x: 1492, y: 400, w: 428, h: 28 });
+  });
+
+  it('meets a clip inside another: the band both let through, sides only where one gives them', () => {
+    expect(meetClips({ y: 200, h: 800 }, null)).toEqual({ y: 200, h: 800 });
+    expect(meetClips({ y: 200, h: 800 }, { y: 0, h: 500 })).toEqual({ y: 200, h: 300 });
+    expect(meetClips({ y: 200, h: 800 }, { y: 0, h: 500, x: 100, w: 50 })).toEqual({ y: 200, h: 300, x: 100, w: 50 });
+    expect(meetClips({ y: 0, h: 100, x: 0, w: 120 }, { y: 0, h: 100, x: 100, w: 50 })).toEqual({ y: 0, h: 100, x: 100, w: 20 });
+  });
+
+  it('is NOWHERE when the two do not meet, and nothing shows in NOWHERE', () => {
+    expect(meetClips({ y: 0, h: 100 }, { y: 200, h: 100 })).toBe(NOWHERE);
+    expect(meetClips({ y: 0, h: 100, x: 0, w: 10 }, { y: 0, h: 100, x: 20, w: 10 })).toBe(NOWHERE);
+    expect(clipRect({ x: 0, y: 0, w: 100, h: 100 }, NOWHERE)).toBeNull();
   });
 });

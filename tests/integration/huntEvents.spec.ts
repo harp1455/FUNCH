@@ -8,14 +8,16 @@
 // while an event is offered; a hunt started from the event hub plays its event and goes back to the
 // hub; with chapter ch1 fixing 태호 and 이준, an 이준 the hunt overheated turns 다시 토벌 into 케어로
 // on him, with the reason at the board's foot; and with ch1 fixing 이준 alone, a saved party the hunt
-// overheated whole keeps 다시 토벌 (이준 goes), its note naming 태호. The hunts and events are a
-// test-only pack (episodePack.ts): nothing of it is in data/.
+// overheated whole keeps 다시 토벌 (이준 goes), its note naming 태호; a won hunt whose quest swaps it
+// for its rematch (core/rematch.ts huntRunId) starts the rematch on 다시 토벌, and its 케어로 asks for
+// the rematch's fixed companion. The hunts and events are a test-only pack (episodePack.ts): nothing
+// of it is in data/.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
 import type { Rect } from './game';
-import { EP, EP_TITLE, HUNT, SEASON, episodePack } from './episodePack';
+import { EP, EP_TITLE, HUNT, PLACE, SEASON, episodePack } from './episodePack';
 import { autoToEnd, leave, next } from './play';
 import type { Screen, Screens } from './screens';
 
@@ -363,5 +365,60 @@ test('@huntEvents with chapter ch1 fixing 이준 alone, a saved party the hunt o
   s = await arrive(page, 'Run');
   expect(s.run).toMatchObject({ runId: HUNT.win });
   expect(s.run!.party.map(m => m.id)).toEqual([IJUN]);
+  expect(errors).toEqual([]);
+});
+
+/** The won test hunt's rematch in rematchPack: the same place fought again once its quest is done. */
+const AGAIN = 'test_ep_again';
+/** The quest the won test hunt completes in rematchPack. */
+const WIN_QUEST = 'q_test_ep_win';
+
+/**
+ * episodePack() whose won hunt completes WIN_QUEST and has a rematch (RunDef `rematch`): once it is
+ * won, the run that goes out for it is AGAIN (core/rematch.ts huntRunId), which fixes `fixed`.
+ */
+function rematchPack(fixed: string[] = []): Record<string, unknown> {
+  const pack = episodePack() as { runs: Record<string, Record<string, unknown>> };
+  pack.runs[HUNT.win] = { ...pack.runs[HUNT.win], completesQuest: WIN_QUEST, rematch: AGAIN };
+  pack.runs[AGAIN] = {
+    id: AGAIN, name: '[시험 체육관 재대결]', stage: PLACE, battles: [['test_ep_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 },
+    ...(fixed.length > 0 ? { fixed } : {}),
+  };
+  return pack;
+}
+
+test('@huntEvents a won hunt its quest swaps for a rematch: 다시 토벌 starts the rematch, not the hunt just won', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: the first win of the hunt completes its quest, so from now on it goes out as AGAIN.
+  await prepare(page, rematchPack(), { party: [TAEHO] });
+  const errors = await open(page, `scene=Run&run=${HUNT.win}&seed=1`);
+  let s = await huntResult(page);
+  expect(s.result!.outcome).toBe('won');
+  expect(s.progress!.questsDone).toContain(WIN_QUEST);
+  expect(s.result!.retry).toMatchObject({ label: '다시 토벌', to: 'Run', enabled: true });
+
+  // Act
+  await tap(page, s.result!.retry.rect);
+
+  // Assert: the run hub of the rematch.
+  s = await arrive(page, 'Run');
+  expect(s.run!.runId).toBe(AGAIN);
+  expect(errors).toEqual([]);
+});
+
+test('@huntEvents a won hunt its quest swaps for a rematch: 케어로 asks for the rematch\'s fixed companion', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: the rematch fixes 이준, who is overheated; the hunt just won fixes no one and 태호 went alone.
+  await prepare(page, rematchPack([IJUN]), { party: [TAEHO], fatigue: { [IJUN]: config.overheatAt.value } });
+  const errors = await open(page, `scene=Run&run=${HUNT.win}&seed=1`);
+  let s = await huntResult(page);
+
+  // Assert: the run that would go out again cannot start, so the secondary calls him to the care room.
+  expect(s.result!.retry).toMatchObject({ label: '케어로', to: 'Care', enabled: true, note: `${characters[IJUN].name}이 과열이라 먼저 진정해야 출격할 수 있어요` });
+
+  // Act / Assert
+  await tap(page, s.result!.retry.rect);
+  s = await arrive(page, 'Care');
+  expect(s.care!.selected).toBe(IJUN);
   expect(errors).toEqual([]);
 });

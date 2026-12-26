@@ -52,6 +52,45 @@ export function isInside(r: Rect, outer: Rect = SAFE): boolean {
   return r.x >= outer.x && r.y >= outer.y && r.x + r.w <= outer.x + outer.w && r.y + r.h <= outer.y + outer.h;
 }
 
+/**
+ * The band of the view a container's children show in (a grid scrolling under drawn covers): `y` and
+ * `h` bound it top and bottom; `x` and `w`, when given, left and right. Left out, nothing is cut
+ * sideways, so a text running past the screen edge stays whole for the safe-area check.
+ */
+export type Clip = { y: number; h: number; x?: number; w?: number };
+
+/** A clip nothing shows in: the band of a clip inside another that it does not meet. */
+export const NOWHERE: Clip = { y: 0, h: 0, x: 0, w: 0 };
+
+/**
+ * The part of `r` inside `clip` (all of `r` with no clip), or null when none of it is.
+ * @example clipRect({ x: 0, y: 1022, w: 300, h: 31 }, { y: 192, h: 848 }) // { x: 0, y: 1022, w: 300, h: 18 }
+ */
+export function clipRect(r: Rect, clip: Clip | null): Rect | null {
+  if (!clip) return r;
+  const y = Math.max(r.y, clip.y), h = Math.min(r.y + r.h, clip.y + clip.h) - y;
+  let x = r.x, w = r.w;
+  if (clip.x !== undefined && clip.w !== undefined) {
+    x = Math.max(r.x, clip.x);
+    w = Math.min(r.x + r.w, clip.x + clip.w) - x;
+  }
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
+}
+
+/**
+ * The band two clips both let through (`outer` null: `inner` itself), or NOWHERE when they do not meet.
+ * @example meetClips({ y: 200, h: 800 }, { y: 0, h: 500 }) // { y: 200, h: 300 }
+ */
+export function meetClips(inner: Clip, outer: Clip | null): Clip {
+  if (!outer) return inner;
+  const y = Math.max(inner.y, outer.y), h = Math.min(inner.y + inner.h, outer.y + outer.h) - y;
+  if (h <= 0) return NOWHERE;
+  const sides = [inner, outer].filter((c) => c.x !== undefined && c.w !== undefined) as Required<Clip>[];
+  if (sides.length === 0) return { y, h };
+  const x = Math.max(...sides.map((c) => c.x)), w = Math.min(...sides.map((c) => c.x + c.w)) - x;
+  return w > 0 ? { y, h, x, w } : NOWHERE;
+}
+
 /** The centre of a rect. @example centerOf(slots(theme).cta) // { x: 1608, y: 988 } */
 export function centerOf(r: Rect): Point {
   return { x: r.x + r.w / 2, y: r.y + r.h / 2 };

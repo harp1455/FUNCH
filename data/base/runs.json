@@ -58,7 +58,8 @@
     "completesQuest": "q_ch1_mujin",
     "next": {
       "scene": "ch1_mujin_join"
-    }
+    },
+    "rematch": "ch1_mujin_rematch"
   },
   "ch1_sauna": {
     "id": "ch1_sauna",
@@ -143,6 +144,10 @@
     "rewards": {
       "exp": 90,
       "currency": 120
-    }
+    },
+    "fixed": [
+      "taeho",
+      "ijun"
+    ]
   }
 }

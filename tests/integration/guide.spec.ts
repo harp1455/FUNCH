@@ -10,8 +10,10 @@ import { battle } from './play';
 import type { Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'blockPracticeSlow' | 'blockPracticeRetries' | 'battleFastScale', { value: number }>;
-/** Every guide's id (src/core/battleGuide.ts GUIDES). */
+/** Every battle guide's id (src/core/battleGuide.ts GUIDES). */
 const ALL = ['weak', 'rally', 'ult', 'heat', 'block', 'auto'];
+/** What 안내 끄기 stores: every guide, the battle's and the care room's (src/scenes/seenGuides.ts EVERY_GUIDE). */
+const OFF = [...ALL, 'care'];
 /** A new player's save with both first companions in the party: the first hunt's first battle. */
 const fresh = (): string => seedSave({ seenScenes: ['ch1_intro'], party: ['taeho', 'ijun'] });
 
@@ -99,7 +101,7 @@ test('@guide 안내 끄기 turns every guide off on this device', async ({ page 
   await page.waitForTimeout(400);
   await tap(page, (await battle(page)).guide!.off);
   await expect.poll(async () => (await battle(page)).guide).toBeNull();
-  expect([...await stored(page)].sort()).toEqual([...ALL].sort());
+  expect([...await stored(page)].sort()).toEqual([...OFF].sort());
   expect((await battle(page)).awaiting).toBe(true);
   expect(errors).toEqual([]);
 });
@@ -263,7 +265,7 @@ test('@guide 안내 끄기 on the 막기 card leaves the plain ring, not the pra
   await tap(page, g.off);
   await expect.poll(async () => (await battle(page)).block.ring, { timeout: 15_000 }).not.toBeNull();
   expect((await battle(page)).practice).toBeNull();
-  expect([...await stored(page)].sort()).toEqual([...ALL].sort());
+  expect([...await stored(page)].sort()).toEqual([...OFF].sort());
   expect(errors).toEqual([]);
 });
 

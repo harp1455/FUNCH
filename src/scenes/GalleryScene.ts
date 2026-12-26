@@ -22,7 +22,7 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // whose event is open or in its reward days carries "기간 한정" after its title (core/eventViews.ts
 // limitedScenes), as of ctx.clock.now() when the gallery opens.
 // 이벤트 장면 (통합 할 일 8, spec 2026-12-26-hunt-episodes-fixed-sortie §4; core/episodes.ts
-// episodeEntries, members who have joined and the ones of no one): after a tab's 결속 cards, when the
+// episodeEntries, those whose companion and whole cast have joined: castJoined): after a tab's 결속 cards, when the
 // tab has any, a header row "이벤트" with "본 이벤트 n / m" on the right, then the episode cards in the
 // same grid. 전체 lists every 결속 card, then every episode; a member's tab his 결속 cards, then his
 // episodes; the 이벤트 tab (shown when some episode is of no one, always among the tabs: before the
@@ -36,7 +36,7 @@ import { openRoster, rosterOpen } from './RosterPicker';
 import * as Phaser from 'phaser';
 import { EVENT_LIMITED_TEXT } from '../core/events';
 import { galleryVisible, limitedScenes } from '../core/eventViews';
-import { EPISODE_TYPE_NAMES, episodeEntries, type EpisodeEntry } from '../core/episodes';
+import { EPISODE_TYPE_NAMES, castJoined, episodeEntries, type EpisodeEntry } from '../core/episodes';
 import { galleryEntries, onRoster, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
 import { isImplemented } from '../startup';
@@ -57,7 +57,7 @@ import { getCtx, statsOf } from './ctx';
 import { addPill, pillWidth } from './eventLook';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
-import { uiBounds } from './uiBounds';
+import { setClip, uiBounds } from './uiBounds';
 
 // §3.1 / §3.12 layout (world px).
 const BACK = { x: 72, y: 16 } as const;
@@ -107,7 +107,7 @@ export class GalleryScene extends Phaser.Scene {
   private leaving = false;
   private filter = 'all';
   private entries: GalleryEntry[] = [];
-  /** The episodes of members who have joined and of no one (episodes.ts episodeEntries). */
+  /** The episodes whose companion and whole cast have joined, and of no one (episodes.ts episodeEntries, castJoined). */
   private episodes: EpisodeEntry[] = [];
   /** The entries tagged 기간 한정 (their event is open or in its reward days). */
   private limited = new Set<string>();
@@ -144,7 +144,7 @@ export class GalleryScene extends Phaser.Scene {
     this.input.enabled = true;
     const now = ctx.clock.now();
     this.entries = onRoster(galleryVisible(galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.pack, ctx.progress, now), ctx.progress);
-    this.episodes = onRoster(episodeEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.progress);
+    this.episodes = castJoined(onRoster(episodeEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.progress), ctx.progress);
     const tagged = limitedScenes(ctx.pack, now);
     this.limited = new Set(this.entries.filter(e => tagged.has(e.id)).map(e => e.id));
     this.looks = new Map();
@@ -152,7 +152,10 @@ export class GalleryScene extends Phaser.Scene {
     centerCamera(this);
     addVeiledStage(this, t, this.textures.exists('bg_gallery') ? 'gallery' : 'dorm', 0.68);
 
-    // Covers over the scrolling grid: the header band and the strip under y 1040, both to the view edges.
+    // The grid, and covers over it as it scrolls: the header band and the strip under y 1040, both to
+    // the view edges. The checks read only what shows between them (uiBounds setClip).
+    this.grid = this.add.container(0, 0).setDepth(DEPTH.grid);
+    setClip(this.grid, { y: this.gridTop(), h: GRID.bottom - this.gridTop() }); // the covers hide it above and below only
     const cover = this.add.graphics().setDepth(DEPTH.cover);
     const paintCover = (): void => {
       const v = viewArea(this);
@@ -203,7 +206,6 @@ export class GalleryScene extends Phaser.Scene {
     const total = addText(this, t, 'numberStat', `/ ${this.entries.length}`, col.textDim).setOrigin(1, 0.5).setPosition(word.x - word.width - sp[3], cy).setDepth(DEPTH.header);
     addText(this, t, 'numberStat', String(unlocked), col.text).setOrigin(1, 0.5).setPosition(total.x - total.width - sp[2], cy).setDepth(DEPTH.header);
 
-    this.grid = this.add.container(0, 0).setDepth(DEPTH.grid);
     this.setupScroll();
     this.setFilter('all', true);
     wipeIn(this, t);

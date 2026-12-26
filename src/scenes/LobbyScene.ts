@@ -23,6 +23,13 @@
 // primary replays the last hunt won of the nearest earlier chapter. When a commit has just moved the
 // player on to the next chapter (ctx.ts CHAPTER_OPENED_KEY), the lobby opens on a chapter-open card,
 // once, before anything else may open (chapterOpenPopup.ts).
+// The care lead (spec 2026-12-26-chapter-advance-design §5, core/careLead.ts): while config
+// careLead's companion and condition hold (태호, after 「첫 과열」), this device has not seen the care
+// guide and guides are on (seenGuides.ts), he stands here as the 대표 for now (the kept 대표 동료
+// setting is not changed), his speech panel holds a line of guide_lobby_care, the primary calls to
+// the care room (nextStep lead) and the 케어 tile wears a dot (it, like the primary, opens the care
+// room on him). The call hides while a list, card or popup is open over the lobby, and a tap on him
+// says another of its lines. Once the care room's guide card has been closed, the lobby is as before.
 // Eye path (Z): face → name and readouts → goal card → the primary button.
 // Season events (spec 2026-12-23-season-events §2.5, D4 and D10): an 이벤트 plate left of
 // the wallet always opens the event hub (EventScene), with a dot while an open event has something
@@ -36,22 +43,24 @@
 // comes in while nothing is open (src/scenes/contentWatch.ts); the event notice comes after both.
 import * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
+import { CARE_GUIDE_POOL, careLeadOn } from '../core/careLead';
 import { chapterCounts, chapterIdOf, chapterNodes, chapterNumber, chapterTabs, earlierRuns, nextNode, nextStep, sortieRun, type NextStep, type NodeView } from '../core/chapter';
 import { PHASE_NAMES } from '../core/eventHub';
 import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
 import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
 import { playable } from '../core/standIn';
-import type { EventDef } from '../core/types';
+import type { EventDef, ScriptLine } from '../core/types';
 import { galleryEntries, galleryHasNew, onRoster } from '../core/gallery';
 import { nextBond, statsFor, type BondGoal } from '../core/bond';
-import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
+import { fatigueOf, hotFixed, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
-import { wordOf } from '../core/lines';
-import { runFoes } from '../core/party';
+import { linePool, wordOf } from '../core/lines';
+import { fixedMembers, runFoes } from '../core/party';
+import { huntRunId } from '../core/rematch';
 import { sortieDraft } from '../core/sortie';
 import { canUpgrade } from '../core/stats';
-import { personalizeLine, withSubject } from '../core/text';
+import { breakAfterLastSentence, personalizeLine, withSubject } from '../core/text';
 import { shownTitle } from '../core/titles';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
@@ -82,6 +91,7 @@ import { GameMenu } from './GameMenu';
 import { LOBBY_CHAR_KEY, lobbyChar } from './lobbyChar';
 import { NAME_PLATE, addNamePlate, type NamePlate } from './namePlate';
 import { publishState } from './hookState';
+import { guidesOn, seenGuides, seenGuidesNow } from './seenGuides';
 import { TitlePicker } from './titlePicker';
 import { uiBounds } from './uiBounds';
 import { UpdatePopup } from './updatePopup';
@@ -101,8 +111,11 @@ const REP_TAG = { w: 60, h: 26 } as const;
 /** The 과열 tag beside the name. */
 const HEAT_TAG = { w: 96, h: 38 } as const;
 const GOAL_CARD = { x: 1256, y: 674, w: 592, h: 206 } as const;
-/** Where the next hunt's boss stands on the goal card (its feet on the card's bottom edge). */
-const GOAL_BOSS = { x: 372, y: 14, w: 190, h: 198 } as const;
+/**
+ * Where the next hunt's boss stands on the goal card: his feet on the card's bottom edge, inside its
+ * frame line (GOAL_CARD.h less the theme's edge); what is drawn under his feet is cut there (paintGoal).
+ */
+const GOAL_BOSS = { x: 372, y: 14, w: 190, h: 190 } as const;
 /** The branch's dormitory behind the lobby, and how dark the night lies over it. */
 const PLACE = { name: 'garage', veil: 0.12 } as const;
 const TILE = { w: 174, h: 174, xs: [1116, 1302, 1488, 1674], ys: [170] } as const;
@@ -111,6 +124,12 @@ const NEW_TAG = { w: 88, h: 34, inset: 12 } as const;
 const TEAM = { x: 1256, y: 382, w: 592, h: 222, chipW: 100, chipGap: 12, face: 84 } as const;
 /** The speech panel a tap on the featured character brings up, and how long it stays (ms). */
 const TALK = { x: 640, y: 120, w: 600, holdMs: 4200 } as const;
+/**
+ * The care lead's call stays up, so its panel is narrower and ends `gap` left of the first tile
+ * (the tap's panel, gone in a few seconds, may lie over the 편성 tile's corner); a call that wraps
+ * breaks after its last sentence (core/text.ts breakAfterLastSentence), not before its last word.
+ */
+const TALK_HELD = { w: 480, gap: 24 } as const;
 /** Draw order: the speech panel over the standing. */
 const DEPTH = { talk: 20 } as const;
 /** Where a tap on the featured character lands: inside his slot, between the top band (the player plate's touch area ends at 92) and the name band. */
@@ -180,6 +199,19 @@ export class LobbyScene extends Phaser.Scene {
   private talk!: { panel: Panel; text: Phaser.GameObjects.Text };
   private talkText = '';
   private talkTimer: Phaser.Time.TimerEvent | null = null;
+  /** The speech panel holds the care lead's call: it stays up, with no timer to hide it. */
+  private talkHeld = false;
+  /** The care lead's call line last shown (a tap on him says another). */
+  private leadSaid: ScriptLine | null = null;
+  /**
+   * The companion who calls the player to the care room (core/careLead.ts careLeadOn), or null:
+   * worked out at create, and again once this launch's seen guides are read (seenGuides.ts).
+   */
+  private lead: string | null = null;
+  /** The dot on the 케어 tile while the care lead is on. */
+  private careDot!: Phaser.GameObjects.Graphics;
+  /** Counts the visits (create calls), so a seen-guides read that comes after the lobby was left or built again does nothing. */
+  private visit = 0;
   /** The menu popup, while it is open. */
   private gameMenu: GameMenu | null = null;
   private goal!: {
@@ -188,6 +220,8 @@ export class LobbyScene extends Phaser.Scene {
     bossLeft: number | null;
     /** Where the row of diamonds ends on the right, in card x (refresh). */
     marksEnd: number;
+    /** The enemy id of the boss the card shows, or null with none (published for the checks). */
+    boss: string | null;
   };
   private list: ChapterList | null = null;
   /** The chapter-open card (a commit moved the player on to the next chapter), while it is open. */
@@ -232,10 +266,16 @@ export class LobbyScene extends Phaser.Scene {
     this.teamChips = new Map();
     this.talkText = '';
     this.talkTimer = null;
+    this.talkHeld = false;
+    this.leadSaid = null;
     this.bondGoal = null;
     this.primary = null;
     this.input.enabled = true;
-    this.featured = lobbyChar(this.registry, ctx.progress, ctx.pack, ctx.settings.lobbyRep);
+    const visit = ++this.visit;
+    // The care lead stands here as the 대표 for now; the seen guides may still be on their way.
+    this.lead = this.leadNow(ctx);
+    this.featured = this.lead ?? lobbyChar(this.registry, ctx.progress, ctx.pack, ctx.settings.lobbyRep);
+    if (guidesOn() && !seenGuidesNow(this)) void seenGuides(this).then(() => { if (this.visit === visit && !this.leaving) this.applyLead(); });
     centerCamera(this);
     // A content release found meanwhile is fetched or asked about here once nothing is open
     // (ctx.content), a newer APK build is offered (ctx.appUpdate), then an event that opened is announced.
@@ -271,7 +311,8 @@ export class LobbyScene extends Phaser.Scene {
       party: tile('party', 0, '편성', 'squad', () => this.go('Party')),
       gallery: tile('gallery', 1, '회상', 'film', () => this.go('Gallery')),
       story: tile('story', 2, '이야기', 'book', () => this.openChapter()),
-      care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.featured })),
+      // While the care lead is on, on him (whoever stands here: a team chip may have brought in another).
+      care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.lead ?? this.featured })),
     };
     this.newTag = addNewTag(this, t, {
       x: TILE.xs[1] + TILE.w - NEW_TAG.inset - NEW_TAG.w, y: TILE.ys[0] - NEW_TAG.inset, w: NEW_TAG.w, h: NEW_TAG.h,
@@ -279,7 +320,10 @@ export class LobbyScene extends Phaser.Scene {
     wrap(this.tiles.party);
     wrap(this.tiles.gallery, this.newTag);
     wrap(this.tiles.story);
-    wrap(this.tiles.care);
+    // The care lead's dot at the 케어 tile's corner, as on the 이벤트 plate (refresh shows it).
+    this.careDot = this.add.graphics();
+    drawDot(this.careDot, t, TILE.xs[3] + TILE.w - EVENT_DOT.inset, TILE.ys[0] + EVENT_DOT.inset, EVENT_DOT.r);
+    wrap(this.tiles.care, this.careDot);
     wrap(this.makeTeam(ctx));
     // The primary: made with a note (a Button only has one when it is made with one); refresh()
     // writes the step's label and note, and a tap works the step out again (goNext).
@@ -302,7 +346,7 @@ export class LobbyScene extends Phaser.Scene {
       c.setAlpha(0).setY(sp[5]);
       this.tweens.add({
         targets: c, alpha: 1, y: 0, duration: m.panelIn.ms, ease: m.panelIn.ease, delay: (i + 1) * m.stagger.ms,
-        onComplete: i === column.length - 1 ? () => { this.ready = true; this.openChapterCard(); this.publish(); } : undefined,
+        onComplete: i === column.length - 1 ? () => { this.ready = true; this.openChapterCard(); this.sayLead(); this.publish(); } : undefined,
       });
     });
     wipeIn(this, t);
@@ -539,7 +583,7 @@ export class LobbyScene extends Phaser.Scene {
     hit.on('pointerout', () => panel.setSelected(false));
     hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
     panel.add(hit);
-    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null, marksEnd: no.x + no.width + sp[4] };
+    this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null, marksEnd: no.x + no.width + sp[4], boss: null };
     return panel;
   }
 
@@ -552,34 +596,45 @@ export class LobbyScene extends Phaser.Scene {
   /**
    * The primary button for the next step (core nextStep, spec 2026-12-26-chapter-advance-design §1
    * table): its label and note, whether it takes a tap, and where the tap goes.
-   * - care: 케어, "<이름>가 부르고 있어요", to the care room on him.
+   * - care: 케어, "<이름>가 부르고 있어요", to the care room on him (why 'lead'); or 먼저 진정,
+   *   "<이름>가 과열이에요", when the run the button would start (the node's run, or its rematch:
+   *   core/rematch.ts huntRunId) has a fixed companion (고정 출격, core party.ts fixedMembers)
+   *   overheated (why 'calm', 통합 8): to the care room on him, where
+   *   과열 진정 waits; the party screen would refuse the hunt anyway (core care.ts hotFixed).
    * - scene: 이야기, the scene's title, to the story screen.
    * - run: 출격, "<토벌 이름> 토벌" or, a replay, "<이름> 다시 토벌" (a run with no name: its node
    *   title, "<제목> 다시"); to the party screen for it, its draft the saved party with any member
-   *   new since (departFor). Off with 전원 과열 while every member is overheated.
+   *   new since (departFor). Off with 전원 과열 while every member is overheated (reached only on a
+   *   run that fixes no one on the roster: one it fixes is overheated then, so the step is 먼저 진정).
    * - wait: 출격, off, with the first condition the blocked node waits on (or no note).
-   * A screen this build does not have keeps the button off with 준비 중. 통합 8 adds its
-   * fixed-companion check here. Nothing calls to the care room yet (lead: 통합 7 PR 3). The earlier
+   * A screen this build does not have keeps the button off with 준비 중. The care lead (this.lead,
+   * core/careLead.ts) is the care step with why 'lead', before any other. The earlier
    * chapters' runs are offered for a replay when this chapter has none won (core earlierRuns), as a
    * chapter that is 준비 중 has none.
    */
   private mainAction(ctx: GameCtx = getCtx(this), nodes: readonly NodeView[] = this.nodes(ctx)): MainAction {
     const earlier = earlierRuns(ctx.pack, ctx.progress, statsOf(ctx), chapterIdOf(ctx.pack, ctx.progress));
-    const step = nextStep(nodes, { lead: null, earlier });
+    // The run that would go out decides who is fixed: the node's run, or its rematch once its quest is done.
+    const calm = (runId: string): string | null =>
+      hotFixed(ctx.progress, fixedMembers(ctx.pack, ctx.progress, huntRunId(ctx.pack, ctx.progress, runId), ctx.tuning.partyMax), ctx.tuning)[0] ?? null;
+    const step = nextStep(nodes, { lead: this.lead, earlier, calm });
     const soon = (key: 'Care' | 'Story' | 'Party'): boolean => !isImplemented(key);
     switch (step.kind) {
-      case 'care':
-        return soon('Care') ? { step, label: '케어', sub: '준비 중', enabled: false, go: null } : {
-          step, label: '케어', sub: `${withSubject(characterName(ctx.pack, step.char))} 부르고 있어요`, enabled: true,
+      case 'care': {
+        const calm = step.why === 'calm', label = calm ? '먼저 진정' : '케어', who = withSubject(characterName(ctx.pack, step.char));
+        return soon('Care') ? { step, label, sub: '준비 중', enabled: false, go: null } : {
+          step, label, sub: calm ? `${who} 과열이에요` : `${who} 부르고 있어요`, enabled: true,
           go: () => this.go('Care', { char: step.char }),
         };
+      }
       case 'scene':
         return soon('Story') ? { step, label: '이야기', sub: '준비 중', enabled: false, go: null } : {
           step, label: '이야기', sub: step.node.title, enabled: true, go: () => this.go('Story', { sceneId: step.node.ref }),
         };
       case 'run': {
         if (soon('Party')) return { step, label: '출격', sub: '준비 중', enabled: false, go: null };
-        const name = ctx.pack.runs[step.node.ref]?.name, able = this.ableCount(ctx) > 0;
+        // A replay names the run that goes out (its rematch once its quest is done, core/rematch.ts).
+        const name = ctx.pack.runs[huntRunId(ctx.pack, ctx.progress, step.node.ref)]?.name, able = this.ableCount(ctx) > 0;
         const sub = !able ? '전원 과열' : !step.replay ? step.node.title : name ? `${name} 다시 토벌` : `${step.node.title} 다시`;
         return { step, label: '출격', sub, enabled: able, go: () => this.departFor(step.node.ref) };
       }
@@ -599,21 +654,30 @@ export class LobbyScene extends Phaser.Scene {
   /**
    * To the party screen for a sortie on run `runId`, its draft the saved party plus any member new
    * since (core sortieDraft): only the party screen saves the party, so one who joined since would
-   * otherwise wait outside it.
+   * otherwise wait outside it. The run that goes out is `runId`'s rematch once its quest is done
+   * (core/rematch.ts huntRunId, critique 30: 무진, joined, is not fought as 폭주한 무진 again); the
+   * party screen holds that id, so the result screen's 다시 토벌 keeps it.
    */
   private departFor(runId: string): void {
     const ctx = getCtx(this);
-    this.go('Party', { runId, draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
+    this.go('Party', { runId: huntRunId(ctx.pack, ctx.progress, runId), draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
   }
 
-  /** The primary button's step as the checks read it: its kind, what it points at, and whether it is a replay. */
-  private stepView(): { kind: NextStep['kind']; ref: string | null; replay: boolean } | null {
+  /**
+   * The primary button's step as the checks read it: its kind, what it points at, and whether it is
+   * a replay; a care step also says why it calls (`why`: the lead or a fixed companion to calm), a
+   * run step names the run that goes out (`runId`: the node's run, or its rematch).
+   */
+  private stepView(): { kind: NextStep['kind']; ref: string | null; replay: boolean; why?: 'lead' | 'calm'; runId?: string } | null {
     const s = this.primary?.step;
     if (!s) return null;
     switch (s.kind) {
-      case 'care': return { kind: s.kind, ref: s.char, replay: false };
+      case 'care': return { kind: s.kind, ref: s.char, replay: false, why: s.why };
       case 'scene': return { kind: s.kind, ref: s.node.ref, replay: false };
-      case 'run': return { kind: s.kind, ref: s.node.ref, replay: s.replay };
+      case 'run': {
+        const ctx = getCtx(this);
+        return { kind: s.kind, ref: s.node.ref, replay: s.replay, runId: huntRunId(ctx.pack, ctx.progress, s.node.ref) };
+      }
       case 'wait': return { kind: s.kind, ref: s.node?.ref ?? null, replay: false };
     }
   }
@@ -677,6 +741,7 @@ export class LobbyScene extends Phaser.Scene {
     const hotCount = overheatedIds(p, ctx.pack, ctx.tuning).length;
     this.careCaption = hotCount > 0 ? `과열 ${hotCount}명 · 진정 필요` : `케어 기회 ${p.careLeft} / ${ctx.tuning.careMax}`;
     this.tiles.care.setCaption(this.careCaption).setDisabled(this.featured === '');
+    this.careDot.setVisible(this.lead !== null);
     this.paintTeam(ctx);
     // The primary: the next step (mainAction); a scene title too long for it shrinks, then is cut.
     this.sortie.setLabel(action.label).setDisabled(!action.enabled).fitSub(action.sub);
@@ -694,16 +759,23 @@ export class LobbyScene extends Phaser.Scene {
    */
   private paintGoal(ctx: GameCtx, nodes: readonly NodeView[], step: NextStep): number | null {
     const node = step.kind === 'run' && nodes.includes(step.node) ? step.node : sortieRun(nodes)?.node;
-    const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), run = node?.ref, def = run ? ctx.pack.runs[run] : undefined;
+    // The run that would go out: its rematch once its quest is done (core/rematch.ts), so the card
+    // shows 거대 염 덩어리, not 폭주한 무진, for 재개발 구역 played again.
+    const t = this.theme, r = GOAL_CARD, box = this.goal.picture.removeAll(true), run = node ? huntRunId(ctx.pack, ctx.progress, node.ref) : undefined;
+    const def = run ? ctx.pack.runs[run] : undefined;
     const key = placeTexture(this, t, 'lobby-goal', stageTexture(this, def?.stage ?? PLACE.name), r.w, r.h, (w, h) => framePoints(w, h, t.shape.frameCut));
     box.add(this.add.image(0, 0, key).setOrigin(0).setScale(1 / BAKE));
     const boss = run ? runFoes(ctx.pack, run).filter(f => f.last).at(-1) : undefined;
     this.goal.bossLeft = null;
+    this.goal.boss = boss?.id ?? null;
     if (!boss) return null;
     const look = foeLook(this, boss.id, GOAL_BOSS);
     const img = this.add.image(GOAL_BOSS.x + GOAL_BOSS.w / 2, GOAL_BOSS.y + GOAL_BOSS.h, look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
     // A hunt still locked keeps its boss a shadow: the story has not shown him yet.
     if (node?.state === 'locked') img.setTint(hexToInt(mix(t.colors.bg, t.colors.accent, 0.12)));
+    // Nothing of him past the card's frame line (his foot or shadow under the feet, a cell's lower edge).
+    const top = img.y - img.displayHeight * img.originY, floor = r.h - t.shape.edge;
+    if (top + img.displayHeight > floor) img.setCrop(0, 0, img.frame.width, Math.max(0, (floor - top) / img.scaleY));
     box.add(img);
     const left = img.x - img.displayWidth * img.originX;
     return this.goal.bossLeft = left + inkLeft(this, look.key) * img.displayWidth;
@@ -748,19 +820,73 @@ export class LobbyScene extends Phaser.Scene {
     this.talk = { panel, text };
   }
 
-  /** A tap on the featured member: one of his lines in the speech panel, for a few seconds. */
+  /**
+   * A tap on the featured member: one of his lines in the speech panel, for a few seconds; while he
+   * is the care lead, another line of his call (guide_lobby_care), which stays up.
+   */
   private say(): void {
     if (!this.ready || this.busy()) return;
+    const ctx = getCtx(this), call = this.leadLine();
+    const raw = call ?? wordOf(ctx.pack, ctx.progress, this.featured, ctx.tuning, talkRng);
+    if (raw) this.showTalk(raw, call !== null);
+  }
+
+  /**
+   * The care lead's call in the speech panel as the lobby comes in (or once the seen guides are read):
+   * a line of guide_lobby_care that stays up. Nothing while there is no lead, he is not the one
+   * standing, or the pool is missing or empty (a tap then brings his usual lines).
+   */
+  private sayLead(): void {
+    if (!this.ready || this.leaving) return;
+    const line = this.leadLine();
+    if (line) this.showTalk(line, true);
+  }
+
+  /**
+   * A line of the care lead's call (guide_lobby_care) while he is the one standing, else null (none,
+   * or an empty pool): another than the one shown last when the pool has another.
+   */
+  private leadLine(): ScriptLine | null {
+    if (this.lead === null || this.featured !== this.lead) return null;
+    const pool = linePool(getCtx(this).pack, CARE_GUIDE_POOL.lobby), others = pool.filter(l => l !== this.leadSaid);
+    const from = others.length > 0 ? others : pool;
+    return from.length === 0 ? null : from[Math.min(from.length - 1, Math.floor(talkRng() * from.length))];
+  }
+
+  /** The care lead now (core/careLead.ts careLeadOn): none while the care room is not built or this launch has not read the seen guides yet. */
+  private leadNow(ctx: GameCtx = getCtx(this)): string | null {
+    if (!isImplemented('Care')) return null;
+    return careLeadOn(ctx.tuning.careLead, ctx.pack, ctx.progress, statsOf(ctx), seenGuidesNow(this)?.ids() ?? null, guidesOn());
+  }
+
+  /**
+   * The seen guides have been read since the lobby was built: the care lead is worked out again,
+   * and a lead who is on now stands here (the kept 대표 동료 setting unchanged) and calls.
+   */
+  private applyLead(): void {
+    const lead = this.leadNow();
+    if (lead === this.lead) return;
+    this.lead = lead;
+    if (lead !== null && lead !== this.featured) this.showMember(lead);
+    else this.refresh();
+    this.sayLead();
+    this.publish();
+  }
+
+  /** `raw` in the speech panel: for a few seconds, or kept up (`held`: the care lead's call). */
+  private showTalk(raw: ScriptLine, held: boolean): void {
     const ctx = getCtx(this), t = this.theme, sp = t.space;
-    const raw = wordOf(ctx.pack, ctx.progress, this.featured, ctx.tuning, talkRng);
-    if (!raw) return;
     const line = personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle });
     this.talkText = line.text;
+    this.talkHeld = held;
+    if (held) this.leadSaid = raw;
     const { panel, text } = this.talk;
-    text.setText(line.text);
+    const w = held ? TALK_HELD.w : TALK.w, x = held ? TILE.xs[0] - TALK_HELD.gap - TALK_HELD.w : TALK.x;
+    text.setWordWrapWidth(w - 2 * sp[6], true).setText(line.text);
+    if (held && text.getWrappedText().length > 1) text.setText(breakAfterLastSentence(line.text));
     // The panel fits its text; rebuilt at the new height (Panel draws its frame once).
     const h = text.height + 2 * sp[5];
-    const fresh = new Panel(this, TALK.x, TALK.y, TALK.w, h, { variant: 'default', theme: t }).setDepth(DEPTH.talk);
+    const fresh = new Panel(this, x, TALK.y, w, h, { variant: 'default', theme: t }).setDepth(DEPTH.talk);
     panel.remove(text);
     fresh.add(text);
     panel.destroy();
@@ -768,7 +894,7 @@ export class LobbyScene extends Phaser.Scene {
     fresh.setAlpha(0).setY(TALK.y + sp[4]);
     this.tweens.add({ targets: fresh, alpha: 1, y: TALK.y, duration: t.motion.panelIn.ms, ease: t.motion.panelIn.ease });
     this.talkTimer?.remove();
-    this.talkTimer = this.time.delayedCall(TALK.holdMs, () => {
+    this.talkTimer = held ? null : this.time.delayedCall(TALK.holdMs, () => {
       this.tweens.add({ targets: fresh, alpha: 0, duration: t.motion.panelOut.ms, ease: t.motion.panelOut.ease, onComplete: () => { if (this.talk.panel === fresh) { this.talkText = ''; this.publish(); } } });
     });
     this.publish();
@@ -842,18 +968,24 @@ export class LobbyScene extends Phaser.Scene {
       this.publish();
       return;
     }
+    this.registry.set(LOBBY_CHAR_KEY, id);
+    this.showMember(id);
+    this.publish();
+  }
+
+  /** Member `id` stands in the lobby (his name band and readouts follow; the speech panel goes). */
+  private showMember(id: string): void {
     const t = this.theme;
     this.featured = id;
-    this.registry.set(LOBBY_CHAR_KEY, id);
     this.setName(id);
     this.talkTimer?.remove();
     this.talk.panel.setVisible(false);
     this.talkText = '';
+    this.talkHeld = false;
     this.dressStanding();
     this.standing.setAlpha(0);
     this.tweens.add({ targets: this.standing, alpha: 1, duration: t.motion.panelIn.ms, ease: t.motion.panelIn.ease });
     this.refresh();
-    this.publish();
   }
 
   /** The menu: settings, help, versions and 타이틀로. */
@@ -943,9 +1075,23 @@ export class LobbyScene extends Phaser.Scene {
     card.modal.once(Modal.OPENED, () => this.publish());
   }
 
-  /** True while the lobby is leaving or something is open over it (a list, a card or a popup, the menu, the title picker). */
+  /** True while the lobby is leaving or something is open over it (covered). */
   private busy(): boolean {
-    return this.leaving || this.list !== null || this.opened !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+    return this.leaving || this.covered();
+  }
+
+  /** True while something is open over the lobby: a list, a card or a popup, the menu, the title picker. */
+  private covered(): boolean {
+    return this.list !== null || this.opened !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+  }
+
+  /**
+   * The speech panel hides while something is open over the lobby (the care lead's call stays up and
+   * would show through a popup's veil) and comes back once it is closed, if its line is still up.
+   * publish() calls it: every opening and closing publishes.
+   */
+  private syncTalk(): void {
+    if (this.talk) this.talk.panel.setVisible(this.talkText !== '' && !this.covered());
   }
 
   /** Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here). */
@@ -1006,6 +1152,7 @@ export class LobbyScene extends Phaser.Scene {
 
   private publish(): void {
     const ctx = getCtx(this);
+    this.syncTalk();
     const btn = (b: Button): { rect: Rect; enabled: boolean } => ({ rect: b.bounds(), enabled: !b.disabled });
     publishState(this, 'lobby', {
       ready: this.ready && !this.leaving,
@@ -1025,7 +1172,7 @@ export class LobbyScene extends Phaser.Scene {
       })),
       buttons: {
         party: btn(this.tiles.party), gallery: { ...btn(this.tiles.gallery), isNew: this.newTag.visible, ...this.galleryCount },
-        story: { ...btn(this.tiles.story), caption: this.storyCaption }, care: { ...btn(this.tiles.care), caption: this.careCaption }, sortie: {
+        story: { ...btn(this.tiles.story), caption: this.storyCaption }, care: { ...btn(this.tiles.care), caption: this.careCaption, dot: this.careDot.visible }, sortie: {
           ...btn(this.sortie), sub: this.sortie.subText, label: this.sortie.labelText, step: this.stepView(), subRect: this.sortie.subBounds(),
           chevronsX: this.sortie.chevronsLeft(),
         },
@@ -1037,6 +1184,10 @@ export class LobbyScene extends Phaser.Scene {
       careLeft: ctx.progress.careLeft,
       team: [...this.teamChips].map(([id, c]) => ({ id, rect: c.rect, fatigue: fatigueOf(ctx.progress, id), overheated: isOverheated(ctx.progress, id, ctx.tuning) })),
       talk: this.talkText || null,
+      talkHeld: this.talkText !== '' && this.talkHeld,
+      // The speech panel shows now (it hides while something is open over the lobby, syncTalk).
+      talkShown: this.talkText !== '' && this.talk.panel.visible,
+      careLead: this.lead,
       talkTarget: this.tapRects()[0],
       talkTargets: this.tapRects(),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
@@ -1062,6 +1213,7 @@ export class LobbyScene extends Phaser.Scene {
       chapter: { id: chapterIdOf(ctx.pack, ctx.progress), soon: ctx.pack.chapters[chapterIdOf(ctx.pack, ctx.progress)] !== undefined && this.nodes(ctx).length === 0 },
       goalNext: this.goal.next.text,
       goalNextRect: rectOf(this.goal.next.getBounds()),
+      goalBoss: this.goal.boss,
       goalBossLeft: this.goal.bossLeft === null ? null : this.goal.picture.getWorldTransformMatrix().tx + this.goal.bossLeft,
       goalMarksEnd: this.goal.picture.getWorldTransformMatrix().tx + this.goal.marksEnd,
     });

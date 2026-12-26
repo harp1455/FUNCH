@@ -1,9 +1,11 @@
 import { scriptSources } from './baseScripts';
 import { GUIDE_POOLS } from './battleGuide';
+import { CARE_GUIDE_POOLS } from './careLead';
 import { poolIds } from './lines';
 import { conditionChecker, fixedAndEpisodeProblems, heatEntries } from './packCheck';
 import { COLLECTIONS } from './packMerge';
 import { PERK_KEYS } from './perks';
+import { rematchProblems } from './rematch';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
 import { STAT_KEYS } from './stats';
 import type { AugmentDef, ChapterDef, Condition, ContentPack, ScriptLine, SkillDef } from './types';
@@ -80,6 +82,8 @@ export function loadBasePack(): ContentPack {
   // The scenes' scripts, and the line pools no scene names: every character's (lines.ts) and the
   // battle guides' (battleGuide.ts GUIDE_POOLS).
   const wanted = new Set([...Object.values(pack.scenes).map((scene) => scene.script), ...poolIds(Object.keys(pack.characters)), ...GUIDE_POOLS]);
+  // The care guide's pools too (careLead.ts CARE_GUIDE_POOLS: the lobby's call, the care room's card).
+  for (const id of CARE_GUIDE_POOLS) wanted.add(id);
   const titles: Record<string, string> = {};
   Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast, titles));
   pack.scriptTitles = titles;
@@ -359,6 +363,8 @@ export function validatePack(p: ContentPack): string[] {
   }
   // 고정 출격 and the episodes (통합 할 일 8).
   errs.push(...fixedAndEpisodeProblems(p));
+  // A run's rematch (통합 할 일 7, core/rematch.ts): an old APK ignores the field and sends the run out again.
+  errs.push(...rematchProblems(p));
   // A title is printed on screen as text (labels.ts sceneTitle): a number or a list there would not be.
   for (const [id, v] of Object.entries(p.scriptTitles ?? {})) {
     if (typeof v !== 'string') errs.push(`scriptTitles.${id}: not text`);

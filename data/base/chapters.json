@@ -165,6 +165,10 @@
         "kind": "sceneSeen",
         "id": "ch1_finale"
       }
+    ],
+    "fixed": [
+      "taeho",
+      "ijun"
     ]
   },
   "ch2": {
