@@ -239,6 +239,13 @@ export type PartyView = {
   mode: 'edit' | 'sortie';
   runId: string | null;
   max: number;
+  /**
+   * 고정 출격 (통합 할 일 8): the members who stand in the first slots and never leave (core party.ts
+   * fixedMembers), and headed for a run the overheated one the primary (먼저 진정) sends to the care
+   * room first (core care.ts hotFixed), else null.
+   */
+  fixed: string[];
+  hotFixed: string | null;
   slots: (string | null)[];
   selected: string;
   /** The shown member's level, and the detail panel: its tab, what he learns, and what comes next by level and by 강화. */
@@ -265,7 +272,8 @@ export type PartyView = {
   upgradeBond: ({ kind: 'opens'; sceneId: string; title: string; line: string } | { kind: 'meets'; sceneId: string; title: string; condition: string; line: string }) | null;
   /** "새 결속 장면" after a 강화 that opened one: the scene, 지금 보기 (bond-play) and 나중에 (bond-later). */
   bondCall: { sceneId: string; title: string; play: Btn; later: Btn } | null;
-  targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
+  /** `roster`: the 전체 명단 button (it opens RosterPicker). */
+  targets: { back: Rect; menu: Btn; wallet: Rect; roster: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
   art: { slots: (string | null)[]; chips: Record<string, string | null> };
   /** The dark frames after the owned chips, in order: who is still to come, and whether a season brings him (기간 한정). */

@@ -13,6 +13,8 @@ import { getCtx } from './ctx';
 
 const roles = ['전체', '공격', '방어', '지원'] as const;
 const pageSize = 12;
+/** A 고정 출격 member's status on his card. */
+const FIXED = '고정';
 /** The open picker's name among the scene's objects. */
 const NAME = 'roster';
 
@@ -33,10 +35,13 @@ export function rosterOpen(scene: Phaser.Scene): boolean {
 /**
  * The searchable member list over a screen (편성, 케어, 회상); only the visible page has portrait cards.
  * A tap on a card closes it and gives the member to `pick`. With `party` each card says whether he
- * is in it; without, how tired he is.
+ * is in it; without, how tired he is. A member of `fixed` (고정 출격, core party.ts fixedMembers)
+ * says "고정" (and "과열" after it while he is overheated); what a tap on him does is `pick`'s (the
+ * party screen keeps him).
+ * @example openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft, this.fixed)
  */
 export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected: string,
-  pick: (id: string) => void, party?: readonly string[]): void {
+  pick: (id: string) => void, party?: readonly string[], fixed: readonly string[] = []): void {
   if (rosterOpen(scene)) return;
   const { theme: t, pack, progress, tuning } = getCtx(scene), col = t.colors, v = viewArea(scene);
   const box = scene.add.container(0, 0).setDepth(800).setName(NAME);
@@ -101,8 +106,10 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
       const name = addText(scene, t, 'cue', '', col.paper).setPosition(x + 16, y + 222);
       fitText(name, characterName(pack, id), { w: 232, h: 44 });
       const hot = isOverheated(progress, id, tuning);
-      const status = party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `피로 ${fatigueOf(progress, id)}`;
-      const tag = addText(scene, t, 'caption', roleOf(id, pack) + '   /   ' + status, hot ? col.danger : col.flare).setPosition(x + 16, y + 274);
+      const status = fixed.includes(id) ? (hot ? `${FIXED}   /   과열` : FIXED)
+        : party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `피로 ${fatigueOf(progress, id)}`;
+      const tag = addText(scene, t, 'caption', '', hot ? col.danger : col.flare).setPosition(x + 16, y + 274);
+      fitText(tag, roleOf(id, pack) + '   /   ' + status, { w: 236, h: 32 });
       content.add([image, name, tag]);
       if (id === selected) content.add(scene.add.graphics().lineStyle(4, hexToInt(col.surge)).strokeRoundedRect(x, y, 268, 324, 6));
     });
