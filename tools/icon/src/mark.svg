@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- White F in two pieces (stem + top arm, and the leg). The title's short orange bar runs through the stem as the middle arm. -->
-  <path fill="#F7F8FC" d="M354 254H678A24 24 0 0 1 702 278V362A24 24 0 0 1 678 386H492V486H330V278A24 24 0 0 1 354 254Z"/>
-  <path fill="#F7F8FC" d="M330 586H492V750A24 24 0 0 1 468 774H354A24 24 0 0 1 330 750Z"/>
-  <path fill="#FF883E" d="M330 482H642A24 24 0 0 1 666 506V566A24 24 0 0 1 642 590H330Z"/>
-</svg>

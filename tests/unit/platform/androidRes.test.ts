@@ -3,8 +3,8 @@
 // committed files (a repo-consistency check, like tests/unit/ui/preview-sync.test.ts):
 //   - every drawable, mipmap or xml a resource file or the manifest names is in the project, and a
 //     picture is there at every density, in the size its density asks for;
-//   - the launcher icon has its three layers, the start screen draws the logo layer, and the
-//     Capacitor template's own icon and splash pictures are gone;
+//   - the launcher icon has its three layers, the start screen shows the icon, and the Capacitor
+//     template's own icon and splash pictures are gone;
 //   - the launch theme shows the mark on the navy and nothing else over it;
 //   - the backup rules leave out the downloaded content and nothing else.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -85,21 +85,21 @@ describe('Android resources', () => {
   });
 
   it('draws them from the layer files in tools/icon/src, each a 1024 x 1024 layer', () => {
-    expect(Object.keys(LAYERS).sort()).toEqual(['background', 'foreground', 'mark', 'monochrome']);
+    expect(Object.keys(LAYERS).sort()).toEqual(['background', 'foreground', 'monochrome']);
     const problems = (Object.values(LAYERS) as string[])
       .map(file => layerProblem(file, readFileSync(resolve(root, 'tools/icon/src', file))))
       .filter(Boolean);
     expect(problems).toEqual([]);
+    // Every layer file is drawn somewhere, and nothing names a layer that is not in the table.
     const used = new Set(ICON_OUTPUTS.flatMap(o => o.layers as string[]));
-    expect([...used].sort()).toEqual(['background', 'foreground', 'mark', 'monochrome']);
+    expect([...used].sort()).toEqual(Object.keys(LAYERS).sort());
+    // No layer file is left over in the folder.
+    expect(readdirSync(resolve(root, 'tools/icon/src')).sort()).toEqual((Object.values(LAYERS) as string[]).sort());
   });
 
-  it('shows the logo on the start screen, whatever the icon\'s foreground is', () => {
-    // index.html's #boot-mark shows the FUNCH logo right after; the system start screen leads into it.
-    expect(ICON_OUTPUTS.find(o => o.name === 'splash_mark')?.layers).toEqual(['mark']);
-    // The themed icon is one colour, where a face does not read: it stays a shape (an SVG).
-    expect(LAYERS.mark).toMatch(/\.svg$/);
-    expect(LAYERS.monochrome).toMatch(/\.svg$/);
+  it('shows the icon as a circle on the start screen', () => {
+    // The start screen shows the middle two thirds of splash_mark in a circle: the icon's own view.
+    expect(ICON_OUTPUTS.find(o => o.name === 'splash_mark')?.layers).toEqual(['background', 'foreground']);
   });
 
   it('gives the launcher icon its three layers, the themed one included', () => {
@@ -123,7 +123,7 @@ describe('Android resources', () => {
     expect(resFiles.filter(f => /^drawable-(land|port)-/.test(f))).toEqual([]);
   });
 
-  it('starts on the navy with the mark, and covers it with no picture of its own', () => {
+  it('starts on the navy with the icon, and covers it with no picture of its own', () => {
     const styles = read(`${RES}/values/styles.xml`);
     const launch = /<style name="AppTheme\.NoActionBarLaunch" parent="([^"]+)">([\s\S]*?)<\/style>/.exec(styles);
     expect(launch, 'the launch theme').not.toBeNull();

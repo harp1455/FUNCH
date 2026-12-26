@@ -57,7 +57,7 @@ export function rasterSize(bytes) {
 /**
  * Why `bytes` (the file `file`) cannot be a layer, or null when it can: an SVG drawn on
  * viewBox="0 0 1024 1024", or a 1024 x 1024 PNG or WebP.
- * @example layerProblem('mark.svg', readFileSync('tools/icon/src/mark.svg')) // null
+ * @example layerProblem('background.svg', readFileSync('tools/icon/src/background.svg')) // null
  */
 export function layerProblem(file, bytes) {
   let type;

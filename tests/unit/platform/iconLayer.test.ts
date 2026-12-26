@@ -55,8 +55,8 @@ describe('icon layer files', () => {
   it('takes an SVG on the 1024 viewBox and a 1024 x 1024 picture, and says what is wrong with anything else', () => {
     expect(LAYER_SIDE).toBe(1024);
     const svg = (box: string): Uint8Array => bytes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}"><rect/></svg>`);
-    expect(layerProblem('mark.svg', svg('0 0 1024 1024'))).toBeNull();
-    expect(layerProblem('mark.svg', svg('0 0 512 512'))).toMatch(/viewBox="0 0 1024 1024"/);
+    expect(layerProblem('layer.svg', svg('0 0 1024 1024'))).toBeNull();
+    expect(layerProblem('layer.svg', svg('0 0 512 512'))).toMatch(/viewBox="0 0 1024 1024"/);
     expect(layerProblem('foreground.png', png(1024, 1024))).toBeNull();
     expect(layerProblem('foreground.webp', webpX(1024, 1024))).toBeNull();
     expect(layerProblem('foreground.webp', webpX(512, 512))).toMatch(/1024 x 1024 pixels, not 512 x 512/);

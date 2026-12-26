@@ -21,7 +21,7 @@ Claude가 혼자 하기 어려운 일을 정리한 지침서 모음이다. 그�
 | [07-gpt-ui.md](07-gpt-ui.md) | UI와 전투 연출 개편: 지금 화면의 문제, 맡는 범위, 지킬 것, 테스트, 병합까지 | GPT(Codex). 저장소에서 직접 고치고 병합 | 이 저장소의 `main` |
 | [08-trait-augment-art.md](08-trait-augment-art.md) | 특성·필살기 아이콘 시트 한 장(20칸)과 증강 카드 그림 22장 | GPT(Codex). 증강은 NovelAI로 뽑아도 된다 | `assets/ui/` / NAI로 뽑으면 배포 서버 |
 | [09-season-events.md](09-season-events.md) | 시즌 이벤트 하나(기간 한정 이야기·토벌·회상, 보상과 칭호, 한정 캐릭터, 복각)를 시즌 파일 하나로 만들어 내보내기. 완전한 예, 배포 오류 문장 | 사용자(기획·그림·올리기), Claude(시즌 파일·검사·배포). 대본은 대본 편집 앱 | 배포 서버 `funch/upload/seasons/<id>.json` |
-| [10-app-icon.md](10-app-icon.md) | 앱 아이콘(1024 층 파일 네 장: 바탕, 앞모양, 단색, 시작 화면 로고)과 거기서 만드는 안드로이드 아이콘·시작 화면 그림(`npm run icon`). 캐릭터 그림은 아이콘에만 예외 | 시안은 Claude와 사용자가 함께 고른다 | `tools/icon/src/` → `android/app/src/main/res/` |
+| [10-app-icon.md](10-app-icon.md) | 앱 아이콘(1024 층 파일 세 장: 바탕, 앞모양, 단색. 지금은 태호)과 거기서 만드는 안드로이드 아이콘·시작 화면 그림(`npm run icon`). 캐릭터 그림은 아이콘에만 예외 | 시안은 Claude와 사용자가 함께 고른다 | `tools/icon/src/` → `android/app/src/main/res/` |
 
 ## Claude가 언제 어떤 지침서를 부탁하나
 
