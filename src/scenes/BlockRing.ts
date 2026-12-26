@@ -6,15 +6,31 @@ import { viewArea, type Point } from '../ui/layout';
 import { line } from '../ui/paint';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
-import { judgeBlock, type BlockTiming } from './battleRhythm';
+import { judgeBlock, ringEnds, tapBlock, type BlockTiming } from './battleRhythm';
 
 const R = 94, D = 252;
+
+/**
+ * How a ring is played (spec 2026-12-26-battle-teaching §3): it always takes a tap.
+ * - `floor`: what it gives when it closes untapped, and the least a tap gives (battleRhythm ringFloor).
+ * - `pace`: its clock's speed (1 as configured; the first 막기 practice closes it slower, and so its
+ *   windows are wider in real time by the same factor).
+ * - `caption`: a line over the dial while it closes ('' for none), `again` the one over it when a
+ *   missed ring closes once more, which it does `retries` times (the practice's).
+ */
+export type RingWay = { floor: Block; pace: number; caption: string; again: string; retries: number };
+
+/** A ring played as configured: an untapped one misses. */
+export const PLAIN_RING: RingWay = { floor: 'miss', pace: 1, caption: '', again: '', retries: 0 };
 
 /** One tap covers all marked allies. Only this clock ignores the battle speed. */
 export class BlockRing {
   /** Time elapsed and target time, published for input checks. */
   now: { at: number; closes: number } | null = null;
+  /** The ring under way when it is a practice (a caption or retries): its pace, and the closes it has left after this one. */
+  practice: { pace: number; left: number } | null = null;
   private readonly target: Phaser.GameObjects.Container;
+  private readonly caption: Phaser.GameObjects.Text;
   private readonly closing: Phaser.GameObjects.Image;
   private readonly pins: Phaser.GameObjects.Image[];
   private readonly zone: Phaser.GameObjects.Zone;
@@ -74,15 +90,20 @@ export class BlockRing {
     this.pins = Array.from({ length: count }, () => img(shield).setVisible(false));
     this.target = scene.add.container(0, 0, [img(dial), img(shield).setY(-20), addText(scene, theme, 'cue', '막기', col.paper).setOrigin(0.5).setY(32)]).setDepth(depth).setVisible(false);
     this.closing = img(wheel).setVisible(false);
+    this.caption = addText(scene, theme, 'cue', '', col.surge).setOrigin(0.5, 1).setShadow(1, 2, col.ink).setDepth(depth + 1).setVisible(false);
     const v = viewArea(scene);
     this.zone = scene.add.zone(v.x, v.y, v.w, v.h).setOrigin(0).setDepth(depth + 2).setInteractive();
     this.zone.input!.enabled = false;
     this.zone.on('pointerdown', () => this.tap?.());
   }
 
-  /** Marks the targets and closes one dial on their centre. An early tap spends the attempt. */
-  play(at: readonly Point[], timing: BlockTiming, itself: boolean, done: (block: Block) => void): void {
-    const col = this.theme.colors, total = timing.windupMs + timing.goodMs, spare = this.theme.motion.skipGuard.ms;
+  /**
+   * Marks the targets and closes one dial on their centre, the way `way` says (RingWay). A tap is
+   * judged at once (never below `way.floor`); one that misses spends the attempt, and the ring then
+   * closes as if untapped: with `way.floor`, or once more while it has retries.
+   */
+  play(at: readonly Point[], timing: BlockTiming, way: RingWay, done: (block: Block) => void): void {
+    const col = this.theme.colors, total = ringEnds(timing, way.floor), spare = this.theme.motion.skipGuard.ms;
     const x = at.reduce((sum, p) => sum + p.x, 0) / at.length;
     const y = Math.min(610, Math.max(...at.map(p => p.y)) + 44);
     const wheel = this.closing;
@@ -93,16 +114,18 @@ export class BlockRing {
       this.pins[i].setPosition(p.x + dx, p.y + 38).setVisible(at.length > 1);
     });
     this.target.setPosition(x, y).setVisible(true).setAlpha(1);
-    wheel.setPosition(x, y).setVisible(true).setScale(this.from / BAKE).setAlpha(0).clearTint();
-    this.now = { at: 0, closes: timing.windupMs };
-    let spent = false;
+    this.caption.setPosition(x, y - D / 2 - 6).setText(way.caption).setVisible(way.caption !== '');
+    let spent = false, left = way.retries;
+    this.practice = way.caption !== '' || way.retries > 0 ? { pace: way.pace, left } : null;
     const end = (block: Block): void => {
       if (!this.now) return;
       this.clock?.remove();
       this.clock = null;
       this.tap = this.now = null;
+      this.practice = null;
       this.takes = this.zone.input!.enabled = false;
       this.target.setVisible(false);
+      this.caption.setVisible(false);
       this.pins.forEach(p => p.setVisible(false));
       const m = this.theme.motion.slash;
       this.scene.tweens.add({
@@ -112,26 +135,41 @@ export class BlockRing {
       done(block);
     };
     this.tap = () => {
-      if (spent || itself || !this.now || this.now.at < spare) return;
-      const block = judgeBlock(this.now.at, timing);
-      if (block !== 'miss') return end(block);
+      if (spent || !this.now || this.now.at < spare) return;
+      const block = tapBlock(this.now.at, timing, way.floor);
+      if (judgeBlock(this.now.at, timing) !== 'miss') return end(block);
       spent = true;
       wheel.setTint(hexToInt(col.shock));
       this.target.setAlpha(0.35);
     };
-    this.takes = this.zone.input!.enabled = !itself;
-    this.clock = this.scene.tweens.addCounter({
-      from: 0, to: total, duration: total,
-      onUpdate: tw => {
-        const ms = tw.getValue() ?? 0, k = ms / timing.windupMs;
-        if (this.now) this.now.at = ms;
-        const grade = judgeBlock(ms, timing);
-        wheel.setScale(Math.max(0.5, 1 + (this.from - 1) * (1 - k)) / BAKE).setAlpha(Math.min(1, k * 6));
-        if (!spent) wheel.setTint(hexToInt(grade === 'perfect' ? col.surge : grade === 'good' ? col.ice : col.paper));
-        if (itself && ms >= timing.windupMs) end('good');
-      },
-      onComplete: () => end('miss'),
-    });
+    /** Closes the dial from the start: the first time, and again after a miss while retries are left. */
+    const close = (): void => {
+      this.clock?.remove();
+      wheel.setPosition(x, y).setVisible(true).setScale(this.from / BAKE).setAlpha(0).clearTint();
+      this.now = { at: 0, closes: timing.windupMs };
+      this.clock = this.scene.tweens.addCounter({
+        from: 0, to: total, duration: total,
+        onUpdate: tw => {
+          const ms = tw.getValue() ?? 0, k = ms / timing.windupMs;
+          if (this.now) this.now.at = ms;
+          const grade = judgeBlock(ms, timing);
+          wheel.setScale(Math.max(0.5, 1 + (this.from - 1) * (1 - k)) / BAKE).setAlpha(Math.min(1, k * 6));
+          if (!spent) wheel.setTint(hexToInt(grade === 'perfect' ? col.surge : grade === 'good' ? col.ice : col.paper));
+        },
+        onComplete: () => {
+          if (way.floor !== 'miss' || left === 0) return end(way.floor);
+          left -= 1;
+          spent = false;
+          this.practice = { pace: way.pace, left };
+          this.target.setAlpha(1);
+          this.caption.setText(way.again).setVisible(way.again !== '');
+          close();
+        },
+      });
+      this.clock.setTimeScale(way.pace);
+    };
+    this.takes = this.zone.input!.enabled = true;
+    close();
   }
 
   /** Pause with the fight: the ring stops where it is, and a tap on the pause veil is no block. */

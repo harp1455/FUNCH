@@ -266,6 +266,21 @@ export type BattleView = {
   block: { ring: { at: number; closes: number } | null; met: string[] };
   /** The pause plate holds the fight. */
   paused: boolean;
+  /**
+   * The pause panel's buttons while paused (spec 2026-12-26-battle-teaching §4): 계속, 막기 판정's
+   * three (block-tap / block-easy / block-auto, the one in use selected), 전투 도움말, this run's
+   * augments and 토벌 포기 (held). Null while not paused.
+   */
+  pausePanel: Record<'resume' | 'block-tap' | 'block-easy' | 'block-auto' | 'help' | 'augments' | 'forfeit', { rect: Rect; enabled: boolean; selected?: boolean }> | null;
+  /** A popup is over the battle (the augment descriptions, 전투 도움말). */
+  popup: boolean;
+  /**
+   * The guide card up (spec §1): its guide, its rect, its 안내 끄기 button and the places it lights
+   * (the fight holds while it is up). Null when none is.
+   */
+  guide: { id: 'weak' | 'rally' | 'ult' | 'heat' | 'block' | 'auto'; rect: Rect; off: Rect; lit: Rect[] } | null;
+  /** The 막기 ring under way when it is the first practice (spec §3): its clock's pace and the closes it has left. */
+  practice: { pace: number; left: number } | null;
   /** Every unit; `ult` is an ally's ultimate gauge (0 for enemies). */
   units: { uid: string; defId: string; side: 'ally' | 'enemy'; hp: number; max: number; guard: boolean; ult: number; posture: number; postureMax: number; broken: boolean; gathered: boolean }[];
   /** The picture each unit's figure shows by uid, and the acting panel's face by character id (null: the placeholder). */

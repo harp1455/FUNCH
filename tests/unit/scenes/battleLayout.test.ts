@@ -1,6 +1,6 @@
 // Vitest: the battle field's layout (src/scenes/battleLayout.ts, docs/ui/ui-direction.md §3.8):
 import { describe, expect, it } from 'vitest';
-import { ALLY_CARDS, AUG_ROW, GROUND, HUD, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from '../../../src/scenes/battleLayout';
+import { ALLY_CARDS, AUG_ROW, GROUND, HUD, around, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from '../../../src/scenes/battleLayout';
 import type { Rect } from '../../../src/ui/layout';
 
 /** The left edge of the enemies' side, however many they are. */
@@ -124,5 +124,33 @@ describe('the enemies and the HUD', () => {
       expect(r.x + r.w).toBeLessThanOrEqual(1888);
       for (let j = i + 1; j < parts.length; j++) expect(overlap(r, parts[j]), `${i} and ${j}`).toBe(false);
     });
+  });
+});
+
+describe('around (the guide card\'s scrim)', () => {
+  const area = { x: 0, y: 0, w: 100, h: 80 };
+  /** The area of `rects`, and whether any point of the grid lies in two of them or in a hole. */
+  const cover = (rects: { x: number; y: number; w: number; h: number }[], holes: { x: number; y: number; w: number; h: number }[]) => {
+    const inside = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+    let twice = false, inHole = false, missed = false;
+    for (let x = 0.5; x < 100; x += 1) for (let y = 0.5; y < 80; y += 1) {
+      const n = rects.filter(r => inside(r, x, y)).length, hole = holes.some(h => inside(h, x, y));
+      if (n > 1) twice = true;
+      if (n > 0 && hole) inHole = true;
+      if (n === 0 && !hole) missed = true;
+    }
+    return { twice, inHole, missed };
+  };
+
+  it('is the whole area with no hole, and four rects round one hole in the middle', () => {
+    expect(around(area, [])).toEqual([area]);
+    const one = around(area, [{ x: 20, y: 20, w: 30, h: 30 }]);
+    expect(one).toHaveLength(4);
+    expect(cover(one, [{ x: 20, y: 20, w: 30, h: 30 }])).toEqual({ twice: false, inHole: false, missed: false });
+  });
+
+  it('covers everything but the holes, once, for holes that overlap or run off the area', () => {
+    const holes = [{ x: 10, y: 10, w: 40, h: 20 }, { x: 30, y: 20, w: 30, h: 30 }, { x: 80, y: 60, w: 50, h: 50 }];
+    expect(cover(around(area, holes), holes)).toEqual({ twice: false, inHole: false, missed: false });
   });
 });

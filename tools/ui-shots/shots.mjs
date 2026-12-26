@@ -82,7 +82,8 @@ const browser = await chromium.launch({
  * Opens the build at `query` with a save, and returns the hands that play it. `extra`: `save`
  * fields to replace, `files` to put in the web file store first (seasonFiles), `now` to pin the
  * event clock at (window.__funchNow), `seen` for the events the new-event notice has announced
- * on this device already (localStorage funch.events.seen, src/platform/eventsSeen.ts).
+ * on this device already (localStorage funch.events.seen, src/platform/eventsSeen.ts), `guides`
+ * true to keep the battle guides (off otherwise: window.__funchGuide).
  */
 async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1, extra = {}) {
   const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
@@ -107,6 +108,8 @@ async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1, extra
   });
   // The 19+ question counts as answered (the seam window.__funchAdult): the shots start past it.
   await page.addInitScript(() => { window.__funchAdult = true; });
+  // No battle guides (the seam window.__funchGuide, BattleScene) unless a shot is of one (extra.guides).
+  if (!extra.guides) await page.addInitScript(() => { window.__funchGuide = false; });
   if (extra.now !== undefined) await page.addInitScript(at => { window.__funchNow = () => at; }, extra.now);
   await page.goto(pathToFileURL(resolve(ROOT, 'data/config.json')).href); // the build's origin (file://)
   await page.evaluate(s => localStorage.setItem('funch.save', s), saveOf(party, exp, extra.save));
@@ -338,6 +341,31 @@ async function block() {
   await h.close();
 }
 
+/**
+ * The first battle on a new device (spec 2026-12-26-battle-teaching §1, §4): the weakness guide over
+ * the first turn, then the pause panel.
+ */
+async function guides() {
+  const h = await play('scene=Battle&seed=1', ['taeho', 'ijun'], 0, 1, { guides: true, save: { questsDone: [], seenScenes: ['prologue_world', 'ch1_intro'] } }), seen = new Set();
+  await h.arrive('Battle');
+  if (await h.within(s => s.battle?.guide, 2000)) {
+    await h.step(30); // its fade in
+    await h.shot('2a-guide-weak');
+    seen.add('guide');
+    await h.step(30);
+    await h.tap({ x: 940, y: 60, w: 40, h: 40 });
+  }
+  const b = await h.until(s => s.battle?.awaiting && !s.battle.guide, 'the first turn');
+  await h.tap(b.targets.pause.rect);
+  if (await h.within(s => s.battle?.pausePanel, 60)) {
+    await h.step(10);
+    await h.shot('2b-pause-panel');
+    seen.add('pause');
+  }
+  report(seen, ['guide', 'pause']);
+  await h.close();
+}
+
 /** The first hunt on AUTO by a trained party, for the result screen. */
 async function result() {
   const h = await play('scene=Run&run=ch1_hunt1', ['taeho', 'ijun', 'doyun'], 2000);
@@ -391,7 +419,7 @@ async function augmentCards() {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 try {
-  await Promise.all([['screens', screens], ['events', events], ['battle', battle], ['battle', block], ['result', result], ['traits', traits], ['augments', augmentCards]].filter(([name]) => only.includes(name)).map(([, run]) => run()));
+  await Promise.all([['screens', screens], ['events', events], ['battle', battle], ['battle', block], ['battle', guides], ['result', result], ['traits', traits], ['augments', augmentCards]].filter(([name]) => only.includes(name)).map(([, run]) => run()));
 } finally {
   await browser.close();
 }

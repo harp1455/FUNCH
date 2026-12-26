@@ -614,7 +614,7 @@ describe('base pack content', () => {
     }
     expect(base.scripts.ch1_dispatch).toBeUndefined();
     expect(base.scripts.ch1_overheat).toBeUndefined();
-    const pools = /^(greet|heat|calm|care_[a-z]+)_[a-z]+$/;
+    const pools = /^(greet|heat|calm|guide|care_[a-z]+)_[a-z]+$/;
     expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual([
       'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
       'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join', 'ch1_amp', 'ch1_firstheat',

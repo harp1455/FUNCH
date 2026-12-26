@@ -57,6 +57,14 @@ export type Tuning = {
   blockPerfectMs: number;
   blockWindupMs: number;
   /**
+   * The first 막기 practice (spec 2026-12-26-battle-teaching §3): the ring the 막기 guide opens closes
+   * at blockPracticeSlow of its speed (its windows wider in time by as much), and a miss lets it
+   * close blockPracticeRetries more times. guideToastMs: how long the note on AUTO's first use stays.
+   */
+  blockPracticeSlow: number;
+  blockPracticeRetries: number;
+  guideToastMs: number;
+  /**
    * Levels (core/growth.ts): the first level-up takes levelExpBase 토벌 experience and each further
    * one levelExpStep more, up to levelMax. Each level adds levelGrowth of the base hp, atk and def,
    * and never less than levelGrowthMin of each (critique 44: 3% of a small stat rounds to nothing).
@@ -276,7 +284,7 @@ type ConfigLike = {
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   heatMax?: Entry; heatStart?: Entry; heatOnBreak?: Entry; weakBonus?: Entry; brokenBonus?: Entry; breakToughen?: Entry; rallyPower?: Entry;
   brokenTurns?: Entry; blockGood?: Entry; blockPerfect?: Entry; blockBreaks?: Entry; blockHeat?: Entry;
-  blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry;
+  blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry; blockPracticeSlow?: Entry; blockPracticeRetries?: Entry; guideToastMs?: Entry;
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; levelGrowthMin?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
@@ -323,6 +331,9 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     blockGoodMs: (cfg.blockGoodMs ?? config.blockGoodMs).value,
     blockPerfectMs: (cfg.blockPerfectMs ?? config.blockPerfectMs).value,
     blockWindupMs: (cfg.blockWindupMs ?? config.blockWindupMs).value,
+    blockPracticeSlow: (cfg.blockPracticeSlow ?? config.blockPracticeSlow).value,
+    blockPracticeRetries: (cfg.blockPracticeRetries ?? config.blockPracticeRetries).value,
+    guideToastMs: (cfg.guideToastMs ?? config.guideToastMs).value,
     levelMax: (cfg.levelMax ?? config.levelMax).value,
     levelExpBase: (cfg.levelExpBase ?? config.levelExpBase).value,
     levelExpStep: (cfg.levelExpStep ?? config.levelExpStep).value,

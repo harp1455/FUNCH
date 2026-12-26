@@ -34,6 +34,12 @@ declare global {
      */
     __funchAdult?: boolean;
     /**
+     * Test seam: false turns the battle guides off (spec 2026-12-26-battle-teaching §1, BattleScene),
+     * so a check that is not about them plays as a device that has seen them all, and reads nothing
+     * from the store. Set with page.addInitScript (tests/integration/game.ts open). Never set by the game.
+     */
+    __funchGuide?: boolean;
+    /**
      * Test seam: a slow device. Awaited before a story reads its own pictures (StoryScene), with the
      * keys it is about to read. Never set by the game.
      * @example window.__funchArtDelay = () => new Promise(done => setTimeout(done, 1500));

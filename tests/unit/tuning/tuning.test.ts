@@ -54,6 +54,24 @@ describe('tuning: season events and their clock', () => {
   });
 });
 
+describe('tuning: the battle guides (spec 2026-12-26-battle-teaching §1, §3)', () => {
+  it('reads the 막기 practice and the AUTO note from the shipped config, within their ranges', () => {
+    // Act
+    const t = defaultTuning;
+
+    // Assert
+    expect([t.blockPracticeSlow, t.blockPracticeRetries, t.guideToastMs]).toEqual([config.blockPracticeSlow.value, config.blockPracticeRetries.value, config.guideToastMs.value]);
+    for (const k of ['blockPracticeSlow', 'blockPracticeRetries', 'guideToastMs'] as const) {
+      expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
+      expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
+    }
+  });
+
+  it('slows the practice ring to half and lets it close once more as shipped', () => {
+    expect([defaultTuning.blockPracticeSlow, defaultTuning.blockPracticeRetries]).toEqual([0.5, 1]);
+  });
+});
+
 describe('tuning: battle pacing and hit effects', () => {
   it('reads the battle knobs from the shipped config', () => {
     expect(defaultTuning.battle).toEqual({
