@@ -22,7 +22,7 @@
 //             the fight holds under a guide card (GuideCard) that lights the places it is about; the
 //             first ring after the 막기 guide is a slow practice that closes once more on a miss.
 //             AUTO's first use shows a note instead. Seen guides are kept on the device
-//             (platform/guidesSeen.ts); the checks turn guides off (window.__funchGuide false).
+//             (platform/guidesSeen.ts, one list a launch: seenGuides.ts); the checks turn guides off (window.__funchGuide false).
 //   rhythm    (§3.3, §3.8; battleRhythm actionBeats) the actor takes its ready pose (motion ready),
 //             winds up (windUp, config fxWindUpPx back) and strikes (strike, fxLungePx toward the
 //             enemies). The hit lands: the number punches in, the blow's mark and sparks fly, the
@@ -83,7 +83,7 @@ import { alliesFor, foughtBattle, hpAfterBattle, onBattleEnd, restBetween, ultAf
 import type { Settings } from '../core/settings';
 import { personalizeLine } from '../core/text';
 import type { ContentPack, SkillDef } from '../core/types';
-import { loadSeenGuides, type SeenGuides } from '../platform/guidesSeen';
+import type { SeenGuides } from '../platform/guidesSeen';
 import { battleArt, faceArt, textureResolver } from '../ui/art';
 import { pictureOf } from '../ui/bake';
 import { elementColor, typeColor } from '../ui/battleMarks';
@@ -119,6 +119,7 @@ import { OrderStrip, chipTexture } from './OrderStrip';
 import { PausePanel, openGuideHelp } from './PausePanel';
 import { RallyButton, RallyCut } from './Rally';
 import { getRun, sessionFor, setRun, type RunLoss, type RunSession } from './runSession';
+import { guidesOn, seenGuides } from './seenGuides';
 import { SkillBoard, type SkillCellView } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
@@ -143,21 +144,6 @@ const DEFAULT_STAGE = 'redevelopment';
 const WORD_TOP = { big: 148, small: 110 } as const;
 /** The first 막기 practice's lines over the ring (spec 2026-12-26-battle-teaching §3). */
 const PRACTICE = { caption: '원에 닿을 때 누르기', again: '한 번 더' } as const;
-/** The registry key the device's seen guides are kept under for the game (read from the store once a launch). */
-const SEEN_GUIDES_KEY = 'guidesSeen';
-
-/** The guides this device has seen (platform/guidesSeen.ts), read from the store the first time a launch asks. */
-function seenGuides(scene: Phaser.Scene): Promise<SeenGuides> {
-  const had = scene.registry.get(SEEN_GUIDES_KEY) as Promise<SeenGuides> | undefined;
-  if (had) return had;
-  const loading = loadSeenGuides(getCtx(scene).store, (...args: unknown[]) => console.warn(...args));
-  scene.registry.set(SEEN_GUIDES_KEY, loading);
-  return loading;
-}
-
-/** Guides are on unless the checks turned them off (window.__funchGuide false: src/hook.ts). */
-const guidesOn = (): boolean => typeof window === 'undefined' || window.__funchGuide !== false;
-
 /** The characters who say a line in a guide pool (their faces go on the guide card), by id. */
 function guideSpeakers(pack: ContentPack): string[] {
   const cast = castOf(pack), ids = new Set<string>();
