@@ -102,8 +102,11 @@ const REP_TAG = { w: 60, h: 26 } as const;
 /** The 과열 tag beside the name. */
 const HEAT_TAG = { w: 96, h: 38 } as const;
 const GOAL_CARD = { x: 1256, y: 674, w: 592, h: 206 } as const;
-/** Where the next hunt's boss stands on the goal card (its feet on the card's bottom edge). */
-const GOAL_BOSS = { x: 372, y: 14, w: 190, h: 198 } as const;
+/**
+ * Where the next hunt's boss stands on the goal card: his feet on the card's bottom edge, inside its
+ * frame line (GOAL_CARD.h less the theme's edge); what is drawn under his feet is cut there (paintGoal).
+ */
+const GOAL_BOSS = { x: 372, y: 14, w: 190, h: 190 } as const;
 /** The branch's dormitory behind the lobby, and how dark the night lies over it. */
 const PLACE = { name: 'garage', veil: 0.12 } as const;
 const TILE = { w: 174, h: 174, xs: [1116, 1302, 1488, 1674], ys: [170] } as const;
@@ -720,6 +723,9 @@ export class LobbyScene extends Phaser.Scene {
     const img = this.add.image(GOAL_BOSS.x + GOAL_BOSS.w / 2, GOAL_BOSS.y + GOAL_BOSS.h, look.key).setOrigin(look.originX, look.originY).setScale(look.scale);
     // A hunt still locked keeps its boss a shadow: the story has not shown him yet.
     if (node?.state === 'locked') img.setTint(hexToInt(mix(t.colors.bg, t.colors.accent, 0.12)));
+    // Nothing of him past the card's frame line (his foot or shadow under the feet, a cell's lower edge).
+    const top = img.y - img.displayHeight * img.originY, floor = r.h - t.shape.edge;
+    if (top + img.displayHeight > floor) img.setCrop(0, 0, img.frame.width, Math.max(0, (floor - top) / img.scaleY));
     box.add(img);
     const left = img.x - img.displayWidth * img.originX;
     return this.goal.bossLeft = left + inkLeft(this, look.key) * img.displayWidth;
