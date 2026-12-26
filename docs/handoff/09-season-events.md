@@ -324,7 +324,7 @@
 | JSON 문법(끝의 쉼표 등) | `uploaded season 1 of 1 is not JSON` |
 | `pack.json`의 JSON 문법 | `pack.json is not JSON` (부팅 검사 머리줄 아래, 시즌 파일보다 먼저. 어디가 틀렸는지는 찍지 않는다: 해석기의 문장은 파일을 옮겨 적는다) |
 | 값의 모양이 틀림(예: 장면 `next`에 글) | `pack: malformed (a part of it has the wrong shape; …)` (부팅 검사. 어느 항목인지는 찍지 않는다) |
-| 모르는 부분(예: `event`) | `uploaded season 1 of 1 has a part that is not one of characters, skills, enemies, augments, runs, scenes, chapters, scripts, scriptTitles, events, upgrades` |
+| 모르는 부분(예: `event`) | `uploaded season 1 of 1 has a part that is not one of characters, skills, enemies, augments, runs, scenes, chapters, scripts, scriptTitles, scriptTeasers, events, upgrades` |
 | `events`를 목록(`[…]`)으로 | `uploaded season 1 of 1: events is not a set by id` |
 | 다른 시즌 파일과 같은 id | `uploaded season 2 of 2: scenes 'spring_story_1' is also in uploaded season 1` |
 | `pack.json`과 같은 id | `uploaded season 1 of 1: events 'spring_2027' is already in pack.json` |

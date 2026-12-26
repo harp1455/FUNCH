@@ -67,3 +67,85 @@ export function pickGreeter(pack: ContentPack, p: Progress, rng: () => number): 
   const able = p.roster.filter((c) => c in pack.characters && linePool(pack, poolId.greet(c)).length > 0);
   return able.length === 0 ? null : able[Math.min(able.length - 1, Math.floor(rng() * able.length))];
 }
+
+/**
+ * What a device remembers of the lines it showed (critique 28: a reaction said again two care
+ * actions later): by pool id, the keys (lineKey) of the last ones shown, oldest first, at most
+ * LINE_MEMORY_MAX each. Kept beside the save, not in it (platform/lineMemory.ts).
+ */
+export type LineMemory = Readonly<Record<string, readonly string[]>>;
+
+/** How many shown lines a pool remembers. */
+export const LINE_MEMORY_MAX = 12;
+
+/**
+ * Words that make a line one a device shows only once while the pool has others (critique 28: a
+ * reaction that says it is the first time — "처음" — reads wrong the second time).
+ */
+export const ONCE_WORDS: readonly string[] = ['처음'];
+
+/** The key a line is remembered by: its speaker and its text (an edited line counts as new). */
+export function lineKey(l: Pick<ScriptLine, 'speaker' | 'text'>): string {
+  return `${l.speaker ?? ''}\u0000${l.text}`;
+}
+
+/** True when `l` is a line to show only once (it has one of ONCE_WORDS). */
+export function onceLine(l: Pick<ScriptLine, 'text'>): boolean {
+  return ONCE_WORDS.some((w) => l.text.includes(w));
+}
+
+/**
+ * One line of `pool`, drawn with `rng`, that keeps away from the lines in `recent` (keys, oldest
+ * first): a line never shown comes first (a once-line before the rest, so "처음" is said the first
+ * time); when every line has been shown, one from the half shown longest ago. A once-line already
+ * shown is left out while the pool has another line. Null for an empty pool. The pool may be
+ * narrowed first (a condition, a trust tier) by whoever calls this.
+ * @example freshLine(linePool(pack, poolId.care('talk', 'taeho')), memory['care_talk_taeho'] ?? [], Math.random)
+ */
+export function freshLine(pool: readonly ScriptLine[], recent: readonly string[], rng: () => number): ScriptLine | null {
+  if (pool.length === 0) return null;
+  const shownAt = new Map<string, number>();
+  recent.forEach((k, i) => shownAt.set(k, i));
+  const shown = (l: ScriptLine): boolean => shownAt.has(lineKey(l));
+  const left = pool.filter((l) => !(onceLine(l) && shown(l)));
+  const cands = left.length > 0 ? left : [...pool];
+  const unseen = cands.filter((l) => !shown(l));
+  const draw = (from: readonly ScriptLine[]): ScriptLine => from[Math.min(from.length - 1, Math.floor(rng() * from.length))];
+  if (unseen.length > 0) {
+    const once = unseen.filter(onceLine);
+    return draw(once.length > 0 ? once : unseen);
+  }
+  const oldest = [...cands].sort((a, b) => (shownAt.get(lineKey(a)) ?? -1) - (shownAt.get(lineKey(b)) ?? -1));
+  return draw(oldest.slice(0, Math.max(1, Math.ceil(oldest.length / 2))));
+}
+
+/**
+ * `memory` with `line` remembered as the newest shown of pool `id` (an older entry of the same
+ * line taken out, the oldest dropped past LINE_MEMORY_MAX). Input untouched.
+ * @example memory = rememberLine(memory, 'care_talk_taeho', line)
+ */
+export function rememberLine(memory: LineMemory, id: string, line: Pick<ScriptLine, 'speaker' | 'text'>): LineMemory {
+  const key = lineKey(line);
+  const list = [...(memory[id] ?? []).filter((k) => k !== key), key].slice(-LINE_MEMORY_MAX);
+  return { ...memory, [id]: list };
+}
+
+/**
+ * The line memory from its stored text; anything unreadable (missing, not JSON, wrong shape)
+ * reads as nothing remembered, a pool that is not a list of text as that pool not remembered.
+ * @example parseLineMemory(await store.get(LINE_MEMORY_KEY))
+ */
+export function parseLineMemory(text: string | null): LineMemory {
+  if (text === null) return {};
+  try {
+    const v = JSON.parse(text) as unknown;
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [id, keys] of Object.entries(v as Record<string, unknown>)) {
+      if (Array.isArray(keys) && keys.every((k) => typeof k === 'string')) out[id] = (keys as string[]).slice(-LINE_MEMORY_MAX);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}

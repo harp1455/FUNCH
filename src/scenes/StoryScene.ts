@@ -59,7 +59,7 @@ import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
 
 /** The screens a story returns to. */
-export type StoryFrom = 'Lobby' | 'Gallery' | 'Care' | 'Event';
+export type StoryFrom = 'Lobby' | 'Gallery' | 'Care' | 'Event' | 'Party';
 
 /**
  * What starts a story: the SceneDef to play and where to go after it (the lobby by default); from
@@ -67,9 +67,11 @@ export type StoryFrom = 'Lobby' | 'Gallery' | 'Care' | 'Event';
  * scene calms: his 과열 진정 is saved with the scene's end, and not at all when the story is left
  * before it; from the event hub, the event it showed (eventRoute.ts). `run`: the scene is that run's
  * intro (RunDef `intro`), played from the party screen's 출격: its end starts the run (never a
- * chain), and 이야기 나가기 goes back to the party screen for it.
+ * chain), and 이야기 나가기 goes back to the party screen for it. `fast`: the scene opens with the
+ * window's skip on (과열 진정's 빨리 보기, 통합 할 일 5); skip still stops at a choice and on the last page.
+ * From the party screen (a 결속 장면 an upgrade opened, played with 지금 보기), back to its roster.
  */
-export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string; calm?: string; eventId?: string; run?: string };
+export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string; calm?: string; eventId?: string; run?: string; fast?: boolean };
 
 /** §3.11 choices: left edge, first row, row pitch, size. */
 const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
@@ -158,7 +160,7 @@ export class StoryScene extends Phaser.Scene {
     this.def = def;
     this.cur = cur;
     this.back = eventReturnOf(data);
-    this.from = data?.from === 'Gallery' || data?.from === 'Care' ? data.from : this.back ? 'Event' : 'Lobby';
+    this.from = data?.from === 'Gallery' || data?.from === 'Care' || data?.from === 'Party' ? data.from : this.back ? 'Event' : 'Lobby';
     this.char = data?.char;
     this.calm = data?.calm;
     this.run = typeof data?.run === 'string' && data.run !== '' ? data.run : undefined;

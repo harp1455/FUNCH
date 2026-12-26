@@ -172,7 +172,7 @@ export function validatePack(p: ContentPack): string[] {
   // (flags [1]) makes the next launch unable to read the save (save.ts isProgress), so it starts over.
   // Season events are checked apart (events.ts eventProblems): a bad one is dropped, not the pack.
   for (const c of COLLECTIONS) {
-    if (c === 'scripts' || c === 'scriptTitles' || c === 'events') continue;
+    if (c === 'scripts' || c === 'scriptTitles' || c === 'scriptTeasers' || c === 'events') continue;
     for (const [key, rec] of Object.entries(p[c] as Record<string, unknown>)) {
       if (!isObj(rec) || rec.id !== key) errs.push(`${c}.${key}.id: not '${key}'`);
     }
@@ -346,6 +346,9 @@ export function validatePack(p: ContentPack): string[] {
   // A title is printed on screen as text (labels.ts sceneTitle): a number or a list there would not be.
   for (const [id, v] of Object.entries(p.scriptTitles ?? {})) {
     if (typeof v !== 'string') errs.push(`scriptTitles.${id}: not text`);
+  }
+  for (const [id, v] of Object.entries(p.scriptTeasers ?? {})) {
+    if (typeof v !== 'string') errs.push(`scriptTeasers.${id}: not text`);
   }
   for (const [id, lines] of Object.entries(p.scripts)) {
     // P-01: a line the story screen cannot draw, or a loop with no way out, would stop a scene.
