@@ -70,6 +70,15 @@ test('@care the lobby menu opens: a speed setting holds after a reload, help ope
   let m = (await state(page)).lobby!.gameMenu!;
   expect(m['textSpeed-normal'].selected).toBe(true);
   expect(m.action).toBeDefined(); // 타이틀로
+  // Every settings row is in view, top to bottom, left of the column with 도움말 and the action (통합 할 일 5).
+  const rows = ['textSpeed-slow', 'autoSpeed-slow', 'block-tap', 'lockedPreview-on'];
+  rows.forEach((k, i) => {
+    expect(m[k], k).toBeDefined();
+    if (i > 0) expect(m[k].rect.y, k).toBeGreaterThan(m[rows[i - 1]].rect.y);
+  });
+  for (const k of ['textSpeed-fast', 'autoSpeed-fast', 'block-auto', 'lockedPreview-off']) expect(m[k].rect.x + m[k].rect.w, k).toBeLessThan(m.help.rect.x);
+  expect(m.action.rect.y).toBeGreaterThan(m.help.rect.y + m.help.rect.h);
+  expect(m['lockedPreview-on'].selected).toBe(true); // 잠긴 장면 예고 보이기 by default
   await tap(page, m['textSpeed-fast'].rect);
   await expect.poll(async () => (await state(page)).lobby!.gameMenu!['textSpeed-fast'].selected).toBe(true);
   expectInsideSafe(await state(page));

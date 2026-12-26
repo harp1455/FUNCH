@@ -9,8 +9,13 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // scrolls (drag or wheel) when a pack has more rows than fit; the band under y 1040 shows the next
 // row is there. A card takes taps only where it shows (not under the header or the bottom band),
 // and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, the wallet and the menu plate
-// (GameMenu: settings and help). Only members who have joined (the roster) get a tab and cards, so
-// the gallery spoils no one before he arrives; an open card shows his bust where the scene's
+// (GameMenu: settings and help; a change of 잠긴 장면 예고 there draws the cards again at once, on
+// the same tab and scroll). While that setting is on (the default, 통합 할 일 5) a locked card teases
+// its scene: its picture area shows a soft, darkened copy (ui/softArt.ts) of the scene's thumbnail,
+// else of the character's face, else keeps the hatch; under the count line the script's one-line
+// teaser (pack.scriptTeasers) in quotes, on at most two lines; then only the first condition when a
+// teaser takes the room. Off, the locked card is the plain one. Only members who have joined (the
+// roster) get a tab and cards, so the gallery spoils no one before he arrives; an open card shows his bust where the scene's
 // thumbnail will go (spec 2026-12-21-lobby-care-overheat §3). Season scenes (spec 2026-12-23 D9;
 // those only events lead to, chained ones included, core/events.ts seasonContent): one the player
 // has not seen is left out while its event is not open (core/eventViews.ts galleryVisible), and one
@@ -22,7 +27,7 @@ import { galleryVisible, limitedScenes } from '../core/eventViews';
 import { galleryEntries, onRoster, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
 import { isImplemented } from '../startup';
-import { faceArt, textureResolver } from '../ui/art';
+import { faceArt, textureResolver, type ArtPick } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
@@ -30,6 +35,7 @@ import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { addNewTag, drawBar, drawCheck, drawHatch, drawLock } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { ResourceBar } from '../ui/ResourceBar';
+import { canSoften, lockedArtCandidates, softCover, softTexels, type LockedArtKind } from '../ui/softArt';
 import { addVeiledStage } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -51,10 +57,18 @@ const NEW_TAG = { w: 96, h: 38 } as const;
 /** The locked card's lock mark: its size and distance from the thumbnail's top-right corner. */
 const LOCK = { size: 40, right: 30, top: 26 } as const;
 const COND_BAR_W = 200;
+/** The locked card's teaser: at most this many lines of `body`. */
+const TEASER_LINES = 2;
 /** The full condition list popup. */
 const COND_MODAL = { x: 480, w: 960 } as const;
 /** Draw order: the grid scrolls under the header and the bottom band. */
 const DEPTH = { grid: 1, cover: 5, header: 6 } as const;
+
+/** What a locked card teases with: the picture it softens (null: the hatch) and its kind, and the teaser line (null: none). */
+type LockedLook = { preview: LockedArtKind; art: ArtPick | null; teaser: string | null };
+
+/** The look of a card that teases nothing: a seen or new card, or any card with 잠긴 장면 예고 off. */
+const PLAIN: LockedLook = { preview: 'none', art: null, teaser: null };
 
 /** The recollection gallery. */
 export class GalleryScene extends Phaser.Scene {
@@ -65,6 +79,8 @@ export class GalleryScene extends Phaser.Scene {
   private entries: GalleryEntry[] = [];
   /** The entries tagged 기간 한정 (their event is open or in its reward days). */
   private limited = new Set<string>();
+  /** Each entry's locked-card tease (PLAIN for an open card or with the setting off). */
+  private looks = new Map<string, LockedLook>();
   private grid!: Phaser.GameObjects.Container;
   private cards = new Map<string, Rect>();
   private tabs = new Map<string, Button>();
@@ -95,6 +111,8 @@ export class GalleryScene extends Phaser.Scene {
     this.entries = onRoster(galleryVisible(galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.pack, ctx.progress, now), ctx.progress);
     const tagged = limitedScenes(ctx.pack, now);
     this.limited = new Set(this.entries.filter(e => tagged.has(e.id)).map(e => e.id));
+    this.looks = new Map();
+    this.lookAgain();
     centerCamera(this);
     addVeiledStage(this, t, this.textures.exists('bg_gallery') ? 'gallery' : 'dorm', 0.68);
 
@@ -158,9 +176,17 @@ export class GalleryScene extends Phaser.Scene {
     for (const [key, b] of this.tabs) b.setSelected(key === id);
     // The list's button names a member who has no tab of his own.
     this.picker?.setLabel(this.tabs.has(id) ? '전체 명단' : characterName(getCtx(this).pack, id)).setSelected(!this.tabs.has(id));
-    const t = this.theme, m = t.motion;
-    this.grid.removeAll(true);
     this.grid.y = 0;
+    this.drawCards(true);
+  }
+
+  /**
+   * The cards of the tab shown, built again: dealt in one after another (`deal`), or at once where
+   * the grid is scrolled now (a setting changed under the menu).
+   */
+  private drawCards(deal: boolean): void {
+    const t = this.theme, m = t.motion, id = this.filter;
+    this.grid.removeAll(true);
     this.cards.clear();
     this.ready = false;
     const shown = this.entries.filter(e => id === 'all' || e.char === id);
@@ -171,6 +197,7 @@ export class GalleryScene extends Phaser.Scene {
       const x = GRID.x + (i % GRID.cols) * GRID.pitchX, y = GRID.y + Math.floor(i / GRID.cols) * GRID.pitchY;
       const card = this.makeCard(e, x, y);
       this.cards.set(e.id, { x, y, w: CARD.w, h: CARD.h });
+      if (!deal) return;
       card.setAlpha(0).setY(y + t.space[5]);
       this.tweens.add({
         targets: card, alpha: 1, y, duration: m.cardDeal.ms, ease: m.cardDeal.ease, delay: i * m.stagger.ms,
@@ -179,8 +206,35 @@ export class GalleryScene extends Phaser.Scene {
     });
     const rows = Math.ceil(shown.length / GRID.cols);
     this.scrollMax = Math.max(0, GRID.y + rows * GRID.pitchY - (GRID.pitchY - CARD.h) - GRID.bottom);
-    if (shown.length === 0) this.ready = true;
+    this.grid.y = Math.max(-this.scrollMax, Math.min(0, this.grid.y));
+    if (shown.length === 0 || !deal) this.ready = true;
     this.publish();
+  }
+
+  /** Works out every entry's locked-card tease again for the settings now (lockedLook). */
+  private lookAgain(): void {
+    for (const e of this.entries) this.looks.set(e.id, this.lockedLook(e));
+  }
+
+  /**
+   * How a locked card of `e` teases with 잠긴 장면 예고 on: the first picture of the scene's thumbnail
+   * and the character's face whose pixels can be read (softArt.ts), and the script's teaser line.
+   * PLAIN for an open card or with the setting off.
+   */
+  private lockedLook(e: GalleryEntry): LockedLook {
+    const ctx = getCtx(this);
+    if (e.state !== 'locked' || ctx.settings.lockedPreview !== 'on') return PLAIN;
+    const art = lockedArtCandidates(textureResolver(this.textures), e.id, e.char).find(c => canSoften(this, c.pick.key)) ?? null;
+    const script = ctx.pack.scenes[e.id]?.script;
+    const raw = script ? ctx.pack.scriptTeasers?.[script] : undefined;
+    const teaser = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
+    return { preview: art?.kind ?? 'none', art: art?.pick ?? null, teaser };
+  }
+
+  /** The settings changed under the menu: every tease worked out again, the cards drawn again on the same tab and scroll. */
+  private redraw(): void {
+    this.lookAgain();
+    this.drawCards(false);
   }
 
   /** One card at (x, y), its state drawn as §3.12 describes; tapping plays it or lists its conditions. */
@@ -210,10 +264,17 @@ export class GalleryScene extends Phaser.Scene {
         card.add(addText(this, t, 'caption', '재생 준비 중', col.textDim).setOrigin(1, 0).setPosition(CARD.w - sp[5], sp[5]));
       }
     } else {
-      g.fillStyle(hexToInt(col.panel)).fillRect(0, 0, CARD.w, CARD.thumbH);
-      drawHatch(g, t, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }, sp[3] + sp[1] / 2);
+      // The tease's soft picture under everything else, or the hatch when there is none (or it cannot be painted).
+      const look = this.looks.get(e.id) ?? PLAIN;
+      const soft = look.art ? softCover(this, t, look.art, CARD.w, CARD.thumbH) : null;
+      if (soft) card.addAt(this.add.image(0, 0, soft).setOrigin(0).setScale(1 / softTexels), 0);
+      else {
+        if (look.art) this.looks.set(e.id, { ...look, preview: 'none', art: null });
+        g.fillStyle(hexToInt(col.panel)).fillRect(0, 0, CARD.w, CARD.thumbH);
+        drawHatch(g, t, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }, sp[3] + sp[1] / 2);
+      }
       drawLock(g, t, CARD.w - LOCK.right - LOCK.size, LOCK.top, LOCK.size, col.textDim);
-      this.lockedFace(card, g, e);
+      this.lockedFace(card, g, e, look.teaser);
     }
 
     // Name row: title (with 기간 한정 after it for a season scene), then a check (seen) or 미열람 (new) on the right.
@@ -248,14 +309,26 @@ export class GalleryScene extends Phaser.Scene {
     return card;
   }
 
-  /** "LOCKED · 조건 N" and up to two condition lines (missing first); a third line points at the popup. */
-  private lockedFace(card: Phaser.GameObjects.Container, g: Phaser.GameObjects.Graphics, e: GalleryEntry): void {
+  /**
+   * "LOCKED · 조건 N", then the teaser in quotes (on at most two lines) when there is one, then the
+   * conditions (missing first): up to two lines and a third that points at the popup, or only the
+   * first one under a teaser.
+   */
+  private lockedFace(card: Phaser.GameObjects.Container, g: Phaser.GameObjects.Graphics, e: GalleryEntry, teaser: string | null): void {
     const t = this.theme, col = t.colors, sp = t.space;
     const head = addText(this, t, 'numberSmall', `LOCKED · 조건 ${e.conditions.length}`, col.textDim).setPosition(sp[6] - sp[1], sp[5] + sp[1]);
     card.add(head);
-    const ordered = [...e.conditions.filter(c => !c.met), ...e.conditions.filter(c => c.met)];
-    const lines: (ConditionView | string)[] = ordered.length <= 2 ? ordered : [ordered[0], `외 ${ordered.length - 1}개 — 눌러서 보기`];
     let y = head.y + head.height + sp[4];
+    if (teaser !== null) {
+      const line = addText(this, t, 'body', '', col.paper).setPosition(head.x, head.y + head.height + sp[3]);
+      const linesH = line.setText(Array.from({ length: TEASER_LINES }, () => '가').join('\n')).height;
+      fitText(line, `“${teaser}”`, { w: CARD.w - 2 * head.x, h: linesH }, 1, { breakWords: true });
+      card.add(line);
+      y = line.y + line.displayHeight + sp[3];
+    }
+    const ordered = [...e.conditions.filter(c => !c.met), ...e.conditions.filter(c => c.met)];
+    const lines: (ConditionView | string)[] = teaser !== null ? ordered.slice(0, 1)
+      : ordered.length <= 2 ? ordered : [ordered[0], `외 ${ordered.length - 1}개 — 눌러서 보기`];
     for (const c of lines) {
       const met = typeof c !== 'string' && c.met;
       const dot = typeof c === 'string' ? col.danger : met ? col.accent2 : col.danger;
@@ -338,10 +411,14 @@ export class GalleryScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** The menu popup (settings, help). */
+  /** The menu popup (settings, help); a changed setting draws the cards again (잠긴 장면 예고). */
   private openMenu(): void {
     if (this.modal || this.gameMenu || this.leaving) return;
-    this.gameMenu = new GameMenu(this, this.theme, { onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.publish(); } });
+    this.gameMenu = new GameMenu(this, this.theme, {
+      onSettings: () => this.redraw(),
+      onChange: () => this.publish(),
+      onClose: () => { this.gameMenu = null; this.publish(); },
+    });
     this.publish();
   }
 
@@ -363,6 +440,7 @@ export class GalleryScene extends Phaser.Scene {
       entries: this.entries.map(e => ({
         id: e.id, char: e.char, title: e.title, state: e.state, limited: this.limited.has(e.id),
         missing: e.conditions.filter(c => !c.met).map(formatCondition),
+        preview: (this.looks.get(e.id) ?? PLAIN).preview, teaser: (this.looks.get(e.id) ?? PLAIN).teaser,
       })),
       unlocked: this.entries.filter(e => e.state !== 'locked').length,
       total: this.entries.length,
