@@ -53,3 +53,33 @@ export function withSubject(word: string): string {
   if (code < HANGUL.first || code > HANGUL.last) return `${word}이(가)`;
   return `${word}${(code - HANGUL.first) % HANGUL.finals === 0 ? '가' : '이'}`;
 }
+
+/**
+ * `word` followed by `vowel` when its last syllable ends in a vowel, `consonant` when it has a final
+ * consonant (받침), and `consonant(vowel)` when it does not end in a Hangul syllable (as withSubject).
+ */
+function withParticle(word: string, vowel: string, consonant: string): string {
+  const end = word.trimEnd(), code = end.codePointAt(end.length - 1) ?? 0;
+  if (code < HANGUL.first || code > HANGUL.last) return `${word}${consonant}(${vowel})`;
+  return `${word}${(code - HANGUL.first) % HANGUL.finals === 0 ? vowel : consonant}`;
+}
+
+/**
+ * `word` followed by the topic particle its last syllable takes: 는 after a vowel, 은 after a final
+ * consonant. A word that does not end in a Hangul syllable gets 은(는).
+ * @example withTopic('함께 훈련') // '함께 훈련은'
+ * @example withTopic('휴식 지시') // '휴식 지시는'
+ */
+export function withTopic(word: string): string {
+  return withParticle(word, '는', '은');
+}
+
+/**
+ * `word` followed by the particle that joins it to the next ("and"): 와 after a vowel, 과 after a
+ * final consonant. A word that does not end in a Hangul syllable gets 과(와).
+ * @example `${withAnd('상담')} 식사` // '상담과 식사'
+ * @example `${withAnd('휴식 지시')} 상담` // '휴식 지시와 상담'
+ */
+export function withAnd(word: string): string {
+  return withParticle(word, '와', '과');
+}

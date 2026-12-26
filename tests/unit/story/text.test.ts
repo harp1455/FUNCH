@@ -1,6 +1,6 @@
 // Vitest: the player's name and honorific in script text (R24, src/core/text.ts).
 import { describe, expect, it } from 'vitest';
-import { fillNames, personalizeLine, withSubject, type PlayerNames } from '../../../src/core/text';
+import { fillNames, personalizeLine, withAnd, withSubject, withTopic, type PlayerNames } from '../../../src/core/text';
 import type { ScriptLine } from '../../../src/core/types';
 
 const WHO: PlayerNames = { name: '한결', title: '담당관' };
@@ -81,5 +81,21 @@ describe('withSubject', () => {
   it('adds 이(가) when the word does not end in a Hangul syllable', () => {
     expect(withSubject('Kai')).toBe('Kai이(가)');
     expect(withSubject('')).toBe('이(가)');
+  });
+});
+
+describe('withTopic and withAnd', () => {
+  it('add 는 or 은, and 와 or 과, by the last syllable', () => {
+    // Arrange / Act / Assert
+    expect(withTopic('함께 훈련')).toBe('함께 훈련은');
+    expect(withTopic('휴식 지시')).toBe('휴식 지시는');
+    expect(withAnd('상담')).toBe('상담과');
+    expect(withAnd('휴식 지시')).toBe('휴식 지시와');
+  });
+
+  it('add both forms when the word does not end in a Hangul syllable', () => {
+    // Arrange / Act / Assert
+    expect(withTopic('AUTO')).toBe('AUTO은(는)');
+    expect(withAnd('AUTO')).toBe('AUTO과(와)');
   });
 });

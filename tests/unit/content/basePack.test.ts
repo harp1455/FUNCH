@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { scriptSources } from '../../../src/core/baseScripts';
 import { GUIDE_POOLS } from '../../../src/core/battleGuide';
+import { CARE_GUIDE_POOLS } from '../../../src/core/careLead';
 import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
 import { poolIds } from '../../../src/core/lines';
 import manifest from '../../../data/base/manifest.json';
@@ -19,7 +20,7 @@ import scripts from '../../../data/base/scripts.json';
 describe('loadBasePack', () => {
   it('holds every data/base collection as its JSON, with the md scripts over scripts.json and their titles, and no events', () => {
     // Arrange
-    const wanted = new Set([...Object.values(scenes).map((s) => s.script), ...poolIds(Object.keys(characters)), ...GUIDE_POOLS]);
+    const wanted = new Set([...Object.values(scenes).map((s) => s.script), ...poolIds(Object.keys(characters)), ...GUIDE_POOLS, ...CARE_GUIDE_POOLS]);
     const titles: Record<string, string> = {};
     const md = mdScripts(scriptSources, wanted, castOf({ characters } as never), titles);
 

@@ -1,5 +1,6 @@
 import { scriptSources } from './baseScripts';
 import { GUIDE_POOLS } from './battleGuide';
+import { CARE_GUIDE_POOLS } from './careLead';
 import { poolIds } from './lines';
 import { conditionChecker, fixedAndEpisodeProblems } from './packCheck';
 import { COLLECTIONS } from './packMerge';
@@ -81,6 +82,8 @@ export function loadBasePack(): ContentPack {
   // The scenes' scripts, and the line pools no scene names: every character's (lines.ts) and the
   // battle guides' (battleGuide.ts GUIDE_POOLS).
   const wanted = new Set([...Object.values(pack.scenes).map((scene) => scene.script), ...poolIds(Object.keys(pack.characters)), ...GUIDE_POOLS]);
+  // The care guide's pools too (careLead.ts CARE_GUIDE_POOLS: the lobby's call, the care room's card).
+  for (const id of CARE_GUIDE_POOLS) wanted.add(id);
   const titles: Record<string, string> = {};
   Object.assign(pack.scripts, mdScripts(scriptSources, wanted, cast, titles));
   pack.scriptTitles = titles;

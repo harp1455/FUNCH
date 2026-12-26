@@ -127,6 +127,7 @@
   "fxBreathScale": { "value": 1.015, "min": 1, "max": 1.1, "step": 0.005 },
   "fxGatherScale": { "value": 1.08, "min": 1, "max": 1.4, "step": 0.02 },
   "fxRingScale": { "value": 3.2, "min": 1.5, "max": 8, "step": 0.1 },
+  "careLead": { "char": "taeho", "requires": [{ "kind": "sceneSeen", "id": "ch1_firstheat" }] },
   "meta": {
     "appVersion": "0.1.0",
     "contentBaseUrl": "",
