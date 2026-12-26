@@ -1,7 +1,7 @@
 // Vitest: the condition checks validatePack and the season events share (src/core/packCheck.ts).
 import { describe, expect, it } from 'vitest';
 import { validatePack } from '../../../src/core/content';
-import { conditionChecker } from '../../../src/core/packCheck';
+import { FIXED_MAX, conditionChecker, fixedAndEpisodeProblems } from '../../../src/core/packCheck';
 import type { Condition } from '../../../src/core/types';
 import { loadTestPack } from '../fixtures/pack';
 
@@ -62,5 +62,101 @@ describe('conditionChecker', () => {
 
     // Assert
     expect(fromPack).toEqual(conditionChecker(pack)('characters.kai.joins', [bad]));
+  });
+});
+
+describe('fixedAndEpisodeProblems (통합 8)', () => {
+  /** The fixture pack with one valid episode, a stage on its hunt and a fixed member on its chapter. */
+  const valid = () => {
+    const pack = loadTestPack();
+    pack.runs.ch1_hunt1.stage = 'gym';
+    pack.chapters.ch1.fixed = ['kai'];
+    pack.scenes.ep_gym = { id: 'ep_gym', kind: 'episode', char: 'kai', requires: [], script: 'ep_gym', onComplete: {}, episode: { type: 'attack', place: 'gym', runs: ['ch1_hunt1'] } };
+    pack.scripts.ep_gym = [{ text: '습격', end: true }];
+    return pack;
+  };
+
+  it('accepts fixed members, an episode and its place', () => {
+    expect(fixedAndEpisodeProblems(valid())).toEqual([]);
+    expect(validatePack(valid())).toEqual([]);
+  });
+
+  it('names a fixed list with an unknown character, one twice, too many, or that is not a list', () => {
+    // Arrange
+    const pack = valid();
+    pack.chapters.ch1.fixed = ['kai', 'kai', 'nobody', 'ren'];
+    pack.runs.ch1_hunt1.fixed = 'kai' as unknown as string[];
+
+    // Act
+    const errs = fixedAndEpisodeProblems(pack);
+
+    // Assert
+    expect(errs).toEqual([
+      `chapters.ch1.fixed: 4 characters, at most ${FIXED_MAX}`,
+      "chapters.ch1.fixed: unknown character 'nobody'",
+      'chapters.ch1.fixed: a character twice',
+      'runs.ch1_hunt1.fixed: not a list of characters',
+    ]);
+  });
+
+  it('names an episode of an unknown type or run, a bad place, an attack on no one, and a stat bonus', () => {
+    // Arrange
+    const pack = valid();
+    pack.scenes.ep_gym = {
+      ...pack.scenes.ep_gym, char: undefined, onComplete: { statBonus: { char: 'kai', mods: { atk: 1 } } },
+      episode: { type: 'attack', runs: ['no_run'], place: '' },
+    };
+    pack.scenes.ep_odd = { ...pack.scenes.ep_gym, id: 'ep_odd', char: 'kai', onComplete: {}, episode: { type: 'party' as 'story' } };
+
+    // Act
+    const errs = fixedAndEpisodeProblems(pack);
+
+    // Assert
+    expect(errs).toEqual([
+      'scenes.ep_gym.onComplete.statBonus: an episode raises no stat',
+      "scenes.ep_gym.episode.runs: unknown run 'no_run'",
+      'scenes.ep_gym.episode.place: not a place name',
+      'scenes.ep_gym.char: an attack names the companion it falls on',
+      "scenes.ep_odd.episode.type: unknown episode type 'party'",
+    ]);
+  });
+
+  it('names an episode cast that is not a list, names an unknown character, or one twice', () => {
+    // Arrange
+    const pack = valid();
+    pack.scenes.ep_gym = { ...pack.scenes.ep_gym, episode: { type: 'place', place: 'gym', cast: ['kai', 'nobody', 'kai'] } };
+    pack.scenes.ep_two = { ...pack.scenes.ep_gym, id: 'ep_two', episode: { type: 'place', place: 'gym', cast: 'kai' as unknown as string[] } };
+
+    // Act
+    const errs = fixedAndEpisodeProblems(pack);
+
+    // Assert
+    expect(errs).toEqual([
+      "scenes.ep_gym.episode.cast: unknown character 'nobody'",
+      'scenes.ep_gym.episode.cast: a character twice',
+      'scenes.ep_two.episode.cast: not a list of characters',
+    ]);
+  });
+
+  it('names an episode a chapter lists as a node, and an `episode` on a scene that is not one', () => {
+    // Arrange
+    const pack = valid();
+    pack.chapters.ch1.nodes.push({ id: 'n9', type: 'scene', ref: 'ep_gym', requires: [] });
+    pack.scenes.ch1_intro = { ...pack.scenes.ch1_intro, episode: { type: 'story' } };
+
+    // Act
+    const errs = fixedAndEpisodeProblems(pack);
+
+    // Assert
+    expect(errs).toEqual([
+      "chapters.ch1.nodes: scene 'ep_gym' is an episode",
+      'scenes.ch1_intro.episode: only an episode scene has one',
+    ]);
+  });
+
+  it('reaches validatePack, which refuses such a pack', () => {
+    const pack = valid();
+    pack.chapters.ch1.fixed = ['nobody'];
+    expect(validatePack(pack)).toContain("chapters.ch1.fixed: unknown character 'nobody'");
   });
 });

@@ -87,7 +87,7 @@ export type BondReward = {
 
 /**
  * The reward panel for `scene` once it has ended, or null when none shows: only an adult scene
- * has one, and only when this play gave something, a first view's gains (`firstView`; a replay
+ * (or an episode of one companion) has one, and only when this play gave something, a first view's gains (`firstView`; a replay
  * and a stand-in give none) or a 과열 진정 (`calm`, the affection it added; null when no one was
  * calmed). `next` is his next goal on the progress this play made (core/bond.ts nextBond).
  * @example bondReward(pack, pack.scenes.taeho_adult_1, { firstView: true, calm: null }, goal)
@@ -96,7 +96,9 @@ export type BondReward = {
 export function bondReward(
   pack: ContentPack, scene: SceneDef, play: { firstView: boolean; calm: number | null }, next: BondGoal | null,
 ): BondReward | null {
-  if (scene.kind !== 'adult') return null;
+  // An episode of one companion (통합 할 일 8) shows what its first view gave too: affection only,
+  // since validatePack keeps stat bonuses to the 결속 장면.
+  if (scene.kind !== 'adult' && !(scene.kind === 'episode' && scene.char !== undefined)) return null;
   const gains = play.firstView ? firstViewGains(pack, scene) : [];
   const calm = play.calm === null ? null : calmEffect(play.calm);
   if (gains.length === 0 && calm === null) return null;

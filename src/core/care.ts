@@ -137,11 +137,24 @@ export function bondScene(pack: ContentPack, p: Progress, statsOf: (char: string
 }
 
 /**
- * The party that sorties: saved party members the pack knows who are not overheated, at most partyMax.
- * @example startRun(runId, sortieParty(p, pack, tuning), pack, rng, tuning)
+ * The party that sorties: the 고정 출격 members `fixed` (party.ts fixedMembers) first, then the
+ * saved party's other members, all of them ones the pack knows who are not overheated, at most
+ * partyMax. While a fixed member is overheated the hunt is not started at all (hotFixed); this
+ * leaves him out like any overheated member.
+ * @example startRun(runId, sortieParty(p, pack, tuning, fixedMembers(pack, p, runId, tuning.partyMax)), pack, rng, tuning)
  */
-export function sortieParty(p: Progress, pack: ContentPack, tuning: Pick<Tuning, 'overheatAt' | 'partyMax'>): string[] {
-  return p.party.filter((c) => c in pack.characters && !isOverheated(p, c, tuning)).slice(0, tuning.partyMax);
+export function sortieParty(p: Progress, pack: ContentPack, tuning: Pick<Tuning, 'overheatAt' | 'partyMax'>, fixed: readonly string[] = []): string[] {
+  const ok = (c: string): boolean => c in pack.characters && !isOverheated(p, c, tuning);
+  return [...fixed.filter(ok), ...p.party.filter((c) => !fixed.includes(c) && ok(c))].slice(0, tuning.partyMax);
+}
+
+/**
+ * The 고정 출격 members of `fixed` who are overheated, in its order (정하실 것 8): while there is
+ * one the hunt does not start, and 출격 sends him to 과열 진정 in the care room instead.
+ * @example hotFixed(progress, fixedMembers(pack, progress, runId, tuning.partyMax), tuning)[0] // 'taeho'
+ */
+export function hotFixed(p: Progress, fixed: readonly string[], tuning: Pick<Tuning, 'overheatAt'>): string[] {
+  return fixed.filter((c) => isOverheated(p, c, tuning));
 }
 
 /**

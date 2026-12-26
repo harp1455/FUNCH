@@ -26,7 +26,7 @@ const NO_STATS: StatBlock = { hp: 0, atk: 0, def: 0, spd: 0, crit: 0, reflect: 0
  * (its party screen) always may. A scene may when it is playable (standIn.ts), its `requires` are
  * met by `after` — the progress with the ended scene recorded (finishStory), or the same progress
  * when nothing changed — judged with each character's effective stats in that same progress, and,
- * an adult scene, `after` has not seen it yet. Null on a replay, for a scene without `next`, or
+ * an adult or episode scene, `after` has not seen it yet. Null on a replay, for a scene without `next`, or
  * when the target may not open (the story screen then goes back where it came from).
  * @example const chain = chainTarget(ctx.pack, next, this.def, this.replay); // after commitProgress(this, next)
  */
@@ -35,7 +35,7 @@ export function chainTarget(pack: ContentPack, after: Progress, def: SceneDef, r
   if (!chain || 'run' in chain) return chain;
   const target = Object.hasOwn(pack.scenes, chain.scene) ? pack.scenes[chain.scene] : undefined;
   if (!target || !playable(pack, target.id)) return null;
-  if (target.kind === 'adult' && after.seenScenes.includes(target.id)) return null;
+  if ((target.kind === 'adult' || target.kind === 'episode') && after.seenScenes.includes(target.id)) return null;
   const stats = (char: string): StatBlock => (Object.hasOwn(pack.characters, char) ? effectiveStats(char, after, pack) : NO_STATS);
   return evaluate(target.requires, after, stats).ok ? chain : null;
 }

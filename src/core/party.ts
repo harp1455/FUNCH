@@ -2,6 +2,7 @@
 // Node: how a tap on a character chip changes the draft party, when a party may be saved
 // (1..partyMax, R26), 전투력 (combat power: a display rating from config weights; battles never
 // read it) and the detail panel's six stat rows with the upgrade each one offers.
+import { chapterIdOf } from './chapter';
 import { learnedSkills } from './growth';
 import { effectiveStats, STAT_KEYS, upgradeCost } from './stats';
 import type { Progress } from './progress';
@@ -12,19 +13,59 @@ import type { AttackType, ContentPack, StatBlock } from './types';
 export type ChipResult = {
   /** The party after the tap (a new array, also when nothing changed). */
   party: string[];
-  /** `added` to the first empty slot, `removed` (the slots after it close up), or `full` (no change). */
-  change: 'added' | 'removed' | 'full';
+  /**
+   * `added` to the first empty slot, `removed` (the slots after it close up), `full` (no change),
+   * or `fixed`: a 고정 출격 member stays (no change).
+   */
+  change: 'added' | 'removed' | 'full' | 'fixed';
 };
 
 /**
  * A tap on a character's chip: a member leaves the party, anyone else goes into the first empty
- * slot — unless all `max` slots are taken. The input is not mutated.
+ * slot — unless all `max` slots are taken. A member of `fixed` (고정 출격, fixedMembers) never
+ * leaves. The input is not mutated.
  * @example toggleMember(['kai'], 'ren', tuning.partyMax) // { party: ['kai', 'ren'], change: 'added' }
+ * @example toggleMember(['kai', 'ren'], 'kai', 5, ['kai']) // { party: ['kai', 'ren'], change: 'fixed' }
  */
-export function toggleMember(party: readonly string[], id: string, max: number): ChipResult {
+export function toggleMember(party: readonly string[], id: string, max: number, fixed: readonly string[] = []): ChipResult {
+  if (party.includes(id) && fixed.includes(id)) return { party: [...party], change: 'fixed' };
   if (party.includes(id)) return { party: party.filter(m => m !== id), change: 'removed' };
   if (party.length >= max) return { party: [...party], change: 'full' };
   return { party: [...party, id], change: 'added' };
+}
+
+/**
+ * 고정 출격 (통합 할 일 8): who must sortie on hunt `runId`, by character id: the run's own `fixed`
+ * when it has one (an empty list fixes no one), else the `fixed` of the first chapter that lists
+ * the run as a node; with `runId` null (the party edited without a hunt) the `fixed` of the
+ * chapter the lobby shows (chapter.ts chapterIdOf). Only characters the pack knows and the roster
+ * holds, each once, at most `max`, in the list's order. [] for a run the pack does not have, and
+ * for a hunt no chapter lists and with no `fixed` of its own (a season hunt, a rematch).
+ * @example fixedMembers(pack, progress, 'ch1_hunt1', tuning.partyMax) // ['taeho', 'ijun'] once ch1 fixes them
+ */
+export function fixedMembers(pack: Pick<ContentPack, 'runs' | 'chapters' | 'characters'>, p: Pick<Progress, 'roster' | 'chapter'>, runId: string | null, max: number): string[] {
+  let list: unknown;
+  if (runId === null) list = pack.chapters[chapterIdOf(pack as ContentPack, p as Progress)]?.fixed;
+  else {
+    const run = Object.hasOwn(pack.runs, runId) ? pack.runs[runId] : undefined;
+    if (!run) return [];
+    list = run.fixed ?? Object.values(pack.chapters).find(c => c.nodes.some(n => n.type === 'run' && n.ref === runId))?.fixed;
+  }
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const id of list) {
+    if (typeof id === 'string' && Object.hasOwn(pack.characters, id) && p.roster.includes(id) && !out.includes(id)) out.push(id);
+  }
+  return out.slice(0, Math.max(0, max));
+}
+
+/**
+ * `party` with the 고정 출격 members in front: `fixed` first (in its order), then the rest of
+ * `party` in its order, at most `max`. The inputs are not mutated.
+ * @example withFixed(['ren'], ['kai'], 5) // ['kai', 'ren']
+ */
+export function withFixed(party: readonly string[], fixed: readonly string[], max: number): string[] {
+  return [...fixed, ...party.filter(id => !fixed.includes(id))].slice(0, Math.max(0, max));
 }
 
 /**

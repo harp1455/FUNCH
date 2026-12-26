@@ -1,7 +1,7 @@
 import { scriptSources } from './baseScripts';
 import { GUIDE_POOLS } from './battleGuide';
 import { poolIds } from './lines';
-import { conditionChecker } from './packCheck';
+import { conditionChecker, fixedAndEpisodeProblems } from './packCheck';
 import { COLLECTIONS } from './packMerge';
 import { PERK_KEYS } from './perks';
 import { parseScriptsMd, scriptIdsOf } from './scriptMd';
@@ -345,6 +345,8 @@ export function validatePack(p: ContentPack): string[] {
     }
     checkConds(`chapters.${c.id}.nextRequires`, c.nextRequires);
   }
+  // 고정 출격 and the episodes (통합 할 일 8).
+  errs.push(...fixedAndEpisodeProblems(p));
   // A title is printed on screen as text (labels.ts sceneTitle): a number or a list there would not be.
   for (const [id, v] of Object.entries(p.scriptTitles ?? {})) {
     if (typeof v !== 'string') errs.push(`scriptTitles.${id}: not text`);

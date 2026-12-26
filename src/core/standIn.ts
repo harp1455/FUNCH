@@ -58,10 +58,10 @@ export function scriptHash(lines: readonly ScriptLine[] | undefined): string {
 
 /**
  * Which scenes stand in for content this boot does not have, by scene id. On an `installed` boot an
- * adult scene whose script the installed pack does not give is `missing`. On a `fallback` boot a
+ * adult or episode scene whose script the installed pack does not give is `missing`. On a `fallback` boot a
  * scene whose script the last installed pack gave is `unloaded` when the pack's copy here (the
  * repository's) is not the same (scriptHash), and plays when it is; an adult scene whose script it
- * did not give is `missing`. None on a `local` boot.
+ * (or episode) did not give is `missing`. None on a `local` boot.
  * @example standIns({ pack, source: 'installed', installedScripts: new Set(Object.keys(installed.scripts)), serverScripts })
  */
 export function standIns(input: StandInInput): Map<string, StandIn> {
@@ -76,7 +76,9 @@ export function standIns(input: StandInInput): Map<string, StandIn> {
         continue;
       }
     }
-    if (s.kind === 'adult' && !installedScripts.has(s.script)) out.set(s.id, 'missing');
+    // An episode's real script also comes from the content server alone (통합 할 일 8: the user
+    // writes every event in the editor app), so one the installed pack does not give waits too.
+    if ((s.kind === 'adult' || s.kind === 'episode') && !installedScripts.has(s.script)) out.set(s.id, 'missing');
   }
   return out;
 }

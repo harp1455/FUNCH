@@ -48,6 +48,22 @@ describe('standIns', () => {
     for (const id of storyIds) expect(marks.has(id)).toBe(false);
   });
 
+  it('marks an episode whose script the installed pack does not give as missing, like an adult scene (통합 8)', () => {
+    // Arrange: two episodes, the installed pack giving the script of one.
+    const pk = loadTestPack();
+    for (const id of ['ep_given', 'ep_not_given']) {
+      pk.scenes[id] = { id, kind: 'episode', requires: [], script: id, onComplete: {} };
+      pk.scripts[id] = [{ text: id, end: true }];
+    }
+
+    // Act
+    const marks = standIns({ pack: pk, source: 'installed', installedScripts: new Set(['ep_given']), serverScripts: nothing });
+
+    // Assert
+    expect(marks.get('ep_not_given')).toBe('missing');
+    expect(marks.has('ep_given')).toBe(false);
+  });
+
   it('on a boot that fell back to the base pack, marks the scenes whose script the last installed pack gave otherwise as unloaded', () => {
     // Arrange
     const story = pack.scenes[storyIds[0]];

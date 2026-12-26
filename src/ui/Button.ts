@@ -21,6 +21,8 @@ const TILE_MARK = 60;
 const COIN = 11;
 /** A plate's line icon before its label (ButtonOptions.mark): its size and the gap after it. */
 const PLATE_MARK = { size: 30, gap: 10 } as const;
+/** The primary's two chevrons: their tips' insets from the face's right edge, their line width, and their arm as a share of shape.chevron. */
+const PRIMARY_CHEVRONS = { tips: [30, 50], stroke: 8, arm: 1.45 } as const;
 
 /** Icons a plate can carry (drawn placeholders until the art kit's icon sheet, §7.3). */
 export type PlateIcon = 'back' | 'menu' | 'pause';
@@ -220,6 +222,19 @@ export class Button extends Phaser.GameObjects.Container {
     return this.sub?.text ?? null;
   }
 
+  /**
+   * Primary only: true when the note after the label (`sub`) ends at least space[4] short of the
+   * chevrons, so it can be read whole; true for a button with no note. For a caller that puts a
+   * longer note elsewhere (the result screen's event name).
+   * @example if (!cta.subFits) cta.setSub('');
+   */
+  get subFits(): boolean {
+    if (!this.sub) return true;
+    const arm = this.theme.shape.chevron * PRIMARY_CHEVRONS.arm / Math.SQRT2;
+    const chevrons = this.faceW / 2 - Math.max(...PRIMARY_CHEVRONS.tips) - arm - PRIMARY_CHEVRONS.stroke / 2;
+    return this.sub.x + this.sub.width <= chevrons - this.theme.space[4];
+  }
+
   /** Changes the label. */
   setLabel(text: string): this {
     this.label.setText(text);
@@ -350,9 +365,9 @@ export class Button extends Phaser.GameObjects.Container {
       case 'primary': {
         g.fillStyle(hexToInt(this.c(this.pressed ? col.surge : col.paper)));
         g.fillRoundedRect(-w / 2, -h / 2, w, h, t.radius);
-        g.lineStyle(8, hexToInt(this.c(this.pressed ? col.ink : col.surge)));
-        for (const x of [w / 2 - 30, w / 2 - 50]) {
-          g.strokePoints(vecs(chevronPoints(x, 0, sh.chevron * 1.45, 'right')), false);
+        g.lineStyle(PRIMARY_CHEVRONS.stroke, hexToInt(this.c(this.pressed ? col.ink : col.surge)));
+        for (const inset of PRIMARY_CHEVRONS.tips) {
+          g.strokePoints(vecs(chevronPoints(w / 2 - inset, 0, sh.chevron * PRIMARY_CHEVRONS.arm, 'right')), false);
         }
         setTextColor(this.label, this.c(col.ink));
         if (this.sub) setTextColor(this.sub, this.c(col.bg));
