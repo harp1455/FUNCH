@@ -578,12 +578,18 @@ describe('base pack content', () => {
       name: '재개발 구역 정리', stage: r.ch1_mujin.stage, rewards: r.ch1_mujin.rewards, par: 14,
       battles: [...r.ch1_mujin.battles.slice(0, 2), ['heat_giant']],
     });
-    expect(r.ch1_mujin_rematch.completesQuest).toBeUndefined();
     for (const id of ['ch1_sauna', 'ch1_ballpark', 'ch1_mujin_rematch']) {
       expect(r[id], id).toMatchObject({ augmentChoices: 3, openingPick: true });
       expect(r[id].par, id).toBeGreaterThan(0);
-      for (const k of ['next', 'intro', 'rematch']) expect(k in r[id], `${id}.${k}`).toBe(false);
     }
+    // The bathhouse and the ballpark open on no scene and stand in for no other hunt; what follows
+    // them (`next`: their after scenes, and later after-hunt events) is the chapter's, so it is not
+    // pinned here. The rematch stands in for 재개발 구역 (spec §6): nothing before or after it, no
+    // rematch of its own and no quest.
+    for (const id of ['ch1_sauna', 'ch1_ballpark']) {
+      for (const k of ['intro', 'rematch']) expect(k in r[id], `${id}.${k}`).toBe(false);
+    }
+    for (const k of ['next', 'intro', 'rematch', 'completesQuest']) expect(k in r.ch1_mujin_rematch, `ch1_mujin_rematch.${k}`).toBe(false);
     // Each new hunt pays a little more than the one before it.
     for (const k of ['exp', 'currency'] as const) {
       expect(r.ch1_sauna.rewards[k] ?? 0, k).toBeGreaterThan(r.ch1_mujin.rewards[k] ?? 0);
@@ -593,7 +599,11 @@ describe('base pack content', () => {
     expect(['hot_stone', 'massage_chair', 'kiln', 'pitching_machine', 'roar_lump', 'ballpark_owner', 'heat_giant'].map((id) => e[id].name)).toEqual([
       '달궈진 맥반석', '폭주 안마의자', '불가마', '폭주 피칭머신', '함성 덩어리', '구장의 주인', '거대 염 덩어리',
     ]);
-    for (const boss of ['kiln', 'ballpark_owner', 'heat_giant']) expect(e[boss].rage, boss).toBeDefined();
+    // Each boss changes how it fights when it rages, not only where in its pattern it stands.
+    for (const boss of ['kiln', 'ballpark_owner', 'heat_giant']) {
+      expect(e[boss].rage, boss).toBeDefined();
+      expect(e[boss].rage!.pattern, boss).not.toEqual(e[boss].pattern);
+    }
     // 태호 shrugs off fire from level 2, so the bathhouse hits with more than fire.
     const sauna = new Set(r.ch1_sauna.battles.flat().flatMap((id) => [...e[id].pattern, ...(e[id].rage?.pattern ?? [])]));
     const elements = new Set([...sauna].filter((s) => base.skills[s].kind === 'damage').map((s) => base.skills[s].element ?? 'none'));

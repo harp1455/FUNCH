@@ -348,6 +348,8 @@ export type BattleView = {
   runId: string;
   index: number;
   battles: number;
+  /** The run's place (its `stage`, else the default) and the texture its backdrop shows: `bg_<place>`, a bundled picture, or `stage-<place>`, the drawing. */
+  stage: { place: string; key: string };
   round: number;
   roundLimit: number;
   turn: string | null;

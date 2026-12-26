@@ -25,6 +25,27 @@ describe('placeOf', () => {
     for (const words of ['찜질방', '야구장']) expect(STAGE_NAMES).toContain(placeOf(words));
   });
 
+  it('shows no inside drawing outside a building, and keeps it for what stands inside', () => {
+    // Outside: the street shows (StoryStage falls back to it when placeOf has nothing).
+    for (const words of ['폐장한 야구장 앞, 밤', '야구장 입구', '찜질방 입구, 낮', '찜질방 앞', '사우나 건물 앞', '구장 정문', '숙소 입구']) {
+      expect(placeOf(words), words).toBeNull();
+    }
+    // Inside, even with 앞 in the note.
+    expect(placeOf('찜질방 불가마 앞, 밤')).toBe('sauna');
+    expect(placeOf('야구장 더그아웃 앞')).toBe('ballpark');
+    expect(placeOf('훈련실 문 앞, 새벽')).toBe('gym');
+  });
+
+  it('takes 구장 alone for a ballpark, but not the other courts and fields that end in it', () => {
+    expect(placeOf('구장 관중석')).toBe('ballpark');
+    expect(placeOf('텅 빈 구장, 밤')).toBe('ballpark');
+    for (const words of ['축구장, 밤', '농구장 옆', '배구장', '족구장 앞']) expect(placeOf(words), words).toBeNull();
+  });
+
+  it('draws a rooftop as the open city of the street', () => {
+    for (const words of ['옥상, 밤', '숙소 옥상, 밤', '지부 건물 옥상']) expect(placeOf(words), words).toBe('redevelopment');
+  });
+
   it('shows no drawing of a place it does not have', () => {
     for (const words of ['검은 화면', '낡은 3층 건물 앞, 낮', "중앙로 '머슬팩토리' 헬스장 앞, 저녁", 'bg_village']) expect(placeOf(words)).toBeNull();
   });

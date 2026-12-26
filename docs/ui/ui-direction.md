@@ -313,7 +313,7 @@
 | `radius` | 숫자 ≥ 0 | |
 | `space` | 숫자 배열, 1개 이상, 오름차순 | |
 | `sizes.hudHeight` / `dialogueHeight` / `buttonH` / `touchMin` / `primaryW` / `secondaryW` / `secondaryH` / `ghostW` / `ghostH` / `dangerW` / `dangerH` | 숫자 ≥ 1 | |
-| `shape.<27개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `cgVeilAlpha`, `cgSurroundDim`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`, `standingDim`, `bondFlashAlpha`)은 1 이하. `bondPulseScale`은 1보다 큰 배율 |
+| `shape.<28개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `cgVeilAlpha`, `cgSurroundDim`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`, `standingDim`, `bondFlashAlpha`)은 1 이하. `bondPulseScale`은 1보다 큰 배율. `giantScale`은 남의 그림으로 서는 보스(거대 염 덩어리)가 보스 자리에서 커지는 배율 |
 | `text.<18개 토큰>` | `{ font: "display"\|"body"\|"number", weight: 100–900, size: ≥1, lineHeight: ≥0.5 }` | |
 | `motion.<44개 토큰>` | `{ ms: ≥1, ease: Phaser ease 이름 }` | `Cubic.out` 같은 오타는 오류 |
 

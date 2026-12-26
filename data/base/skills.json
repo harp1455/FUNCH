@@ -434,7 +434,7 @@
     "id": "e_hurl",
     "name": "맥반석 던지기",
     "target": "enemy",
-    "power": 1.2,
+    "power": 0.9,
     "kind": "damage",
     "cooldown": 0,
     "text": "달군 돌을 한 명에게 던진다",
@@ -473,7 +473,7 @@
     "id": "e_steam",
     "name": "김 뿜기",
     "target": "allEnemies",
-    "power": 0.4,
+    "power": 0.3,
     "kind": "damage",
     "cooldown": 0,
     "text": "모두에게 뜨거운 김을 뿜는다",
@@ -535,6 +535,15 @@
     "kind": "damage",
     "cooldown": 0,
     "text": "한 명에게 야유를 퍼붓는다"
+  },
+  "e_hush": {
+    "id": "e_hush",
+    "name": "숨죽이기",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 함성을 터뜨린다"
   },
   "e_roar": {
     "id": "e_roar",

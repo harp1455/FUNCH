@@ -19,14 +19,14 @@
 // else the first dealt, the run's perks in each battle, hp and gauges carried with hpAfterBattle /
 // ultAfterBattle, the rest between battles (restBetween). battle-sim.mjs prints the same gauge
 // numbers for any player, augment and config value.
-import { arg, flag, levelsFromArgs, measure, pack, playersFor, seedsFromArgs, setsFromArgs, setsLabel, tuningWith, ultsByBattle } from './sim.mjs';
+import { arg, flag, levelsFromArgs, measure, pack, playersFor, seedsFromArgs, setsFromArgs, setsLabel, tuningWith, ultsByBattle, warnLevelsOutside } from './sim.mjs';
 
 /** R9's targets: a five-member party's share of runs with an ultimate, a solo party's ultimates per battle. */
 const TARGET_FULL_RUNS = 0.9;
 const TARGET_SOLO_PER_BATTLE = 1;
 
 const runId = arg('run', 'ch1_hunt1');
-if (!(runId in pack.runs)) throw new Error(`--run: unknown run '${runId}'`);
+if (!Object.hasOwn(pack.runs, runId)) throw new Error(`--run: unknown run '${runId}'`);
 const { lo, hi } = seedsFromArgs();
 const level = Number(arg('level', 1));
 const levels = levelsFromArgs();
@@ -55,7 +55,8 @@ function gauge(tuning, sizeOrParty) {
 
 /** `--party a,b` as character ids; null without it. Unknown ids stop the run. */
 const partyArg = arg('party', null)?.split(',') ?? null;
-for (const id of partyArg ?? []) if (!(id in pack.characters)) throw new Error(`--party: unknown character '${id}'`);
+for (const id of partyArg ?? []) if (!Object.hasOwn(pack.characters, id)) throw new Error(`--party: unknown character '${id}'`);
+if (partyArg) warnLevelsOutside(levels, partyArg);
 
 const pct = (n, d) => `${Math.round((100 * n) / d)}%`;
 const levelWords = levels ? `level ${level}, ${Object.entries(levels).map(([c, n]) => `${c} ${n}`).join(', ')}` : `level ${level}`;

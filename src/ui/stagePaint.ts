@@ -541,30 +541,30 @@ function ballpark(c: Ctx, w: number, h: number): void {
     light(c, mid - 640, 330, 520, [[0, 'rgba(190,220,255,0.16)'], [1, 'rgba(190,220,255,0)']]);
   });
   line(c, bowl.slice(1, -1), '#2E4560', 4);
-  // The scoreboard over the stands on the party's side.
-  const sx = mid - 930, sy = 92, sw = 520, sh = 150;
+  // The scoreboard, far off over the stands in the middle: low, small and dim, so it stays clear of
+  // the HUD in the top-left corner and of the enemies' intent badges below it, and its figures never
+  // read as the screen's own.
+  const sx = mid + 50, sy = 98, sw = 280, sh = 70;
   c.fillStyle = '#060B14';
   c.fillRect(sx, sy, sw, sh);
-  line(c, box(sx, sy, sw, sh), '#2E4560', 6, true);
+  line(c, box(sx, sy, sw, sh), '#22354B', 4, true);
   c.fillStyle = '#0E1828';
-  c.fillRect(sx + 220, sy + sh, 26, 214 - sy - sh + 30);
+  c.fillRect(sx + 128, sy + sh, 20, 244 - sy - sh);
   c.save();
-  c.font = "800 26px 'Big Shoulders', sans-serif";
+  c.font = "700 18px 'Big Shoulders', sans-serif";
   c.textAlign = 'center';
   for (let i = 0; i < 9; i++) {
-    const x = sx + 120 + i * 40;
-    c.fillStyle = 'rgba(160,190,220,0.55)';
-    c.fillText(String(i + 1), x, sy + 36);
-    for (const [row, y] of [[0, sy + 82], [1, sy + 124]] as const) {
+    const x = sx + 76 + i * 23;
+    for (const [row, y] of [[0, sy + 30], [1, sy + 58]] as const) {
       const lit = i < 7;
-      c.fillStyle = lit ? '#FFB462' : 'rgba(255,180,98,0.14)';
+      c.fillStyle = lit ? 'rgba(255,180,98,0.42)' : 'rgba(255,180,98,0.1)';
       c.fillText(lit ? (row === 0 && i === 4 ? '1' : '0') : '-', x, y);
     }
   }
   c.textAlign = 'left';
-  c.fillStyle = '#9AB8D6';
-  c.fillText('HOME', sx + 20, sy + 82);
-  c.fillText('AWAY', sx + 20, sy + 124);
+  c.fillStyle = 'rgba(154,184,214,0.38)';
+  c.fillText('HOME', sx + 12, sy + 30);
+  c.fillText('AWAY', sx + 12, sy + 58);
   c.restore();
   // Floodlight towers: banks of lamps, most on and cold, the one over the enemies red with 염.
   const tower = (x: number, y: number, cols: number, tint: string, dead: number): void => {
@@ -582,11 +582,10 @@ function ballpark(c: Ctx, w: number, h: number): void {
     light(c, x, y + 50, 260, [[0, tint.replace('rgb(', 'rgba(').replace(')', ',0.35)')], [1, tint.replace('rgb(', 'rgba(').replace(')', ',0)')]]);
   };
   tower(mid - 380, 40, 5, 'rgb(190,225,255)', 3);
-  tower(mid + 260, 60, 4, 'rgb(190,225,255)', 9);
   tower(mid + 930, 30, 5, 'rgb(255,120,90)', 1);
   cone(c, mid - 380, 140, 900, 160, 900, 0.08, 'rgba(200,230,255,');
-  cone(c, mid + 260, 160, 900, 140, 760, 0.06, 'rgba(200,230,255,');
-  // The outfield wall: dark padding, a yellow line on top, the distance marked.
+  // The outfield wall: dark padding, a yellow line on top, the distance to centre field marked faintly
+  // (it stands behind the party's cards; a mark by the screen's left edge read as a HUD number).
   c.fillStyle = vgrad(c, 440, HORIZON, [[0, '#123A3A'], [1, '#0A2426']]);
   c.fillRect(0, 440, w, HORIZON - 440);
   for (let x = 0; x < w; x += 160) line(c, [P(x, 446), P(x, HORIZON)], 'rgba(0,0,0,0.35)', 3);
@@ -594,9 +593,8 @@ function ballpark(c: Ctx, w: number, h: number): void {
   c.save();
   c.font = "800 46px 'Big Shoulders', sans-serif";
   c.textAlign = 'center';
-  c.fillStyle = 'rgba(232,240,248,0.7)';
+  c.fillStyle = 'rgba(232,240,248,0.4)';
   c.fillText('122', mid - 60, 520);
-  c.fillText('100', mid - 900, 520);
   c.restore();
   // The field: mown stripes of cold grass running to the wall, the dirt of the infield, the mound.
   c.fillStyle = vgrad(c, HORIZON, h, [[0, '#123026'], [1, '#081A15']]);
@@ -638,12 +636,21 @@ function ballpark(c: Ctx, w: number, h: number): void {
 
 const STAGES: Record<string, (c: Ctx, w: number, h: number) => void> = { gym, redevelopment, dorm, sauna, ballpark };
 
-/** Words in a scene's background note, and the drawing that shows such a place (null: none does); the first match wins. */
+/** 구장 on its own: a ballpark, not the 축구장, 농구장, 배구장 or 족구장 that end in the same two letters. */
+const BALLPARK = '(?<![축농배족])구장';
+
+/**
+ * Words in a scene's background note, and the drawing that shows such a place (null: none does, and
+ * the story shows the street); the first match wins. Outside a building (its front, its door or
+ * entrance, its outside) there is no inside drawing; inside notes ('찜질방 불가마 앞', '야구장 더그아웃
+ * 앞') keep theirs. A rooftop is the open city under the sky: the street's drawing.
+ */
 const PLACE_WORDS: readonly (readonly [RegExp, string | null])[] = [
   [/재개발/, 'redevelopment'],
-  [/(건물|헬스장|숙소|지부) 앞/, null],
+  [/옥상/, 'redevelopment'],
+  [new RegExp(`(건물|헬스장|숙소|지부|찜질방|사우나|한증막|야구장|${BALLPARK})( 건물)? ?(앞|입구|정문|밖|바깥|외관)`), null],
   [/찜질방|불가마|사우나|한증막/, 'sauna'],
-  [/야구장|구장|관중석|더그아웃|마운드/, 'ballpark'],
+  [new RegExp(`야구장|${BALLPARK}|관중석|더그아웃|마운드`), 'ballpark'],
   [/헬스장|머슬팩토리|훈련실|운동/, 'gym'],
   [/숙소|공용실|복도|사무실|지부/, 'dorm'],
 ];

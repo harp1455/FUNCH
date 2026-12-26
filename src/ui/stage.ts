@@ -3,10 +3,11 @@
 import * as Phaser from 'phaser';
 import { coverScale } from './art';
 import { hexToInt } from './color';
+import { foeSource, SHEET_CELLS } from './foeArt';
 import { FOE_MARGIN, foeSize, paintFoe } from './foePaint';
 import { SAFE, viewArea, type Rect } from './layout';
 import { paintStage } from './stagePaint';
-import type { Theme } from './theme';
+import { loadTheme, type Theme } from './theme';
 
 /** The painted backdrop's size: a 20:9 phone's view, the safe area in its middle. */
 const STAGE = { w: 2400, h: 1080 } as const;
@@ -60,33 +61,33 @@ export function addVeiledStage(scene: Phaser.Scene, theme: Theme, name: string, 
   return img;
 }
 
-/** How much bigger 거대 염 덩어리 stands than a lump's cell when it has a boss's slot (taller than 400) to itself. */
-const GIANT_SCALE = 1.3;
+/** How much bigger 거대 염 덩어리 stands than the lump's picture in a boss's slot: theme shape.giantScale, read once. */
+let giantScale: number | undefined;
+const giant = (): number => (giantScale ??= loadTheme().shape.giantScale);
 
 /** A foe's texture and how to stand it in `slot`: the image's scale, and its origin at the figure's feet. */
 export type FoeLook = { key: string; art: boolean; scale: number; originX: number; originY: number };
 
 /**
  * Enemy `id` standing in `slot` (its feet on the slot's bottom edge): the loaded picture
- * `enemy_<id>` fitted inside, else the drawing.
+ * `enemy_<id>` fitted inside, else the bundled sheet's cell, else the drawing. 거대 염 덩어리 (the
+ * rematch boss) stands as the 염 덩어리's picture, loaded or bundled, bigger in a boss's slot
+ * (ui/foeArt.ts foeSource).
  */
 export function foeLook(scene: Phaser.Scene, id: string, slot: Rect): FoeLook {
-  const art = `enemy_${id}`;
-  if (scene.textures.exists(art)) {
-    const src = scene.textures.get(art).getSourceImage();
-    return { key: art, art: true, scale: Math.min(slot.w / src.width, slot.h / src.height), originX: 0.5, originY: 1 };
+  const from = foeSource(id, slot.h, k => scene.textures.exists(k), giant());
+  if (from.kind === 'art') {
+    const art = `enemy_${from.id}`, src = scene.textures.get(art).getSourceImage();
+    return { key: art, art: true, scale: Math.min(slot.w / src.width, slot.h / src.height) * from.grow, originX: 0.5, originY: 1 };
   }
-  // The bundled sheet's four cells; 거대 염 덩어리 (the rematch boss) is the lump's cell, alone in the boss's slot.
-  const cells = ['dumbbell', 'treadmill', 'smith', 'heat_lump'], cell = id === 'heat_giant' ? 'heat_lump' : id;
-  const enemy = cells.indexOf(cell);
-  if (enemy >= 0) {
+  if (from.kind === 'sheet') {
+    const cell = from.id, enemy = (SHEET_CELLS as readonly string[]).indexOf(cell);
     const key = painted(scene, 'city-foe-' + cell, 600, 600, c => {
       const src = scene.textures.get('city_foes').getSourceImage() as HTMLImageElement;
       const w = src.width / 2, h = src.height / 2;
       c.drawImage(src, (enemy % 2) * w, enemy < 2 ? 0 : h - 16, w, h - 16, 0, 0, 600, 600);
     });
-    const giant = id === 'heat_giant' && slot.h > 400 ? GIANT_SCALE : 1;
-    return { key, art: false, scale: (Math.min(slot.w, slot.h) / 600) * giant, originX: 0.5, originY: cell === 'heat_lump' ? 0.88 : 0.98 };
+    return { key, art: false, scale: (Math.min(slot.w, slot.h) / 600) * from.grow, originX: 0.5, originY: cell === 'heat_lump' ? 0.88 : 0.98 };
   }
   const side = Math.min(slot.w, slot.h) * foeSize(id), px = slot.h > 400 ? 1024 : 720, whole = 100 + 2 * FOE_MARGIN;
   const key = painted(scene, `foe-${id}-${px}`, px, px, c => paintFoe(c, id, px));

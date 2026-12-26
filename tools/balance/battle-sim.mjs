@@ -25,7 +25,7 @@
 // Augments by default: at each pick a card that completes a set step, else the first card dealt.
 import {
   arg, augmentId, DEFAULT_POLICY, flag, levelsFromArgs, levelsLabel, measure, pack, PLAYER_NAMES, playersFor, policyLabel, seedsFromArgs,
-  setsFromArgs, setsLabel, tuningWith, ultsByBattle,
+  setsFromArgs, setsLabel, tuningWith, ultsByBattle, warnLevelsOutside,
 } from './sim.mjs';
 
 const { lo, hi } = seedsFromArgs();
@@ -38,7 +38,9 @@ const sets = setsFromArgs();
 const tuning = tuningWith(sets);
 const PLAYERS = playersFor(tuning);
 
-for (const r of runs) if (!(r in pack.runs)) throw new Error(`--run: unknown run '${r}' (one of ${Object.keys(pack.runs).join(', ')})`);
+for (const c of party) if (!Object.hasOwn(pack.characters, c)) throw new Error(`--party: unknown character '${c}' (one of ${Object.keys(pack.characters).join(', ')})`);
+warnLevelsOutside(levels, party);
+for (const r of runs) if (!Object.hasOwn(pack.runs, r)) throw new Error(`--run: unknown run '${r}' (one of ${Object.keys(pack.runs).join(', ')})`);
 
 const augmentArg = arg('augment', null), openingArg = arg('opening', null);
 if (augmentArg && openingArg) throw new Error('--augment and --opening do not go together');
