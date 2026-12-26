@@ -279,6 +279,21 @@ describe("nextStep on the base pack's chapter 1", () => {
     expect(step(['ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin'], ['q_ch1_hunt1', 'q_ch1_mujin'])).toEqual(['scene', 'ch1_mujin_join']);
   });
 
+  it('goes on after 무진 joins: 「불가마」, 찜질방, 「김 서린 휴게실」, 「구장의 주인」, 야구장, 「결산」, then 야구장 again', () => {
+    // Arrange: chapter 1 up to 무진's join, seen and won.
+    const joined = ['ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join'], won = ['q_ch1_hunt1', 'q_ch1_mujin'];
+
+    // Act / Assert: each story opens the hunt after it, each hunt the story after it (spec §2, n12 to n17).
+    expect(step(joined, won)).toEqual(['scene', 'ch1_sauna']);
+    expect(step([...joined, 'ch1_sauna'], won)).toEqual(['run', 'ch1_sauna', false]);
+    expect(step([...joined, 'ch1_sauna'], [...won, 'q_ch1_sauna'])).toEqual(['scene', 'ch1_sauna_after']);
+    expect(step([...joined, 'ch1_sauna', 'ch1_sauna_after'], [...won, 'q_ch1_sauna'])).toEqual(['scene', 'ch1_ballpark']);
+    expect(step([...joined, 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark'], [...won, 'q_ch1_sauna'])).toEqual(['run', 'ch1_ballpark', false]);
+    const all = [...won, 'q_ch1_sauna', 'q_ch1_ballpark'];
+    expect(step([...joined, 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark'], all)).toEqual(['scene', 'ch1_finale']);
+    expect(step([...joined, 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale'], all)).toEqual(['run', 'ch1_ballpark', true]);
+  });
+
   it('counts the main path apart from 태호\'s two 결속 장면', () => {
     const p = { ...newProgress(base), seenScenes: ['ch1_intro'] };
     const nodes = chapterNodes(base, p, (c) => effectiveStats(c, p, base));

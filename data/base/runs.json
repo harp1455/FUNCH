@@ -84,7 +84,10 @@
       "exp": 120,
       "currency": 150
     },
-    "completesQuest": "q_ch1_sauna"
+    "completesQuest": "q_ch1_sauna",
+    "next": {
+      "scene": "ch1_sauna_after"
+    }
   },
   "ch1_ballpark": {
     "id": "ch1_ballpark",
@@ -111,7 +114,10 @@
       "exp": 150,
       "currency": 180
     },
-    "completesQuest": "q_ch1_ballpark"
+    "completesQuest": "q_ch1_ballpark",
+    "next": {
+      "scene": "ch1_finale"
+    }
   },
   "ch1_mujin_rematch": {
     "id": "ch1_mujin_rematch",

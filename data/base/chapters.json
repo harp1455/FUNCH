@@ -82,6 +82,72 @@
         "requires": []
       },
       {
+        "id": "n12",
+        "type": "scene",
+        "ref": "ch1_sauna",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_mujin_join"
+          }
+        ]
+      },
+      {
+        "id": "n13",
+        "type": "run",
+        "ref": "ch1_sauna",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_sauna"
+          }
+        ]
+      },
+      {
+        "id": "n14",
+        "type": "scene",
+        "ref": "ch1_sauna_after",
+        "requires": [
+          {
+            "kind": "quest",
+            "id": "q_ch1_sauna"
+          }
+        ]
+      },
+      {
+        "id": "n15",
+        "type": "scene",
+        "ref": "ch1_ballpark",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_sauna_after"
+          }
+        ]
+      },
+      {
+        "id": "n16",
+        "type": "run",
+        "ref": "ch1_ballpark",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ch1_ballpark"
+          }
+        ]
+      },
+      {
+        "id": "n17",
+        "type": "scene",
+        "ref": "ch1_finale",
+        "requires": [
+          {
+            "kind": "quest",
+            "id": "q_ch1_ballpark"
+          }
+        ]
+      },
+      {
         "id": "n5",
         "type": "scene",
         "ref": "taeho_adult_1",
@@ -96,9 +162,15 @@
     ],
     "nextRequires": [
       {
-        "kind": "quest",
-        "id": "q_ch1_hunt1"
+        "kind": "sceneSeen",
+        "id": "ch1_finale"
       }
     ]
+  },
+  "ch2": {
+    "id": "ch2",
+    "title": "제2장",
+    "nodes": [],
+    "nextRequires": []
   }
 }
