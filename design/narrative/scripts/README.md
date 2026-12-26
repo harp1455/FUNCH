@@ -16,6 +16,11 @@
 | `ch1-03-mujin-draft.md` | `ch1_mujin`, `ch1_mujin_join` | 뼈대 초안 (무진 폭주 → 토벌 → 합류), 게임에 들어감 |
 | `ch1-bridge-1-first-dispatch.md` | `ch1_amp` | 다리 장면 「첫 출동」 (첫 출격 직후, 증폭·증강), 임시 대사, 게임에 들어감 |
 | `ch1-bridge-2-first-overheat.md` | `ch1_firstheat` | 다리 장면 「첫 과열」 (첫 토벌 뒤, 과열·케어·결속), 임시 대사, 게임에 들어감 |
+| `ch1-05-sauna-draft.md` | `ch1_sauna` | 6화 「불가마」 (지부장 전화로 실적 두 건, 무진과 첫 출격, 찜질방 토벌로), 임시 대사, 게임 반영 전 |
+| `ch1-06-sauna-after-draft.md` | `ch1_sauna_after` | 7화 「김 서린 휴게실」 (토벌 뒤 찜질방, 서비스 CG 자리, 실적 세 건), 임시 대사, 게임 반영 전 |
+| `ch1-07-ballpark-draft.md` | `ch1_ballpark` | 8화 「구장의 주인」 (마감 직전, 폐장한 야구장, 웃음기 없는 출동), 임시 대사, 게임 반영 전 |
+| `ch1-08-finale-draft.md` | `ch1_finale` | 9화 「결산」 (태호 부상, 지부 존속, 숙소 회식, 본부 문장 장치 떡밥, 다음 장 예고), 임시 대사, 게임 반영 전 |
+| `lines-care-guide.md` | `guide_lobby_care`, `guide_care` | 케어 안내 대사 풀, 임시 대사, 게임 반영 전 (첫 과열 뒤 로비에서 태호가 케어 방으로 부르는 말, 케어 방을 처음 열 때의 안내) |
 | `lines-taeho.md` 외 `lines-ijun/mujin/doyun/giseok.md` | `greet_<id>`, `heat_<id>`, `care_<케어>_<id>`, `calm_<id>` | 대사 풀 초안 (접속 인사 20줄, 과열, 케어 반응, 과열 진정) |
 | `lines-battle-guide.md` | `guide_weak`, `guide_rally`, `guide_ult`, `guide_heat`, `guide_block`, `guide_auto` | 전투 안내 대사 풀, 임시 대사 (규칙이 처음 나올 때 뜨는 안내 판의 한마디) |
 

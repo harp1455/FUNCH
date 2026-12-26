@@ -193,6 +193,8 @@ export class BattleScene extends Phaser.Scene {
   /** The allies in their card slots' order (battleLayout allyCards), and the place they fight in. */
   private places: string[] = [];
   private place = DEFAULT_STAGE;
+  /** The texture the backdrop shows: the place's picture or its drawing (ui/stage.ts stageTexture). */
+  private backdrop = '';
   private figures = new Map<string, UnitFigure>();
   private allies = new Map<string, AllyFigure>();
   private foes = new Map<string, FoeFigure>();
@@ -355,7 +357,7 @@ export class BattleScene extends Phaser.Scene {
       this.events.off('preupdate', frameStart);
       this.events.off('postupdate', frameEnd);
     });
-    addStage(this, this.place);
+    this.backdrop = addStage(this, this.place).texture.key;
     const vStage = viewArea(this), night = hexToInt(t.colors.ink);
     this.add.graphics().fillGradientStyle(night, night, night, night, 0.87, 0.87, 0, 0).fillRect(vStage.x, 0, vStage.w, 230).setDepth(-1.5);
     this.add.graphics().fillGradientStyle(night, night, night, night, 0, 0, 0.85, 0.85).fillRect(vStage.x, 590, vStage.w, 242).setDepth(-1.5);
@@ -1507,6 +1509,7 @@ export class BattleScene extends Phaser.Scene {
       runId: rs.runId,
       index: this.index,
       battles: ctx.pack.runs[rs.runId].battles.length,
+      stage: { place: this.place, key: this.backdrop },
       round: s.round,
       roundLimit: ctx.tuning.battleRoundLimit,
       turn: s.result === 'ongoing' ? s.turnQueue[0] ?? null : null,

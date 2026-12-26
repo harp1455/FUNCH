@@ -1,6 +1,6 @@
 // Vitest: the pure centring math behind src/ui/layout.ts.
 import { describe, expect, it } from 'vitest';
-import { SAFE, centerOf, computeViewArea, gridSpan, gridX, isInside, rowXs, slots } from '../../../src/ui/layout';
+import { SAFE, centerOf, computeViewArea, gridSpan, gridX, isInside, pipRow, rowXs, slots } from '../../../src/ui/layout';
 import { loadTheme } from '../../../src/ui/theme';
 
 describe('computeViewArea', () => {
@@ -89,5 +89,41 @@ describe('rowXs', () => {
 
   it('is empty for no items', () => {
     expect(rowXs(0, 480, 72, 960)).toEqual([]);
+  });
+});
+
+describe('pipRow', () => {
+  // The lobby goal card's diamonds: radius 8 and 8 between them (theme space[2]).
+  const R = 8, GAP = 8;
+
+  it('keeps the size and the gaps while the row fits', () => {
+    expect(pipRow(7, 200, R, GAP)).toEqual({ r: 8, step: 24, w: 160 });
+  });
+
+  it('closes the gaps first, down to half a radius, and fills the room', () => {
+    // Arrange: 9 diamonds need 208 at full gaps and 176 at gaps of 4.
+    const row = pipRow(9, 190, R, GAP);
+
+    // Assert: the size kept, the row exactly the room.
+    expect(row.r).toBe(8);
+    expect(row.w).toBe(190);
+    expect(8 * 2 * 9 + 8 * (row.step - 16)).toBeCloseTo(190);
+    expect(row.step - 16).toBeGreaterThanOrEqual(4);
+  });
+
+  it('shrinks the diamonds and their gaps alike once the gaps are closed', () => {
+    // Arrange: chapter 1's thirteen main-path nodes in the room left of the boss (256 at gaps of 4).
+    const row = pipRow(13, 179, R, GAP);
+
+    // Assert: the last diamond's right edge is the room's end, the gaps half a radius.
+    expect(row.r).toBeCloseTo(8 * 179 / 256);
+    expect(row.step).toBeCloseTo(20 * 179 / 256);
+    expect(12 * row.step + 2 * row.r).toBeCloseTo(179);
+  });
+
+  it('takes no room for no diamond, and one diamond its own width', () => {
+    expect(pipRow(0, 100, R, GAP).w).toBe(0);
+    expect(pipRow(1, 100, R, GAP)).toEqual({ r: 8, step: 24, w: 16 });
+    expect(pipRow(1, 10, R, GAP)).toEqual({ r: 5, step: 12.5, w: 10 });
   });
 });

@@ -23,10 +23,13 @@ export const config = (await import(new URL('../../data/config.json', import.met
 /** The base content pack (data/base). */
 export const pack = loadBasePack();
 
-/** `--name value` from the command line, else `fallback`. */
+/** `--name value` from the command line, else `fallback`. A `--name` with no value after it stops the run. */
 export function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
-  return i >= 0 ? process.argv[i + 1] : fallback;
+  if (i < 0) return fallback;
+  const v = process.argv[i + 1];
+  if (v === undefined || v.startsWith('--')) throw new Error(`--${name} needs a value`);
+  return v;
 }
 
 /** True when `--name` is on the command line. */
@@ -56,6 +59,35 @@ export function tuningWith(sets = {}) {
 
 /** `sets` as `k=v,k=v`, '' when none. */
 export const setsLabel = (sets) => Object.entries(sets).map(([k, v]) => `${k}=${v}`).join(',');
+
+/**
+ * `--levels a=n[,b=m]` from the command line: a level for each named character, as { id: level }
+ * (the others of the party stay at `--level`); null without it. An unknown character or a level
+ * that is no whole number from 1 stops the run.
+ */
+export function levelsFromArgs() {
+  const raw = arg('levels', null);
+  if (raw === null) return null;
+  const levels = {};
+  for (const pair of raw.split(',').filter(Boolean)) {
+    const [id, v] = pair.split('=');
+    if (!Object.hasOwn(pack.characters, id)) throw new Error(`--levels: unknown character '${id}' (one of ${Object.keys(pack.characters).join(', ')})`);
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1) throw new Error(`--levels ${id}: '${v}' is no level (a whole number from 1)`);
+    levels[id] = n;
+  }
+  return levels;
+}
+
+/** Warns (on stderr, so the table stays the same) about each `--levels` character who is not in `party`: his level is not used. */
+export function warnLevelsOutside(levels, party) {
+  for (const id of Object.keys(levels ?? {})) {
+    if (!party.includes(id)) console.error(`note: --levels ${id}=${levels[id]} is not used: ${id} is not in the party (${party.join(',')})`);
+  }
+}
+
+/** Each party member's level as `id=n,id=n`: his `levels` entry, else `level`. */
+export const levelsLabel = (party, levels, level) => party.map((c) => `${c}=${levels?.[c] ?? level}`).join(',');
 
 /** A hand on the block button: 30% perfect, 45% good, else missed. Its dice are its own. */
 const blockBy = (hand) => {
@@ -146,7 +178,7 @@ export function policyLabel(p) {
 
 /** An augment id, checked against the pack. */
 export function augmentId(id, flagName) {
-  if (!(id in pack.augments)) throw new Error(`--${flagName}: unknown augment '${id}' (one of ${Object.keys(pack.augments).join(', ')})`);
+  if (!Object.hasOwn(pack.augments, id)) throw new Error(`--${flagName}: unknown augment '${id}' (one of ${Object.keys(pack.augments).join(', ')})`);
   return id;
 }
 
@@ -158,16 +190,16 @@ const expFor = (n, tuning) => Array.from({ length: n - 1 }, (_, i) => tuning.lev
 
 /**
  * One run of hunt `run` played to its end by `player` (a playersFor function) on `seed`, the party
- * at `level` (a new save's stats otherwise). One rng for the run (as the game), the `tap`/`smart`
+ * at `level` (a new save's stats otherwise), a member named in `levels` (levelsFromArgs) at his own. One rng for the run (as the game), the `tap`/`smart`
  * hand its own. `onBattle(index, state, seed)` sees each battle as it ends.
  * Returns: status ('won'/'lost'), the run's tally (core/grade.ts: rounds, rallies, breaks, blocks,
  * fallen), ally turns, ultimates fired in each battle fought (by battle index), the party's mean
  * hp share after its last battle, medals earned, the battle (1-based) lost in or null, augments held.
  */
-export function playRun({ run, party, level = 1, seed, player, tuning, policy = DEFAULT_POLICY, onBattle }) {
+export function playRun({ run, party, level = 1, levels = null, seed, player, tuning, policy = DEFAULT_POLICY, onBattle }) {
   const [rng, hand] = [makeRng(seed), makeRng(seed + 100000)];
   const progress = newProgress(pack, tuning);
-  for (const c of party) progress.exp[c] = expFor(level, tuning);
+  for (const c of party) progress.exp[c] = expFor(levels?.[c] ?? level, tuning);
   let rs = startRun(run, party, pack, rng, tuning);
   let picks = 0, turns = 0, hpShare = 0, lostAt = null;
   const ults = [];

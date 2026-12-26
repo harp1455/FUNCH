@@ -127,6 +127,12 @@
 
 차고에서 대원을 크게 보여 준다. 왼쪽 아래 이름 띠에는 이름, 결속 막대(그 대원의 다음 결속 장면 조건을 얼마나 채웠는지, `core/bond.ts` `nextBond`)와 아직 못 채운 첫 조건 한 줄, 호감도와 피로도가 온다. 오른쪽 위의 편성·회상·이야기·케어 바로 가기에 이어 팀 컨디션, 다음 목표, 출격을 세로로 읽는다. 대원 초상을 누르면 주인공이 바뀌고, 그 대원이 대표 동료로 기기에 남는다(`funch.settings`의 `lobbyRep`). 대표 동료는 다음에 켤 때도 로비에 서고 접속 인사를 하며, 팀 줄 초상에 금색 "대표" 표시가 붙는다. 대원별 lobby_<id>가 있으면 기본 인물 그림보다 우선한다.
 
+목표 카드는 장 번호(금색)와 제목, '다음' 줄, 본편 노드마다 마름모 하나를 두고, 오른쪽에 다음 토벌의 무대와 보스를 그린다. '다음' 줄은 카드 제목이 이미 장을 말하므로 장면 제목에서 장 이름을 뺀다("다음 — 7화 「김 서린 휴게실」", `core/labels.ts` `inChapter`). 줄과 마름모는 보스 그림이 실제로 시작하는 곳 앞에서 끝나고, 본편이 길면 마름모 사이를 먼저 좁히고 그다음 마름모를 줄인다(`ui/layout.ts` `pipRow`).
+
+장의 다음 조건을 채우면 저장 지점(`scenes/ctx.ts` `commitProgress`)이 다음 장으로 옮기고, 로비가 준비될 때 장 개방 판을 한 번 띄운다(`scenes/chapterOpenPopup.ts`): 제목 '제2장 개방', 같은 줄 오른쪽 끝에 금색 'CHAPTER 02', 새 장에 노드가 없으면 준비 중 두 문장(한 문장에 한 줄), 주 버튼 '확인' 하나. 판이 떠 있는 동안 다른 팝업(콘텐츠, 앱 업데이트, 시즌 이벤트 알림)은 기다린다. 노드가 없는 장(준비 중)의 로비는 목표 카드에 장 번호와 제목, '다음 이야기는 준비 중이에요'를 쓰고 그림은 숙소(보스 없음)로 두며, 이야기 칸은 '제2장 준비 중', 주 버튼은 앞 장에서 마지막으로 깬 토벌의 다시 토벌이다.
+
+이야기 목록(`scenes/ChapterList.ts`)은 장이 둘 이상이면 제목 아래에 첫 장부터 지금 장까지 장마다 탭(보조 버튼, 고른 탭은 선택 표시)을 두고, 그때는 제목 위에 장 번호를 쓰지 않는다(탭과 제목이 장을 말한다). 지금 장으로 열리고, 탭을 바꾸면 제목과 본편, 결속 장면 수가 따라간다. 판 높이는 탭마다 같다. 줄이 판에 다 들어가지 않으면 줄 높이를 76까지 줄이고, 그래도 넘치면 끌기와 휠로 한 줄씩 넘긴다(`ui/RowPager.ts`, 오른쪽 가는 막대, 이벤트 목록과 같다). 열 때는 다음 노드의 줄이, 다음 노드가 없으면 아직 처음 볼 수 있는 첫 줄(결속 장면 등)이 보이게 연다. 노드가 없는 장은 줄 자리 가운데에 '다음 이야기는 준비 중이에요' 한 줄만 둔다.
+
 ### 3.6 편성
 
 | 구역 | 위치와 동작 |
@@ -313,7 +319,7 @@
 | `radius` | 숫자 ≥ 0 | |
 | `space` | 숫자 배열, 1개 이상, 오름차순 | |
 | `sizes.hudHeight` / `dialogueHeight` / `buttonH` / `touchMin` / `primaryW` / `secondaryW` / `secondaryH` / `ghostW` / `ghostH` / `dangerW` / `dangerH` | 숫자 ≥ 1 | |
-| `shape.<27개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `cgVeilAlpha`, `cgSurroundDim`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`, `standingDim`, `bondFlashAlpha`)은 1 이하. `bondPulseScale`은 1보다 큰 배율 |
+| `shape.<28개 값>` | 숫자 ≥ 0 | 알파·배율(`frameLineAlpha`, `dialogueAlpha`, `cgVeilAlpha`, `cgSurroundDim`, `scrimAlpha`, `pressScale`, `pressBrighten`, `disabledAlpha`, `standingDim`, `bondFlashAlpha`)은 1 이하. `bondPulseScale`은 1보다 큰 배율. `giantScale`은 남의 그림으로 서는 보스(거대 염 덩어리)가 보스 자리에서 커지는 배율 |
 | `text.<18개 토큰>` | `{ font: "display"\|"body"\|"number", weight: 100–900, size: ≥1, lineHeight: ≥0.5 }` | |
 | `motion.<44개 토큰>` | `{ ms: ≥1, ease: Phaser ease 이름 }` | `Cubic.out` 같은 오타는 오류 |
 

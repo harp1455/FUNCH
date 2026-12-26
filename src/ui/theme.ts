@@ -62,12 +62,14 @@ export type SizeToken = (typeof SIZE_KEYS)[number];
  * While a CG is up the dialogue window is only `cgVeilAlpha` opaque (`dialogueAlpha` otherwise), and
  * the blurred copy of the CG round the whole picture is covered with `bg` at `cgSurroundDim`.
  * When a care action opens a 결속 장면, the care room's bond block flashes at `bondFlashAlpha` and its
- * title swells to `bondPulseScale` times its size and back (통합 할 일 5).
+ * title swells to `bondPulseScale` times its size and back (통합 할 일 5). A foe that stands as
+ * another's picture in a boss's slot (거대 염 덩어리 as the 염 덩어리) is drawn `giantScale` times
+ * bigger (통합 할 일 7).
  */
 export const SHAPE_TOKENS = [
   'taehoFocus', 'ijunFocus', 'mujinFocus', 'edge', 'slantDeg', 'tagCut', 'notchCut', 'plateCut', 'dangerBand', 'frameCut', 'frameInset', 'frameLineAlpha',
   'dialogueCut', 'dialogueAlpha', 'cgVeilAlpha', 'cgSurroundDim', 'scrimAlpha', 'ghostBarW', 'ghostBarH', 'chevron', 'chevronStroke',
-  'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim', 'bondFlashAlpha', 'bondPulseScale',
+  'pressScale', 'pressBrighten', 'disabledAlpha', 'standingDim', 'bondFlashAlpha', 'bondPulseScale', 'giantScale',
 ] as const;
 /** One shape token name. */
 export type ShapeToken = (typeof SHAPE_TOKENS)[number];

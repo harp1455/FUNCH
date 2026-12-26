@@ -47,15 +47,19 @@ describe('levels', () => {
 });
 
 describe('learning', () => {
-  it('태호 reaches level 3, and so his fourth skill, with chapter 1\'s hunts (critique 21)', () => {
-    // Arrange
+  it('태호 reaches level 3, and so his fourth skill, with chapter 1\'s first two hunts, and level 5 with all four (critique 21)', () => {
+    // Arrange: chapter 1's hunts in order, each won once. Before 찜질방 (spec 2026-12-26-chapter-advance-design
+    // §3, "찜질방 태호·이준 3, 야구장 3~4") come 머슬팩토리 and 재개발 구역.
     const hunts = pack.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => pack.runs[n.ref]);
-    const exp = hunts.reduce((sum, r) => sum + (r.rewards.exp ?? 0), 0);
+    const expOf = (list: typeof hunts) => list.reduce((sum, r) => sum + (r.rewards.exp ?? 0), 0);
+    const beforeSauna = hunts.slice(0, hunts.findIndex((r) => r.id === 'ch1_sauna'));
 
     // Act / Assert
-    expect(hunts.length).toBeGreaterThan(1);
-    expect(levelOf(save(exp), 'taeho', defaultTuning)).toBe(3);
-    expect(learnedSkills('taeho', save(exp), pack, defaultTuning)).toContain('taeho_backdraft');
+    expect(hunts.map((r) => r.id)).toEqual(['ch1_hunt1', 'ch1_mujin', 'ch1_sauna', 'ch1_ballpark']);
+    expect(levelOf(save(expOf(beforeSauna)), 'taeho', defaultTuning)).toBe(3);
+    expect(learnedSkills('taeho', save(expOf(beforeSauna)), pack, defaultTuning)).toContain('taeho_backdraft');
+    expect(levelOf(save(expOf(hunts.slice(0, 3))), 'taeho', defaultTuning)).toBe(4);
+    expect(levelOf(save(expOf(hunts)), 'taeho', defaultTuning)).toBe(5);
   });
 
   it('태호 learns 내화 at level 2, his fourth skill at level 3, and 구조 본능 from 강화', () => {

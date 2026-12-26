@@ -120,12 +120,14 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
 
 | 그림 키 | 대본의 말 | 지금 나오는 장면 |
 |---|---|---|
+| `bg_jjimjilbang` | 찜질방, 불가마, 사우나, 한증막 (모든 시간) | `ch1_sauna`, `ch1_sauna_after` (그림 없음, 그린 무대가 나온다). 그림은 이 표가 든 APK가 폰에 나간 뒤에 `funch/upload/art/`에 올린다. 올려 두면 다음 콘텐츠 배포(편집 앱의 「수정 완료」가 시작하는 배포도)에 함께 나가는데, 옛 APK는 이 그림을 이야기 그림으로 알아보지 못해 부팅 때 다른 그림과 함께 읽는다(2560×1440 한 장마다 부팅이 무거워진다) |
+| `bg_ballpark_night` | 야구장, 구장(축구장·농구장처럼 다른 구장은 빼고), 관중석, 더그아웃, 마운드 + 저녁·밤·새벽·자정·심야·야간 | `ch1_ballpark`, `ch1_finale` 첫 장면 (그림 없음, 그린 무대가 나온다). 그림은 이 표가 든 APK가 폰에 나간 뒤에 `funch/upload/art/`에 올린다. 올려 두면 다음 콘텐츠 배포(편집 앱의 「수정 완료」가 시작하는 배포도)에 함께 나가는데, 옛 APK는 이 그림을 이야기 그림으로 알아보지 못해 부팅 때 다른 그림과 함께 읽는다(2560×1440 한 장마다 부팅이 무거워진다) |
 | `bg_hallway_day` | 복도 | `ch1_intro` |
 | `bg_boxing_gym_night` | 훈련실·체육관 문이나 입구, 복싱 | `ch1_overheat` 끝 (보류 중) |
 | `bg_highrise_gym_night` | 훈련실 | `ch1_overheat` (보류 중) |
 | `bg_records_room_day` | 지부장실, 자료실, 서류 더미 | `ch1_intro` |
 | `bg_office_day` | 사무실 | `ch1_mujin` 앞부분 |
-| `bg_penthouse_night` | 공용실·거실 + 저녁·밤·새벽·자정 | `ch1_overheat` (보류 중) |
+| `bg_penthouse_night` | 공용실·거실 + 저녁·밤·새벽·자정 | `ch1_firstheat` 가운데(숙소 공용실, 밤 11시), `ch1_ballpark` 첫 장면(출동 전 공용실), `ch1_finale` 숙소 회식, `ch1_overheat` (보류 중) |
 | `bg_penthouse_day` | 공용실·거실 (그 밖의 시간) | `ch1_intro` 태호·이준 첫 만남 |
 | `bg_redevelopment_dusk` | 재개발·폐허 + 해 질 녘·노을·저녁·밤·새벽·자정 | `ch1_mujin_join` |
 | `bg_redevelopment_day` | 재개발·폐허 (그 밖의 시간) | `ch1_mujin` 뒷부분 |

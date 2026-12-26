@@ -124,5 +124,192 @@
         "e_rend"
       ]
     }
+  },
+  "hot_stone": {
+    "id": "hot_stone",
+    "name": "달궈진 맥반석",
+    "base": {
+      "hp": 100,
+      "atk": 21,
+      "def": 1,
+      "spd": 8,
+      "crit": 0,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_roll",
+      "e_scorch"
+    ],
+    "weak": [
+      "strike"
+    ],
+    "posture": 2
+  },
+  "massage_chair": {
+    "id": "massage_chair",
+    "name": "폭주 안마의자",
+    "base": {
+      "hp": 220,
+      "atk": 23,
+      "def": 5,
+      "spd": 7,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_knead",
+      "e_recline",
+      "e_squeeze"
+    ],
+    "weak": [
+      "grip",
+      "strike"
+    ],
+    "posture": 5
+  },
+  "kiln": {
+    "id": "kiln",
+    "name": "불가마",
+    "base": {
+      "hp": 1080,
+      "atk": 43,
+      "def": 0,
+      "spd": 6,
+      "crit": 0,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_stoke",
+      "e_kiln_open",
+      "e_hurl",
+      "e_steam",
+      "e_steam",
+      "e_hurl"
+    ],
+    "weak": [
+      "strike",
+      "rush"
+    ],
+    "posture": 6,
+    "rage": {
+      "at": 0.35,
+      "pattern": [
+        "e_stoke",
+        "e_kiln_open",
+        "e_hurl",
+        "e_steam"
+      ]
+    }
+  },
+  "pitching_machine": {
+    "id": "pitching_machine",
+    "name": "폭주 피칭머신",
+    "base": {
+      "hp": 140,
+      "atk": 27,
+      "def": 2,
+      "spd": 9,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_pitch",
+      "e_windup",
+      "e_barrage"
+    ],
+    "weak": [
+      "strike"
+    ],
+    "posture": 3
+  },
+  "roar_lump": {
+    "id": "roar_lump",
+    "name": "함성 덩어리",
+    "base": {
+      "hp": 90,
+      "atk": 25,
+      "def": 0,
+      "spd": 10,
+      "crit": 0,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_jeer",
+      "e_hush",
+      "e_roar"
+    ],
+    "weak": [
+      "rush"
+    ],
+    "posture": 2
+  },
+  "ballpark_owner": {
+    "id": "ballpark_owner",
+    "name": "구장의 주인",
+    "base": {
+      "hp": 1350,
+      "atk": 41,
+      "def": 3,
+      "spd": 10,
+      "crit": 0.05,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_maul",
+      "e_sweep",
+      "e_crush",
+      "e_maul",
+      "e_sweep",
+      "e_inhale",
+      "e_full_house"
+    ],
+    "weak": [
+      "grip",
+      "rush"
+    ],
+    "posture": 9,
+    "rage": {
+      "at": 0.5,
+      "pattern": [
+        "e_howl",
+        "e_rend",
+        "e_maul",
+        "e_sweep",
+        "e_inhale",
+        "e_full_house"
+      ]
+    }
+  },
+  "heat_giant": {
+    "id": "heat_giant",
+    "name": "거대 염 덩어리",
+    "base": {
+      "hp": 750,
+      "atk": 25,
+      "def": 3,
+      "spd": 10,
+      "crit": 0,
+      "reflect": 0
+    },
+    "pattern": [
+      "e_scorch",
+      "e_crush",
+      "e_swell",
+      "e_burst"
+    ],
+    "weak": [
+      "rush",
+      "strike"
+    ],
+    "posture": 6,
+    "rage": {
+      "at": 0.4,
+      "pattern": [
+        "e_swell",
+        "e_burst",
+        "e_crush",
+        "e_scorch"
+      ]
+    }
   }
 }
