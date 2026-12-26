@@ -4,16 +4,18 @@
 // not fit the button), which plays as an 이벤트 장면 and goes back to the lobby seen; then the place
 // event; a lost hunt offers an attack event only once 태호's first 결속 장면 is seen; with every event
 // seen the primary is 로비로 again; a hunt given up before its first battle offers none; a short title
-// rides on the button; the unlock card's 지금 보기 waits while an event is offered; and with chapter
-// ch1 fixing 태호 and 이준, an 이준 the hunt overheated turns 다시 토벌 into 케어로 on him, with the
-// reason at the board's foot. The hunts and events are a test-only pack (episodePack.ts): nothing of
-// it is in data/.
+// rides on the button, a long one is cut with "…" on its line; the unlock card's 지금 보기 waits
+// while an event is offered; a hunt started from the event hub plays its event and goes back to the
+// hub; with chapter ch1 fixing 태호 and 이준, an 이준 the hunt overheated turns 다시 토벌 into 케어로
+// on him, with the reason at the board's foot; and with ch1 fixing 이준 alone, a saved party the hunt
+// overheated whole keeps 다시 토벌 (이준 goes), its note naming 태호. The hunts and events are a
+// test-only pack (episodePack.ts): nothing of it is in data/.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, hold, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
 import type { Rect } from './game';
-import { EP, EP_TITLE, HUNT, episodePack } from './episodePack';
+import { EP, EP_TITLE, HUNT, SEASON, episodePack } from './episodePack';
 import { autoToEnd, leave, next } from './play';
 import type { Screen, Screens } from './screens';
 
@@ -35,6 +37,8 @@ const IJUN = 'ijun';
 const TAEHO_FIRST = 'taeho_adult_1';
 /** What core/episodes.ts EPISODE_TYPE_NAMES calls each kind of event (the line over the buttons starts with it). */
 const TYPE_NAME = { story: '이야기 이벤트', place: '장소 이벤트', attack: '습격 이벤트' } as const;
+/** Where the event notice keeps the events it announced (src/platform/eventsSeen.ts), apart from the save. */
+const SEEN_KEY = 'funch.events.seen';
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
@@ -152,6 +156,8 @@ test('@huntEvents a lost hunt offers no event while 태호\'s first 결속 장�
   const errors = await open(page, `scene=Run&run=${HUNT.lose}&seed=1`);
   const s = await huntResult(page);
   expect(s.result).toMatchObject({ outcome: 'lost', forfeit: false, episode: null, episodeNote: null, cta: { label: '로비로', sub: null, enabled: true } });
+  expectInsideSafe(s);
+  expectNoOverlap(s);
   expect(errors).toEqual([]);
 });
 
@@ -184,6 +190,11 @@ test('@huntEvents a hunt given up before its first battle offers no event, even 
   await hold(page, s.run!.abandon.rect, () => expect.poll(async () => (await state(page)).scene, { timeout: 15_000 }).toBe('Result'));
   s = await arrive(page, 'Result');
   expect(s.result).toMatchObject({ outcome: 'lost', forfeit: true, episode: null, episodeNote: null, cta: { label: '로비로' } });
+  // The layout once the reveal has played and the buttons take taps.
+  await expect.poll(async () => (await state(page)).result?.ready, { timeout: 30_000 }).toBe(true);
+  s = await state(page);
+  expectInsideSafe(s);
+  expectNoOverlap(s);
   expect(errors).toEqual([]);
 });
 
@@ -194,6 +205,8 @@ test('@huntEvents with every event seen, a won hunt goes back to the lobby: 로�
   let s = await huntResult(page);
   expect(s.result).toMatchObject({ outcome: 'won', episode: null, episodeNote: null, cta: { label: '로비로', sub: null, enabled: true } });
   expect(s.bounds!.some(b => Object.values(TYPE_NAME).some(n => b.name === `text:${n}`))).toBe(false);
+  expectInsideSafe(s);
+  expectNoOverlap(s);
   await tap(page, s.result!.cta.rect);
   s = await arrive(page, 'Lobby');
   expect(errors).toEqual([]);
@@ -210,6 +223,29 @@ test('@huntEvents a short event title rides on the button after 이벤트 보기
   expectInsideSafe(s);
   expectNoOverlap(s);
   await page.screenshot({ path: `${SHOTS}/result-episode-sub.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@huntEvents an event title too long for its line is cut with "…" and stays over the CTA', async ({ page }) => {
+  test.setTimeout(120_000);
+  const pack = episodePack(), long = '[시험 이야기 이벤트 길게 쓴 제목은 한 줄을 넘는다]';
+  expect([...long].length).toBe(30);
+  (pack.scriptTitles as Record<string, string>)[EP.story] = long;
+  await prepare(page, pack, { party: [TAEHO] });
+  const errors = await open(page, `scene=Run&run=${HUNT.win}&seed=1`);
+  const s = await huntResult(page);
+  expect(s.result).toMatchObject({ episode: { id: EP.story, title: long }, cta: { label: '이벤트 보기', sub: null, enabled: true } });
+  // The line: its kind, then the title's start, cut with "…".
+  const note = s.result!.episodeNote!, head = `${TYPE_NAME.story} `;
+  expect(note.startsWith(head), note).toBe(true);
+  expect(note.endsWith('…'), note).toBe(true);
+  const shown = note.slice(head.length);
+  expect(shown.length).toBeLessThan(long.length);
+  expect(long.startsWith(shown.slice(0, -1)), shown).toBe(true);
+  expectInsideSafe(s);
+  expectNoOverlap(s);
+  expectNoteOverButtons(s, shown);
+  await page.screenshot({ path: `${SHOTS}/result-episode-long.png` });
   expect(errors).toEqual([]);
 });
 
@@ -235,6 +271,40 @@ test('@huntEvents a won hunt that opens a 결속 장면 and offers an event keep
   expect(errors).toEqual([]);
 });
 
+test('@huntEvents a hunt started from the event hub plays its event from the result and goes back to the hub', async ({ page }) => {
+  test.setTimeout(180_000);
+  // The won test hunt is the one node of the season event SEASON; the event clock is pinned inside
+  // its open days, and the notice has announced it already (it stays out of the way).
+  await prepare(page, episodePack({ season: true }), { party: [TAEHO] });
+  await page.evaluate(([k, ids]) => localStorage.setItem(k, JSON.stringify(ids)), [SEEN_KEY, [SEASON.id]] as const);
+  await page.addInitScript((at) => { window.__funchNow = () => at; }, SEASON.at);
+  const errors = await open(page, 'scene=Event&seed=1');
+  let s = await arrive(page, 'Event');
+  expect(s.event).toMatchObject({ eventId: SEASON.id, phase: 'open' });
+  expect(s.event!.nodes[0]).toMatchObject({ type: 'run', ref: HUNT.win, state: 'open' });
+  await tap(page, s.event!.nodes[0].button!.rect);
+  s = await arrive(page, 'Party');
+  expect(s.party).toMatchObject({ mode: 'sortie', runId: HUNT.win });
+  await tap(page, s.party!.cta.rect);
+  s = await huntResult(page);
+  // The event comes first: 이벤트 보기, not 이벤트로; 다시 토벌 still goes.
+  expect(s.result).toMatchObject({
+    outcome: 'won', story: null, episode: { id: EP.story, type: 'story' }, cta: { label: '이벤트 보기', enabled: true },
+    retry: { label: '다시 토벌', to: 'Run', enabled: true },
+  });
+  expectInsideSafe(s);
+  expectNoOverlap(s);
+
+  await tap(page, s.result!.cta.rect);
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: EP.story, kind: 'episode', from: 'Event' });
+  await playThrough(page);
+  s = await arrive(page, 'Event');
+  expect(s.event!.eventId).toBe(SEASON.id);
+  expect(s.progress!.seenScenes).toContain(EP.story);
+  expect(errors).toEqual([]);
+});
+
 test('@huntEvents with chapter ch1 fixing 태호 and 이준, an 이준 the hunt overheated turns 다시 토벌 into 케어로 on him', async ({ page }) => {
   test.setTimeout(120_000);
   // 이준 one battle short of 과열: the hunt's one battle (fatigueBattle) takes him to overheatAt. He is
@@ -257,5 +327,31 @@ test('@huntEvents with chapter ch1 fixing 태호 and 이준, an 이준 the hunt 
   await tap(page, s.result!.retry.rect);
   s = await arrive(page, 'Care');
   expect(s.care!.selected).toBe(IJUN);
+  expect(errors).toEqual([]);
+});
+
+test('@huntEvents with chapter ch1 fixing 이준 alone, a saved party the hunt overheated whole keeps 다시 토벌: 이준 still goes', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 태호, the saved party, one battle short of 과열; 이준 fixed and fresh. Both sortie, and the hunt's
+  // one battle (fatigueBattle) takes 태호 to overheatAt. sortieParty with the fixed members still has
+  // 이준, so the secondary is 다시 토벌 (without them it would be 편성으로: nobody in the saved party).
+  await prepare(page, episodePack({ fixed: [IJUN] }), {
+    party: [TAEHO], fatigue: { [TAEHO]: config.overheatAt.value - config.fatigueBattle.value },
+  });
+  const errors = await open(page, `scene=Run&run=${HUNT.win}&seed=1`);
+  let s = await huntResult(page);
+  expect(s.result!.fatigue[TAEHO]).toMatchObject({ hot: true, now: config.overheatAt.value });
+  expect(s.result!.fatigue[IJUN]).toMatchObject({ hot: false });
+  expect(characters[TAEHO].name).toBe('강태호');
+  expect(s.result!.retry).toMatchObject({ label: '다시 토벌', to: 'Run', enabled: true, note: '강태호 과열 — 다음 토벌에서 빠집니다' });
+  expect(s.bounds!.some(b => b.name === `text:${'강태호 과열 — 다음 토벌에서 빠집니다'.slice(0, 16)}`)).toBe(true);
+  expectInsideSafe(s);
+  expectNoOverlap(s);
+
+  // 다시 토벌 starts the hunt with 이준 alone: 태호 sits it out.
+  await tap(page, s.result!.retry.rect);
+  s = await arrive(page, 'Run');
+  expect(s.run).toMatchObject({ runId: HUNT.win });
+  expect(s.run!.party.map(m => m.id)).toEqual([IJUN]);
   expect(errors).toEqual([]);
 });

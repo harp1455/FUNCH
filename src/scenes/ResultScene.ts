@@ -48,9 +48,11 @@
 //             and 로비로 (Primary). While a 고정 출격 member of the run (core party.ts fixedMembers) is
 //             overheated the run cannot start (core care.ts hotFixed), so the secondary is 케어로 on
 //             him, and the note at the board's foot says he must calm down first.
-//             When nobody in the saved party can go (every one overheated) the secondary is
-//             편성으로 (the party screen for this run) while another member can, else 케어로 (the
-//             care room); a note at the board's foot names who the overheat keeps out (review G-05).
+//             When nobody can go (the run has no 고정 출격 member, and every one in the saved party
+//             is overheated) the secondary is 편성으로 (the party screen for this run) while another
+//             member can, else 케어로 (the care room); while a fresh 고정 출격 member still goes,
+//             다시 토벌 stays. A note at the board's foot names who the overheat keeps out (review G-05).
+//             Either 케어로 opens the care room alone: it has no way back to the event hub.
 //             A hunt started from the event hub (its run session's `back`, eventRoute.ts) has
 //             이벤트로 instead of 로비로, and 다시 토벌 / 편성으로 and a story or event it leads on to keep that way back.
 //             A season hunt whose events are all past their open days (core/events.ts seasonShut, at
@@ -133,9 +135,12 @@ const HOT_NOTE_H = 36;
 /**
  * The event's line over the button row (토벌 뒤 이벤트, when its title does not fit the primary):
  * the band the board stands higher to make room for it, the line in the middle of what is left
- * between the board and the buttons.
+ * between the board and the buttons (72 px over the primary, its one line clear of both). At most
+ * 40, so the most crowded board still keeps exp rows of EXP_ROWS.floor: a lost run that fought,
+ * five members, 재화, 진 까닭's head line, the streak help and the overheat note (276 px) leave
+ * floor((BOARD.bottom - 40 - BOARD.y - BOARD.head - BOARD.foot - 276) / 5) = 78.
  */
-const EPISODE_NOTE = { h: 44 } as const;
+const EPISODE_NOTE = { h: 40 } as const;
 const NEW_TAG = { w: 88, h: 34 } as const;
 /** How many learned things LearnCall says across the screen; the rows name them all. */
 const CALLS = 2;
@@ -184,7 +189,10 @@ type BondBlock = { box: Phaser.GameObjects.Container; show: (ratio: number) => v
 /** A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in. */
 type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained: number) => void };
 
-/** The secondary button: the same run again, or (nobody can go) the party screen or the care room; `to` null keeps it off. */
+/**
+ * The secondary button: the same run again; 케어로 on an overheated 고정 출격 member (`char`), who
+ * keeps the run from starting; or (nobody can go) the party screen or the care room. `to` null keeps it off.
+ */
 type RetryWay = { to: 'Run' | 'Party' | 'Care' | null; label: string; note: string | null; char: string | null };
 
 /** The height of one line of text style `token` (its line box: size x lineHeight, ui/text.ts textMetrics). */
@@ -798,7 +806,9 @@ export class ResultScene extends Phaser.Scene {
   }
 
   /**
-   * 다시 토벌: the same run again with the saved party; 편성으로 / 케어로 when nobody in it can go.
+   * 다시 토벌: the same run again with its 고정 출격 members and the saved party; 케어로 on an
+   * overheated 고정 출격 member; 편성으로 / 케어로 when nobody can go. 다시 토벌 and 편성으로 keep the
+   * way back to the event hub; the care room does not take it (both 케어로 go there alone).
    * A season hunt whose event closed while this screen was up is not started: the button turns off.
    */
   private again(): void {
