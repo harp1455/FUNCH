@@ -3,23 +3,24 @@
 // hunt (whose intro story the party screen plays first), 이야기 to the next story (on even while
 // every member is overheated), 출격 to the last hunt won again once the chapter's main path is done,
 // off with 전원 과열 while every member is overheated and on again once one is calmed — the party
-// screen for a sortie takes a member who joined since, and the chapter list counts the main path
+// screen for a sortie (from the lobby, or from the story that leads into a hunt) takes a member who
+// joined since, and the chapter list counts the main path
 // apart from the 결속 장면, with no minigame row, paging chapter 1's rows. Every id, title and count the checks expect comes
 // from data/. Real time (helpers in game.ts).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedSave, state as stateOf, tap } from './game';
-import { settle } from './play';
+import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
+import { settle, skipThroughChoices } from './play';
 import type { Screen, Screens } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
 const config = read<Record<'overheatAt' | 'partyMax', { value: number }>>('data/config.json');
 const theme = read<{ space: number[] }>('data/theme.json');
 const runs = read<Record<string, { name?: string; completesQuest?: string; intro?: { scene: string } }>>('data/base/runs.json');
-const scenes = read<Record<string, { kind: 'story' | 'adult' }>>('data/base/scenes.json');
+const scenes = read<Record<string, { kind: 'story' | 'adult'; next?: { run: string } }>>('data/base/scenes.json');
 const characters = read<Record<string, { joins?: unknown[] }>>('data/base/characters.json');
-const chapters = read<Record<string, { nodes: { id: string; type: string; ref: string }[] }>>('data/base/chapters.json');
+const chapters = read<Record<string, { title: string; nodes: { id: string; type: string; ref: string }[] }>>('data/base/chapters.json');
 
 const CH1 = chapters.ch1.nodes;
 const PARTY = ['taeho', 'ijun'];
@@ -28,17 +29,32 @@ const PAST_INTRO = ['prologue_world', 'ch1_intro'];
 /** The first hunt and its intro, and the stories up to its closing one, 「첫 과열」. */
 const FIRST_HUNT = 'ch1_hunt1';
 const PAST_FIRSTHEAT = [...PAST_INTRO, runs[FIRST_HUNT].intro!.scene, 'ch1_firstheat'];
-/** Every story scene of chapter 1, and every quest its hunts complete; the last hunt of the chapter. */
+/**
+ * Every story scene of chapter 1, and every quest its hunts complete; the last hunt of the chapter.
+ * A save with all of them and still in chapter 1 is what a chapter that does not move on shows (the
+ * last chapter, or one with no nextRequires): play never leaves chapter 1 there, since the commit
+ * that sees 「결산」 moves the save on to chapter 2 (core advanceChapter), but the lobby only moves a
+ * chapter at a commit, so the seed stays in chapter 1 (seedSave's chapter) for as long as a test reads it.
+ */
 const STORIES = ['prologue_world', ...CH1.filter(n => n.type === 'scene' && scenes[n.ref].kind === 'story').map(n => n.ref)];
 const QUESTS = CH1.filter(n => n.type === 'run').map(n => runs[n.ref].completesQuest!);
 const LAST_HUNT = CH1.filter(n => n.type === 'run').at(-1)!.ref;
 
-/** The member who joins at the end of chapter 1's main path (his `joins` flag), and his flag. */
+/** The member who joins in chapter 1 (his `joins` flag), his flag, and the story that sets it (5화). */
 const MUJIN = 'mujin';
 const JOIN_MUJIN = 'join_mujin';
+const JOIN_SCENE = 'ch1_mujin_join';
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
+/**
+ * A chapter 1 scene's title as the goal card's 다음 line writes it: without the chapter title in
+ * front ("제1장 4화 「…」" is "4화 「…」"), as the card's own title names the chapter.
+ */
+const inCh1 = (title: string): string => {
+  expect(title.startsWith(`${chapters.ch1.title} `), title).toBe(true);
+  return title.slice(chapters.ch1.title.length + 1);
+};
 /** The main path as the lobby lists it: its stories and hunts. */
 const mainOf = (nodes: NonNullable<Screens['lobby']>['nodes']) => nodes.filter(n => n.type === 'run' || (n.type === 'scene' && n.kind === '이야기'));
 
@@ -75,7 +91,7 @@ test('@lobby after the first hunt and 「첫 과열」 the primary is 이야기 
 
   // Assert: the story's title on the button; the 이야기 tile counts the main path only.
   expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', sub: story.title, enabled: true, step: { kind: 'scene', ref: 'ch1_mujin', replay: false } });
-  expect(s.lobby!.goalNext).toBe(`다음 — ${story.title}`);
+  expect(s.lobby!.goalNext).toBe(`다음 — ${inCh1(story.title)}`);
   expect(s.lobby!.buttons.story.caption).toBe(`제1장 · ${main.filter(n => n.state === 'done').length} / ${main.length}`);
   // The scene title fits the button: its note ends a space[4] gap clear of the two chevrons at its right
   // end, where the button draws them (chevronsX, from the same numbers as its drawing).
@@ -98,7 +114,8 @@ test('@lobby after the first hunt and 「첫 과열」 the primary is 이야기 
 });
 
 test('@lobby with every story of chapter 1 seen and its hunts won the primary is 출격 to the last hunt again', async ({ page }) => {
-  // Arrange: no 결속 장면 seen; they never become the button's step.
+  // Arrange: no 결속 장면 seen; they never become the button's step. Still in chapter 1, as a chapter
+  // that does not move on stays (STORIES).
   await seed(page, seedSave({ seenScenes: STORIES, questsDone: QUESTS, party: PARTY }));
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
@@ -190,7 +207,7 @@ test('@lobby with everyone overheated the primary to a story stays on: an older 
   // Assert: a story needs nobody, so 전원 과열 does not hold it.
   expect(s.lobby!.overheated).toBe(true);
   expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', sub: intro.title, enabled: true, step: { kind: 'scene', ref: intro.ref, replay: false } });
-  expect(s.lobby!.goalNext).toBe(`다음 — ${intro.title}`);
+  expect(s.lobby!.goalNext).toBe(`다음 — ${inCh1(intro.title)}`);
 
   // Act / Assert: the tap plays it.
   await tap(page, s.lobby!.buttons.sortie.rect);
@@ -200,7 +217,8 @@ test('@lobby with everyone overheated the primary to a story stays on: an older 
 });
 
 test('@lobby after 무진 joins, 출격 opens the party screen with him in the draft after the saved party', async ({ page }) => {
-  // Arrange: chapter 1 done and 무진 joined (his flag, on the roster), the party still saved as two.
+  // Arrange: chapter 1 done and 무진 joined (his flag, on the roster), the party still saved as two;
+  // still in chapter 1 (STORIES).
   expect(characters[MUJIN].joins?.length).toBeGreaterThan(0);
   await seed(page, seedSave({
     seenScenes: STORIES, questsDone: QUESTS, flags: [JOIN_MUJIN], roster: [...PARTY, MUJIN], party: PARTY,
@@ -216,6 +234,35 @@ test('@lobby after 무진 joins, 출격 opens the party screen with him in the d
   // Assert: three in the draft, the saved two first; the save is not changed until the party screen's 출격.
   s = await arrive(page, 'Party');
   expect(s.party).toMatchObject({ mode: 'sortie', runId: LAST_HUNT });
+  expect(s.party!.slots).toEqual([...PARTY, MUJIN, ...Array(config.partyMax.value - 3).fill(null)]);
+  expect(s.progress!.party).toEqual(PARTY);
+  expect(errors).toEqual([]);
+});
+
+test('@lobby right after 무진 joins, the story that leads into the next hunt opens its party screen with him in the draft', async ({ page }) => {
+  // Arrange: chapter 1 up to 무진's join (every story before the first one whose next is a hunt seen,
+  // every hunt before it won); 무진 on the roster, never fought; the party still saved as two.
+  const join = CH1.findIndex(n => n.type === 'scene' && n.ref === JOIN_SCENE);
+  const lead = CH1.slice(join + 1).find(n => n.type === 'scene' && scenes[n.ref].next?.run !== undefined)!;
+  const before = CH1.slice(0, CH1.indexOf(lead));
+  await seed(page, seedSave({
+    seenScenes: ['prologue_world', ...before.filter(n => n.type === 'scene' && scenes[n.ref].kind === 'story').map(n => n.ref)],
+    questsDone: before.filter(n => n.type === 'run').map(n => runs[n.ref].completesQuest!),
+    flags: [JOIN_MUJIN], roster: [...PARTY, MUJIN], party: PARTY,
+  }));
+  const errors = await open(page, 'scene=Lobby');
+  let s = await arrive(page, 'Lobby');
+  expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', enabled: true, step: { kind: 'scene', ref: lead.ref } });
+
+  // Act: the primary plays the story; at its end it goes on into its hunt's party screen.
+  await tap(page, s.lobby!.buttons.sortie.rect);
+  s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: lead.ref, from: 'Lobby', replay: false });
+  await skipThroughChoices(page, lead.ref);
+  s = await arrive(page, 'Party');
+
+  // Assert: three in the draft, as the lobby's 출격 proposes it; the save keeps the two until the party screen's 출격.
+  expect(s.party).toMatchObject({ mode: 'sortie', runId: scenes[lead.ref].next!.run });
   expect(s.party!.slots).toEqual([...PARTY, MUJIN, ...Array(config.partyMax.value - 3).fill(null)]);
   expect(s.progress!.party).toEqual(PARTY);
   expect(errors).toEqual([]);
@@ -257,5 +304,43 @@ test('@lobby the chapter list counts the main path and the 결속 장면 apart u
   expect(Object.keys(s.lobby!.nodeActions).every(id => inView.some(n => n.id === id))).toBe(true);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/chapter-list-counts.png` });
+  expect(errors).toEqual([]);
+});
+
+test('@lobby with the main path done, the chapter list opens with the first 결속 장면 that can still be seen in view, on a later page', async ({ page }) => {
+  // Arrange: chapter 1 done and the save in chapter 2 (no node yet); 태호's first 결속 장면 open. The
+  // installed pack gives its script (a test line), as the content does: without it, a boot with an
+  // installed pack has the scene stand in with no button (standIn.ts).
+  const [chapter1, chapter2] = Object.keys(chapters);
+  const rows = CH1.filter(n => n.type !== 'minigame');
+  const bond = rows.findIndex(n => n.type === 'scene' && scenes[n.ref].kind === 'adult');
+  const ref = rows[bond].ref;
+  const pack = {
+    id: 'test_bond_focus', version: '0.1.4',
+    characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [], scenes: {},
+    scripts: { [ref]: [{ text: '[결속 장면 시험]' }] },
+  };
+  await seedPack(page, pack);
+  await seed(page, seedSave({ chapter: chapter2, seenScenes: STORIES, questsDone: QUESTS, party: PARTY }));
+  const errors = await open(page, 'scene=Lobby');
+  let s = await arrive(page, 'Lobby');
+  expect(s.lobby!.chapter).toEqual({ id: chapter2, soon: true });
+
+  // Act: the list opens on chapter 2; its chapter 1 tab.
+  await tap(page, s.lobby!.buttons.story.rect);
+  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
+  await page.waitForTimeout(600); // the panel has slid in
+  await tap(page, (await state(page)).lobby!.chapterList!.tabs[chapter1].rect);
+  await expect.poll(async () => (await state(page)).lobby?.chapterList?.chapter).toBe(chapter1);
+  s = await state(page);
+
+  // Assert: no next node, so the first row that can be played for the first time is in view: the
+  // 결속 장면, past the first page, its button on.
+  const list = s.lobby!.chapterList!;
+  expect(list.scroll.fit).toBeLessThanOrEqual(bond);
+  expect(list.scroll.first).toBe(bond - list.scroll.fit + 1);
+  expect(s.lobby!.nodeActions[rows[bond].id]).toMatchObject({ enabled: true });
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/chapter-list-bond-in-view.png` });
   expect(errors).toEqual([]);
 });

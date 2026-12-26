@@ -117,7 +117,8 @@ test('@chapter the end of chapter 1 plays from the primary through 「결산」,
   expect(s.lobby!.buttons.sortie).toMatchObject({
     label: '출격', sub: `${runs[lastHunt].name} 다시 토벌`, enabled: true, step: { kind: 'run', ref: lastHunt, replay: true },
   });
-  expect(s.bounds!.some(b => b.name === 'text:CHAPTER 02')).toBe(true);
+  const numbers = (st: Screens): number => st.bounds!.filter(b => b.name === 'text:CHAPTER 02').length;
+  expect(numbers(s)).toBe(1); // the goal card's
   await settle(page);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/lobby-ch2-soon.png` });
@@ -128,14 +129,22 @@ test('@chapter the end of chapter 1 plays from the primary through 「결산」,
   await page.waitForTimeout(600); // the panel has slid in
   s = await state(page);
 
-  // Assert: a tab per chapter, chapter 2's selected; no rows, no counts, the 준비 중 line in their place.
+  // Assert: a tab per chapter, chapter 2's selected; no rows, no counts, the 준비 중 line in their place,
+  // in the middle of the list (centred on the screen); no chapter number over the list's title (the tabs name the chapters).
   let list = s.lobby!.chapterList!;
+  const tabsAtRest = list.tabs;
   expect(Object.keys(list.tabs)).toEqual([CH1_ID, CH2_ID]);
   expect(list).toMatchObject({ chapter: CH2_ID, counts: [], empty: CHAPTER_SOON, scroll: { first: 0, total: 0 }, bar: null });
   expect(list.tabs[CH2_ID]).toMatchObject({ selected: true, label: chapters[CH2_ID].title, enabled: true });
   expect(list.tabs[CH1_ID]).toMatchObject({ selected: false, label: chapters[CH1_ID].title, enabled: true });
   expect(s.lobby!.nodeActions).toEqual({});
-  expect(s.bounds!.some(b => b.name === `text:${CHAPTER_SOON.slice(0, 16)}`)).toBe(true);
+  // The goal card under the list says it too; the list's line is the later one (the popup draws over the lobby).
+  const soonTexts = s.bounds!.filter(b => b.name === `text:${CHAPTER_SOON.slice(0, 16)}`);
+  expect(soonTexts).toHaveLength(2);
+  const soonRect = soonTexts.at(-1)!.rect;
+  expect(Math.abs(soonRect.x + soonRect.w / 2 - 960)).toBeLessThan(2);
+  expect(soonRect.y).toBeGreaterThan(list.tabs[CH2_ID].rect.y + list.tabs[CH2_ID].rect.h + 100);
+  expect(numbers(s)).toBe(1);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/chapter-list-tabs-ch2.png` });
 
@@ -145,19 +154,36 @@ test('@chapter the end of chapter 1 plays from the primary through 「결산」,
   s = await state(page);
   list = s.lobby!.chapterList!;
 
-  // Assert: its rows page from the first; every main-path node done; the rows in view carry their buttons.
+  // Assert: the tabs stand where they were published as the list came to rest (they do not move with a tab).
+  expect(list.tabs[CH2_ID].rect).toEqual(tabsAtRest[CH2_ID].rect);
+  expect(list.tabs[CH1_ID].rect).toEqual(tabsAtRest[CH1_ID].rect);
+  // Every main-path node done, so no next node: the list opens with the first scene or run that can
+  // still be played for the first time in view (태호's first 결속 장면, on the last page), its button on.
   const rows = CH1.filter(n => n.type !== 'minigame');
   const main = rows.filter(n => n.type === 'run' || (n.type === 'scene' && scenes[n.ref].kind === 'story')).length;
   const bond = rows.filter(n => n.type === 'scene' && scenes[n.ref].kind === 'adult').length;
-  expect(list).toMatchObject({ empty: null, scroll: { first: 0, total: rows.length } });
+  const firstBond = rows.findIndex(n => n.type === 'scene' && scenes[n.ref].kind === 'adult');
   expect(list.counts).toEqual([`본편 ${main} / ${main}`, `결속 장면 0 / ${bond}`]);
   expect(list.tabs[CH1_ID].selected).toBe(true);
   expect(list.scroll.fit).toBeLessThan(rows.length);
   expect(list.bar).not.toBeNull();
+  expect(list).toMatchObject({ empty: null, scroll: { first: firstBond - list.scroll.fit + 1, total: rows.length } });
+  expect(s.lobby!.nodeActions[rows[firstBond].id]).toMatchObject({ enabled: true });
   const inView = (first: number): string[] => rows.slice(first, first + list.scroll.fit).map(n => n.id);
   // The row numbers: two-digit texts in the list's left column (where its tabs begin), not the lobby's numbers under it.
   const left = list.tabs[CH1_ID].rect.x;
   const numbered = (st: Screens): string[] => st.bounds!.filter(b => /^text:\d\d$/.test(b.name) && Math.abs(b.rect.x - left) < 2).map(b => b.name);
+
+  // Act: the wheel over the rows pages back to the first.
+  const bar = list.bar!;
+  const at = await pagePoint(page, { x: 960, y: bar.y + bar.h / 2, w: 1, h: 1 });
+  await page.mouse.move(at.x, at.y);
+  for (let i = 0; i < rows.length; i++) await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await state(page)).lobby?.chapterList?.scroll.first).toBe(0);
+  await page.waitForTimeout(200);
+  s = await state(page);
+
+  // Assert: the first rows, numbered from 01, each in view with its button.
   expect(numbered(s)).toEqual(inView(0).map((_, i) => `text:${String(i + 1).padStart(2, '0')}`));
   expect(Object.keys(s.lobby!.nodeActions).every(id => inView(0).includes(id))).toBe(true);
   expect(s.lobby!.nodeActions[rows[0].id]).toMatchObject({ enabled: true }); // 발령 again
@@ -169,9 +195,6 @@ test('@chapter the end of chapter 1 plays from the primary through 「결산」,
   await page.screenshot({ path: `${EVIDENCE}/chapter-list-tabs-ch1.png` });
 
   // Act: the wheel over the rows pages to the end.
-  const bar = list.bar!;
-  const at = await pagePoint(page, { x: 960, y: bar.y + bar.h / 2, w: 1, h: 1 });
-  await page.mouse.move(at.x, at.y);
   for (let i = 0; i < rows.length; i++) await page.mouse.wheel(0, 120);
   const last = rows.length - list.scroll.fit;
   await expect.poll(async () => (await state(page)).lobby?.chapterList?.scroll.first).toBe(last);
