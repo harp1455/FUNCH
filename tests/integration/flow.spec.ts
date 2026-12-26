@@ -20,6 +20,14 @@ const CARE = Object.fromEntries((JSON.parse(readFileSync(resolve('data/care_acti
   actions: { id: string; affection: number; fatigue: number }[];
 }).actions.map(a => [a.id, a]));
 const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { space: number[]; sizes: { touchMin: number } };
+const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, { kind: string; char?: string }>;
+const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { joins?: unknown[] }>;
+const chapters = JSON.parse(readFileSync(resolve('data/base/chapters.json'), 'utf8')) as Record<string, { nodes: { id: string }[] }>;
+/** A new game's roster: the characters with no `joins` condition. */
+const startRoster = Object.keys(characters).filter(id => !characters[id].joins?.length);
+/** The base pack's gallery cards for a roster: its members' adult scenes (one still to join has none, core/gallery.ts onRoster). */
+const cardsOf = (roster: readonly string[]): number =>
+  Object.values(scenes).filter(x => x.kind === 'adult' && x.char !== undefined && roster.includes(x.char)).length;
 /** docs/ui/ui-direction.md §3.1: the top band's menu plate. */
 const MENU = { x: 1784, y: 16, w: 64, h: 64 };
 
@@ -166,9 +174,10 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   // The one who greeted (a roster member drawn at random) stands in the lobby.
   expect(['taeho', 'ijun']).toContain(greeted!.char);
   expect(lobby.featured).toMatchObject({ id: greeted!.char, name: { taeho: '강태호', ijun: '백이준' }[greeted!.char], affection: 0 });
-  // 무진's story (n7), his rampage hunt (n8) and his join (n9) come after 태호 케어.
+  // 「첫 출동」 (n10) and 「첫 과열」 (n11) stand around the first hunt; 무진's story (n7), his rampage
+  // hunt (n8) and his join (n9) come after 태호 케어.
   expect(lobby.nodes.map(n => [n.id, n.type, n.state])).toEqual([
-    ['n1', 'scene', 'open'], ['n2', 'run', 'locked'], ['n3', 'interact', 'locked'],
+    ['n1', 'scene', 'open'], ['n10', 'scene', 'locked'], ['n2', 'run', 'locked'], ['n11', 'scene', 'locked'], ['n3', 'interact', 'locked'],
     ['n7', 'scene', 'locked'], ['n8', 'run', 'locked'], ['n9', 'scene', 'locked'],
     ['n4', 'minigame', 'open'], ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'],
   ]);
@@ -184,7 +193,8 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   await tap(page, lobby.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
   await page.waitForTimeout(400);
-  // The popup keeps 32 clear of the screen's top edge (nine full rows used to fill the height). Its
+  // The popup keeps 32 clear of the screen's top edge (nine full rows used to fill the height; eleven
+  // shrink to fit, see the chapter 1 checks below). Its
   // close button starts 15 below the panel's top; measured while the panel slides in from 24 below,
   // it reads lower, which with full rows was still only 43.
   expect((await state(page)).bounds!.find(r => r.name === 'button:chapter-close')!.rect.y).toBeGreaterThanOrEqual(32 + 15);
@@ -283,7 +293,7 @@ test('@flow a fresh save shows taeho_adult_1 locked with its missing conditions'
   s = await arrive(page, 'Gallery');
   const e = s.gallery!.entries.find(x => x.id === 'taeho_adult_1')!;
   expect(e.state).toBe('locked');
-  expect(e.missing).toEqual(['퀘스트: 머슬팩토리 토벌 완료', '강태호 호감도 10 이상 (현재 0)']);
+  expect(e.missing).toEqual(['퀘스트: 머슬팩토리 토벌 완료', '이야기: 제1장 3화 「첫 과열」 열람']);
   expect(s.gallery!.unlocked).toBe(0);
   expectMenuPlate(s.gallery!.targets.menu, s.gallery!.targets.wallet);
   expectInsideSafe(s);
@@ -293,14 +303,16 @@ test('@flow a fresh save shows taeho_adult_1 locked with its missing conditions'
   expect(errors).toEqual([]);
 });
 
-test('@flow a save with the hunt done and affection 10 shows taeho_adult_1 as NEW', async ({ page }) => {
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], affection: { taeho: 10 }, currency: 12480 }));
+test('@flow a save with the hunt done and 「첫 과열」 seen shows taeho_adult_1 as NEW', async ({ page }) => {
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro', 'ch1_amp', 'ch1_firstheat'], currency: 12480 }));
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.buttons.gallery.isNew).toBe(true);
   await tap(page, s.lobby!.buttons.gallery.rect);
   s = await arrive(page, 'Gallery');
-  expect(s.gallery!.entries.map(x => [x.id, x.state])).toEqual([['taeho_adult_1', 'new'], ['taeho_adult_2', 'locked']]);
+  expect(s.gallery!.entries.map(x => [x.id, x.state])).toEqual([
+    ['taeho_adult_1', 'new'], ['taeho_adult_2', 'locked'], ['ijun_adult_1', 'locked'], ['ijun_adult_2', 'locked'],
+  ]);
   expect(s.gallery!.entries[0].missing).toEqual([]);
   expect(s.gallery!.unlocked).toBe(1);
   expectInsideSafe(s);
@@ -309,18 +321,20 @@ test('@flow a save with the hunt done and affection 10 shows taeho_adult_1 as NE
 });
 
 test('@flow a save that has seen taeho_adult_1 shows it as seen', async ({ page }) => {
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro', 'taeho_adult_1'], affection: { taeho: 10 } }));
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro', 'ch1_amp', 'ch1_firstheat', 'taeho_adult_1'], affection: { taeho: 10 } }));
   const errors = await open(page, 'scene=Gallery');
   const s = await arrive(page, 'Gallery');
   expect(s.gallery!.entries.find(x => x.id === 'taeho_adult_1')!.state).toBe('seen');
-  expect(s.gallery!.entries.find(x => x.id === 'taeho_adult_2')!.missing).toEqual(['강태호 공격력 25 이상 (현재 14)']);
+  expect(s.gallery!.entries.find(x => x.id === 'taeho_adult_2')!.missing).toEqual([
+    '퀘스트: 재개발 구역 토벌 완료', '강태호 공격력 25 이상 (현재 14)', '강태호 호감도 30 이상 (현재 10)',
+  ]);
   await page.screenshot({ path: `${EVIDENCE}/t12-gallery-seen.png` });
   expect(errors).toEqual([]);
 });
 
 /**
  * A test-only pack (seedPack) with enough gallery cards to scroll: twelve unlocked scenes for the
- * first character after the base pack's two. Plain dummy text; nothing of it is in data/.
+ * first character after the base pack's two of his. Plain dummy text; nothing of it is in data/.
  */
 const SCROLL_SCENES = Array.from({ length: 12 }, (_, i) => `test_gallery_${i + 1}`);
 const scrollPack = {
@@ -337,7 +351,7 @@ test('@flow the gallery takes no card tap under its covers and does not scroll u
   await seed(page, seedSave());
   const errors = await open(page, 'scene=Gallery');
   let g = (await arrive(page, 'Gallery')).gallery!;
-  expect(g.total).toBe(2 + SCROLL_SCENES.length);
+  expect(g.total).toBe(cardsOf(startRoster) + SCROLL_SCENES.length);
   expect(g).toMatchObject({ scroll: 0, modal: null });
   expect(g.scrollMax).toBeGreaterThan(0);
   const quiet = async (): Promise<void> => {
@@ -385,4 +399,114 @@ test('@flow the gallery takes no card tap under its covers and does not scroll u
   await page.waitForTimeout(300);
   expect((await state(page)).gallery!.scroll).toBe(0);
   expect(errors).toEqual([]);
+});
+
+// Chapter 1 with its bridge scenes (「첫 출동」 before the first hunt, 「첫 과열」 after it) and
+// 이준's bond scenes. The screenshots here are for a person to look at: a 960x540 page at
+// deviceScaleFactor 2 holds the game's own 1920x1080 frame pixel for pixel.
+test.describe('@flow chapter 1 with the bridge scenes', () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test('the chapter list shows all eleven rows on the screen, with the stories numbered in order', async ({ page }) => {
+    // Arrange: the first hunt won and 「첫 출동」 seen, 「첫 과열」 not yet (also an older save that won it before the bridges).
+    await seed(page, seedSave({ seenScenes: ['prologue_world', 'ch1_intro', 'ch1_amp'], questsDone: ['q_ch1_hunt1'] }));
+    const errors = await open(page, 'scene=Lobby', 960, 540);
+    let s = await arrive(page, 'Lobby');
+    const nodes = s.lobby!.nodes;
+    expect(chapters.ch1.nodes).toHaveLength(11);
+    expect(nodes.map(n => n.id)).toEqual(chapters.ch1.nodes.map(n => n.id));
+    // The story numbers follow the list: the two bridges are 2화 and 3화, 무진's stories after them.
+    expect(nodes.filter(n => n.type === 'scene' && n.kind === '이야기').map(n => [n.id, n.title])).toEqual([
+      ['n1', '제1장 1화 「발령」'], ['n10', '제1장 2화 「첫 출동」'], ['n11', '제1장 3화 「첫 과열」'],
+      ['n7', '제1장 4화 「수상한 지원자」'], ['n9', '제1장 5화 「늑대의 체온」'],
+    ]);
+    expect(nodes.map(n => [n.id, n.state])).toEqual([
+      ['n1', 'done'], ['n10', 'done'], ['n2', 'done'], ['n11', 'open'], ['n3', 'open'], ['n7', 'locked'],
+      ['n8', 'locked'], ['n9', 'locked'], ['n4', 'open'], ['n5', 'locked'], ['n6', 'locked'],
+    ]);
+    // 무진's story and 태호's first scene wait on 「첫 과열」.
+    expect(nodes.find(n => n.id === 'n7')!.missing).toEqual(['이야기: 제1장 3화 「첫 과열」 열람']);
+    expect(nodes.find(n => n.id === 'n5')!.missing).toEqual(['이야기: 제1장 3화 「첫 과열」 열람']);
+
+    // Act: 이야기 opens the list.
+    await tap(page, s.lobby!.buttons.story.rect);
+    await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
+    await page.waitForTimeout(600); // the panel has slid in
+    s = await state(page);
+
+    // Assert: a row number and a title for each of the eleven nodes, in order, every one above the screen's bottom edge.
+    const named = (name: string): Rect[] => s.bounds!.filter(b => b.name === name).map(b => b.rect);
+    const numbers = nodes.map((_, i) => named(`text:${String(i + 1).padStart(2, '0')}`));
+    numbers.forEach((r, i) => expect(r, `row ${i + 1}`).toHaveLength(1));
+    const rows = numbers.map(r => r[0]);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].y, `row ${i + 1} below row ${i}`).toBeGreaterThan(rows[i - 1].y + rows[i - 1].h);
+    expect(rows[rows.length - 1].y + rows[rows.length - 1].h).toBeLessThanOrEqual(1080);
+    nodes.forEach((n, i) => {
+      const title = named(`text:${n.title.slice(0, 16)}`).find(r => Math.abs(r.y + r.h / 2 - (rows[i].y + rows[i].h / 2)) < 40);
+      expect(title, `${n.id} title on its row`).toBeDefined();
+    });
+    for (const [id, b] of Object.entries(s.lobby!.nodeActions)) expect(b.rect.y + b.rect.h, `${id} button`).toBeLessThanOrEqual(1080);
+    expect(s.lobby!.nodeActions.n11).toMatchObject({ enabled: true });
+    expectInsideSafe(s);
+    await page.screenshot({ path: `${EVIDENCE}/chapter-list-11-rows.png` });
+    expect(errors).toEqual([]);
+  });
+
+  test('the gallery\'s 백이준 tab shows his two locked cards with their conditions; 회상 counts only members who have joined', async ({ page }) => {
+    // Arrange: a new game after 발령 (태호 and 이준 on the roster, 무진 still to join).
+    await seed(page, seedSave({ seenScenes: ['prologue_world', 'ch1_intro'] }));
+    const errors = await open(page, 'scene=Lobby', 960, 540);
+    let s = await arrive(page, 'Lobby');
+    expect(s.progress!.roster).toEqual(startRoster);
+    expect(s.lobby!.buttons.gallery).toMatchObject({ fresh: 0, total: cardsOf(startRoster) });
+    expect(cardsOf(startRoster)).toBe(4);
+
+    // Act: 회상, then the 백이준 tab.
+    await tap(page, s.lobby!.buttons.gallery.rect);
+    s = await arrive(page, 'Gallery');
+    expect(Object.keys(s.gallery!.targets.tabs)).toEqual(['all', ...startRoster]);
+    expect(s.gallery!.total).toBe(cardsOf(startRoster));
+    await tap(page, s.gallery!.targets.tabs.ijun);
+    await expect.poll(async () => {
+      const g = (await state(page)).gallery!;
+      return g.filter === 'ijun' && g.ready;
+    }).toBe(true);
+    await page.waitForTimeout(400); // the cards have dealt in
+    s = await state(page);
+
+    // Assert: his two scenes, locked, each card with its condition count and the first missing condition.
+    const g = s.gallery!;
+    expect(Object.keys(g.targets.cards)).toEqual(['ijun_adult_1', 'ijun_adult_2']);
+    expect(g.entries.filter(e => e.char === 'ijun').map(e => [e.id, e.title, e.state, e.missing])).toEqual([
+      ['ijun_adult_1', '백이준 · 1단계', 'locked', ['이야기: 제1장 3화 「첫 과열」 열람', '백이준 공격력 23 이상 (현재 21)', '백이준 호감도 6 이상 (현재 0)']],
+      ['ijun_adult_2', '백이준 · 2단계', 'locked', ['결속 장면: 백이준 · 1단계 열람', '이야기: 제1장 5화 「늑대의 체온」 열람', '백이준 속도 16 이상 (현재 14)', '백이준 호감도 30 이상 (현재 0)']],
+    ]);
+    const inCard = (id: string, text: string): boolean => {
+      const c = g.targets.cards[id];
+      return s.bounds!.some(b => b.name === `text:${text.slice(0, 16)}` && b.rect.x >= c.x && b.rect.x + b.rect.w <= c.x + c.w + 0.5 && b.rect.y >= c.y && b.rect.y + b.rect.h <= c.y + c.h + 0.5);
+    };
+    for (const [id, lines] of [
+      ['ijun_adult_1', ['LOCKED · 조건 3', '이야기: 제1장 3화 「첫 과열」 열람', '외 2개 — 눌러서 보기']],
+      ['ijun_adult_2', ['LOCKED · 조건 4', '결속 장면: 백이준 · 1단계 열람', '외 3개 — 눌러서 보기']],
+    ] as const) for (const line of lines) expect(inCard(id, line), `${id}: ${line}`).toBe(true);
+    expectInsideSafe(s);
+    await page.screenshot({ path: `${EVIDENCE}/gallery-ijun-tab.png` });
+
+    // Once 무진 has joined (join_mujin), the tile and the gallery count his cards too.
+    await seed(page, seedSave({
+      seenScenes: ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join'],
+      questsDone: ['q_ch1_hunt1', 'q_ch1_mujin'], flags: ['join_mujin'],
+    }));
+    await open(page, 'scene=Lobby', 960, 540);
+    s = await arrive(page, 'Lobby');
+    const joined = [...startRoster, 'mujin'];
+    expect(s.progress!.roster).toEqual(joined);
+    expect(cardsOf(joined)).toBe(6);
+    expect(s.lobby!.buttons.gallery.total).toBe(cardsOf(joined));
+    await tap(page, s.lobby!.buttons.gallery.rect);
+    s = await arrive(page, 'Gallery');
+    expect(Object.keys(s.gallery!.targets.tabs)).toEqual(['all', ...joined]);
+    expect(s.gallery!.total).toBe(cardsOf(joined));
+    expect(errors).toEqual([]);
+  });
 });

@@ -80,3 +80,58 @@ export function lineCount(doc: ScriptDoc): number {
   for (const s of doc.scripts) walk(s.items, it => { if (it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration') n += 1; });
   return n;
 }
+
+/** The mark a frame puts on each line still to be written (U+270E), with the writer's direction after it. */
+export const FRAME_MARK = '\u270E';
+
+/** Directive tags the game never shows: a ✎ in them is a note to the writer, never a line to write. */
+const UNSHOWN_TAGS: ReadonlySet<string> = new Set(['메모', '효과음', '음악']);
+
+/** True when a line's text (an option's with its quotes) still carries the frame mark. */
+export function isFrameText(text: string): boolean {
+  return text.includes(FRAME_MARK);
+}
+
+/**
+ * True when a row still waits for its line (✎ in its text, or a speech's speaker): any row but a
+ * memo, a `[메모]`/`[효과음]`/`[음악]` row or a choice (its options count one by one). The content
+ * publish log (the game's src/core/frameMarks.ts) counts the same rows.
+ */
+export function isFrameItem(it: Item): boolean {
+  if (it.kind === 'memo' || it.kind === 'choice' || (it.kind === 'direction' && UNSHOWN_TAGS.has(it.tag.trim()))) return false;
+  return isFrameText(it.text) || (it.kind === 'speech' && isFrameText(it.speaker));
+}
+
+/** A place to write in: its script and the editor's edit key (the row id, or `o:` + the option id). */
+export type FrameSlot = { scriptIdx: number; key: string };
+
+/** Every row and choice option in the order the editor shows them, each with whether it is a frame slot. */
+function places(doc: ScriptDoc): (FrameSlot & { frame: boolean })[] {
+  const out: (FrameSlot & { frame: boolean })[] = [];
+  doc.scripts.forEach((s, scriptIdx) => walk(s.items, it => {
+    out.push({ scriptIdx, key: it.id, frame: isFrameItem(it) });
+    if (it.kind === 'choice') for (const o of it.options) out.push({ scriptIdx, key: `o:${o.id}`, frame: isFrameText(o.text) || isFrameText(o.effects ?? '') });
+  }));
+  return out;
+}
+
+/**
+ * The rows and choice options that still carry ✎, in the order the editor shows them (a choice's
+ * options before its branches). `[메모]`, `[효과음]` and `[음악]` rows never count.
+ * @example frameSlots(parse(md)).length // lines left to write
+ */
+export function frameSlots(doc: ScriptDoc): FrameSlot[] {
+  return places(doc).filter(p => p.frame).map(({ scriptIdx, key }) => ({ scriptIdx, key }));
+}
+
+/**
+ * The first frame slot after the row or option `after` (an edit key), wrapping to the first one;
+ * from the start when `after` is null or gone. Null when nothing carries ✎.
+ * @example nextFrame(doc, editing) // { scriptIdx: 0, key: 'o:k3' }
+ */
+export function nextFrame(doc: ScriptDoc, after: string | null): FrameSlot | null {
+  const all = places(doc);
+  const at = after === null ? -1 : all.findIndex(p => p.key === after);
+  const hit = all.slice(at + 1).find(p => p.frame) ?? all.find(p => p.frame);
+  return hit ? { scriptIdx: hit.scriptIdx, key: hit.key } : null;
+}

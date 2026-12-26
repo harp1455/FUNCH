@@ -14,7 +14,15 @@ import { helpOpen, type Screen, type Screens } from './screens';
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
 const config = read<Record<'overheatAt' | 'overheatAffection' | 'careMax', { value: number }>>('data/config.json');
 const runs = read<Record<string, HuntDef & { next?: { scene: string } }>>('data/base/runs.json');
+const scenes = read<Record<string, { kind: string; char?: string; requires: { kind: string; char?: string; stat?: string; gte?: number }[] }>>('data/base/scenes.json');
+const characters = read<Record<string, { base: Record<string, number> }>>('data/base/characters.json');
+const upgrades = read<{ stat: string; perLevel: number }[]>('data/base/upgrades.json');
 const OVERHEAT = config.overheatAt.value;
+/** The stories a save has seen once it has watched 「첫 과열」, the first hunt's closing story (taeho_adult_1 waits on it). */
+const PAST_FIRSTHEAT = ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat'];
+/** The base pack's gallery cards for a roster: its members' adult scenes (core/gallery.ts onRoster). */
+const cardsOf = (roster: readonly string[]): number =>
+  Object.values(scenes).filter(x => x.kind === 'adult' && x.char !== undefined && roster.includes(x.char)).length;
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
@@ -114,7 +122,7 @@ test('@care with everyone overheated nobody can sortie; 과열 진정 calms him 
   for (const a of Object.values(s.care!.actions)) expect(a.visible).toBe(false);
   await settle(page);
   await page.screenshot({ path: `${EVIDENCE}/care-overheated.png` });
-  // taeho_adult_1 still waits on affection: the scene is passed, his calm line shows instead.
+  // taeho_adult_1 still waits on 「첫 과열」: no scene is played, his calm line shows instead.
   await tap(page, s.care!.calm.rect);
   await expect.poll(async () => (await state(page)).care?.answer?.text).toBeTruthy();
   s = await state(page);
@@ -138,9 +146,7 @@ test('@care with everyone overheated nobody can sortie; 과열 진정 calms him 
 });
 
 test('@care 과열 진정 plays his newly unlocked bond scene and comes back to the care room', async ({ page }) => {
-  await seed(page, seedSave({
-    questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'], affection: { taeho: 10 }, fatigue: { taeho: OVERHEAT },
-  }));
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_FIRSTHEAT, fatigue: { taeho: OVERHEAT } }));
   const errors = await open(page, 'scene=Care');
   let s = await arrive(page, 'Care');
   expect(s.care!.selected).toBe('taeho');
@@ -157,35 +163,45 @@ test('@care 과열 진정 plays his newly unlocked bond scene and comes back to 
 });
 
 test('@care 과열 진정 saves with the scene\'s end: leaving it midway leaves him overheated and the scene unseen', async ({ page }) => {
-  // Arrange: the calm's own affection is what unlocks the scene (it is picked with the calm counted).
-  const before = 10 - config.overheatAffection.value;
+  // Arrange: 이준's first scene, with 「첫 과열」 seen and its attack met by 강화; the calm's own
+  // affection is what meets its affection condition (the scene is picked with the calm counted).
+  const SCENE = 'ijun_adult_1', IJUN = 'ijun';
+  const need = scenes[SCENE].requires.find(r => r.kind === 'affection' && r.char === IJUN)!.gte!;
+  const atk = scenes[SCENE].requires.find(r => r.kind === 'stat' && r.char === IJUN)!;
+  const ups = Math.ceil((atk.gte! - characters[IJUN].base[atk.stat!]) / upgrades.find(u => u.stat === atk.stat)!.perLevel);
+  const before = need - config.overheatAffection.value;
+  expect(before).toBeGreaterThanOrEqual(0);
   await seed(page, seedSave({
-    questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'], affection: { taeho: before }, fatigue: { taeho: OVERHEAT },
+    party: ['taeho', IJUN], questsDone: ['q_ch1_hunt1'], seenScenes: [...PAST_FIRSTHEAT, 'taeho_adult_1'],
+    affection: { [IJUN]: before }, fatigue: { [IJUN]: OVERHEAT }, upgradeLevels: { [IJUN]: { [atk.stat!]: ups } },
   }));
   const errors = await open(page, 'scene=Care');
   let s = await arrive(page, 'Care');
+  await tap(page, s.care!.members.find(m => m.id === IJUN)!.rect);
+  await expect.poll(async () => (await state(page)).care!.selected).toBe(IJUN);
 
   // Act: calm him, then leave the scene from the menu before its end.
-  await tap(page, s.care!.calm.rect);
+  await tap(page, (await state(page)).care!.calm.rect);
   s = await arrive(page, 'Story');
-  expect(s.story).toMatchObject({ sceneId: 'taeho_adult_1', calm: 'taeho', replay: false, standIn: null });
-  expect(s.progress).toMatchObject({ fatigue: { taeho: OVERHEAT }, affection: { taeho: before } });
+  expect(s.story).toMatchObject({ sceneId: SCENE, calm: IJUN, replay: false, standIn: null });
+  expect(s.progress).toMatchObject({ fatigue: { [IJUN]: OVERHEAT }, affection: { [IJUN]: before } });
   await tap(page, s.story!.targets.menu.rect);
   await expect.poll(async () => (await state(page)).story?.gameMenu?.action).toBeTruthy();
   await tap(page, (await state(page)).story!.gameMenu!.action.rect);
   s = await arrive(page, 'Care');
 
   // Assert: nothing was saved; calming again and watching to the end saves both at once.
-  expect(s.progress).toMatchObject({ fatigue: { taeho: OVERHEAT }, affection: { taeho: before } });
-  expect(s.progress!.seenScenes).not.toContain('taeho_adult_1');
+  expect(s.care!.selected).toBe(IJUN);
+  expect(s.progress).toMatchObject({ fatigue: { [IJUN]: OVERHEAT }, affection: { [IJUN]: before } });
+  expect(s.progress!.seenScenes).not.toContain(SCENE);
   expect(s.care!.calm).toMatchObject({ visible: true, enabled: true });
   await tap(page, s.care!.calm.rect);
   await arrive(page, 'Story');
   await complete(page);
   while (!(await next(page)).done) { /* the dummy lines */ }
   s = await arrive(page, 'Care');
-  expect(s.progress).toMatchObject({ fatigue: { taeho: 0 }, affection: { taeho: 10 } });
-  expect(s.progress!.seenScenes).toContain('taeho_adult_1');
+  expect(s.progress).toMatchObject({ fatigue: { [IJUN]: 0 }, affection: { [IJUN]: need } });
+  expect(s.progress!.seenScenes).toContain(SCENE);
   expect(errors).toEqual([]);
 });
 
@@ -194,9 +210,7 @@ test('@care with a content server but no adult pack, his dummy scene stays locke
   await page.addInitScript(() => {
     window.__funchContent = { baseUrl: 'https://content.test/live', fetchBytes: async () => { throw new Error('offline'); } };
   });
-  await seed(page, seedSave({
-    questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'], affection: { taeho: 10 }, fatigue: { taeho: OVERHEAT },
-  }));
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_FIRSTHEAT, fatigue: { taeho: OVERHEAT } }));
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.nodes.find(n => n.ref === 'taeho_adult_1')).toMatchObject({ state: 'locked', missing: ['콘텐츠를 받으면 열립니다'] });
@@ -227,6 +241,7 @@ test('@care 무진: his rampage hunt tires the party, the result goes on to his 
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.nodes.find(n => n.id === 'n8')).toMatchObject({ ref: 'ch1_mujin', state: 'open' });
   expect(s.lobby!.nodes.find(n => n.id === 'n9')).toMatchObject({ ref: 'ch1_mujin_join', state: 'locked' });
+  expect(s.lobby!.buttons.gallery.total).toBe(cardsOf(['taeho', 'ijun'])); // 회상 has no card of his before he joins
   await depart(page);
   await playToResult(page, HUNT);
   s = await state(page);
@@ -251,6 +266,7 @@ test('@care 무진: his rampage hunt tires the party, the result goes on to his 
   expect(s.progress!.questsDone).toContain('q_ch1_mujin');
   expect(s.lobby!.nodes.find(n => n.id === 'n9')!.state).toBe('done');
   expect(s.lobby!.team.map(c => c.id)).toContain('mujin');
+  expect(s.lobby!.buttons.gallery.total).toBe(cardsOf(['taeho', 'ijun', 'mujin'])); // …and his cards count once he has
   expect(errors).toEqual([]);
 });
 

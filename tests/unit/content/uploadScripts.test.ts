@@ -21,6 +21,7 @@ describe('withUploadScripts', () => {
     const r = withUploadScripts(loadBasePack(), upload, OPTS);
     expect(r.scripts).toBe(0);
     expect(r.upload).toEqual(upload);
+    expect(r.frames).toEqual([]);
   });
 
   it('reads each md into an empty pack when there is no pack.json, and takes the md files out', () => {
@@ -120,6 +121,27 @@ describe('withUploadScripts', () => {
 
   it('ignores md files outside the scripts folder', () => {
     const upload = [file('notes.md', 'x'), file('scripts/sub/a.md', 'x')];
-    expect(withUploadScripts(loadBasePack(), upload, OPTS)).toEqual({ upload, scripts: 0 });
+    expect(withUploadScripts(loadBasePack(), upload, OPTS)).toEqual({ upload, scripts: 0, frames: [] });
+  });
+
+  it('reads a frame like any script and tells its ✎ lines by id and file line, sorted by id', () => {
+    // Arrange: two files (z.md holds two scripts), a finished one, and ✎ in a note that never counts.
+    const two = [
+      ...md('up_z', '**태호:** ✎1 늦었다고 투덜댄다.', '[장면 끝]').split('\n'),
+      '---', '', '## 둘째 (`up_b`)', '', '[메모: ✎ 그림 주문]', '"✎2 사과한다."', '[장면 끝]', '',
+    ].join('\n');
+    const upload = [
+      file('scripts/z.md', two),
+      file('scripts/a.md', md('up_a', '다 쓴 줄.', '[장면 끝]')),
+      file('scripts/m.md', md('up_m', '✎ 창밖을 본다.', '**이준:** ✎ 끼어든다.', '[장면 끝]')),
+    ];
+
+    // Act
+    const r = withUploadScripts(loadBasePack(), upload, OPTS);
+
+    // Assert: md() puts the body from line 7; z.md's second script starts after its heading (line 12)
+    expect(r.scripts).toBe(4);
+    expect(r.frames).toEqual([{ id: 'up_b', lines: [15] }, { id: 'up_m', lines: [7, 8] }, { id: 'up_z', lines: [7] }]);
+    expect(packOf(r.upload).scripts.up_z[0].text).toBe('✎1 늦었다고 투덜댄다.');
   });
 });

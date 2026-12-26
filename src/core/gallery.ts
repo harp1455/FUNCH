@@ -57,6 +57,16 @@ export function galleryEntries(pack: ContentPack, p: Progress, statsOf: (char: s
   });
 }
 
+/**
+ * `entries` without the scenes of a character who is not on the roster yet (one still to join),
+ * in their order; a scene with no known character (`char` null) stays. The gallery screen lists
+ * these and the lobby's 회상 tile counts them, so both say the same "해금 x / n".
+ * @example onRoster(galleryVisible(galleryEntries(pack, p, statsOf), pack, p, now), p)
+ */
+export function onRoster<E extends Pick<GalleryEntry, 'char'>>(entries: readonly E[], p: Pick<Progress, 'roster'>): E[] {
+  return entries.filter((e) => e.char === null || p.roster.includes(e.char));
+}
+
 /** True when some scene is unlocked but not yet seen (the lobby's 회상 tile shows NEW). */
 export function galleryHasNew(entries: readonly GalleryEntry[]): boolean {
   return entries.some((e) => e.state === 'new');

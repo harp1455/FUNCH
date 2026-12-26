@@ -2,7 +2,7 @@
 // long press = select, tag tap = change speaker or kind.
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { LIMITS, level, particleAfterUser, toChip, u16 } from '../core/count';
-import { textOf } from '../core/docs';
+import { isFrameItem, isFrameText, textOf } from '../core/docs';
 import type { Choice, Item } from '../core/model';
 import { castOf, type Settings } from '../core/settings';
 
@@ -71,8 +71,12 @@ function autosize(el: HTMLTextAreaElement) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
-/** The in-place edit box. Uncontrolled (Korean IME composes undisturbed); Enter or a typed/pasted newline ends it. */
-export function EditBox({ initial, label, live, onTyped, onDone }: { initial: string; label: string; live: { current: string }; onTyped: () => void; onDone: (text: string, how: 'enter' | 'blur', rest?: string[]) => void }) {
+/**
+ * The in-place edit box. Uncontrolled (Korean IME composes undisturbed); Enter or a typed/pasted newline ends it.
+ * The caret goes to the end; `selectAll` (a line that still carries ✎) selects the whole text but the quotes around
+ * it, so typing replaces the direction and an option keeps its quotes.
+ */
+export function EditBox({ initial, label, live, onTyped, onDone, selectAll = false }: { initial: string; label: string; live: { current: string }; onTyped: () => void; onDone: (text: string, how: 'enter' | 'blur', rest?: string[]) => void; selectAll?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   // layout effect: the value and focus are in place before anything can type into the box
@@ -82,7 +86,8 @@ export function EditBox({ initial, label, live, onTyped, onDone }: { initial: st
     live.current = initial;
     autosize(el);
     el.focus({ preventScroll: true });
-    el.setSelectionRange(el.value.length, el.value.length);
+    const q = selectAll && /^["“].*["”]$/.test(el.value) ? 1 : 0;
+    el.setSelectionRange(selectAll ? q : el.value.length, el.value.length - q);
     el.scrollIntoView({ block: 'nearest' });
   }, []);
   const finish = (text: string, how: 'enter' | 'blur', rest?: string[]) => {
@@ -147,12 +152,13 @@ export function Row({ it, ctx }: { it: Exclude<Item, Choice>; ctx: RowCtx }) {
   const editing = ctx.editing === it.id;
   const counted = it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration';
   const rule = it.kind === 'direction' || it.kind === 'flow';
-  const cls = ['row', it.gap > 0 ? 'gap' : '', rule ? 'rule' : '', it.kind === 'memo' ? 'memo' : '', editing ? 'editing' : '', ctx.selected === it.id ? 'sel' : ''].filter(Boolean).join(' ');
+  const frame = isFrameItem(it);
+  const cls = ['row', it.gap > 0 ? 'gap' : '', rule ? 'rule' : '', it.kind === 'memo' ? 'memo' : '', frame ? 'frame' : '', editing ? 'editing' : '', ctx.selected === it.id ? 'sel' : ''].filter(Boolean).join(' ');
   return (
-    <div class={cls} data-id={it.id} data-kind={it.kind} {...press}>
+    <div class={cls} data-id={it.id} data-kind={it.kind} data-frame={frame ? '' : undefined} {...press}>
       <Tag it={it} ctx={ctx} />
       {editing
-        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} />
+        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} selectAll={frame} />
         : <div class={`text${it.kind === 'narration' ? '' : ''}${text ? '' : ' blank'}`}>{toChip(text)}</div>}
       {counted ? <Count n={u16(text)} lim={LIMITS.text} /> : <span />}
       {counted && particleAfterUser(text) && <span class="dot" title="🅄 바로 뒤 조사는 이름에 따라 바뀝니다" />}
@@ -169,12 +175,13 @@ export function ChoiceView({ c, ctx }: { c: Choice; ctx: RowCtx }) {
       {c.options.map((o, k) => {
         const editing = ctx.editing === `o:${o.id}`;
         const n = u16(o.text.replace(/^["“](.*)["”]$/, '$1'));
+        const frame = isFrameText(o.text);
         return (
           // the whole option line opens its edit box, so an empty option is as easy to tap as a written one
-          <div class="opt" key={o.id} data-option={o.id} onClick={e => { if (!editing && !(e.target as HTMLElement).closest('button,textarea')) ctx.editOption(o.id); }}>
+          <div class={`opt${frame ? ' frame' : ''}`} key={o.id} data-option={o.id} data-frame={frame ? '' : undefined} onClick={e => { if (!editing && !(e.target as HTMLElement).closest('button,textarea')) ctx.editOption(o.id); }}>
             <span class="opt-n">{k + 1}</span>
             {editing
-              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commitOption(o.id, t, how, rest)} />
+              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commitOption(o.id, t, how, rest)} selectAll={frame} />
               : <div class={`text${o.text ? '' : ' blank'}`} role="button" tabIndex={0} aria-label={o.text ? undefined : `선택지 ${k + 1} 쓰기`} onKeyDown={e => e.key === 'Enter' && ctx.editOption(o.id)}>{toChip(o.text)}</div>}
             <div class="fx">
               <Count n={n} lim={LIMITS.choice} />

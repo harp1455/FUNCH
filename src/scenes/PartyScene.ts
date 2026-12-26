@@ -25,7 +25,9 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //   primary   the draft party is saved as progress.party only here, never with 0 members
 //             (disabled, and the note says why). Opened from the lobby's 출격 the screen carries
 //             { runId }: then the primary reads 출격 and saves and starts the Run scene with
-//             { runId } — once Run exists (isImplemented). Until then it stays 편성 완료 (save,
+//             { runId } — once Run exists (isImplemented); a run with an intro story it has not
+//             seen yet (RunDef `intro`, core/story.ts runIntro) plays that first, with { sceneId,
+//             run }, and the story's end starts the run. Until then it stays 편성 완료 (save,
 //             back to the lobby) with "출격 준비 중" beside the label. Opened without a run (the
 //             lobby's 편성 tile, ?scene=Party) it is 편성 완료.
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
@@ -41,6 +43,7 @@ import { charactersToCome, type CharacterToCome } from '../core/eventViews';
 import { levelOf, newlyLearned } from '../core/growth';
 import { ATTACK_TYPES, attackTypesOf, combatPower, isPartyValid, partyPower, runFoes, statRows, toggleMember } from '../core/party';
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
+import { runIntro } from '../core/story';
 import type { AttackType, StatBlock } from '../core/types';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
@@ -66,6 +69,7 @@ import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { PartyDetail, openUpgrade } from './PartyDetail';
+import type { StoryData } from './StoryScene';
 import { uiBounds } from './uiBounds';
 
 /**
@@ -553,7 +557,10 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** The primary: saves the draft as progress.party, then 출격 (Run) or back to the lobby. */
+  /**
+   * The primary: saves the draft as progress.party, then 출격 — the run's intro story first while
+   * it is unseen (RunDef `intro`), else the Run — or back to the lobby.
+   */
   private complete(): void {
     if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max)) return;
     if (this.runShut()) {
@@ -564,10 +571,13 @@ export class PartyScene extends Phaser.Scene {
       this.publish();
       return;
     }
-    const ctx = getCtx(this);
-    void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
-    if (this.runId !== null && isImplemented('Run')) this.go('Run', { runId: this.runId, ...carry(this.hub) });
-    else this.leave();
+    const ctx = getCtx(this), next = { ...ctx.progress, party: [...this.draft] };
+    void commitProgress(this, next);
+    if (this.runId === null || !isImplemented('Run')) { this.leave(); return; }
+    // The run's intro story comes first while it is unseen (story.ts runIntro); its end starts the run.
+    const intro = isImplemented('Story') ? runIntro(ctx.pack, next, this.runId) : null;
+    if (intro) this.go('Story', { sceneId: intro, run: this.runId, ...carry(this.hub) } satisfies StoryData);
+    else this.go('Run', { runId: this.runId, ...carry(this.hub) });
   }
 
   /** Back where the screen came from: the event hub for an event's hunt, else the lobby. */
@@ -584,7 +594,7 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Event', data?: object): void {
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Event', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.modal?.close();

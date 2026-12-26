@@ -295,6 +295,13 @@ export function validatePack(p: ContentPack): string[] {
       if (!isCount((r.rewards as Partial<typeof r.rewards> | undefined)?.[k])) errs.push(`runs.${r.id}.rewards.${k}: not a number 0 or more`);
     }
     if (r.next) need(`runs.${r.id}.next`, 'scene', r.next.scene, p.scenes);
+    // The party screen plays it as a story before the run (story.ts runIntro): an adult scene there
+    // would open past its own conditions.
+    if (r.intro) {
+      const id = r.intro.scene;
+      if (!Object.hasOwn(p.scenes, id)) unknown(`runs.${r.id}.intro`, 'scene', id);
+      else if (p.scenes[id].kind !== 'story') errs.push(`runs.${r.id}.intro: scene '${id}' is not a story scene`);
+    }
   }
   // Review I-1: every number below is added into the save; a "2" there makes the next launch
   // unable to read the save (G-04), so the player would start over.

@@ -551,7 +551,9 @@ describe('base pack content', () => {
     expect(base.scenes.ch1_mujin_join).toMatchObject({ kind: 'story', char: 'mujin', onComplete: { setFlags: ['join_mujin'] } });
     // 무진 is the third to join (user, 2026-12-21): the placeholder scene no longer sets his flag.
     expect(base.scenes.join_stub.onComplete.setFlags).toEqual(['join_doyun', 'join_giseok']);
-    expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual(['n1', 'n2', 'n3', 'n7', 'n8', 'n9', 'n4', 'n5', 'n6']);
+    // The two bridge scenes (n10 「첫 출동」, n11 「첫 과열」) go in after 발령 and after the first hunt; 11 rows, all the list fits.
+    expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual(['n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n4', 'n5', 'n6']);
+    expect(base.chapters.ch1.nodes.find((n) => n.id === 'n7')!.requires).toEqual([{ kind: 'sceneSeen', id: 'ch1_firstheat' }]);
     for (const id of ['ch1_mujin', 'ch1_mujin_join']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
   });
 
@@ -571,6 +573,38 @@ describe('base pack content', () => {
     expect(validatePack(p)).toContain("runs.ch1_mujin.next: unknown scene 'ghost'");
   });
 
+  it('validatePack flags a run whose intro scene is unknown', () => {
+    // Arrange
+    const p = loadBasePack();
+    p.runs.ch1_mujin.intro = { scene: 'ghost' };
+
+    // Act / Assert
+    expect(validatePack(p)).toContain("runs.ch1_mujin.intro: unknown scene 'ghost'");
+  });
+
+  it('validatePack flags a run whose intro is not a story scene', () => {
+    // Arrange: an adult scene there would open past its own conditions.
+    const p = loadBasePack();
+    p.runs.ch1_mujin.intro = { scene: 'taeho_adult_1' };
+
+    // Act / Assert
+    expect(validatePack(p)).toEqual(["runs.ch1_mujin.intro: scene 'taeho_adult_1' is not a story scene"]);
+  });
+
+  it('has the bridge scenes: 「첫 출동」 before the first hunt, 「첫 과열」 after it, chaining into 태호 1단계', () => {
+    expect(base.runs.ch1_hunt1).toMatchObject({ intro: { scene: 'ch1_amp' }, next: { scene: 'ch1_firstheat' } });
+    expect(base.scenes.ch1_amp).toMatchObject({ kind: 'story', script: 'ch1_amp', requires: [], onComplete: {} });
+    expect(base.scenes.ch1_firstheat).toMatchObject({
+      kind: 'story', script: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }], next: { scene: 'taeho_adult_1' }, onComplete: {},
+    });
+    expect(base.scenes.taeho_adult_1.requires).toEqual([{ kind: 'quest', id: 'q_ch1_hunt1' }, { kind: 'sceneSeen', id: 'ch1_firstheat' }]);
+    for (const id of ['ch1_amp', 'ch1_firstheat']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
+    expect(base.chapters.ch1.nodes.find((n) => n.id === 'n10')).toEqual({ id: 'n10', type: 'scene', ref: 'ch1_amp', requires: [{ kind: 'sceneSeen', id: 'ch1_intro' }] });
+    expect(base.chapters.ch1.nodes.find((n) => n.id === 'n11')).toEqual({ id: 'n11', type: 'scene', ref: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }] });
+    expect(sceneTitle(base, 'ch1_amp')).toBe('제1장 2화 「첫 출동」');
+    expect(sceneTitle(base, 'ch1_firstheat')).toBe('제1장 3화 「첫 과열」');
+  });
+
   it('reads the story scripts from the md files: prologue and 발령, no held script, valid', () => {
     expect(base.scenes.prologue_world).toMatchObject({ kind: 'story', script: 'prologue_world', title: '프롤로그', requires: [] });
     // only what a script revision cannot change: the text itself is pinned on the frozen copies in tests/unit/fixtures/scripts
@@ -581,7 +615,10 @@ describe('base pack content', () => {
     expect(base.scripts.ch1_dispatch).toBeUndefined();
     expect(base.scripts.ch1_overheat).toBeUndefined();
     const pools = /^(greet|heat|calm|care_[a-z]+)_[a-z]+$/;
-    expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual(['taeho_adult_1', 'taeho_adult_2', 'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join']);
+    expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual([
+      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
+      'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join', 'ch1_amp', 'ch1_firstheat',
+    ]);
     expect(validatePack(base)).toEqual([]);
     expect(sceneTitle(base, 'prologue_world')).toBe('프롤로그');
   });
@@ -613,14 +650,45 @@ describe('base pack content', () => {
     expect(validatePack(p)).toContain('scripts.ch1_intro.goto: out of range 9999');
   });
 
-  it('renames the adult scenes to taeho and keeps their placeholder text', () => {
+  it('lists the story scenes, then every character\'s adult scenes by stage, with placeholder text only', () => {
     // join_stub only sets the join flags of 도윤 and 기석 until their join scenes are written; it is in no chapter.
-    expect(Object.keys(base.scenes)).toEqual(['prologue_world', 'ch1_intro', 'taeho_adult_1', 'taeho_adult_2', 'ch1_mujin', 'ch1_mujin_join', 'join_stub']);
+    expect(Object.keys(base.scenes)).toEqual([
+      'prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join', 'join_stub',
+      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
+    ]);
     expect(base.scenes.ch1_intro.char).toBe('taeho');
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');
-    for (const id of ['taeho_adult_1', 'taeho_adult_2']) {
-      expect(base.scenes[id].char).toBe('taeho');
-      expect(base.scripts[id].every((l) => /^\[성인 장면 더미 \d단계( 끝)?\]$/.test(l.text))).toBe(true);
+    for (const [char, ids] of Object.entries({ taeho: ['taeho_adult_1', 'taeho_adult_2'], ijun: ['ijun_adult_1', 'ijun_adult_2'], mujin: ['mujin_adult_1', 'mujin_adult_2'] })) {
+      ids.forEach((id, i) => {
+        expect(base.scenes[id], id).toMatchObject({ kind: 'adult', char, stage: i + 1, script: id });
+        // the repository holds the 2-line dummy only (the real script lives on the content server)
+        expect(base.scripts[id], id).toEqual([
+          { text: `[성인 장면 더미 ${i + 1}단계]`, cg: `cg_dummy_${i + 1}` },
+          { text: `[성인 장면 더미 ${i + 1}단계 끝]`, end: true },
+        ]);
+      });
+    }
+  });
+
+  it('gates every bond scene on more than affection, each stage 2 on its stage 1, and gives every bonded character an affection goal', () => {
+    // Arrange
+    const adult = Object.values(base.scenes).filter((sc) => sc.kind === 'adult');
+    const chars = [...new Set(adult.map((sc) => sc.char!))];
+
+    // Act / Assert
+    expect(chars).toEqual(['taeho', 'ijun', 'mujin']);
+    for (const sc of adult) {
+      // affection alone is a few care visits: each scene also asks for story, a stat or a join
+      expect(sc.requires.some((c) => c.kind !== 'affection'), sc.id).toBe(true);
+      if (sc.stage === 2) {
+        const first = adult.find((o) => o.char === sc.char && o.stage === 1)!;
+        expect(sc.requires, sc.id).toContainEqual({ kind: 'sceneSeen', id: first.id });
+      }
+    }
+    // the lobby's and care room's affection bar fill toward some scene of each (gallery.ts nextAffectionGoal)
+    for (const char of chars) {
+      const goals = adult.filter((sc) => sc.char === char).flatMap((sc) => sc.requires.filter((c) => c.kind === 'affection' && c.char === char));
+      expect(goals.length, char).toBeGreaterThan(0);
     }
   });
 

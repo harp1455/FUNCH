@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
+import { frameSlots } from '../core/docs';
 import { toGame, type WarningCode } from '../core/game';
 import { checkForGame, type GameCheck } from '../core/gameCheck';
 import type { ScriptDoc } from '../core/model';
@@ -53,6 +54,7 @@ export function ExportSheet({ doc, name, settings, onClose, onJump }: {
   const names = fileNames(doc, name);
   const md = useMemo(() => serialize(doc), [doc]);
   const check = useMemo(() => checkForGame(doc, settings), [doc, settings]);
+  const frames = useMemo(() => frameSlots(doc).length, [doc]);
   // the pack JSON is what the game reads from this md, so it exists only once the game check passes
   const game = useMemo(() => {
     if (!check.ok) return { ok: false as const, error: '게임 검사를 통과하면 만들 수 있습니다.' };
@@ -66,6 +68,7 @@ export function ExportSheet({ doc, name, settings, onClose, onJump }: {
       <h3>md: Claude와 주고받기, 게임에 넣기</h3>
       <p class="sub" style="margin:0 0 10px">{names.md}</p>
       <GameCheckView r={check} onJump={onJump} />
+      {frames > 0 && <p class="check frames" data-check="frames">✎ 남은 줄 {frames}개. 아직 쓰지 않은 줄이 있어도 올릴 수 있습니다.</p>}
       <Outs name={names.md} text={md} mime="text/markdown" />
       <section>
         <h3>꾸러미용 JSON</h3>

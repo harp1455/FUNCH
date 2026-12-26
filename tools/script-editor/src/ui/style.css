@@ -6,7 +6,7 @@
 :root {
   color-scheme: light dark;
   --bg: #fbfbfa; --panel: #ffffff; --sunk: #f0efeb; --edge: #d8d3c9; --ink: #1e1b17; --dim: #6f665a;
-  --ember: #c9441b; --ember-ink: #ffffff; --verd: #2c7a6d; --verd-soft: #2c7a6d1f; --gold: #9a6f12; --danger: #c42537;
+  --ember: #c9441b; --ember-ink: #ffffff; --verd: #2c7a6d; --verd-soft: #2c7a6d1f; --gold: #9a6f12; --gold-soft: #9a6f121c; --danger: #c42537;
   --plate-ink: #ffffff; --shadow: 0 -1px 0 var(--edge);
   --script: 'Hahmlet', 'Noto Serif KR', serif; --ui: 'Asta Sans', 'Noto Sans KR', sans-serif;
   --r: 2px; --tag-w: 76px;
@@ -14,7 +14,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f0d0b; --panel: #1b1814; --sunk: #15120f; --edge: #3d3327; --ink: #f0e8d8; --dim: #a39580;
-    --ember: #e2552b; --ember-ink: #0f0d0b; --verd: #3e9e8f; --verd-soft: #3e9e8f24; --gold: #cfa54e; --danger: #ec5466;
+    --ember: #e2552b; --ember-ink: #0f0d0b; --verd: #3e9e8f; --verd-soft: #3e9e8f24; --gold: #cfa54e; --gold-soft: #cfa54e1f; --danger: #ec5466;
     --plate-ink: #0f0d0b;
   }
 }
@@ -34,6 +34,8 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .bar .title-btn { flex: 1; text-align: left; overflow: hidden; }
 .ib { width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--r); color: var(--ink); }
 .ib:disabled { opacity: .35; }
+/* "✎N": the lines left to write; a tap opens the next one */
+.ib.frames { width: auto; min-width: 44px; padding: 0 8px; font: 700 15px/1 var(--ui); white-space: nowrap; }
 .ib:active { background: var(--sunk); }
 
 /* buttons by rank: primary = ember slab, secondary = outlined, quiet = text */
@@ -60,6 +62,7 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .doc-name { font: 700 17px/1.35 var(--script); }
 .doc-meta { grid-column: 1; color: var(--dim); font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; }
 .doc-meta code { font-family: var(--ui); color: var(--verd); font-weight: 700; }
+.frames { color: var(--gold); font-weight: 700; }
 .doc-when { grid-row: 1; grid-column: 2; color: var(--dim); font-size: 13px; align-self: center; }
 .empty { padding: 36px 18px; color: var(--dim); font: 16px/1.7 var(--script); }
 /* the script server part of the library (spec 2026-12-21-script-server-design §6) */
@@ -88,6 +91,8 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .rows { flex: 1; padding: 6px 0 calc(96px + env(safe-area-inset-bottom)); }
 .row { display: grid; grid-template-columns: var(--tag-w) minmax(0, 1fr) 30px; align-items: start; gap: 0 8px; padding: 9px 10px 9px 8px; position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .row.gap { margin-top: 6px; }
+/* a line still to write (✎): a gold bar and tint; selection and the edit box still win */
+.row.frame, .opt.frame { background: var(--gold-soft); box-shadow: inset 3px 0 0 var(--gold); }
 .row.sel { background: var(--verd-soft); box-shadow: inset 3px 0 0 var(--verd); }
 .row.editing { background: var(--sunk); }
 .row .text { font: 17px/1.62 var(--script); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }

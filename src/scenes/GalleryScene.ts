@@ -19,7 +19,7 @@ import { openRoster, rosterOpen } from './RosterPicker';
 import * as Phaser from 'phaser';
 import { EVENT_LIMITED_TEXT } from '../core/events';
 import { galleryVisible, limitedScenes } from '../core/eventViews';
-import { galleryEntries, type GalleryEntry } from '../core/gallery';
+import { galleryEntries, onRoster, type GalleryEntry } from '../core/gallery';
 import { characterName, formatCondition, type ConditionView } from '../core/labels';
 import { isImplemented } from '../startup';
 import { faceArt, textureResolver } from '../ui/art';
@@ -92,8 +92,7 @@ export class GalleryScene extends Phaser.Scene {
     this.scrollMax = 0;
     this.input.enabled = true;
     const now = ctx.clock.now();
-    this.entries = galleryVisible(galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.pack, ctx.progress, now)
-      .filter(e => e.char === null || ctx.progress.roster.includes(e.char));
+    this.entries = onRoster(galleryVisible(galleryEntries(ctx.pack, ctx.progress, statsOf(ctx)), ctx.pack, ctx.progress, now), ctx.progress);
     const tagged = limitedScenes(ctx.pack, now);
     this.limited = new Set(this.entries.filter(e => tagged.has(e.id)).map(e => e.id));
     centerCamera(this);

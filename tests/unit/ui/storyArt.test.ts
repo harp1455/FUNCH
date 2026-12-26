@@ -24,11 +24,15 @@ describe('backdropArt', () => {
       '재개발 구역 B블록, 해 질 녘': 'bg_redevelopment_dusk',
       '숙소 공용실, 밤 11시': 'bg_penthouse_night',
       '숙소 훈련실': 'bg_highrise_gym_night',
+      '숙소 훈련실, 밤': 'bg_highrise_gym_night',
       '훈련실 문 앞, 새벽': 'bg_boxing_gym_night',
       // no picture of these two yet: the drawn places stand in
       "중앙로 '머슬팩토리' 헬스장 앞, 저녁": null,
       '헬스장 내부. 붉은 아지랑이': null,
       '헬스장 앞, 밤. 수습반 차량의 경광등': null,
+      // …and the bridge scenes' gym (ch1-bridge-*.md)
+      '헬스장 내부, 붉은 아지랑이': null,
+      '헬스장 앞, 밤': null,
     };
     for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
     // …and no script of the folder names a place this list has not judged

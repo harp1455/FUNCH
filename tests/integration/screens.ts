@@ -115,10 +115,12 @@ export type LobbyView = {
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {
   ready: boolean;
+  /** The tab shown: 'all' or a character id. */
+  filter: string;
   /** `limited`: the card carries 기간 한정 (its season event is open or in its reward days). */
   entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[] }[];
-  /** Each card's rect on screen now (scrolled with the grid). */
-  targets: { back: Rect; menu: Btn; wallet: Rect; cards: Record<string, Rect> };
+  /** Each card's rect on screen now (scrolled with the grid), and each filter tab by its id ('all' or a member who has joined). */
+  targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect> };
   unlocked: number;
   total: number;
   /** How far the grid is scrolled down, and how far it can be. */
@@ -144,6 +146,8 @@ export type StoryView = {
   /** The member the scene calms when it ends (과열 진정), or null. */
   calm: string | null;
   from: 'Lobby' | 'Gallery' | 'Care' | 'Event';
+  /** The run the scene is the intro of (RunDef `intro`, from the party screen's 출격): its end starts that run. Null otherwise. */
+  run: string | null;
   replay: boolean;
   line: number;
   speaker: string | null;
