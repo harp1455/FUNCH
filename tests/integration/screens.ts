@@ -6,6 +6,7 @@ import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
+import type { RosterCardView } from '../../src/scenes/RosterPicker';
 import type { UpdateView } from '../../src/scenes/updatePopup';
 import type { BaseState, Btn, Rect } from './game';
 
@@ -167,7 +168,7 @@ export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string |
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {
   ready: boolean;
-  /** The tab shown: 'all' or a character id. */
+  /** The tab shown: 'all', a character id, or 'events' (the 이벤트 tab). */
   filter: string;
   /**
    * `limited`: the card carries 기간 한정 (its season event is open or in its reward days).
@@ -179,8 +180,20 @@ export type GalleryView = {
     id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[];
     preview: 'thumb' | 'face' | 'none'; teaser: string | null;
   }[];
-  /** Each card's rect on screen now (scrolled with the grid), and each filter tab by its id ('all' or a member who has joined). */
-  targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect> };
+  /**
+   * The 이벤트 장면 (통합 할 일 8, core/episodes.ts episodeEntries) of members who have joined and of
+   * no one (`char` null: the 이벤트 tab), in the order 전체 lists them. `type`: its kind, or null.
+   * `missing`: a locked one's unmet conditions, where it is met first (formatCondition).
+   */
+  episodes: {
+    id: string; char: string | null; title: string; type: 'story' | 'place' | 'attack' | null; state: 'seen' | 'locked'; missing: string[];
+  }[];
+  /**
+   * Each card's rect on screen now (scrolled with the grid; episode cards too), and each filter tab
+   * by its id ('all', a member who has joined, or 'events' for the 이벤트 tab). `eventsHead`: the
+   * 이벤트 header row over the tab's episode cards on screen now, or null when the tab has none.
+   */
+  targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect>; eventsHead: Rect | null };
   unlocked: number;
   total: number;
   /** How far the grid is scrolled down, and how far it can be. */
@@ -208,7 +221,7 @@ export type StoryView = {
   sceneId: string;
   /** The scene's name at the top left (labels.ts sceneTitle). */
   heading: string;
-  kind: 'story' | 'adult';
+  kind: 'story' | 'adult' | 'episode';
   /** Why the scene only stands in for content this boot does not have (it records nothing), or null. */
   standIn: 'missing' | 'unloaded' | null;
   /** The member the scene calms when it ends (과열 진정), or null. */
@@ -260,6 +273,14 @@ export type PartyView = {
   mode: 'edit' | 'sortie';
   runId: string | null;
   max: number;
+  /**
+   * 고정 출격 (통합 할 일 8): the members who stand in the first slots and never leave (core party.ts
+   * fixedMembers), and headed for a run the overheated one who must be calmed first (core care.ts
+   * hotFixed), else null: the primary (먼저 진정) sends him to the care room, or, opened from the
+   * event hub, stays 출격 and off.
+   */
+  fixed: string[];
+  hotFixed: string | null;
   slots: (string | null)[];
   selected: string;
   /** The shown member's level, and the detail panel: its tab, what he learns, and what comes next by level and by 강화. */
@@ -286,12 +307,19 @@ export type PartyView = {
   upgradeBond: ({ kind: 'opens'; sceneId: string; title: string; line: string } | { kind: 'meets'; sceneId: string; title: string; condition: string; line: string }) | null;
   /** "새 결속 장면" after a 강화 that opened one: the scene, 지금 보기 (bond-play) and 나중에 (bond-later). */
   bondCall: { sceneId: string; title: string; play: Btn; later: Btn } | null;
-  targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
+  /** `roster`: the 전체 명단 button (it opens RosterPicker). */
+  targets: { back: Rect; menu: Btn; wallet: Rect; roster: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
   art: { slots: (string | null)[]; chips: Record<string, string | null> };
   /** The dark frames after the owned chips, in order: who is still to come, and whether a season brings him (기간 한정). */
   toCome: { id: string; limited: boolean }[];
 };
+
+/**
+ * 전체 명단 (RosterPicker) while it is open, null once it has closed: the cards of the page it
+ * shows, with the words after each member's role (['편성 중'], ['고정'], ['고정', '과열'], ...).
+ */
+export type RosterView = { cards: RosterCardView[] };
 
 /** The run hub between battles (Task 14b). */
 export type RunView = {
@@ -429,18 +457,31 @@ export type ResultView = {
   unlocked: string[];
   /** Each member's picture in the party art (null: the placeholder bust). */
   art: Record<string, string | null>;
-  /** 이야기 계속 (story), 이벤트로 (a hunt started from the event hub) or 로비로. */
-  cta: Btn & { label: string };
-  /** 다시 토벌, or 편성으로 / 케어로 when nobody in the saved party can go; the board's overheat note. */
-  /** The secondary: where it goes (null: off, a season hunt whose event is over), and the note at the board's foot. */
+  /**
+   * 이야기 계속 (story), 이벤트 보기 (토벌 뒤 이벤트), 이벤트로 (a hunt started from the event hub) or
+   * 로비로; `sub`, the event's title after the label when it fits the button (null otherwise).
+   */
+  cta: Btn & { label: string; sub?: string | null };
+  /**
+   * The secondary: 다시 토벌; 케어로 on an overheated 고정 출격 member (the run cannot start while he is);
+   * or 편성으로 / 케어로 when nobody can go (no fixed member, the saved party all overheated). Where it
+   * goes (null: off, a season hunt whose event is over), and the note at the board's foot.
+   */
   retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
   /** A run given up before its first battle: it paid nothing. */
   forfeit: boolean;
   /** 피로도 the run added per member, where it stands, and whether he overheated. */
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
-  /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */
+  /** The story scene the CTA plays (a won run's unseen `next`), or null: the CTA plays `episode`, else goes back to the lobby or the event hub. */
   story: string | null;
-  /** The unlock card's 지금 보기 (plays the first unlocked scene), or null when there is no card or the run's story goes on (이야기 계속). */
+  /**
+   * 토벌 뒤 이벤트 (spec 2026-12-26-hunt-episodes-fixed-sortie §4): the 이벤트 장면 the CTA plays
+   * (core huntEpisode) when there is no `story`, its kind of event and its title; null when none.
+   */
+  episode?: { id: string; type: 'story' | 'place' | 'attack'; title: string } | null;
+  /** The event's line over the button row as shown (its kind, then its title, maybe cut with "…") when the title does not fit the CTA; else null. */
+  episodeNote?: string | null;
+  /** The unlock card's 지금 보기 (plays the first unlocked scene), or null when there is no card, the run's story goes on (이야기 계속) or an event is offered (이벤트 보기). */
   unlockPlay: Btn | null;
   /**
    * 다음 결속 (won runs): the member the run took furthest toward his next 결속 장면, its ratio before
@@ -517,6 +558,7 @@ export type Screens = BaseState & {
   gallery?: GalleryView;
   story?: StoryView;
   party?: PartyView;
+  roster?: RosterView | null;
   run?: RunView;
   battle?: BattleView;
   augment?: AugmentView;

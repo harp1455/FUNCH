@@ -269,6 +269,18 @@ export class Button extends Phaser.GameObjects.Container {
     return { x: b.x, y: b.y, w: b.width, h: b.height };
   }
 
+  /**
+   * Primary only: true when the note after the label (`sub`) ends at least space[4] short of the
+   * chevrons, so it can be read whole; true for a button with no note. For a caller that puts a
+   * longer note elsewhere (the result screen's event name).
+   * @example if (!cta.subFits) cta.setSub('');
+   */
+  get subFits(): boolean {
+    if (!this.sub) return true;
+    const chevrons = this.faceW / 2 - primaryChevronReach(this.theme.shape.chevron);
+    return this.sub.x + this.sub.width <= chevrons - this.theme.space[4];
+  }
+
   /** Changes the label. */
   setLabel(text: string): this {
     this.label.setText(text);

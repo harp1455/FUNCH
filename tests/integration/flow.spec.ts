@@ -610,10 +610,15 @@ test.describe('@flow chapter 1 with the bridge scenes', () => {
     expect(s.lobby!.buttons.gallery).toMatchObject({ fresh: 0, total: cardsOf(startRoster) });
     expect(cardsOf(startRoster)).toBe(4);
 
+    // The member tabs (the 이벤트 tab, there once some 이벤트 장면 is of no one, is left out) and the
+    // 결속 cards shown (episode cards are left out): what this test is about.
+    const memberTabs = (v: NonNullable<Screens['gallery']>): string[] => Object.keys(v.targets.tabs).filter(id => id !== 'events');
+    const bondCards = (v: NonNullable<Screens['gallery']>): string[] => Object.keys(v.targets.cards).filter(id => v.entries.some(e => e.id === id));
+
     // Act: 회상, then the 백이준 tab.
     await tap(page, s.lobby!.buttons.gallery.rect);
     s = await arrive(page, 'Gallery');
-    expect(Object.keys(s.gallery!.targets.tabs)).toEqual(['all', ...startRoster]);
+    expect(memberTabs(s.gallery!)).toEqual(['all', ...startRoster]);
     expect(s.gallery!.total).toBe(cardsOf(startRoster));
     await tap(page, s.gallery!.targets.tabs.ijun);
     await expect.poll(async () => {
@@ -625,7 +630,7 @@ test.describe('@flow chapter 1 with the bridge scenes', () => {
 
     // Assert: his two scenes, locked, each card with its condition count and the first missing condition.
     const g = s.gallery!;
-    expect(Object.keys(g.targets.cards)).toEqual(['ijun_adult_1', 'ijun_adult_2']);
+    expect(bondCards(g)).toEqual(['ijun_adult_1', 'ijun_adult_2']);
     expect(g.entries.filter(e => e.char === 'ijun').map(e => [e.id, e.title, e.state, e.missing])).toEqual([
       ['ijun_adult_1', '백이준 · 1단계', 'locked', ['이야기: 제1장 3화 「첫 과열」 열람', '백이준 공격력 23 이상 (현재 21)', '백이준 호감도 6 이상 (현재 0)']],
       ['ijun_adult_2', '백이준 · 2단계', 'locked', ['결속 장면: 백이준 · 1단계 열람', '이야기: 제1장 5화 「늑대의 체온」 열람', '백이준 속도 16 이상 (현재 14)', '백이준 호감도 30 이상 (현재 0)']],
@@ -654,7 +659,7 @@ test.describe('@flow chapter 1 with the bridge scenes', () => {
     expect(s.lobby!.buttons.gallery.total).toBe(cardsOf(joined));
     await tap(page, s.lobby!.buttons.gallery.rect);
     s = await arrive(page, 'Gallery');
-    expect(Object.keys(s.gallery!.targets.tabs)).toEqual(['all', ...joined]);
+    expect(memberTabs(s.gallery!)).toEqual(['all', ...joined]);
     expect(s.gallery!.total).toBe(cardsOf(joined));
     expect(errors).toEqual([]);
   });

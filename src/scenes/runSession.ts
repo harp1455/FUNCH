@@ -6,8 +6,9 @@
 // (the app closed mid-run) is simply gone, like the augments it held (spec §6).
 import type * as Phaser from 'phaser';
 import type { LossCause } from '../core/battleGuide';
-import { sortieParty } from '../core/care';
+import { hotFixed, sortieParty } from '../core/care';
 import { chapterNodes, sortieRun } from '../core/chapter';
+import { fixedMembers } from '../core/party';
 import { pickAugment, startRun, type RunState } from '../core/run';
 import { params } from '../hook';
 import { getCtx, statsOf, type GameCtx } from './ctx';
@@ -52,15 +53,23 @@ export function setRun(scene: Phaser.Scene, session: RunSession | null): void {
 }
 
 /**
- * Starts run `runId` with the saved party (members the pack knows and who are not overheated, at
- * most partyMax: core sortieParty) and makes it the run in progress; AUTO and 2× carry over from
- * the last run. `back` is the event hub to return to after it (a hunt opened from the hub). Null
- * (with a console warning) when the run cannot start: an unknown run or an empty party.
+ * Starts run `runId` with its 고정 출격 members (core party.ts fixedMembers) and then the saved
+ * party (members the pack knows and who are not overheated, at most partyMax: core sortieParty)
+ * and makes it the run in progress; AUTO and 2× carry over from the last run. `back` is the event
+ * hub to return to after it (a hunt opened from the hub). Null (with a console warning) when the
+ * run cannot start: an unknown run, an empty party, or a fixed member overheated (core hotFixed:
+ * the screens send him to 과열 진정 first).
  * @example const session = beginRun(this, 'ch1_hunt1');
  */
 export function beginRun(scene: Phaser.Scene, runId: string, back: EventReturn | null = null): RunSession | null {
   const ctx = getCtx(scene), prev = getRun(scene);
-  const party = sortieParty(ctx.progress, ctx.pack, ctx.tuning);
+  const fixed = fixedMembers(ctx.pack, ctx.progress, runId, ctx.tuning.partyMax);
+  const hot = hotFixed(ctx.progress, fixed, ctx.tuning);
+  if (hot.length > 0) {
+    console.warn(`run: cannot start '${runId}': fixed member '${hot[0]}' is overheated`);
+    return null;
+  }
+  const party = sortieParty(ctx.progress, ctx.pack, ctx.tuning, fixed);
   let rs: RunState;
   try {
     rs = startRun(runId, party, ctx.pack, ctx.rng, ctx.tuning);

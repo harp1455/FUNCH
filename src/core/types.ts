@@ -181,12 +181,48 @@ export type RunDef = {
    * plays on 다시 토벌 from the result screen. Absent: 출격 starts the run at once.
    */
   intro?: { scene: string };
+  /**
+   * 고정 출격 (통합 할 일 8): the companions who always sortie on this hunt, by character id, 1 to
+   * PACK_LIMITS.fixed of them; they win over the `fixed` of the chapter that lists the run (party.ts
+   * fixedMembers). Optional: an old build ignores it.
+   */
+  fixed?: string[];
 };
 
-/** A story or adult scene; `script` is a key of `ContentPack.scripts`. */
+/**
+ * What kind of 토벌 뒤 이벤트 an episode scene is (통합 할 일 8, core/episodes.ts): `story`, a story
+ * event that follows a won run of one of `runs`; `place`, an event of the place (a service scene,
+ * a moment of closeness) that follows a won run at `place` or of one of `runs`; `attack`, a mutant
+ * falls on a companion (an adult scene), after a won or a lost run there, once the companion's
+ * first 결속 장면 has been seen.
+ */
+export type EpisodeType = 'story' | 'place' | 'attack';
+
+/**
+ * When the result screen offers an episode scene (SceneDef kind `episode`). Not a season event
+ * (EventDef, core/events.ts): an episode is a scene the hunts lead to.
+ */
+export type EpisodeDef = {
+  type: EpisodeType;
+  /** The hunts (RunDef ids) it follows. */
+  runs?: string[];
+  /** The place it happens in: it follows every hunt whose `stage` is this (place and attack). */
+  place?: string;
+  /**
+   * Companions who must have gone on the hunt for it to follow, besides the scene's own `char`
+   * (who always must): for an event of several companions, which names no `char`.
+   */
+  cast?: string[];
+};
+
+/**
+ * A story, adult or episode scene; `script` is a key of `ContentPack.scripts`. An `episode` is an
+ * 이벤트 장면 (통합 할 일 8): played after a hunt when its `episode` says so (core/episodes.ts), seen
+ * again in 회상, never by 과열 진정, never a chapter node, and its first view raises no stat.
+ */
 export type SceneDef = {
   id: string;
-  kind: 'story' | 'adult';
+  kind: 'story' | 'adult' | 'episode';
   char?: string;
   stage?: number;
   requires: Condition[];
@@ -195,6 +231,11 @@ export type SceneDef = {
   title?: string;
   /** Where the first play of this scene goes on: another scene, or a run's party screen. A replay never chains. */
   next?: { scene: string } | { run: string };
+  /**
+   * An episode's place among the hunts (kind `episode` only): which result screen offers it. An
+   * episode without one is never offered after a hunt (회상 still lists it).
+   */
+  episode?: EpisodeDef;
   onComplete: {
     statBonus?: { char: string; mods: Partial<StatBlock> };
     setFlags?: string[];
@@ -225,6 +266,12 @@ export type ChapterDef = {
   title: string;
   nodes: { id: string; type: 'scene' | 'run' | 'minigame' | 'interact'; ref: string; requires: Condition[] }[];
   nextRequires: Condition[];
+  /**
+   * 고정 출격 (통합 할 일 8): the companions of this chapter's story who always sortie on its hunts,
+   * by character id, 1 to PACK_LIMITS.fixed of them (party.ts fixedMembers); a run's own `fixed`
+   * wins. Optional: an old build ignores it.
+   */
+  fixed?: string[];
 };
 
 /** A permanent stat upgrade track bought with currency. */

@@ -1,4 +1,5 @@
-// How sizes are written for the player (the content and app downloads). Pure: no Phaser.
+// How sizes are written for the player (the content and app downloads), and the Korean particle
+// after a name (josa). Pure: no Phaser.
 
 const KB = 1024;
 const MB = 1024 * 1024;
@@ -32,4 +33,23 @@ export function formatProgress(done: number, total: number): string {
 export function percent(done: number, total: number): number {
   if (!(total > 0) || !(done > 0)) return 0;
   return Math.min(100, Math.floor((done * 100) / total));
+}
+
+/** The particle pairs josa() picks from: the first after a final consonant, the second after a vowel. */
+export type JosaPair = '은는' | '이가' | '을를' | '과와' | '으로로';
+
+/**
+ * `word` with the particle of `pair` that fits its last syllable: 은 / 이 / 을 / 과 / 으로 after a
+ * final consonant (받침), 는 / 가 / 를 / 와 / 로 after a vowel; 으로로 takes 로 after ㄹ too. A word
+ * that does not end in a Hangul syllable (a Latin letter, a digit) gets the vowel form.
+ * @example josa('강태호', '이가') // '강태호가'
+ * @example josa('백이준', '은는') // '백이준은'
+ */
+export function josa(word: string, pair: JosaPair): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  const hangul = code >= 0 && code <= 11171;
+  const final = hangul ? code % 28 : 0;
+  const [withFinal, withVowel] = pair === '으로로' ? ['으로', '로'] : [pair[0], pair[1]];
+  const consonant = final !== 0 && !(pair === '으로로' && final === 8);
+  return word + (consonant ? withFinal : withVowel);
 }

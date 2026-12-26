@@ -35,12 +35,26 @@
 //             편성·강화 (Secondary, left of the secondary) opens the party screen for this run on
 //             every lost run that fought a battle, lit when the help points to it; not when the
 //             secondary is 편성으로 already. A run given up before its first battle shows none of these.
-//   buttons   다시 토벌 (Secondary: the same run again with the saved party) and 로비로 (Primary).
-//             When nobody in the saved party can go (every one overheated) the secondary is
-//             편성으로 (the party screen for this run) while another member can, else 케어로 (the
-//             care room); a note at the board's foot names who the overheat keeps out (review G-05).
+//   event     토벌 뒤 이벤트 (통합 할 일 8; spec 2026-12-26-hunt-episodes-fixed-sortie §4): when the
+//             run's own `next` story is not offered, a won run, or a lost one that fought a battle,
+//             asks core/episodes.ts huntEpisode on the new progress for one 이벤트 장면 (a story event
+//             first, else a place or attack one; after a loss an attack one only). With one, the
+//             primary is 이벤트 보기 and plays it (Story, back to the lobby or the event hub at its
+//             end; seen, it is never offered again, 회상 replays it). Its title rides on the button
+//             after the label when it fits there (Button subFits), else on a line just over the
+//             button row, its kind of event dim before it, cut with "…"; the board then stands that
+//             band higher. The unlock card's 지금 보기 hides, as it does for 이야기 계속.
+//   buttons   다시 토벌 (Secondary: the same run again with its 고정 출격 members and the saved party)
+//             and 로비로 (Primary). While a 고정 출격 member of the run (core party.ts fixedMembers) is
+//             overheated the run cannot start (core care.ts hotFixed), so the secondary is 케어로 on
+//             him, and the note at the board's foot says he must calm down first.
+//             When nobody can go (the run has no 고정 출격 member, and every one in the saved party
+//             is overheated) the secondary is 편성으로 (the party screen for this run) while another
+//             member can, else 케어로 (the care room); while a fresh 고정 출격 member still goes,
+//             다시 토벌 stays. A note at the board's foot names who the overheat keeps out (review G-05).
+//             Either 케어로 opens the care room alone: it has no way back to the event hub.
 //             A hunt started from the event hub (its run session's `back`, eventRoute.ts) has
-//             이벤트로 instead of 로비로, and 다시 토벌 / 편성으로 and a story it leads on to keep that way back.
+//             이벤트로 instead of 로비로, and 다시 토벌 / 편성으로 and a story or event it leads on to keep that way back.
 //             A season hunt whose events are all past their open days (core/events.ts seasonShut, at
 //             ctx.clock.now()) cannot be started again: 다시 토벌 stays off with a note saying so.
 //   rhythm    bannerSlash → exp rows (stagger + countUp) → LearnCall → medals and currency countUp →
@@ -50,19 +64,23 @@
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
 import { bondRise, type BondRise } from '../core/bondChange';
-import { fatigueOf, isOverheated, sortieParty } from '../core/care';
+import { fatigueOf, hotFixed, isOverheated, sortieParty } from '../core/care';
+import { EPISODE_TYPE_NAMES, huntEpisode } from '../core/episodes';
 import { seasonShut } from '../core/events';
 import { galleryVisible } from '../core/eventViews';
 import { galleryEntries, newlyUnlocked } from '../core/gallery';
 import type { RunTally, Medal } from '../core/grade';
 import { medalsOf } from '../core/grade';
 import { levelView, newlyLearned, type LearnView } from '../core/growth';
-import { characterName, runTitle } from '../core/labels';
+import { josa } from '../core/format';
+import { characterName, runTitle, sceneTitle } from '../core/labels';
 import { LOSS_CAUSE_NAMES, lossHelp, lossTip, type LossHelp } from '../core/lossTip';
+import { fixedMembers } from '../core/party';
 import { lostInRow, type Progress } from '../core/progress';
 import { finishRun } from '../core/run';
 import { playable } from '../core/standIn';
 import { effectiveStats } from '../core/stats';
+import type { EpisodeType } from '../core/types';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
 import { Button } from '../ui/Button';
@@ -114,6 +132,15 @@ const TIP = { headY: 14, linesY: 32, headOnly: 28 } as const;
 const HELP = { h: 88, lineY: 24, hintY: 62, buttonW: 280 } as const;
 /** The overheat note's line at the board's foot. */
 const HOT_NOTE_H = 36;
+/**
+ * The event's line over the button row (토벌 뒤 이벤트, when its title does not fit the primary):
+ * the band the board stands higher to make room for it, the line in the middle of what is left
+ * between the board and the buttons (72 px over the primary, its one line clear of both). At most
+ * 40, so the most crowded board still keeps exp rows of EXP_ROWS.floor: a lost run that fought,
+ * five members, 재화, 진 까닭's head line, the streak help and the overheat note (276 px) leave
+ * floor((BOARD.bottom - 40 - BOARD.y - BOARD.head - BOARD.foot - 276) / 5) = 78.
+ */
+const EPISODE_NOTE = { h: 40 } as const;
 const NEW_TAG = { w: 88, h: 34 } as const;
 /** How many learned things LearnCall says across the screen; the rows name them all. */
 const CALLS = 2;
@@ -127,6 +154,11 @@ type Rewards = {
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The run's `next` story scene when the run was won and that scene is unseen: the CTA plays it. */
   story: string | null;
+  /**
+   * 토벌 뒤 이벤트: the 이벤트 장면 the CTA plays (core huntEpisode) when there is no `story`, the run
+   * was won or lost after fighting a battle, and one is open; its title and kind of event. Else null.
+   */
+  episode: { id: string; title: string; type: EpisodeType } | null;
   /** True for a run given up before its first battle: it paid nothing (core finishRun). */
   forfeit: boolean;
   /** Each member's exp before the run, and what the new exp taught him. */
@@ -157,7 +189,10 @@ type BondBlock = { box: Phaser.GameObjects.Container; show: (ratio: number) => v
 /** A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in. */
 type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained: number) => void };
 
-/** The secondary button: the same run again, or (nobody can go) the party screen or the care room; `to` null keeps it off. */
+/**
+ * The secondary button: the same run again; 케어로 on an overheated 고정 출격 member (`char`), who
+ * keeps the run from starting; or (nobody can go) the party screen or the care room. `to` null keeps it off.
+ */
 type RetryWay = { to: 'Run' | 'Party' | 'Care' | null; label: string; note: string | null; char: string | null };
 
 /** The height of one line of text style `token` (its line box: size x lineHeight, ui/text.ts textMetrics). */
@@ -189,6 +224,8 @@ export class ResultScene extends Phaser.Scene {
   private tipShown = 0;
   /** 편성·강화 on a lost run (Rewards.offerParty), else null. */
   private partyBtn: Button | null = null;
+  /** The event's line over the button row as shown (its kind and title, the title maybe cut), when the title does not fit the primary; else null. */
+  private episodeNote: string | null = null;
   /** The streak help's 막기 판정 button, when the help offers one; and whether it has been pressed. */
   private helpBtn: Button | null = null;
   private helpDone = false;
@@ -216,6 +253,7 @@ export class ResultScene extends Phaser.Scene {
     this.bondShown = null;
     this.tipShown = 0;
     this.partyBtn = null;
+    this.episodeNote = null;
     this.helpBtn = null;
     this.helpDone = false;
     this.input.enabled = true;
@@ -241,8 +279,22 @@ export class ResultScene extends Phaser.Scene {
     this.paintParty(ctx);
     const medals = this.makeMedals();
 
+    // The primary first, so the event's title can be measured on it: a won run with a `next` scene
+    // goes on to that story (e.g. 무진's join after his rampage), one the hunt leads to an event
+    // plays that (이벤트 보기, its title after the label when it fits); else the lobby (or the event hub).
+    const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
+    this.cta = new Button(this, ctaR.x, ctaR.y, {
+      label: this.ctaLabel(), variant: 'primary', sub: rewards.episode?.title, disabled: true, theme: t,
+      onTap: () => this.onward(),
+    }).setName('cta');
+    const noteFor = rewards.episode && !this.cta.subFits ? rewards.episode : null;
+    if (noteFor) this.cta.setSub('');
+    // The board stands EPISODE_NOTE.h higher when the event's title goes on its own line over the buttons.
+    const bottom = BOARD.bottom - (noteFor ? EPISODE_NOTE.h : 0);
+    if (noteFor) this.makeEpisodeNote(noteFor, { x: ctaR.x + sp[6], y: bottom, w: ctaR.w - sp[6], h: ctaR.y - bottom });
+
     // The reward board.
-    const members = rewards.party.length, unlocks = rewards.won && rewards.unlocked.length > 0, room = BOARD.bottom - BOARD.y - BOARD.head - BOARD.foot;
+    const members = rewards.party.length, unlocks = rewards.won && rewards.unlocked.length > 0, room = bottom - BOARD.y - BOARD.head - BOARD.foot;
     // A lost run's streak help, and its 진 까닭: the head line and a body line box per tip line, or the
     // head line alone when the exp rows would grow thinner than EXP_ROWS.floor with the lines (five
     // members, the help and the overheat note): the help, which the result offers first, stays whole.
@@ -259,7 +311,7 @@ export class ResultScene extends Phaser.Scene {
     const tally = rewards.tally && (room - fixed - tallyH) / members >= EXP_ROWS.min ? rewards.tally : null;
     const rowH = Math.min(EXP_ROWS.max, Math.floor((room - fixed - (tally ? tallyH : 0)) / members));
     const boardH = BOARD.head + members * rowH + (tally ? tallyH : 0) + fixed + BOARD.foot;
-    const board = new Panel(this, BOARD.x, BOARD.bottom - boardH, BOARD.w, boardH, { variant: 'default', theme: t });
+    const board = new Panel(this, BOARD.x, bottom - boardH, BOARD.w, boardH, { variant: 'default', theme: t });
     const c = board.content();
     const capY = BOARD.head - t.text.caption.size - sp[3];
     board.add(addText(this, t, 'caption', '성장', col.textDim).setPosition(c.x, capY));
@@ -313,8 +365,9 @@ export class ResultScene extends Phaser.Scene {
       const head = addText(this, t, 'caption', '새 결속 장면이 열렸어요', col.gold).setOrigin(0, 0.5).setPosition(sp[5] + NEW_TAG.w + sp[4], sp[5] + NEW_TAG.h / 2);
       const more = rewards.unlocked.length > 1 ? ` 외 ${rewards.unlocked.length - 1}개` : '';
       // 지금 보기 plays the first scene the card names (off until the reveal has played). Not while the
-      // run's story goes on (이야기 계속): that comes first, and the scene waits in 회상 and the care room.
-      const playNow = rewards.story === null;
+      // run's story goes on (이야기 계속) or an event is offered (이벤트 보기): that comes first, and the
+      // scene waits in 회상 and the care room.
+      const playNow = rewards.story === null && rewards.episode === null;
       const playH = t.sizes.secondaryH, playX = playNow ? c.w - UNLOCK_PLAY.inset - UNLOCK_PLAY.w : c.w;
       const text = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(sp[5], UNLOCK_H - sp[5] - t.text.labelSmall.size / 2);
       fitText(text, `${rewards.unlocked[0].title}${more}`, { w: playX - sp[5] - sp[4], h: t.text.labelSmall.size * 1.4 });
@@ -327,7 +380,6 @@ export class ResultScene extends Phaser.Scene {
       }
     }
 
-    const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
     this.retry = new Button(this, sec.x, sec.y, { label: rewards.retry.label, variant: 'secondary', disabled: true, theme: t, onTap: () => this.again() }).setName('retry');
     // 편성·강화 left of the secondary, on the same line (a lost run has no medals down there).
     if (rewards.offerParty) {
@@ -338,11 +390,6 @@ export class ResultScene extends Phaser.Scene {
     // A help that points to 편성·강화 lights it (or 편성으로, which goes to the same screen).
     if (rewards.help?.kind === 'party') (this.partyBtn ?? (rewards.retry.to === 'Party' ? this.retry : null))?.setSelected(true);
     if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, rewards.retry.to === null ? col.textDim : col.danger).setOrigin(0, 0.5).setPosition(c.x, y + HOT_NOTE_H / 2));
-    // A won run with a `next` scene goes on to that story (e.g. 무진's join after his rampage); else the lobby (or the event hub).
-    this.cta = new Button(this, ctaR.x, ctaR.y, {
-      label: this.ctaLabel(), variant: 'primary', disabled: true, theme: t,
-      onTap: () => this.onward(),
-    }).setName('cta');
 
     this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, bond: bondBlock, tip: tipBlock, help: helpBlock, unlock });
     this.startedAt = this.time.now;
@@ -381,10 +428,16 @@ export class ResultScene extends Phaser.Scene {
     const bond = rs.status === 'won' ? bondRise(ctx.pack, before, after, rs.party, ctx.clock.now(), new Set(unlocked.map(e => e.id))) : null;
     // A lost run that fought: why (the battle left it on the session), and the help once the hunt is lost often enough in a row.
     const lostFought = rs.status === 'lost' && (rs.fought ?? 0) > 0, loss = rs.status === 'lost' ? session.loss : undefined;
+    // 토벌 뒤 이벤트, judged on the new progress: only when the run's own story is not offered, and
+    // not for a run given up before its first battle; only events whose companions went on it.
+    const epId = story === null && (rs.status === 'won' || lostFought)
+      ? huntEpisode(ctx.pack, after, stats(after), rs.runId, rs.party, rs.status === 'won' ? 'won' : 'lost') : null;
+    const epType = epId ? ctx.pack.scenes[epId]?.episode?.type : undefined;
+    const episode = epId && epType ? { id: epId, title: sceneTitle(ctx.pack, epId), type: epType } : null;
     const retry = this.retryWay(ctx, after, rs.runId);
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
-      unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story,
+      unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story, episode,
       forfeit: rs.status === 'lost' && (rs.fought ?? 0) === 0,
       expBefore: Object.fromEntries(rs.party.map(id => [id, before.exp[id] ?? 0])),
       learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
@@ -400,17 +453,25 @@ export class ResultScene extends Phaser.Scene {
   }
 
   /**
-   * Review G-05: 다시 토벌 starts the run with the saved party minus the overheated (core
-   * sortieParty). When that leaves nobody, the button goes where the player can fix it: the party
-   * screen while another roster member can go, else the care room (his overheated first member).
-   * A season hunt no open event leads to any more is not started again (SHUT_RETRY).
+   * Review G-05: 다시 토벌 starts the run with its 고정 출격 members (core party.ts fixedMembers)
+   * and the saved party, minus the overheated (core sortieParty). While a fixed member is
+   * overheated the run does not start at all (core hotFixed), so the button is 케어로 on him, and
+   * the note says he must calm down first (정하실 것 8). When the rest leaves nobody, the button
+   * goes where the player can fix it: the party screen while another roster member can go, else the
+   * care room (his overheated first member). A season hunt no open event leads to any more is not
+   * started again (SHUT_RETRY).
    */
   private retryWay(ctx: GameCtx, p: Progress, runId: string): RetryWay {
     if (huntShut(ctx, runId)) return SHUT_RETRY;
+    const fixed = fixedMembers(ctx.pack, p, runId, ctx.tuning.partyMax);
+    const hotFix = hotFixed(p, fixed, ctx.tuning)[0];
+    if (hotFix !== undefined) {
+      return { to: 'Care', label: '케어로', note: `${josa(characterName(ctx.pack, hotFix), '이가')} 과열이라 먼저 진정해야 출격할 수 있어요`, char: hotFix };
+    }
     const party = p.party.filter(id => id in ctx.pack.characters);
     const hot = party.filter(id => isOverheated(p, id, ctx.tuning));
     const names = hot.map(id => characterName(ctx.pack, id)).join(' · ');
-    if (sortieParty(p, ctx.pack, ctx.tuning).length > 0) {
+    if (sortieParty(p, ctx.pack, ctx.tuning, fixed).length > 0) {
       return { to: 'Run', label: '다시 토벌', note: hot.length > 0 ? `${names} 과열 — 다음 토벌에서 빠집니다` : null, char: null };
     }
     const others = p.roster.some(id => id in ctx.pack.characters && !isOverheated(p, id, ctx.tuning));
@@ -518,6 +579,20 @@ export class ResultScene extends Phaser.Scene {
       box.add(this.helpBtn);
     }
     return box;
+  }
+
+  /**
+   * The event's line over the button row in `r` (world coordinates; 토벌 뒤 이벤트 whose title does
+   * not fit the primary): its kind of event in dim caption, then its title in the text colour on
+   * one line, cut with "…" at the band's right end. Records what it shows (episodeNote).
+   */
+  private makeEpisodeNote(ep: NonNullable<Rewards['episode']>, r: Rect): void {
+    const t = this.theme, col = t.colors, sp = t.space, cy = r.y + r.h / 2;
+    const kind = addText(this, t, 'caption', EPISODE_TYPE_NAMES[ep.type], col.textDim).setOrigin(0, 0.5).setPosition(r.x, cy);
+    const titleX = kind.x + kind.width + sp[3];
+    const title = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(titleX, cy);
+    fitText(title, ep.title, { w: r.x + r.w - titleX, h: lineBox(t, 'labelSmall') }, 1);
+    this.episodeNote = `${kind.text} ${title.text}`;
   }
 
   /** What the run's battles counted up: rounds, 협공, breaks and blocks, a cell each. */
@@ -731,7 +806,9 @@ export class ResultScene extends Phaser.Scene {
   }
 
   /**
-   * 다시 토벌: the same run again with the saved party; 편성으로 / 케어로 when nobody in it can go.
+   * 다시 토벌: the same run again with its 고정 출격 members and the saved party; 케어로 on an
+   * overheated 고정 출격 member; 편성으로 / 케어로 when nobody can go. 다시 토벌 and 편성으로 keep the
+   * way back to the event hub; the care room does not take it (both 케어로 go there alone).
    * A season hunt whose event closed while this screen was up is not started: the button turns off.
    */
   private again(): void {
@@ -767,16 +844,22 @@ export class ResultScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** The primary: on to the story the run leads to, else back to the event hub or the lobby. */
+  /**
+   * The primary: on to the story the run leads to, else to the event the hunt led to (토벌 뒤
+   * 이벤트), each going back to the event hub or the lobby at its end; else back there now.
+   */
   private onward(): void {
-    const { story, back } = this.rewards;
-    if (story) this.go('Story', { sceneId: story, from: back ? 'Event' : 'Lobby', ...carry(back) });
+    const { story, episode, back } = this.rewards;
+    const scene = story ?? episode?.id ?? null;
+    if (scene) this.go('Story', { sceneId: scene, from: back ? 'Event' : 'Lobby', ...carry(back) });
     else if (back) this.go('Event', hubData(back));
     else this.go('Lobby');
   }
 
+  /** The primary's label: 이야기 계속, 이벤트 보기 (토벌 뒤 이벤트), 이벤트로 (back to the event hub) or 로비로. */
   private ctaLabel(): string {
-    return this.rewards.story ? '이야기 계속' : this.rewards.back ? '이벤트로' : '로비로';
+    const r = this.rewards;
+    return r.story ? '이야기 계속' : r.episode ? '이벤트 보기' : r.back ? '이벤트로' : '로비로';
   }
 
   private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event', data?: object): void {
@@ -805,8 +888,11 @@ export class ResultScene extends Phaser.Scene {
       fatigue: structuredClone(r.fatigue),
       mvp: r.mvp,
       art: { ...this.partyArt },
-      cta: { ...btn(this.cta), label: this.ctaLabel() },
+      cta: { ...btn(this.cta), label: this.ctaLabel(), sub: this.cta.subText || null },
       story: this.rewards.story,
+      // 토벌 뒤 이벤트 (spec 2026-12-26-hunt-episodes-fixed-sortie §4): the event the primary plays, and its line over the buttons when its title does not fit the button.
+      episode: r.episode ? { id: r.episode.id, type: r.episode.type, title: r.episode.title } : null,
+      episodeNote: this.episodeNote,
       forfeit: r.forfeit,
       retry: { ...btn(this.retry), label: r.retry.label, to: r.retry.to, note: r.retry.note },
       unlockPlay: this.unlockPlay ? btn(this.unlockPlay) : null,
