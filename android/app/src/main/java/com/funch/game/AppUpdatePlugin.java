@@ -28,7 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * latest.json (and content-server files, fetchBytes), downloads the APK into the cache checking
  * its SHA-256, and opens Android's installer on it. Android asks the player to confirm every
  * install; nothing installs silently. Only https addresses are fetched. Downloads run on their
- * own thread, never the UI thread. fetchText and fetchBytes also hand over the answer's HTTP Date
+ * own thread, never the UI thread, and cancel stops the one that runs (나중에 in the update
+ * popup). fetchText and fetchBytes also hand over the answer's HTTP Date
  * ("date", ms since the epoch, 0 when it had none): the game's clock for season events learns the
  * server's time from it (src/platform/serverClock.ts).
  */
@@ -44,8 +45,12 @@ public class AppUpdatePlugin extends Plugin {
 
     /** The end of a download's own file name, before it takes the APK's place. */
     private static final String PART = ".part";
-    /** Counts the downloads: a newer one makes the one before it stop. */
+    /** Counts the downloads: a newer one, or cancel, makes the one before it stop. */
     private final AtomicInteger downloads = new AtomicInteger();
+    /** Guards inFlight together with the counter. */
+    private final Object downloadLock = new Object();
+    /** The connection of the download that runs: stopping cuts it, so a read that waits ends at once. */
+    private HttpURLConnection inFlight;
 
     private File apkFile() {
         File dir = new File(getContext().getCacheDir(), "updates");
@@ -57,7 +62,8 @@ public class AppUpdatePlugin extends Plugin {
         return getContext().getPackageManager().canRequestPackageInstalls();
     }
 
-    private HttpURLConnection open(String address) throws Exception {
+    /** An https connection to `address`, set up but not sent yet (nothing has gone over the network). */
+    private HttpURLConnection prepare(String address) throws Exception {
         URL url = new URL(address);
         if (!"https".equals(url.getProtocol())) throw new IllegalArgumentException("only https");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
@@ -65,12 +71,56 @@ public class AppUpdatePlugin extends Plugin {
         c.setReadTimeout(READ_MS);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("Cache-Control", "no-cache");
+        return c;
+    }
+
+    /** Sends `c`'s request and hands it back when the answer is 200. */
+    private HttpURLConnection answered(HttpURLConnection c) throws Exception {
         int code = c.getResponseCode();
         if (code != 200) {
             c.disconnect();
             throw new IllegalStateException("HTTP " + code);
         }
         return c;
+    }
+
+    private HttpURLConnection open(String address) throws Exception {
+        return answered(prepare(address));
+    }
+
+    /**
+     * Stops the download that runs, if there is one: it sees a newer number at its next chunk, and
+     * its connection is cut, so a read that waits (up to READ_MS) ends now. Android's
+     * HttpURLConnection closes the socket on disconnect() from any thread; the call is still made
+     * on a thread of its own, so the plugin thread (saves go through it too) never waits on it.
+     * Gives the next download's number.
+     */
+    private int stopDownload() {
+        int next;
+        HttpURLConnection c;
+        synchronized (downloadLock) {
+            next = downloads.incrementAndGet();
+            c = inFlight;
+            inFlight = null;
+        }
+        if (c != null) new Thread(c::disconnect).start();
+        return next;
+    }
+
+    /** Makes `c` the connection a stop cuts; false when download `mine` was stopped before that. */
+    private boolean watch(int mine, HttpURLConnection c) {
+        synchronized (downloadLock) {
+            if (downloads.get() != mine) return false;
+            inFlight = c;
+            return true;
+        }
+    }
+
+    /** The download on `c` is over: a later stop leaves it alone. */
+    private void unwatch(HttpURLConnection c) {
+        synchronized (downloadLock) {
+            if (inFlight == c) inFlight = null;
+        }
     }
 
     @PluginMethod
@@ -171,10 +221,11 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("no url or sha256");
             return;
         }
-        int mine = downloads.incrementAndGet();
+        // A download that still runs is stopped: this one takes its place.
+        int mine = stopDownload();
         new Thread(() -> {
             // Each download writes its own file, which takes the APK's place only once its hash is
-            // right: two at a time (나중에 leaves one running) never mix into one APK.
+            // right: two at a time (a stopped one may still be on its way out) never mix into one APK.
             File file = apkFile();
             File part = new File(file.getParentFile(), file.getName() + "." + mine + PART);
             HttpURLConnection c = null;
@@ -183,7 +234,9 @@ public class AppUpdatePlugin extends Plugin {
                     dropParts(file.getParentFile());
                     file.delete();
                 }
-                c = open(address);
+                c = prepare(address);
+                if (!watch(mine, c)) throw new IllegalStateException("stopped");
+                answered(c);
                 long total = c.getContentLengthLong();
                 MessageDigest sha = MessageDigest.getInstance("SHA-256");
                 long done = 0;
@@ -192,7 +245,7 @@ public class AppUpdatePlugin extends Plugin {
                     byte[] buf = new byte[64 * 1024];
                     int n;
                     while ((n = in.read(buf)) != -1) {
-                        if (downloads.get() != mine) throw new IllegalStateException("a newer download took over");
+                        if (downloads.get() != mine) throw new IllegalStateException("stopped");
                         out.write(buf, 0, n);
                         sha.update(buf, 0, n);
                         done += n;
@@ -215,12 +268,27 @@ public class AppUpdatePlugin extends Plugin {
                 if (!part.renameTo(file)) throw new IllegalStateException("could not keep the download");
                 call.resolve();
             } catch (Exception e) {
-                call.reject("could not download " + address + ": " + e.getMessage(), e);
+                // cancel or a newer download cut it (the read fails when the connection goes): say so.
+                if (downloads.get() != mine) call.reject("the download was stopped");
+                else call.reject("could not download " + address + ": " + e.getMessage(), e);
             } finally {
                 part.delete();
-                if (c != null) c.disconnect();
+                if (c != null) {
+                    unwatch(c);
+                    c.disconnect();
+                }
             }
         }).start();
+    }
+
+    /**
+     * Stops the download that runs (나중에 while the APK comes): its call is rejected and what came
+     * so far is deleted. Nothing happens when none runs.
+     */
+    @PluginMethod
+    public void cancel(PluginCall call) {
+        stopDownload();
+        call.resolve();
     }
 
     /** Removes what stopped downloads left behind (the app was closed in the middle of one). */
