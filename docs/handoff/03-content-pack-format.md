@@ -192,10 +192,11 @@
 ### 6.1 합치는 규칙 (`mergePacks`)
 
 - 앱은 **기본 팩(`data/base`) → 성인 팩** 순서로 합친다.
-- `characters` `skills` `enemies` `augments` `runs` `scenes` `chapters` `scripts` `scriptTitles` `events`는 **같은 id면 뒤 팩의 것이 통째로 이긴다.** 필드 일부만 덮는 것이 아니다. 장면 하나를 덮으려면 그 장면의 모든 필드를 다시 적는다.
+- `characters` `skills` `enemies` `augments` `runs` `scenes` `chapters` `scripts` `scriptTitles` `scriptTeasers` `events`는 **같은 id면 뒤 팩의 것이 통째로 이긴다.** 필드 일부만 덮는 것이 아니다. 장면 하나를 덮으려면 그 장면의 모든 필드를 다시 적는다.
 - `upgrades`는 `stat`이 같으면 바꾼다. `id`·`version`은 마지막 팩의 값을 쓴다.
-- **`pack.json`에는 모든 칸을 적는다. 비어 있어도 지우지 않는다.** 특히 `"upgrades": []`가 빠지면 합치기에서 오류가 난다. `scriptTitles`와 `events`만은 없어도 된다.
+- **`pack.json`에는 모든 칸을 적는다. 비어 있어도 지우지 않는다.** 특히 `"upgrades": []`가 빠지면 합치기에서 오류가 난다. `scriptTitles`, `scriptTeasers`, `events`만은 없어도 된다.
 - `scriptTitles`(선택)는 대본 키별 장면 제목이다(`{ "ch1_intro": "발령" }`). 직접 적지 않아도 된다: 배포 때 올린 md 대본의 제목 줄(「」 안 글, 다음 대본은 `## 제목`)이 그 대본의 제목으로 들어간다. 게임은 장에 있는 이야기 장면을 `제1장 1화 「발령」`처럼, 장에 없는 장면은 장면의 `title`이 없을 때 이 제목으로 보여 준다. 예전 APK는 이 칸을 모른 채 무시한다.
+- `scriptTeasers`(선택)는 대본 키별 한 줄 예고다(`{ "taeho_adult_1": "새벽 훈련실, 태호가 오늘은 문을 잠그지 않았다." }`). 이것도 직접 적지 않아도 된다: 배포 때 올린 md 대본 머리말의 `- 예고: …` 줄이 그 파일 첫 대본의 예고로 들어간다(비었거나 `✎`가 남은 줄은 넣지 않는다). 회상은 잠긴 결속 장면 카드에 흐린 그림과 함께 이 예고를 두 줄까지 보여 준다(설정 "잠긴 장면 예고"를 숨기기로 하면 안 보인다). 글이 아닌 값은 그 카드에 예고가 없는 것과 같고, 팩 검사에서 팩을 막지 않는다. 예전 APK는 이 칸을 모른 채 무시한다.
 
 ### 6.2 가장 작은 성인 팩 예
 

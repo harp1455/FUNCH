@@ -1,6 +1,6 @@
 import { castOf, mergePacks } from './content';
 import { UploadError, uploadPack, type UploadFile } from './distribution';
-import { frameMarksOf, type FrameMarks } from './frameMarks';
+import { FRAME_MARK, frameMarksOf, type FrameMarks } from './frameMarks';
 import { ScriptMdError, parseScriptsMd } from './scriptMd';
 import type { ContentPack, ScriptLine } from './types';
 
@@ -12,7 +12,8 @@ const TEASER_BULLET = /^-\s*예고\s*[:：]\s*(.*)$/;
 
 /**
  * The teaser in an md's header (the rows before its first `---`): the text of its `- 예고: …`
- * bullet, trimmed, or null when it has none or leaves it empty. 회상 shows it on the scene's
+ * bullet, trimmed, or null when it has none, leaves it empty or still holds the frame mark ✎ (a
+ * slot to write, never shown to players: core/frameMarks.ts FRAME_MARK). 회상 shows it on the scene's
  * locked card (통합 할 일 5). The game's script parser ignores header bullets, so the script
  * editor reads a script with one as it reads any other.
  * @example teaserOf('# 강태호 · 1단계\n\n- 스크립트 ID: `taeho_adult_1`\n- 예고: …오늘은 나한테 맡겨\n\n---\n') // '…오늘은 나한테 맡겨'
@@ -22,7 +23,7 @@ export function teaserOf(md: string): string | null {
     const r = row.trim();
     if (r === '---') return null;
     const m = TEASER_BULLET.exec(r);
-    if (m) return m[1].trim() || null;
+    if (m) return m[1].trim() === '' || m[1].includes(FRAME_MARK) ? null : m[1].trim();
   }
   return null;
 }

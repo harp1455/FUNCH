@@ -1,7 +1,8 @@
 // The device's memory of the pool lines it showed lately (platform/lineMemory.ts), read once a
-// launch into the game's registry, and the line draw the care room uses with it (core/lines.ts
-// freshLine: a line not said lately, a "처음" line once). Until the store has been read, nothing
-// counts as shown lately; a line remembered before then is stored once it has been read.
+// launch into the game's registry (Boot waits for it: preloadLineRecall), and the line draw the care
+// room uses with it (core/lines.ts freshLine: a line not said lately, a "처음" line once). Until the
+// store has been read, nothing counts as shown lately; a line remembered before then is stored once
+// it has been read.
 import type * as Phaser from 'phaser';
 import { freshLine, linePool } from '../core/lines';
 import type { ContentPack, ScriptLine } from '../core/types';
@@ -11,7 +12,7 @@ import { getCtx } from './ctx';
 /** The registry key the memory is held under. */
 const KEY = 'lineRecall';
 
-type Held = { recall: LineRecall | null; pending: [string, Pick<ScriptLine, 'speaker' | 'text'>][] };
+type Held = { recall: LineRecall | null; pending: [string, Pick<ScriptLine, 'speaker' | 'text'>][]; ready: Promise<void> };
 
 /**
  * The line memory for this launch; the first call starts reading it from the save store.
@@ -20,10 +21,10 @@ type Held = { recall: LineRecall | null; pending: [string, Pick<ScriptLine, 'spe
 export function lineRecall(scene: Phaser.Scene): LineRecall {
   let held = scene.registry.get(KEY) as Held | undefined;
   if (!held) {
-    const h: Held = { recall: null, pending: [] };
+    const h: Held = { recall: null, pending: [], ready: Promise.resolve() };
     held = h;
     scene.registry.set(KEY, h);
-    void loadLineMemory(getCtx(scene).store, (...args: unknown[]) => console.warn(...args)).then((r) => {
+    h.ready = loadLineMemory(getCtx(scene).store, (...args: unknown[]) => console.warn(...args)).then((r) => {
       h.recall = r;
       for (const [id, l] of h.pending) r.remember(id, l);
       h.pending = [];
@@ -37,6 +38,17 @@ export function lineRecall(scene: Phaser.Scene): LineRecall {
       else h.pending.push([id, l]);
     },
   };
+}
+
+/**
+ * Reads the line memory into the registry and waits for it (Boot, once the GameCtx is set), so the
+ * first line drawn this launch already keeps away from the lines shown before (a "처음" line stays
+ * said). Never rejects: an unreadable store reads as nothing remembered.
+ * @example await preloadLineRecall(this)
+ */
+export async function preloadLineRecall(scene: Phaser.Scene): Promise<void> {
+  lineRecall(scene);
+  await (scene.registry.get(KEY) as Held).ready;
 }
 
 /**

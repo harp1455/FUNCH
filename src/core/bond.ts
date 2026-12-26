@@ -53,9 +53,12 @@ export function conditionRatio(views: readonly ConditionView[]): number {
 }
 
 /**
- * The 결속 장면 `char` goes to next at `now`: his first adult scene by stage (then data order) that
- * he has not seen, leaving out season scenes shut at `now` (events.ts seasonShut: before their
- * event and after it), with every condition and how far along he is. A scene that stands in for
+ * The 결속 장면 `char` goes to next at `now`, with every condition and how far along he is. Of his
+ * adult scenes he has not seen, leaving out season scenes shut at `now` (events.ts seasonShut:
+ * before their event and after it), sorted by stage (then data order): the first one that is open,
+ * as care.ts bondScene picks on the same progress (과열 진정 picks with its affection counted, so
+ * the care room asks again with that progress while he is overheated), so the bars never point
+ * past a scene he can watch; when none is open, the first of them. A scene that stands in for
  * content this boot does not have (SceneDef `standIn`) is still his next one, never ready, with
  * its reason as the last condition: the bar says why it waits instead of pointing past it. Null
  * when he has no unseen scene left: the bars then say 다음 결속 준비 중.
@@ -63,10 +66,12 @@ export function conditionRatio(views: readonly ConditionView[]): number {
  */
 export function nextBond(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, char: string, now: number): BondGoal | null {
   const shut = seasonShut(pack, now).scenes;
-  const next = Object.values(pack.scenes)
+  const mine = Object.values(pack.scenes)
     .map((s, i) => ({ s, i }))
     .filter(({ s }) => s.kind === 'adult' && s.char === char && !p.seenScenes.includes(s.id) && !shut.has(s.id))
-    .sort((a, b) => (a.s.stage ?? 0) - (b.s.stage ?? 0) || a.i - b.i)[0]?.s;
+    .sort((a, b) => (a.s.stage ?? 0) - (b.s.stage ?? 0) || a.i - b.i)
+    .map(({ s }) => s);
+  const next = mine.find((s) => !s.standIn && evaluate(s.requires, p, statsOf).ok) ?? mine[0];
   if (!next) return null;
   const stand = standInCondition(next);
   const own = next.requires.map((c) => describeCondition(c, pack, p, statsOf));

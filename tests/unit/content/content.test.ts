@@ -685,7 +685,7 @@ describe('base pack content', () => {
         expect(sc.requires, sc.id).toContainEqual({ kind: 'sceneSeen', id: first.id });
       }
     }
-    // the lobby's and care room's affection bar fill toward some scene of each (gallery.ts nextAffectionGoal)
+    // the next 결속 bar (bond.ts nextBond) counts each scene's affection with its other conditions
     for (const char of chars) {
       const goals = adult.filter((sc) => sc.char === char).flatMap((sc) => sc.requires.filter((c) => c.kind === 'affection' && c.char === char));
       expect(goals.length, char).toBeGreaterThan(0);

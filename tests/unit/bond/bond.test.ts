@@ -65,6 +65,25 @@ describe('nextBond', () => {
     expect(g!.conditions.at(-1)).toMatchObject({ met: false });
   });
 
+  it('points at an open scene of his over a locked one that sorts first, as 과열 진정 would play it', () => {
+    // Arrange: a later-stage scene of kai's that asks nothing (a season scene, say) while 1단계 is locked.
+    const pk = structuredClone(pack);
+    pk.scenes.kai_bonus = { ...structuredClone(pk.scenes.kai_adult_2), id: 'kai_bonus', stage: 3, requires: [] };
+    const p = newProgress(pk);
+
+    // Act
+    const g = next(p, 'kai', pk);
+
+    // Assert: the bar says he can watch it now instead of counting 1단계's conditions.
+    expect(g).toMatchObject({ sceneId: 'kai_bonus', ready: true });
+  });
+
+  it('passes over an open stand-in: it stays locked, so a locked scene that sorts first is still the goal', () => {
+    const pk = structuredClone(pack);
+    pk.scenes.kai_bonus = { ...structuredClone(pk.scenes.kai_adult_2), id: 'kai_bonus', stage: 3, requires: [], standIn: 'missing' };
+    expect(next(newProgress(pk), 'kai', pk)).toMatchObject({ sceneId: 'kai_adult_1', ready: false });
+  });
+
   it('leaves out a season scene while its event is shut', () => {
     // Arrange: the season's adult scene (minho's) — who is it for, and is it reachable?
     const season = mergePacks([loadTestPack(), loadSeasonPack()]);

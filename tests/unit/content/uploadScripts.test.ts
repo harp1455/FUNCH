@@ -173,9 +173,13 @@ describe('teaserOf / scriptTeasers (통합 할 일 5)', () => {
     expect('scriptTeasers' in plain).toBe(false);
   });
 
-  it('is checked as text by the pack check, which an older build skips', () => {
+  it('never makes the pack check reject a pack, even for a teaser that is not text', () => {
     const base = loadBasePack();
     expect(validatePack(mergePacks([base, { ...base, scriptTeasers: { taeho_adult_1: '오늘 밤은' } }]))).toEqual([]);
-    expect(validatePack(mergePacks([base, { ...base, scriptTeasers: { taeho_adult_1: 7 as unknown as string } }]))).toContain('scriptTeasers.taeho_adult_1: not text');
+    expect(validatePack(mergePacks([base, { ...base, scriptTeasers: { taeho_adult_1: 7 as unknown as string } }]))).toEqual([]);
+  });
+
+  it('leaves a teaser that still holds the frame mark ✎ out, so players never see the slot', () => {
+    expect(teaserOf(teased('a', '- 예고: ✎ 한 줄 예고'))).toBeNull();
   });
 });

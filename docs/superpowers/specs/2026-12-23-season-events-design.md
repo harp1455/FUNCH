@@ -79,7 +79,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 - 시각을 읽을 수 없는 이벤트는 `closed`로 본다(검사가 미리 막는다).
 - `eventNodes`: 열린 동안은 장(chapter) 노드처럼 판단한다. 본 장면이나 퀘스트를 마친 토벌(`nodeDone`)은 `done`, 조건이 맞으면 `open`, 아니면 `locked`. 그 밖의 때는 본 장면이 `open`(다시 보기), 퀘스트를 마친 토벌이 `done`(진짜 조건 그대로, 출격 버튼 없음), 나머지는 `locked`이고 조건 자리에 단계와 종류에 맞는 한 줄(`EVENT_SHUT_TEXT`, 위 표). 줄마다 `playable`: 열린 동안은 잠기지 않은 노드, 그 밖에는 본 장면만. 토벌 노드가 `done`이 되려면 그 토벌에 `completesQuest`가 있어야 한다(없으면 검사가 거절한다).
 - **시즌 장면·토벌**(`seasonContent`): 이벤트의 장면·토벌 노드가 가리키는 것과, 거기서 `next`로 이어지는 장면·토벌(장면의 `next: {scene}`·`{run}`, 토벌의 `next: {scene}`, 몇 단계든). 장(chapter) 노드에서 같은 식으로 닿는 것은 뺀다(이벤트가 보여 주는 정규 장면은 정규로 남는다). 저마다 자기를 가리키는 이벤트 id를 갖는다.
-- **닫힌 시즌 것**(`seasonShut(pack, now)`): 자기를 가리키는 이벤트가 하나도 `open`이 아닌 시즌 장면·토벌(곧 열릴 때, grace, 끝난 뒤). 이것은 새로 시작하지 않는다. 회상 목록(안 본 것), 케어의 과열 진정(`care.ts bondScene`), 호감도 막대의 다음 목표(`gallery.ts nextAffectionGoal`), 결과 화면의 다시 토벌, 편성 화면의 출격이 모두 이것을 뺀다. 닫히기 전에 시작한 것은 정상으로 끝난다(2.5.3).
+- **닫힌 시즌 것**(`seasonShut(pack, now)`): 자기를 가리키는 이벤트가 하나도 `open`이 아닌 시즌 장면·토벌(곧 열릴 때, grace, 끝난 뒤). 이것은 새로 시작하지 않는다. 회상 목록(안 본 것), 케어의 과열 진정(`care.ts bondScene`), 다음 결속 막대(`bond.ts nextBond`), 결과 화면의 다시 토벌, 편성 화면의 출격이 모두 이것을 뺀다. 닫히기 전에 시작한 것은 정상으로 끝난다(2.5.3).
 - `eventList`: 열린 것은 마감 빠른 순, 곧 열릴 것은 시작 빠른 순, grace와 끝난 것은 최근에 끝난 순. `bannerEvent`: 마감이 가장 빠른 열린 이벤트, 없으면 가장 최근에 끝난 grace 이벤트.
 - **받기**(`claimReward`, `claimAll`): 받을 수 있는(`ready`) 보상만. 재화를 더하고, 받음 기록 `"<이벤트 id>:<보상 id>"`를 `eventClaims`에 붙이고, 칭호를 `titles`에 붙인다(이미 있으면 그대로). 복각의 받음은 **원래 이벤트 id**로 적는다. 원래 이벤트와 모든 복각이 한 기록을 나눠서 같은 보상을 두 번 받지 못한다.
 - **남은 시간**(`timeLeftText`, 날과 시간은 내림): 열림 `D-12`(하루 이상, 24~47시간은 `D-1`), `13시간 남음`, `곧 종료`(1시간 미만). 곧 열림 `시작 D-2`, `곧 시작`(하루 미만). grace는 받는 기한: `마감 D-3`, `마감 5시간 전`(하루 미만), `곧 마감`(1시간 미만). 단계 칩 "보상 기간" 옆에 서므로 "보상"을 다시 쓰지 않는다. 끝남 `종료`.
@@ -172,7 +172,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 #### 2.5.6 회상 (D9)
 
 - `galleryHidden`: 닫힌 시즌 장면(`seasonShut`: 곧 열릴 때, grace, 끝난 뒤, `next`로 이어지는 장면 포함) 가운데 아직 안 본 것은 회상 목록에서 뺀다. 열린 다른 이벤트(복각)도 그 장면으로 이어지면 남긴다. 장(chapter)에서도 닿는 정규 장면은 이벤트가 보여 줘도 남긴다. 본 장면은 언제나 남는다.
-- `galleryVisible`이 회상 화면, 로비 회상 칸의 수, 결과 화면의 "새로 열린 회상" 모두에 쓰인다. 호감도 막대의 다음 목표(`nextAffectionGoal`)와 케어의 과열 진정(`bondScene`)도 닫힌 시즌 장면을 건너뛴다.
+- `galleryVisible`이 회상 화면, 로비 회상 칸의 수, 결과 화면의 "새로 열린 회상" 모두에 쓰인다. 다음 결속 막대(`nextBond`)와 케어의 과열 진정(`bondScene`)도 닫힌 시즌 장면을 건너뛴다.
 - 열렸거나 grace인 이벤트로 이어지는 시즌 장면에는 제목 뒤에 "기간 한정" 알약(`limitedScenes`). 이벤트가 보여 주는 정규 장면에는 달지 않는다.
 - 스크린샷: `events-gallery-limited.png`.
 

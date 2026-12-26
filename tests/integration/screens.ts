@@ -404,7 +404,7 @@ export type ResultView = {
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */
   story: string | null;
-  /** The unlock card's 지금 보기 (plays the first unlocked scene), or null when there is no card. */
+  /** The unlock card's 지금 보기 (plays the first unlocked scene), or null when there is no card or the run's story goes on (이야기 계속). */
   unlockPlay: Btn | null;
   /**
    * 다음 결속 (won runs): the member the run took furthest toward his next 결속 장면, its ratio before

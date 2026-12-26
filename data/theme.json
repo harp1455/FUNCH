@@ -64,7 +64,9 @@
     "pressScale": 0.96,
     "pressBrighten": 0.12,
     "disabledAlpha": 0.42,
-    "standingDim": 0.5
+    "standingDim": 0.5,
+    "bondFlashAlpha": 0.35,
+    "bondPulseScale": 1.06
   },
   "text": {
     "call": { "font": "body", "weight": 800, "size": 46, "lineHeight": 1.18 },

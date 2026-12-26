@@ -70,12 +70,13 @@ export function pickGreeter(pack: ContentPack, p: Progress, rng: () => number): 
 
 /**
  * What a device remembers of the lines it showed (critique 28: a reaction said again two care
- * actions later): by pool id, the keys (lineKey) of the last ones shown, oldest first, at most
- * LINE_MEMORY_MAX each. Kept beside the save, not in it (platform/lineMemory.ts).
+ * actions later): by pool id, the keys (lineKey) of the last ones shown, oldest first: every
+ * once-line shown (onceLine, so a "처음" line stays said however long the pool) and at most
+ * LINE_MEMORY_MAX others. Kept beside the save, not in it (platform/lineMemory.ts).
  */
 export type LineMemory = Readonly<Record<string, readonly string[]>>;
 
-/** How many shown lines a pool remembers. */
+/** How many shown lines a pool remembers, once-lines not counted (those are all kept). */
 export const LINE_MEMORY_MAX = 12;
 
 /**
@@ -121,13 +122,28 @@ export function freshLine(pool: readonly ScriptLine[], recent: readonly string[]
 
 /**
  * `memory` with `line` remembered as the newest shown of pool `id` (an older entry of the same
- * line taken out, the oldest dropped past LINE_MEMORY_MAX). Input untouched.
+ * line taken out, the oldest other than once-lines dropped past LINE_MEMORY_MAX). Input untouched.
  * @example memory = rememberLine(memory, 'care_talk_taeho', line)
  */
 export function rememberLine(memory: LineMemory, id: string, line: Pick<ScriptLine, 'speaker' | 'text'>): LineMemory {
   const key = lineKey(line);
-  const list = [...(memory[id] ?? []).filter((k) => k !== key), key].slice(-LINE_MEMORY_MAX);
+  const list = trimKeys([...(memory[id] ?? []).filter((k) => k !== key), key]);
   return { ...memory, [id]: list };
+}
+
+/** `keys` (oldest first) with every once-line key kept and the newest LINE_MEMORY_MAX others, in order. */
+function trimKeys(keys: readonly string[]): string[] {
+  const out: string[] = [];
+  let room = LINE_MEMORY_MAX;
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const k = keys[i];
+    if (onceLine({ text: k.slice(k.indexOf('\u0000') + 1) })) out.push(k);
+    else if (room > 0) {
+      out.push(k);
+      room -= 1;
+    }
+  }
+  return out.reverse();
 }
 
 /**
@@ -142,7 +158,7 @@ export function parseLineMemory(text: string | null): LineMemory {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return {};
     const out: Record<string, string[]> = {};
     for (const [id, keys] of Object.entries(v as Record<string, unknown>)) {
-      if (Array.isArray(keys) && keys.every((k) => typeof k === 'string')) out[id] = (keys as string[]).slice(-LINE_MEMORY_MAX);
+      if (Array.isArray(keys) && keys.every((k) => typeof k === 'string')) out[id] = trimKeys(keys as string[]);
     }
     return out;
   } catch {

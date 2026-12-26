@@ -275,6 +275,8 @@ const testPack = {
     test_ult_last: { id: 'test_ult_last', battles: [['test_stake']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     // One quick win for the result's 결속 checks: its 90 exp take level 1 to 2, and level 2's start to 3 (config levelExpBase, levelExpStep).
     test_quick: { id: 'test_quick', battles: [['test_dummy']], augmentChoices: 0, rewards: { exp: 90, currency: 10 } },
+    // test_quick with a story after it (RunDef next): 「재개발 구역」's opening, unseen past the first hunt.
+    test_quick_next: { id: 'test_quick_next', battles: [['test_dummy']], augmentChoices: 0, rewards: { exp: 90, currency: 10 }, next: { scene: 'ch1_mujin' } },
   },
 };
 
@@ -470,6 +472,17 @@ test('@run a won hunt that opens a bond scene offers 지금 보기 on the unlock
   expect(errors).toEqual([]);
 });
 
+test('@run a won hunt whose story goes on announces the scene it opened without 지금 보기: 이야기 계속 comes first', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedPack(page, testPack);
+  await seed(page, pastFirstHeat({ party: [IJUN], affection: { [IJUN]: IJUN_AFFECTION }, exp: { [IJUN]: LEVEL2 } }));
+  const errors = await open(page, 'scene=Run&run=test_quick_next&seed=1');
+  const s = await quickResult(page);
+  expect(s.result).toMatchObject({ outcome: 'won', unlocked: [IJUN_ADULT], story: 'ch1_mujin', unlockPlay: null, cta: { label: '이야기 계속', enabled: true } });
+  expectInsideSafe(s);
+  expect(errors).toEqual([]);
+});
+
 test('@run a won hunt that takes a member closer to his next bond scene shows 다음 결속 with his bar rising', async ({ page }) => {
   test.setTimeout(120_000);
   // The hunt takes both to level 2: 이준's attack rises toward ijun_adult_1's (his affection is short);
@@ -543,14 +556,16 @@ test('@party a 강화 that opens a bond scene says so, then asks 지금 보기, 
   await page.waitForTimeout(200);
   expect((await party(page)).selected).toBe(IJUN);
 
-  // 지금 보기: the scene, from the party screen; at its end, back to the party screen, the scene seen.
+  // 지금 보기: the scene, from the party screen; at its end, back to the party screen as it was
+  // (the same draft, the member shown), the scene seen.
+  const slots = p.slots;
   await tap(page, p.bondCall!.play.rect);
   let s = await arrive(page, 'Story');
   expect(s.story).toMatchObject({ sceneId: IJUN_ADULT, kind: 'adult', from: 'Party', replay: false });
   await advanceTo(page, scripts[IJUN_ADULT].length - 1);
   expect((await next(page)).done).toBe(true);
   s = await arrive(page, 'Party');
-  expect(s.party).toMatchObject({ mode: 'edit', modal: null, bondCall: null });
+  expect(s.party).toMatchObject({ mode: 'edit', modal: null, bondCall: null, selected: IJUN, slots });
   expect(s.progress!.seenScenes).toContain(IJUN_ADULT);
   expect(errors).toEqual([]);
 });

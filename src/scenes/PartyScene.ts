@@ -82,9 +82,10 @@ import { uiBounds } from './uiBounds';
 
 /**
  * What starts the party screen: the run the lobby's 출격 heads for, if any; from the event hub, the
- * way back to it (eventRoute.ts).
+ * way back to it (eventRoute.ts). Coming back from a 결속 장면 played here (StoryData `party`): the
+ * draft as it was (members no longer able to go are left out) and the member it showed.
  */
-export type PartyData = { runId?: string; from?: 'Event'; eventId?: string };
+export type PartyData = { runId?: string; from?: 'Event'; eventId?: string; draft?: string[]; selected?: string };
 
 // §3.1 / §3.6 layout (world px).
 const BACK = { x: 72, y: 16 } as const;
@@ -201,8 +202,9 @@ export class PartyScene extends Phaser.Scene {
     const roster = this.roster(ctx);
     // 과열 (spec 2026-12-21-lobby-care-overheat §2): an overheated member cannot sortie, so a draft for a
     // run leaves him out; editing the party only keeps him where he is.
-    this.draft = ctx.progress.party.filter(id => roster.includes(id) && (this.runId === null || !this.hot(id, ctx))).slice(0, this.max);
-    this.selected = this.draft[0] ?? roster[0] ?? '';
+    const start = Array.isArray(data?.draft) ? data.draft : ctx.progress.party;
+    this.draft = start.filter(id => roster.includes(id) && (this.runId === null || !this.hot(id, ctx))).slice(0, this.max);
+    this.selected = data?.selected && roster.includes(data.selected) ? data.selected : this.draft[0] ?? roster[0] ?? '';
     this.note = '';
     centerCamera(this);
     addVeiledStage(this, t, 'garage', VEIL);
@@ -655,10 +657,11 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** 지금 보기 on "새 결속 장면": the scene, which comes back to this screen at its end. */
+  /** 지금 보기 on "새 결속 장면": the scene, which comes back to this screen as it is now at its end. */
   private playBond(sceneId: string): void {
     if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'bond') return;
-    this.go('Story', { sceneId, from: 'Party' } satisfies StoryData);
+    const party: PartyData = { ...(this.runId ? { runId: this.runId, ...carry(this.hub) } : {}), draft: [...this.draft], selected: this.selected };
+    this.go('Story', { sceneId, from: 'Party', party } satisfies StoryData);
   }
 
   /**

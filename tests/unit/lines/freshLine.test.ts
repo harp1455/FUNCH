@@ -87,6 +87,28 @@ describe('rememberLine / parseLineMemory', () => {
     expect(m.p.filter((k) => k === lineKey(line(`줄 ${LINE_MEMORY_MAX + 2}`)))).toHaveLength(1);
   });
 
+  it('keeps a shown "처음" line remembered past LINE_MEMORY_MAX, so a long pool never says it twice', () => {
+    // Arrange: the once-line and enough other lines to push it out of a plain last-N memory.
+    const pool = [FIRST, ...Array.from({ length: LINE_MEMORY_MAX + 1 }, (_, i) => line(`다른 줄 ${i}`))];
+
+    // Act: many draws, one after another, as the care room would make them.
+    const { shown, memory } = showMany(pool, 3 * pool.length, always(0.99));
+
+    // Assert: said once (the first time), and still remembered as said, beside the newest others.
+    expect(shown.filter((t) => t === FIRST.text)).toEqual([FIRST.text]);
+    expect(shown[0]).toBe(FIRST.text);
+    expect(memory.p).toContain(lineKey(FIRST));
+    expect(memory.p.filter((k) => k !== lineKey(FIRST))).toHaveLength(LINE_MEMORY_MAX);
+  });
+
+  it('keeps once-lines when reading back a memory longer than LINE_MEMORY_MAX', () => {
+    const keys = [lineKey(FIRST), ...Array.from({ length: LINE_MEMORY_MAX + 3 }, (_, i) => lineKey(line(`줄 ${i}`)))];
+    const back = parseLineMemory(JSON.stringify({ p: keys }));
+    expect(back.p[0]).toBe(lineKey(FIRST));
+    expect(back.p).toHaveLength(LINE_MEMORY_MAX + 1);
+    expect(back.p.at(-1)).toBe(keys.at(-1));
+  });
+
   it('reads back what it stored, and anything broken as nothing remembered', () => {
     const m = rememberLine({}, 'care_talk_kai', A);
     expect(parseLineMemory(JSON.stringify(m))).toEqual(m);

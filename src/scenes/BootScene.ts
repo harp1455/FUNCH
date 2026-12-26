@@ -81,6 +81,7 @@ import { BootCard } from './bootCard';
 import { uiBounds } from './uiBounds';
 import { CTX_KEY, type GameCtx, type StoryArt } from './ctx';
 import { firstDownloadCard } from './firstDownload';
+import { preloadLineRecall } from './lineRecall';
 import { publishGlobalState, publishState } from './hookState';
 
 /** What the player reads when boot fails. */
@@ -331,6 +332,8 @@ export class BootScene extends Phaser.Scene {
       playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
     };
     this.registry.set(CTX_KEY, ctx);
+    // The care room's lines keep away from the ones this device showed before (funch.lines).
+    await preloadLineRecall(this);
     // After the reload 지금 적용 made: come back to the screen it left, and say the content changed
     // when this start really switched to that release (a release dropped at the switch says nothing).
     const note = content.takeNote();

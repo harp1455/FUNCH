@@ -60,6 +60,7 @@ import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { BondRewardPanel } from './bondReward';
+import type { PartyData } from './PartyScene';
 import { commitProgress, getCtx, statsOf } from './ctx';
 import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
@@ -77,9 +78,13 @@ export type StoryFrom = 'Lobby' | 'Gallery' | 'Care' | 'Event' | 'Party';
  * intro (RunDef `intro`), played from the party screen's 출격: its end starts the run (never a
  * chain), and 이야기 나가기 goes back to the party screen for it. `fast`: the scene opens with the
  * window's skip on (과열 진정's 빨리 보기, 통합 할 일 5); skip still stops at a choice and on the last page.
- * From the party screen (a 결속 장면 an upgrade opened, played with 지금 보기), back to its roster.
+ * From the party screen (a 결속 장면 an upgrade opened, played with 지금 보기), `party`: that screen
+ * as it was (its run, its way back to the hub, the draft and the member shown), to come back to.
  */
-export type StoryData = { sceneId?: string; from?: StoryFrom; char?: string; calm?: string; eventId?: string; run?: string; fast?: boolean };
+export type StoryData = {
+  sceneId?: string; from?: StoryFrom; char?: string; calm?: string; eventId?: string; run?: string; fast?: boolean;
+  party?: PartyData;
+};
 
 /** §3.11 choices: left edge, first row, row pitch, size. */
 const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
@@ -100,6 +105,8 @@ export class StoryScene extends Phaser.Scene {
   private back: EventReturn | null = null;
   /** The run this scene is the intro of (StoryData `run`): its end starts it, leaving goes back to its party screen. */
   private run: string | undefined;
+  /** The party screen to come back to as it was (from 'Party', StoryData `party`). */
+  private party: PartyData | undefined;
   private names: PlayerNames = { name: '', title: '' };
   /** The scene's name at the top left (labels.ts sceneTitle). */
   private heading = '';
@@ -178,6 +185,7 @@ export class StoryScene extends Phaser.Scene {
     this.char = data?.char;
     this.calm = data?.calm;
     this.run = typeof data?.run === 'string' && data.run !== '' ? data.run : undefined;
+    this.party = this.from === 'Party' ? data?.party : undefined;
     // A scene that stands in for content this boot does not have plays like a replay: it records
     // nothing and chains to nothing (standIn.ts, critique 새1).
     this.replay = ctx.progress.seenScenes.includes(def.id) || def.standIn !== undefined;
@@ -462,12 +470,12 @@ export class StoryScene extends Phaser.Scene {
 
   /**
    * Back to the screen the story came from: the party screen for a run's intro (keeping the way back
-   * to the hub), the care room on its member, the hub on its event.
+   * to the hub), the care room on its member, the hub on its event, the party screen as it was.
    */
   private goBack(): void {
     if (this.run !== undefined) wipeTo(this, this.theme, 'Party', { runId: this.run, ...carry(this.back) });
     else if (this.back) wipeTo(this, this.theme, 'Event', hubData(this.back));
-    else wipeTo(this, this.theme, this.from, this.from === 'Care' ? { char: this.char } : undefined);
+    else wipeTo(this, this.theme, this.from, this.from === 'Care' ? { char: this.char } : this.from === 'Party' ? this.party : undefined);
   }
 
   // --- backlog and end -----------------------------------------------------------------------
@@ -520,7 +528,7 @@ export class StoryScene extends Phaser.Scene {
     // conditions met by the progress this scene has just made, and an adult one not seen before.
     const chain = chainTarget(ctx.pack, next, this.def, this.replay);
     if (!chain) this.goBack();
-    else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char, ...carry(this.back) });
+    else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char, party: this.party, ...carry(this.back) });
     else wipeTo(this, this.theme, 'Party', { runId: chain.run, ...carry(this.back) });
   }
 

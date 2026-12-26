@@ -347,9 +347,8 @@ export function validatePack(p: ContentPack): string[] {
   for (const [id, v] of Object.entries(p.scriptTitles ?? {})) {
     if (typeof v !== 'string') errs.push(`scriptTitles.${id}: not text`);
   }
-  for (const [id, v] of Object.entries(p.scriptTeasers ?? {})) {
-    if (typeof v !== 'string') errs.push(`scriptTeasers.${id}: not text`);
-  }
+  // scriptTeasers is not checked: a teaser that is not text only leaves its locked card without one
+  // (GalleryScene reads text alone), and a bad teaser must never cost a phone the whole pack.
   for (const [id, lines] of Object.entries(p.scripts)) {
     // P-01: a line the story screen cannot draw, or a loop with no way out, would stop a scene.
     if (!Array.isArray(lines) || lines.length === 0) {

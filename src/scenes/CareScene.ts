@@ -355,7 +355,10 @@ export class CareScene extends Phaser.Scene {
    */
   private paintBond(ctx: GameCtx, id: string, hot: boolean, bx: number): void {
     const t = this.theme, col = t.colors, sp = t.space, s = this.status;
-    const goal = this.goal = nextBond(ctx.pack, ctx.progress, statsOf(ctx), id, ctx.clock.now());
+    // Overheated, the block names the scene 과열 진정 will play: with the calm's affection counted
+    // (calmDown picks with it), one that opens then goes before the goal of now.
+    const now = ctx.clock.now(), calmed = hot ? nextBond(ctx.pack, calmOverheat(ctx.progress, id, ctx.tuning), statsOf(ctx), id, now) : null;
+    const goal = this.goal = calmed?.ready ? calmed : nextBond(ctx.pack, ctx.progress, statsOf(ctx), id, now);
     this.missing = goal === null || goal.ready ? [] : bondMissing(ctx.pack, goal);
     const room = bx - sp[4] - s.bondTitle.x;
     s.bondTitle.setColor(goal === null ? col.textDim : col.text);
@@ -376,7 +379,7 @@ export class CareScene extends Phaser.Scene {
     });
     s.play.setVisible(ready && !hot).setDisabled(!ready || hot);
     // The flash sits over the block, in world px (it shines through the answer's dim).
-    s.flash.clear().fillStyle(hexToInt(col.accent2), 0.35)
+    s.flash.clear().fillStyle(hexToInt(col.accent2), t.shape.bondFlashAlpha)
       .fillRoundedRect(STATUS.x + sp[4], STATUS.y + ROWS.rule + sp[1], STATUS.w - 2 * sp[4], STATUS.h - ROWS.rule - sp[4], t.radius);
   }
 
@@ -409,9 +412,11 @@ export class CareScene extends Phaser.Scene {
     this.tweens.killTweensOf(f);
     f.setAlpha(0);
     this.tweens.add({ targets: f, alpha: 1, duration: m.ms, ease: m.ease, yoyo: true, hold: t.motion.panelIn.ms });
-    this.tweens.add({ targets: this.status.bondTitle, scale: 1.06, duration: m.ms / 2, ease: m.ease, yoyo: true });
+    this.tweens.add({ targets: this.status.bondTitle, scale: t.shape.bondPulseScale, duration: m.ms / 2, ease: m.ease, yoyo: true });
+    // Over the standing, between the roster and the status column: nothing there takes a tap.
+    const left = LIST.x + LIST.w;
     showToast(this, t, [{ text: BOND_TEXT.opened }], getCtx(this).tuning.eventToastMs, {
-      cx: STATUS.x + STATUS.w / 2, within: { x: STATUS.x, w: STATUS.w }, top: STATUS.y + STATUS.h + t.space[4],
+      cx: STANDING.cx, within: { x: left, w: STATUS.x - left }, top: STATUS.y,
     });
   }
 

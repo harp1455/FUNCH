@@ -248,14 +248,19 @@ export class ResultScene extends Phaser.Scene {
       const tag = addNewTag(this, t, { x: sp[5], y: sp[5], w: NEW_TAG.w, h: NEW_TAG.h });
       const head = addText(this, t, 'caption', '새 결속 장면이 열렸어요', col.gold).setOrigin(0, 0.5).setPosition(sp[5] + NEW_TAG.w + sp[4], sp[5] + NEW_TAG.h / 2);
       const more = rewards.unlocked.length > 1 ? ` 외 ${rewards.unlocked.length - 1}개` : '';
-      const playH = t.sizes.secondaryH, playX = c.w - UNLOCK_PLAY.inset - UNLOCK_PLAY.w;
+      // 지금 보기 plays the first scene the card names (off until the reveal has played). Not while the
+      // run's story goes on (이야기 계속): that comes first, and the scene waits in 회상 and the care room.
+      const playNow = rewards.story === null;
+      const playH = t.sizes.secondaryH, playX = playNow ? c.w - UNLOCK_PLAY.inset - UNLOCK_PLAY.w : c.w;
       const text = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(sp[5], UNLOCK_H - sp[5] - t.text.labelSmall.size / 2);
       fitText(text, `${rewards.unlocked[0].title}${more}`, { w: playX - sp[5] - sp[4], h: t.text.labelSmall.size * 1.4 });
-      // 지금 보기 plays the first scene the card names (off until the reveal has played).
-      this.unlockPlay = new Button(this, playX, (UNLOCK_H - playH) / 2, {
-        label: '지금 보기', variant: 'secondary', width: UNLOCK_PLAY.w, height: playH, disabled: true, theme: t, onTap: () => this.playUnlocked(),
-      }).setName('unlock-play');
-      unlock.add([ug, tag, head, text, this.unlockPlay]);
+      unlock.add([ug, tag, head, text]);
+      if (playNow) {
+        this.unlockPlay = new Button(this, playX, (UNLOCK_H - playH) / 2, {
+          label: '지금 보기', variant: 'secondary', width: UNLOCK_PLAY.w, height: playH, disabled: true, theme: t, onTap: () => this.playUnlocked(),
+        }).setName('unlock-play');
+        unlock.add(this.unlockPlay);
+      }
     }
 
     const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
