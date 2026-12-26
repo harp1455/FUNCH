@@ -1,7 +1,7 @@
 // Lets plain Node (22.18+, TypeScript type stripping on by default) import src/core as Vite does:
 // a relative import without an extension resolves to its `.ts` file, and a `.json` import
 // (data/*.json, imported without an attribute in the source) loads as a module exporting it.
-// Registered by ult-sim.mjs; core only, so nothing here knows of Phaser or the browser.
+// Registered by sim.mjs (battle-sim.mjs, ult-sim.mjs); core only, so nothing here knows of Phaser or the browser.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

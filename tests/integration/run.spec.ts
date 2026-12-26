@@ -259,7 +259,7 @@ const testPack = {
     test_wall: { id: 'test_wall', name: '[시험 벽]', base: { hp: 9999, atk: 999, def: 999, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_dummy: { id: 'test_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_glass: { id: 'test_glass', name: '[시험 유리]', base: { hp: 1, atk: 99, def: 0, spd: 99, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
-    // taeho's gauge fills in two strikes and the bites between them (config ultGainAct 45, ultGainHit 10: 2 x 55).
+    // taeho's gauge fills in two strikes and the bites between them (config ultGainAct 12, ultGainHit 38: 2 x 50).
     // The post stands through two strikes and the ultimate after them (2 x 14 + 36 = 64), then falls to
     // strikes before the gauge is full again (64 + 2 x 14 = 92), so the won battle leaves a gauge to carry.
     test_post: { id: 'test_post', name: '[시험 기둥]', base: { hp: 90, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
