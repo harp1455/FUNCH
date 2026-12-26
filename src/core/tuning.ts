@@ -1,4 +1,5 @@
 import config from '../../data/config.json';
+import type { CareLead } from './careLead';
 import type { StatBlock } from './types';
 
 /** Numeric/string knobs read from `data/config.json`. */
@@ -7,6 +8,12 @@ export type Tuning = {
   startChapter: string;
   /** The scene a player who has not seen it is taken to from the title, before the lobby. */
   openingScene: string;
+  /**
+   * Who calls the player to the care room the first time, and when (config `careLead`, an object
+   * of its own, not a {value,min,max,step} number; core/careLead.ts careLeadOn): shipped, 태호
+   * once 「첫 과열」 (ch1_firstheat) has been seen.
+   */
+  careLead: CareLead;
   /** Extra damage multiplier on a crit: damage uses `1 + critMultiplier`. */
   critMultiplier: number;
   /** Fraction of taken damage reflected to the attacker. */
@@ -286,6 +293,8 @@ export type BattleTuning = {
 type Entry = { value: number };
 type ConfigLike = {
   meta: { startChapter: string; openingScene?: string };
+  /** The care lead as the config writes it (its conditions' kinds are plain text in JSON). */
+  careLead?: { char: string; requires: readonly { kind: string }[] };
   critMultiplier?: Entry; reflectRatio?: Entry; battleRoundLimit?: Entry; loseExpRatio?: Entry; partyMax?: Entry;
   ultMax?: Entry; ultGainAct?: Entry; ultGainHit?: Entry; ultAuto?: Entry;
   heatMax?: Entry; heatStart?: Entry; heatOnBreak?: Entry; weakBonus?: Entry; brokenBonus?: Entry; breakToughen?: Entry; rallyPower?: Entry;
@@ -313,6 +322,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
   return {
     startChapter: cfg.meta.startChapter,
     openingScene: cfg.meta.openingScene ?? config.meta.openingScene,
+    careLead: structuredClone(cfg.careLead ?? config.careLead) as CareLead,
     critMultiplier: (cfg.critMultiplier ?? config.critMultiplier).value,
     reflectRatio: (cfg.reflectRatio ?? config.reflectRatio).value,
     battleRoundLimit: (cfg.battleRoundLimit ?? config.battleRoundLimit).value,

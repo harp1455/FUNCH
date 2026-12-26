@@ -717,14 +717,14 @@ describe('base pack content', () => {
     }
     expect(base.scripts.ch1_dispatch).toBeUndefined();
     expect(base.scripts.ch1_overheat).toBeUndefined();
-    const pools = /^(greet|heat|calm|guide|care_[a-z]+)_[a-z]+$/;
+    const pools = /^(greet|heat|calm|guide|care_[a-z]+)_[a-z]+$|^guide_lobby_care$/;
     expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual([
       'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2', ...EPISODES,
       'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join', 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale',
       'ch1_amp', 'ch1_firstheat',
     ]);
-    // The care guide's line pools (guide_lobby_care, guide_care) wait for the care lead (spec §5, a later PR).
-    for (const id of ['guide_lobby_care', 'guide_care']) expect(base.scripts[id], id).toBeUndefined();
+    // The care guide's line pools (core/careLead.ts CARE_GUIDE_POOLS, spec §5): read though no scene names them.
+    for (const id of ['guide_lobby_care', 'guide_care']) expect(base.scripts[id]?.length, id).toBeGreaterThan(0);
     expect(validatePack(base)).toEqual([]);
     expect(sceneTitle(base, 'prologue_world')).toBe('프롤로그');
   });

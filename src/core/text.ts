@@ -53,3 +53,69 @@ export function withSubject(word: string): string {
   if (code < HANGUL.first || code > HANGUL.last) return `${word}이(가)`;
   return `${word}${(code - HANGUL.first) % HANGUL.finals === 0 ? '가' : '이'}`;
 }
+
+/**
+ * `word` followed by `vowel` when its last syllable ends in a vowel, `consonant` when it has a final
+ * consonant (받침), and `consonant(vowel)` when it does not end in a Hangul syllable (as withSubject).
+ */
+function withParticle(word: string, vowel: string, consonant: string): string {
+  const end = word.trimEnd(), code = end.codePointAt(end.length - 1) ?? 0;
+  if (code < HANGUL.first || code > HANGUL.last) return `${word}${consonant}(${vowel})`;
+  return `${word}${(code - HANGUL.first) % HANGUL.finals === 0 ? vowel : consonant}`;
+}
+
+/**
+ * `word` followed by the topic particle its last syllable takes: 는 after a vowel, 은 after a final
+ * consonant. A word that does not end in a Hangul syllable gets 은(는).
+ * @example withTopic('함께 훈련') // '함께 훈련은'
+ * @example withTopic('휴식 지시') // '휴식 지시는'
+ */
+export function withTopic(word: string): string {
+  return withParticle(word, '는', '은');
+}
+
+/**
+ * `word` followed by the particle that joins it to the next ("and"): 와 after a vowel, 과 after a
+ * final consonant. A word that does not end in a Hangul syllable gets 과(와).
+ * @example `${withAnd('상담')} 식사` // '상담과 식사'
+ * @example `${withAnd('휴식 지시')} 상담` // '휴식 지시와 상담'
+ */
+export function withAnd(word: string): string {
+  return withParticle(word, '와', '과');
+}
+
+/** The final consonant ㄹ's index among a Hangul syllable's endings (withMeans: ㄹ takes 로, as a vowel does). */
+const FINAL_RIEUL = 8;
+
+/**
+ * `word` followed by the particle of means ("by", "through"): 로 after a vowel or a final ㄹ, 으로
+ * after any other final consonant. A word that does not end in a Hangul syllable gets (으)로.
+ * @example withMeans('상담') // '상담으로'
+ * @example withMeans('식사 챙기기') // '식사 챙기기로'
+ */
+export function withMeans(word: string): string {
+  const end = word.trimEnd(), code = end.codePointAt(end.length - 1) ?? 0;
+  if (code < HANGUL.first || code > HANGUL.last) return `${word}(으)로`;
+  const final = (code - HANGUL.first) % HANGUL.finals;
+  return `${word}${final === 0 || final === FINAL_RIEUL ? '로' : '으로'}`;
+}
+
+/**
+ * `s` with the spaces inside each 「…」 made no-break spaces (U+00A0), so a word wrap never splits a
+ * name in corner brackets, such as a button's name, across two lines. Nothing else changes.
+ * @example keepQuotesWhole('과열되면 「과열 진정」으로 풀어 준다.') // '과열되면 「과열\u00a0진정」으로 풀어 준다.'
+ */
+export function keepQuotesWhole(s: string): string {
+  return s.replace(/「[^」]*」/g, (q) => q.replaceAll(' ', '\u00a0'));
+}
+
+/**
+ * `s` with a line break in place of the space after its last sentence (after ". ", "? " or "! "),
+ * or `s` itself with only one sentence: a short speech panel whose line wraps breaks there, so a
+ * word is not left alone on its last line.
+ * @example breakAfterLastSentence('서류는 나중에 해. 케어 방에서 기다린다.') // '서류는 나중에 해.\n케어 방에서 기다린다.'
+ */
+export function breakAfterLastSentence(s: string): string {
+  const i = Math.max(...['. ', '? ', '! '].map((end) => s.trimEnd().lastIndexOf(end)));
+  return i < 0 ? s : `${s.slice(0, i + 1)}\n${s.slice(i + 2)}`;
+}
