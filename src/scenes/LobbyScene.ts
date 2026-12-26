@@ -44,11 +44,11 @@ import { playable } from '../core/standIn';
 import type { EventDef } from '../core/types';
 import { galleryEntries, galleryHasNew, onRoster } from '../core/gallery';
 import { nextBond, statsFor, type BondGoal } from '../core/bond';
-import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
+import { fatigueOf, hotFixed, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
 import { wordOf } from '../core/lines';
-import { runFoes } from '../core/party';
+import { fixedMembers, runFoes } from '../core/party';
 import { sortieDraft } from '../core/sortie';
 import { canUpgrade } from '../core/stats';
 import { personalizeLine, withSubject } from '../core/text';
@@ -552,27 +552,35 @@ export class LobbyScene extends Phaser.Scene {
   /**
    * The primary button for the next step (core nextStep, spec 2026-12-26-chapter-advance-design §1
    * table): its label and note, whether it takes a tap, and where the tap goes.
-   * - care: 케어, "<이름>가 부르고 있어요", to the care room on him.
+   * - care: 케어, "<이름>가 부르고 있어요", to the care room on him (why 'lead'); or 먼저 진정,
+   *   "<이름>가 과열이에요", when the run the button would start has a fixed companion (고정 출격,
+   *   core party.ts fixedMembers) overheated (why 'calm', 통합 8): to the care room on him, where
+   *   과열 진정 waits; the party screen would refuse the hunt anyway (core care.ts hotFixed).
    * - scene: 이야기, the scene's title, to the story screen.
    * - run: 출격, "<토벌 이름> 토벌" or, a replay, "<이름> 다시 토벌" (a run with no name: its node
    *   title, "<제목> 다시"); to the party screen for it, its draft the saved party with any member
-   *   new since (departFor). Off with 전원 과열 while every member is overheated.
+   *   new since (departFor). Off with 전원 과열 while every member is overheated (reached only on a
+   *   run that fixes no one on the roster: one it fixes is overheated then, so the step is 먼저 진정).
    * - wait: 출격, off, with the first condition the blocked node waits on (or no note).
-   * A screen this build does not have keeps the button off with 준비 중. 통합 8 adds its
-   * fixed-companion check here. Nothing calls to the care room yet (lead: 통합 7 PR 3). The earlier
+   * A screen this build does not have keeps the button off with 준비 중. Nothing calls to the care
+   * room for 태호's guide yet (lead: 통합 7 PR 3). The earlier
    * chapters' runs are offered for a replay when this chapter has none won (core earlierRuns), as a
    * chapter that is 준비 중 has none.
    */
   private mainAction(ctx: GameCtx = getCtx(this), nodes: readonly NodeView[] = this.nodes(ctx)): MainAction {
     const earlier = earlierRuns(ctx.pack, ctx.progress, statsOf(ctx), chapterIdOf(ctx.pack, ctx.progress));
-    const step = nextStep(nodes, { lead: null, earlier });
+    const calm = (runId: string): string | null =>
+      hotFixed(ctx.progress, fixedMembers(ctx.pack, ctx.progress, runId, ctx.tuning.partyMax), ctx.tuning)[0] ?? null;
+    const step = nextStep(nodes, { lead: null, earlier, calm });
     const soon = (key: 'Care' | 'Story' | 'Party'): boolean => !isImplemented(key);
     switch (step.kind) {
-      case 'care':
-        return soon('Care') ? { step, label: '케어', sub: '준비 중', enabled: false, go: null } : {
-          step, label: '케어', sub: `${withSubject(characterName(ctx.pack, step.char))} 부르고 있어요`, enabled: true,
+      case 'care': {
+        const calm = step.why === 'calm', label = calm ? '먼저 진정' : '케어', who = withSubject(characterName(ctx.pack, step.char));
+        return soon('Care') ? { step, label, sub: '준비 중', enabled: false, go: null } : {
+          step, label, sub: calm ? `${who} 과열이에요` : `${who} 부르고 있어요`, enabled: true,
           go: () => this.go('Care', { char: step.char }),
         };
+      }
       case 'scene':
         return soon('Story') ? { step, label: '이야기', sub: '준비 중', enabled: false, go: null } : {
           step, label: '이야기', sub: step.node.title, enabled: true, go: () => this.go('Story', { sceneId: step.node.ref }),
@@ -606,12 +614,12 @@ export class LobbyScene extends Phaser.Scene {
     this.go('Party', { runId, draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
   }
 
-  /** The primary button's step as the checks read it: its kind, what it points at, and whether it is a replay. */
-  private stepView(): { kind: NextStep['kind']; ref: string | null; replay: boolean } | null {
+  /** The primary button's step as the checks read it: its kind, what it points at, whether it is a replay, and a care call's why. */
+  private stepView(): { kind: NextStep['kind']; ref: string | null; replay: boolean; why?: 'lead' | 'calm' } | null {
     const s = this.primary?.step;
     if (!s) return null;
     switch (s.kind) {
-      case 'care': return { kind: s.kind, ref: s.char, replay: false };
+      case 'care': return { kind: s.kind, ref: s.char, replay: false, why: s.why };
       case 'scene': return { kind: s.kind, ref: s.node.ref, replay: false };
       case 'run': return { kind: s.kind, ref: s.node.ref, replay: s.replay };
       case 'wait': return { kind: s.kind, ref: s.node?.ref ?? null, replay: false };

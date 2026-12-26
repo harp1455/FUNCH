@@ -125,6 +125,8 @@ export type EpisodeEntry = {
   title: string;
   /** Its kind of event, or null for an episode with no `episode` (never offered after a hunt). */
   type: EpisodeType | null;
+  /** Everyone it needs on the hunt (castOf: its companion, then `episode.cast`): 회상 lists it once all of them have joined (castJoined). */
+  cast: string[];
   /** `seen`: replayable; `locked`: not seen yet (or it stands in for content this boot does not have). */
   state: 'seen' | 'locked';
   /**
@@ -151,8 +153,9 @@ function whereLine(pack: ContentPack, s: SceneDef): ConditionView {
  * reason, since a replay would show the stand-in's text. An unseen one is `locked` with where it
  * is met (whereLine), its conditions, an attack's wait (gateOf), who must go on the hunt, and a
  * stand-in's reason last.
- * The caller leaves out the companions still to join (gallery.ts onRoster).
- * @example episodeEntries(pack, progress, statsOf(ctx)).filter(e => e.char === 'taeho')
+ * The caller leaves out the episodes of companions still to join: gallery.ts onRoster by its
+ * companion, then castJoined by everyone it needs (an episode of no one names its cast).
+ * @example castJoined(onRoster(episodeEntries(pack, progress, statsOf(ctx)), progress), progress)
  */
 export function episodeEntries(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock): EpisodeEntry[] {
   const order = Object.keys(pack.characters);
@@ -169,16 +172,27 @@ export function episodeEntries(pack: ContentPack, p: Progress, statsOf: (char: s
       const seen = p.seenScenes.includes(s.id);
       const own = seen ? [] : [whereLine(pack, s), ...s.requires.map((c) => describeCondition(c, pack, p, statsOf))];
       const gate = seen ? null : gateOf(pack, p, s, statsOf);
-      const cast = seen ? [] : castOf(s);
-      const crew = cast.length > 0 ? [{ text: `출격: ${cast.map((id) => characterName(pack, id)).join(', ')}`, met: false }] : [];
+      const cast = castOf(s);
+      const crew = !seen && cast.length > 0 ? [{ text: `출격: ${cast.map((id) => characterName(pack, id)).join(', ')}`, met: false }] : [];
       const conditions = [...own, ...(gate ? [gate] : []), ...crew, ...(stand ? [stand] : [])];
       return {
         id: s.id,
         char: s.char && s.char in pack.characters ? s.char : null,
         title: sceneTitle(pack, s.id),
         type: s.episode?.type ?? null,
+        cast,
         state: seen && !stand ? 'seen' : 'locked',
         conditions,
       };
     });
+}
+
+/**
+ * `entries` without the episodes that need someone not on the roster yet (EpisodeEntry `cast`), in
+ * their order, so 회상 names no companion before he joins: an episode of no one (`char` null) is
+ * kept by onRoster, and its cast may hold one still to join.
+ * @example castJoined(onRoster(episodeEntries(pack, p, statsOf), p), p)
+ */
+export function castJoined<E extends Pick<EpisodeEntry, 'cast'>>(entries: readonly E[], p: Pick<Progress, 'roster'>): E[] {
+  return entries.filter((e) => e.cast.every((id) => p.roster.includes(id)));
 }

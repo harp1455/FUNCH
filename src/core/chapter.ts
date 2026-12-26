@@ -46,11 +46,17 @@ export type NextStepOptions = {
   lead?: string | null;
   /** The run nodes of the chapters before this one, in pack order: where a replay is found when this chapter has no run won. */
   earlier?: readonly NodeView[];
+  /**
+   * The fixed companion (고정 출격) of run `runId` who is overheated, or null for none (the lobby
+   * passes core care.ts hotFixed over core party.ts fixedMembers): such a run does not start, so the
+   * step calls him to the care room instead (통합 8, 정하실 것 8).
+   */
+  calm?: (runId: string) => string | null;
 };
 
 /** The lobby's next step (nextStep): call to the care room, a story, a run (new or again), or nothing yet. */
 export type NextStep =
-  | { kind: 'care'; char: string; why: 'lead' }
+  | { kind: 'care'; char: string; why: 'lead' | 'calm' }
   | { kind: 'scene'; node: NodeView }
   | { kind: 'run'; node: NodeView; replay: boolean }
   | { kind: 'wait'; node: NodeView | null };
@@ -120,8 +126,10 @@ function labelsOf(pack: ContentPack, type: NodeView['type'], ref: string): { kin
 
 /**
  * What the lobby's main button does next (spec 2026-12-26-chapter-advance-design §1):
- * - `care`: a companion calls the player to the care room (`opts.lead`, his id). `why: 'lead'` is
- *   태호's first guide there (spec §5); 통합 8 adds `why: 'calm'` (a fixed companion overheated).
+ * - `care`: a companion calls the player to the care room. `why: 'lead'` (`opts.lead`, his id) is
+ *   태호's first guide there (spec §5), before anything else. `why: 'calm'` stands in for a `run`
+ *   step (new or a replay) whose run has a fixed companion overheated (`opts.calm`, 통합 8): the
+ *   hunt would not start, so the step sends him to 과열 진정 first.
  * - `scene`: the first open main-path story scene, in list order.
  * - `run` with `replay: false`: the first open run. A story scene that is a run's intro (NodeView
  *   `introOf`) is the target only once its run is won (an older save won the run before the intro
@@ -139,19 +147,23 @@ function labelsOf(pack: ContentPack, type: NodeView['type'], ref: string): { kin
  */
 export function nextStep(nodes: readonly NodeView[], opts: NextStepOptions = {}): NextStep {
   if (opts.lead) return { kind: 'care', char: opts.lead, why: 'lead' };
+  const run = (node: NodeView, replay: boolean): NextStep => {
+    const hot = opts.calm?.(node.ref) ?? null;
+    return hot ? { kind: 'care', char: hot, why: 'calm' } : { kind: 'run', node, replay };
+  };
   for (const n of nodes) {
     if (!n.main || n.state !== 'open') continue;
     if (n.introOf !== undefined) {
-      const run = nodes.find((r) => r.type === 'run' && r.ref === n.introOf);
-      if (run?.state === 'open') return { kind: 'run', node: run, replay: false };
-      if (run?.state === 'done') return { kind: 'scene', node: n };
+      const intro = nodes.find((r) => r.type === 'run' && r.ref === n.introOf);
+      if (intro?.state === 'open') return run(intro, false);
+      if (intro?.state === 'done') return { kind: 'scene', node: n };
       continue;
     }
-    return n.type === 'run' ? { kind: 'run', node: n, replay: false } : { kind: 'scene', node: n };
+    return n.type === 'run' ? run(n, false) : { kind: 'scene', node: n };
   }
   const lastWon = (list: readonly NodeView[]): NodeView | undefined => list.filter((n) => n.type === 'run' && n.state === 'done').at(-1);
   const again = lastWon(nodes) ?? lastWon(opts.earlier ?? []);
-  if (again) return { kind: 'run', node: again, replay: true };
+  if (again) return run(again, true);
   return { kind: 'wait', node: blockedNode(nodes) };
 }
 

@@ -329,5 +329,84 @@
     },
     "char": "mujin",
     "stage": 2
+  },
+  "ch1_ep_gym_place": {
+    "id": "ch1_ep_gym_place",
+    "kind": "episode",
+    "title": "샤워실의 김",
+    "requires": [],
+    "script": "ch1_ep_gym_place",
+    "onComplete": {},
+    "episode": { "type": "place", "place": "gym", "cast": ["ijun"] },
+    "char": "taeho"
+  },
+  "ch1_ep_gym_attack": {
+    "id": "ch1_ep_gym_attack",
+    "kind": "episode",
+    "title": "엉킨 케이블",
+    "requires": [],
+    "script": "ch1_ep_gym_attack",
+    "onComplete": {},
+    "episode": { "type": "attack", "place": "gym", "cast": ["taeho"] },
+    "char": "ijun"
+  },
+  "ch1_ep_redev_place": {
+    "id": "ch1_ep_redev_place",
+    "kind": "episode",
+    "title": "옥상의 바람",
+    "requires": [{ "kind": "flag", "id": "join_mujin" }],
+    "script": "ch1_ep_redev_place",
+    "onComplete": {},
+    "episode": { "type": "place", "runs": ["ch1_mujin_rematch"], "cast": ["taeho", "ijun", "mujin"] }
+  },
+  "ch1_ep_redev_attack": {
+    "id": "ch1_ep_redev_attack",
+    "kind": "episode",
+    "title": "하수구 덩굴",
+    "requires": [],
+    "script": "ch1_ep_redev_attack",
+    "onComplete": {},
+    "episode": { "type": "attack", "place": "redevelopment", "cast": ["ijun"] },
+    "char": "taeho"
+  },
+  "ch1_ep_sauna_place": {
+    "id": "ch1_ep_sauna_place",
+    "kind": "episode",
+    "title": "냉탕의 늑대",
+    "requires": [],
+    "script": "ch1_ep_sauna_place",
+    "onComplete": {},
+    "episode": { "type": "place", "place": "sauna" },
+    "char": "mujin"
+  },
+  "ch1_ep_sauna_attack": {
+    "id": "ch1_ep_sauna_attack",
+    "kind": "episode",
+    "title": "불가마의 숨",
+    "requires": [],
+    "script": "ch1_ep_sauna_attack",
+    "onComplete": {},
+    "episode": { "type": "attack", "place": "sauna", "cast": ["ijun", "mujin"] },
+    "char": "taeho"
+  },
+  "ch1_ep_ballpark_place": {
+    "id": "ch1_ep_ballpark_place",
+    "kind": "episode",
+    "title": "빈 구장",
+    "requires": [],
+    "script": "ch1_ep_ballpark_place",
+    "onComplete": {},
+    "episode": { "type": "place", "place": "ballpark" },
+    "char": "ijun"
+  },
+  "ch1_ep_ballpark_attack": {
+    "id": "ch1_ep_ballpark_attack",
+    "kind": "episode",
+    "title": "잔디 밑",
+    "requires": [],
+    "script": "ch1_ep_ballpark_attack",
+    "onComplete": {},
+    "episode": { "type": "attack", "place": "ballpark", "cast": ["taeho", "ijun"] },
+    "char": "mujin"
   }
 }

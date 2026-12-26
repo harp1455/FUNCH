@@ -6,12 +6,14 @@
 // the last episode card, and with more members than tabs the 이벤트 tab keeps the place before
 // 전체 명단, which still picks a member. An episode the save has seen whose replay waits for its
 // content (a stand-in) is headed "잠긴 이벤트" and counts as seen; an episode's condition popup has no
-// eyebrow over its title, a 결속 card's keeps "LOCKED · 조건 N". The episodes come from a test-only
-// pack (episodePack.ts): nothing of it is in data/.
+// eyebrow over its title, a 결속 card's keeps "LOCKED · 조건 N". The test episodes come from a test-only
+// pack (episodePack.ts): nothing of it is in data/. The base pack's own (chapter 1's) are listed too,
+// before them on a member's tab, those whose whole cast is on the roster under test (castJoined).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap, type Rect } from './game';
+import type { SceneDef } from '../../src/core/types';
 import { STAND_IN_REPAIR, STAND_IN_TEXT } from '../../src/core/standIn';
 import { release, serve } from './contentServer';
 import { EP, EP_TITLE, PLACE, episodePack } from './episodePack';
@@ -20,13 +22,22 @@ import type { Screens } from './screens';
 
 type Gallery = NonNullable<Screens['gallery']>;
 
-const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, { kind: string; char?: string; script: string }>;
+const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, Pick<SceneDef, 'kind' | 'char' | 'script' | 'episode'>>;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string }>;
 const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { space: number[] };
 /** The roster under test: 태호 and 이준 (the two a new game starts with). */
 const ROSTER = ['taeho', 'ijun'];
 /** The base pack's 결속 장면 of a member, in data order (stage 1 first). */
 const bondsOf = (char: string): string[] => Object.entries(scenes).filter(([, s]) => s.kind === 'adult' && s.char === char).map(([id]) => id);
+/**
+ * The base pack's 이벤트 장면 of a member (null: of no one) in data order, those whose companion and
+ * whole `episode.cast` are on the roster under test (as episodes.ts castJoined keeps them, read here
+ * from data/ itself): the gallery lists them before the test pack's.
+ */
+const baseEpisodesOf = (char: string | null): string[] => Object.entries(scenes)
+  .filter(([, s]) => s.kind === 'episode' && (s.char ?? null) === char)
+  .filter(([, s]) => [...(s.char ? [s.char] : []), ...(s.episode?.cast ?? [])].every(id => ROSTER.includes(id)))
+  .map(([id]) => id);
 /** docs/ui/ui-direction.md §3.12: the grid starts at y 216 and shows from the cover under the tabs down to y 1040. */
 const GRID = { y: 216, top: 216 - theme.space[5], bottom: 1040 };
 /** The won test hunt's name (labels.ts runTitle); a place episode follows it and the lost one (both at the test place). */
@@ -66,6 +77,26 @@ async function onTab(page: Page, tab: string): Promise<Gallery> {
   return (await state(page)).gallery!;
 }
 
+/**
+ * Scrolls the grid (wheel over it) until the card `id` shows whole between the covers; gives the
+ * gallery then.
+ */
+async function reveal(page: Page, id: string): Promise<Gallery> {
+  const g = (await state(page)).gallery!;
+  const r = g.targets.cards[id];
+  const by = r.y + r.h > GRID.bottom ? r.y + r.h - GRID.bottom : r.y < GRID.top ? r.y - GRID.top : 0;
+  if (by === 0) return g;
+  const to = Math.max(0, Math.min(g.scrollMax, g.scroll + by));
+  const mid = await pagePoint(page, { x: 72, y: GRID.top, w: 1776, h: GRID.bottom - GRID.top });
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.wheel(0, by);
+  await expect.poll(async () => Math.round((await state(page)).gallery!.scroll)).toBe(Math.round(to));
+  const shown = (await state(page)).gallery!;
+  expect(shown.targets.cards[id].y, `${id} under the header cover`).toBeGreaterThanOrEqual(GRID.top - 0.5);
+  expect(shown.targets.cards[id].y + shown.targets.cards[id].h, `${id} under the bottom band`).toBeLessThanOrEqual(GRID.bottom + 0.5);
+  return shown;
+}
+
 /** The card ids of the tab shown, in reading order (row by row, left to right). */
 const reading = (g: Gallery): string[] =>
   Object.entries(g.targets.cards).sort(([, a], [, b]) => a.y - b.y || a.x - b.x).map(([id]) => id);
@@ -85,6 +116,19 @@ const lineIn = (s: Screens, r: Rect): string[] =>
 /** The area two rects share (0 when they do not overlap). */
 const shared = (a: Rect, b: Rect): number =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/**
+ * What the grid's covers hide is not published (uiBounds setClip): no text reaches under the bottom
+ * band at GRID.bottom, and none runs up under the header cover across GRID.top. A text the band
+ * covers in part is cut to what shows above it.
+ */
+function expectCutAtCovers(s: Screens): void {
+  for (const b of s.bounds!.filter(b => b.name.startsWith('text:'))) {
+    expect(b.rect.y + b.rect.h, `${b.name} reaches under the bottom band`).toBeLessThanOrEqual(GRID.bottom + 0.5);
+    const across = b.rect.y < GRID.top - 0.5 && b.rect.y + b.rect.h > GRID.top + 0.5;
+    expect(across, `${b.name} runs up under the header cover`).toBe(false);
+  }
+}
 
 /** No two published texts or buttons overlap (by more than half a pixel each way). */
 function expectNoOverlap(s: Screens): void {
@@ -119,24 +163,29 @@ test('@galleryEvents a member tab lists his 결속 cards, then his episodes; a s
   await arrive(page, 'Gallery');
   const g = await onTab(page, 'taeho');
 
-  // His 결속 cards, the header row, then EP.story, EP.placeTaeho, EP.attack.
-  const mine = [EP.story, EP.placeTaeho, EP.attack];
+  // His 결속 cards, the header row, then his base episodes, EP.story, EP.placeTaeho, EP.attack.
+  const mine = [...baseEpisodesOf('taeho'), EP.story, EP.placeTaeho, EP.attack];
   expect(g.episodes.filter(e => e.char === 'taeho').map(e => e.id)).toEqual(mine);
   expectSections(g, bondsOf('taeho'), mine);
-  const s = await state(page);
-  expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '1', '/ 3']);
+  let s = await state(page);
+  expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '1', `/ ${mine.length}`]);
+  expectInsideSafe(s);
+  expectNoOverlap(s);
+  await page.screenshot({ path: `${EVIDENCE}/gallery-events-member.png` });
 
   // The seen place event: playable, with its kind on its picture and its title.
   const byId = Object.fromEntries(g.episodes.map(e => [e.id, e]));
   expect(byId[EP.placeTaeho]).toMatchObject({ state: 'seen', type: 'place', title: EP_TITLE.placeTaeho, missing: [] });
   expect(textsIn(s, g.targets.cards[EP.placeTaeho])).toEqual(expect.arrayContaining(['장소 이벤트', EP_TITLE.placeTaeho.slice(0, 16)]));
-  // The locked attack: where it is met (after a won or a lost hunt), then his first 결속 장면.
-  expect(byId[EP.attack]).toMatchObject({ state: 'locked', type: 'attack', missing: [WHERE.any, FIRST_BOND, CREW] });
-  expect(textsIn(s, g.targets.cards[EP.attack])).toEqual(expect.arrayContaining(['아직 못 본 이벤트', WHERE.any.slice(0, 16), FIRST_BOND.slice(0, 16)]));
   expect(byId[EP.story]).toMatchObject({ state: 'locked', type: 'story', missing: [WHERE.story, CREW] });
+  // The locked attack, once scrolled into view: where it is met (after a won or a lost hunt), then his first 결속 장면.
+  expect(byId[EP.attack]).toMatchObject({ state: 'locked', type: 'attack', missing: [WHERE.any, FIRST_BOND, CREW] });
+  const down = await reveal(page, EP.attack);
+  s = await state(page);
+  expect(textsIn(s, down.targets.cards[EP.attack])).toEqual(expect.arrayContaining(['아직 못 본 이벤트', WHERE.any.slice(0, 16), FIRST_BOND.slice(0, 16)]));
   expectInsideSafe(s);
   expectNoOverlap(s);
-  await page.screenshot({ path: `${EVIDENCE}/gallery-events-member.png` });
+  await reveal(page, EP.placeTaeho);
 
   // The seen one replays in Story from the gallery and comes back with nothing recorded twice.
   const before = (await state(page)).progress!;
@@ -152,9 +201,9 @@ test('@galleryEvents a member tab lists his 결속 cards, then his episodes; a s
   expect(back.progress!.affection).toEqual(before.affection);
   expect(back.gallery!.episodes.find(e => e.id === EP.placeTaeho)!.state).toBe('seen');
 
-  // A tap on the locked attack (back on 전체) lists its conditions.
+  // A tap on the locked attack (back on 전체, scrolled to it) lists its conditions.
   await page.waitForTimeout(400);
-  await tap(page, (await state(page)).gallery!.targets.cards[EP.attack]);
+  await tap(page, (await reveal(page, EP.attack)).targets.cards[EP.attack]);
   await expect.poll(async () => (await state(page)).gallery!.modal).toBe('conditions');
   expect(errors).toEqual([]);
 });
@@ -167,12 +216,14 @@ test('@galleryEvents the 이벤트 tab shows only the episodes of no one, under 
   expect(Object.keys(first.targets.tabs)).toEqual(['all', ...ROSTER, 'events']);
   const g = await onTab(page, 'events');
 
-  expect(reading(g)).toEqual([EP.placeAll]);
+  // The base pack's episodes of no one (none while 무진 has not joined), then the test pack's.
+  const none = [...baseEpisodesOf(null), EP.placeAll];
+  expect(reading(g)).toEqual(none);
   expect(g.targets.eventsHead).toMatchObject({ y: GRID.y });
-  expectSections(g, [], [EP.placeAll]);
+  expectSections(g, [], none);
   expect(g.episodes.find(e => e.id === EP.placeAll)).toMatchObject({ char: null, state: 'locked', type: 'place', missing: [WHERE.won] });
   const s = await state(page);
-  expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '0', '/ 1']);
+  expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '0', `/ ${none.length}`]);
   expectInsideSafe(s);
   expectNoOverlap(s);
   await page.screenshot({ path: `${EVIDENCE}/gallery-events-tab.png` });
@@ -188,7 +239,8 @@ test('@galleryEvents 전체 lists every 결속 card, then every episode; its 해
   expect(g.filter).toBe('all');
 
   const bonds = ROSTER.flatMap(bondsOf);
-  const all = [EP.story, EP.placeTaeho, EP.attack, EP.placeAll];
+  // By member (태호, 이준, then no one), the base pack's before the test pack's.
+  const all = [...baseEpisodesOf('taeho'), EP.story, EP.placeTaeho, EP.attack, ...baseEpisodesOf('ijun'), ...baseEpisodesOf(null), EP.placeAll];
   expect(g.entries.map(e => e.id)).toEqual(bonds);
   expect(g.episodes.map(e => e.id)).toEqual(all);
   expectSections(g, bonds, all);
@@ -230,6 +282,10 @@ test('@galleryEvents 전체 scrolls down to its last episode card, the header ro
   expect(low.y + low.h).toBeGreaterThan(GRID.bottom);
   expect(g.scrollMax).toBeCloseTo(low.y + low.h - GRID.bottom, 0);
   const head = g.targets.eventsHead!;
+  // What lies under the bottom band is not read as on screen: only what shows is published.
+  const s = await state(page);
+  expectInsideSafe(s);
+  expectCutAtCovers(s);
 
   const mid = await pagePoint(page, { x: 72, y: GRID.top, w: 1776, h: GRID.bottom - GRID.top });
   await page.mouse.move(mid.x, mid.y);
@@ -240,6 +296,9 @@ test('@galleryEvents 전체 scrolls down to its last episode card, the header ro
   expect(shown.y).toBeGreaterThanOrEqual(GRID.top);
   expect(shown.y + shown.h).toBeLessThanOrEqual(GRID.bottom + 0.5);
   expect(g.targets.eventsHead!.y).toBeCloseTo(head.y - g.scroll, 0);
+  // (A card cut by the header cover may meet the tabs' touch margin, so no overlap check here.)
+  expectInsideSafe(await state(page));
+  expectCutAtCovers(await state(page));
   await page.screenshot({ path: `${SHOTS}/scrolled.png` });
 
   // The last card takes taps once it shows: locked, it lists its conditions.
@@ -277,7 +336,7 @@ test('@galleryEvents with more members than tabs, 이벤트 keeps the place befo
   expectInsideSafe(s);
 
   const g = await onTab(page, 'events');
-  expect(reading(g)).toEqual([EP.placeAll]);
+  expect(reading(g)).toEqual([...baseEpisodesOf(null), EP.placeAll]);
   await page.screenshot({ path: `${SHOTS}/crowded.png` });
 
   // 전체 명단 picks a member who has no tab of his own.
@@ -337,24 +396,28 @@ test('@galleryEvents an episode seen whose replay waits is "잠긴 이벤트" an
   const g = await onTab(page, 'taeho');
 
   // Locked (it cannot replay) with what it waits for, after his other episodes.
-  const mine = [EP.story, EP.placeTaeho, EP.attack, WAITING];
+  const mine = [...baseEpisodesOf('taeho'), EP.story, EP.placeTaeho, EP.attack, WAITING];
   expectSections(g, bondsOf('taeho'), mine);
   expect(g.episodes.find(e => e.id === WAITING)).toMatchObject({ char: 'taeho', state: 'locked', type: 'place', missing: [STAND_IN_TEXT.missing] });
   let s = await state(page);
-  const card = textsIn(s, g.targets.cards[WAITING]);
+  // Both seen ones count: 태호's place event and this one.
+  expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '2', `/ ${mine.length}`]);
+  // Scrolled into view, its card (and the attack's, on its row).
+  const down = await reveal(page, WAITING);
+  s = await state(page);
+  const card = textsIn(s, down.targets.cards[WAITING]);
   expect(card).toEqual(expect.arrayContaining(['잠긴 이벤트', STAND_IN_TEXT.missing]));
   expect(card).not.toContain('아직 못 본 이벤트');
   // An episode not seen yet keeps its own head.
-  expect(textsIn(s, g.targets.cards[EP.attack])).toContain('아직 못 본 이벤트');
-  // Both seen ones count: 태호's place event and this one.
-  expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '2', `/ ${mine.length}`]);
+  const attack = (await reveal(page, EP.attack)).targets.cards[EP.attack];
+  expect(textsIn(await state(page), attack)).toContain('아직 못 본 이벤트');
   expectInsideSafe(s);
   expectNoOverlap(s);
   await page.screenshot({ path: `${EVIDENCE}/gallery-events-waiting.png` });
 
   // Its popup: the episode's title first, no eyebrow over it; its one condition under it.
   const title = g.episodes.find(e => e.id === WAITING)!.title;
-  let popup = await popupOf(page, g.targets.cards[WAITING]);
+  let popup = await popupOf(page, (await reveal(page, WAITING)).targets.cards[WAITING]);
   const texts = popup.filter(b => b.name.startsWith('text:')).map(b => b.name.slice('text:'.length));
   expect(texts[0]).toBe(title.slice(0, 16));
   expect(texts).toEqual(expect.arrayContaining([STAND_IN_TEXT.missing]));
@@ -368,7 +431,7 @@ test('@galleryEvents an episode seen whose replay waits is "잠긴 이벤트" an
   await expect.poll(async () => (await state(page)).gallery!.modal).toBeNull();
   await page.waitForTimeout(400);
   const bond = bondsOf('taeho')[0];
-  popup = await popupOf(page, (await state(page)).gallery!.targets.cards[bond]);
+  popup = await popupOf(page, (await reveal(page, bond)).targets.cards[bond]);
   const first = popup.filter(b => b.name.startsWith('text:')).map(b => b.name.slice('text:'.length));
   expect(first[0]).toMatch(/^LOCKED · 조건 \d+$/);
   expect(first[1]).toBe(g.entries.find(e => e.id === bond)!.title.slice(0, 16));

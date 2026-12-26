@@ -177,7 +177,7 @@ export type LobbyView = {
 };
 
 /** The lobby primary button's next step (LobbyView buttons.sortie.step). */
-export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string | null; replay: boolean };
+export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string | null; replay: boolean; why?: 'lead' | 'calm' };
 
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {

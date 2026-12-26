@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { arrive, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state, tap } from './game';
+import { arrive, expectInsideSafe, freePartyPack, open, pagePoint, seed, seedPack, seedSave, state, tap } from './game';
 import type { Screens } from './screens';
 
 const ids = Array.from({ length: 32 }, (_, n) => 'extra_' + n);
@@ -36,6 +36,7 @@ for (const scene of ['Party', 'Care'] as const) {
 }
 
 test('@roster a drag over the cards picks nobody, and an overheated member stays out of the party', async ({ page }) => {
+  await seedPack(page, freePartyPack()); // 태호 is not fixed here, so the overheated one can stay out
   await seed(page, seedSave({ roster: ['taeho', 'ijun'], party: ['ijun'], fatigue: { taeho: 100 } }));
   const errors = await open(page, 'scene=Party', 1920);
   await arrive<Screens>(page, 'Party');

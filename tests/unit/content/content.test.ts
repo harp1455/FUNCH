@@ -463,6 +463,11 @@ describe('validatePack: traits the party screen can print', () => {
 
 describe('base pack content', () => {
   const base = loadBasePack();
+  /** Chapter 1's 이벤트 장면 (통합 8): a place event and an attack for each of its four hunt places. */
+  const EPISODES = [
+    'ch1_ep_gym_place', 'ch1_ep_gym_attack', 'ch1_ep_redev_place', 'ch1_ep_redev_attack',
+    'ch1_ep_sauna_place', 'ch1_ep_sauna_attack', 'ch1_ep_ballpark_place', 'ch1_ep_ballpark_attack',
+  ];
 
   it('has the required shape', () => {
     expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
@@ -714,7 +719,7 @@ describe('base pack content', () => {
     expect(base.scripts.ch1_overheat).toBeUndefined();
     const pools = /^(greet|heat|calm|guide|care_[a-z]+)_[a-z]+$/;
     expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual([
-      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
+      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2', ...EPISODES,
       'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join', 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale',
       'ch1_amp', 'ch1_firstheat',
     ]);
@@ -756,7 +761,7 @@ describe('base pack content', () => {
     expect(Object.keys(base.scenes)).toEqual([
       'prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join',
       'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale', 'join_stub',
-      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
+      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2', ...EPISODES,
     ]);
     expect(base.scenes.ch1_intro.char).toBe('taeho');
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');
@@ -769,6 +774,14 @@ describe('base pack content', () => {
           { text: `[성인 장면 더미 ${i + 1}단계 끝]`, end: true },
         ]);
       });
+    }
+    // 통합 8's 이벤트 장면: the same 2-line dummy with no picture (the 틀 lives on the content server).
+    for (const id of EPISODES) {
+      expect(base.scenes[id], id).toMatchObject({ kind: 'episode', script: id, onComplete: {} });
+      expect(base.scripts[id], id).toEqual([
+        { text: `[이벤트 장면 더미 「${base.scenes[id].title}」]` },
+        { text: `[이벤트 장면 더미 「${base.scenes[id].title}」 끝]`, end: true },
+      ]);
     }
   });
 

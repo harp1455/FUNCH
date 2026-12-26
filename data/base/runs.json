@@ -143,6 +143,10 @@
     "rewards": {
       "exp": 90,
       "currency": 120
-    }
+    },
+    "fixed": [
+      "taeho",
+      "ijun"
+    ]
   }
 }
