@@ -126,7 +126,8 @@ test('@chapter the end of chapter 1 plays from the primary through 「결산」,
   // Act: 이야기 opens the list on chapter 2.
   await tap(page, s.lobby!.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
-  await page.waitForTimeout(600); // the panel has slid in
+  // The panel has slid in (Modal.OPENED): the rects published from then on are where the tabs rest.
+  await expect.poll(async () => (await state(page)).lobby?.chapterList?.settled ?? false).toBe(true);
   s = await state(page);
 
   // Assert: a tab per chapter, chapter 2's selected; no rows, no counts, the 준비 중 line in their place,

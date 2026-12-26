@@ -90,11 +90,15 @@ export type ChapterListView = {
   empty: string | null;
   /** The scroll bar while the rows page, in world px, else null. */
   bar: Rect | null;
+  /** False while the panel slides in, true once it has come to rest (Modal.OPENED): from then on the rects are final. */
+  settled: boolean;
 };
 
 /** The chapter node list popup. */
 export class ChapterList {
   readonly modal: Modal;
+  /** Whether the panel has come to rest after its entrance (view().settled). */
+  private settled = false;
 
   private readonly scene: Phaser.Scene;
   private readonly opts: ChapterListOptions;
@@ -149,7 +153,7 @@ export class ChapterList {
     this.modal = new Modal(scene, rect, { title: tab?.title ?? this.chapter, eyebrow: tabbed ? '' : tab?.eyebrow ?? '', theme: t, onClose: opts.onClose });
     this.modal.closeButton?.setName('chapter-close');
     // Where the tabs and rows are is read once the panel has come to rest.
-    this.modal.once(Modal.OPENED, () => opts.onChange?.());
+    this.modal.once(Modal.OPENED, () => { this.settled = true; opts.onChange?.(); });
     const top = this.modal.contentRect();
     if (tabbed) {
       opts.chapters.forEach((c, i) => {
@@ -199,6 +203,7 @@ export class ChapterList {
       scroll: { first: this.pager.first, fit: this.pager.fit, total: this.shown.length },
       empty: this.emptyLine.visible ? this.emptyLine.text : null,
       bar: bar ? { x: this.rect.x + this.area.x + bar.x, y: this.rect.y + this.area.y + bar.y, w: bar.w, h: bar.h } : null,
+      settled: this.settled,
     };
   }
 

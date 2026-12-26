@@ -280,7 +280,7 @@ test('@lobby the chapter list counts the main path and the 결속 장면 apart u
   // Act
   await tap(page, s.lobby!.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
-  await page.waitForTimeout(600); // the panel has slid in
+  await expect.poll(async () => (await state(page)).lobby?.chapterList?.settled ?? false).toBe(true); // the panel has slid in
   s = await state(page);
 
   // Assert: two counts, each its own caption on one line, above the first row.
@@ -329,7 +329,7 @@ test('@lobby with the main path done, the chapter list opens with the first 결�
   // Act: the list opens on chapter 2; its chapter 1 tab.
   await tap(page, s.lobby!.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
-  await page.waitForTimeout(600); // the panel has slid in
+  await expect.poll(async () => (await state(page)).lobby?.chapterList?.settled ?? false).toBe(true); // the panel has slid in
   await tap(page, (await state(page)).lobby!.chapterList!.tabs[chapter1].rect);
   await expect.poll(async () => (await state(page)).lobby?.chapterList?.chapter).toBe(chapter1);
   s = await state(page);

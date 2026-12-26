@@ -163,7 +163,8 @@ export type LobbyView = {
    * The chapter list while it is open (src/scenes/ChapterList.ts ChapterListView): the counts under
    * its title ('본편 3 / 7', then '결속 장면 1 / 2' when it has any; none for a chapter with no node),
    * the chapter shown, its tabs (once there are two chapters), the rows in view, the line for an
-   * empty chapter and the scroll bar while the rows page.
+   * empty chapter, the scroll bar while the rows page, and whether the panel has come to rest
+   * (settled: wait for it before reading a rect).
    */
   chapterList: ChapterListView | null;
   /** The goal card's 다음 line as shown ('다음 — <title>', or the words for a chapter whose story is done). */
