@@ -5,12 +5,16 @@ import { parseSeenGuides } from '../../../src/core/battleGuide';
 import type { KeyValueStore } from '../../../src/core/save';
 import { GUIDES_SEEN_KEY, loadSeenGuides } from '../../../src/platform/guidesSeen';
 
-/** A Map-backed store that counts its writes; `failing` makes every call reject. */
-function memoryStore(initial: Record<string, string> = {}, failing = false): KeyValueStore & { data: Map<string, string>; writes: number } {
+/**
+ * A Map-backed store that counts its writes; `failing` makes every call reject, `failReads` makes
+ * the first that many reads reject.
+ */
+function memoryStore(initial: Record<string, string> = {}, failing = false, failReads = 0): KeyValueStore & { data: Map<string, string>; writes: number } {
   const data = new Map(Object.entries(initial));
+  let reads = 0;
   const store = {
     data, writes: 0,
-    async get(k: string) { if (failing) throw new Error('read failed'); return data.get(k) ?? null; },
+    async get(k: string) { if (failing || reads++ < failReads) throw new Error('read failed'); return data.get(k) ?? null; },
     async set(k: string, v: string) { if (failing) throw new Error('write failed'); store.writes++; data.set(k, v); },
   };
   return store;
@@ -50,5 +54,30 @@ describe('loadSeenGuides', () => {
     // Assert
     expect(seen.ids()).toEqual(['block']);
     expect(warnings).toHaveLength(2);
+  });
+
+  it('after a failed read, keeps the ids the store holds when it writes, and writes nothing while the store stays unreadable', async () => {
+    // Arrange: an earlier launch stored three battle guides; this launch's first read fails.
+    const stored = '["weak","rally","heat"]';
+    const warnings: unknown[][] = [];
+    const flaky = memoryStore({ [GUIDES_SEEN_KEY]: stored }, false, 1);
+    const unreadable = memoryStore({ [GUIDES_SEEN_KEY]: stored }, false, 99);
+
+    // Act
+    const seen = await loadSeenGuides(flaky, (...a) => warnings.push(a));
+    seen.add('care');
+    await settle();
+    const blind = await loadSeenGuides(unreadable, () => {});
+    blind.add('care');
+    await settle();
+
+    // Assert: the stored ids are kept (read again before the write) and the list holds them now.
+    expect(parseSeenGuides(flaky.data.get(GUIDES_SEEN_KEY) ?? null)).toEqual(['weak', 'rally', 'heat', 'care']);
+    expect(seen.ids()).toEqual(['weak', 'rally', 'heat', 'care']);
+    expect(warnings).toHaveLength(1);
+    // Still unreadable: nothing is written over the stored list; this launch still counts the guide shown.
+    expect(unreadable.writes).toBe(0);
+    expect(unreadable.data.get(GUIDES_SEEN_KEY)).toBe(stored);
+    expect(blind.ids()).toEqual(['care']);
   });
 });

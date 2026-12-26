@@ -23,7 +23,7 @@ export type GuideView = {
   speaker: { id: string; name: string } | null;
   /** The companion's line ('' for none: the rule alone). */
   line: string;
-  /** The rule in one line (battleGuide GuideDef rule). */
+  /** The rule in one line (battleGuide GuideDef rule; '' for none: the line alone, as the care room's card may have). */
   rule: string;
   /** The places it points at (world px): left lit, edged in gold. */
   focus: readonly Rect[];
@@ -107,8 +107,9 @@ export class GuideCard {
     this.who.setText(speaker?.name ?? '').setVisible(speaker !== null);
     this.said.setText(view.line).setVisible(view.line !== '');
     const ruleY = view.line !== '' ? this.said.y + this.said.height + t.space[3] : speaker ? this.who.y + this.who.height + t.space[4] : this.heading.y + this.heading.height + t.space[3];
-    this.rule.setText(view.rule).setY(ruleY);
-    const textEnd = this.rule.y + this.rule.height, faceEnd = speaker ? CARD.pad + CARD.face : 0;
+    this.rule.setText(view.rule).setY(ruleY).setVisible(view.rule !== '');
+    const last = view.rule !== '' ? this.rule : view.line !== '' ? this.said : speaker ? this.who : this.heading;
+    const textEnd = last.y + last.height, faceEnd = speaker ? CARD.pad + CARD.face : 0;
     const rowY = Math.max(textEnd, faceEnd) + t.space[4], offH = this.off.faceH;
     const h = rowY + offH + t.space[3];
     this.off.setPosition(CARD.w - CARD.pad - this.off.faceW, rowY);

@@ -187,6 +187,14 @@ export type RunDef = {
    * fixedMembers). Optional: an old build ignores it.
    */
   fixed?: string[];
+  /**
+   * Once this run's quest (`completesQuest`) is done, the run of this id goes out instead from the
+   * lobby side (core/rematch.ts huntRunId: the lobby's primary, the story list's 다시 토벌, the goal
+   * card's boss), e.g. 재개발 구역 정리 for 재개발 구역 once 무진 has joined (spec
+   * 2026-12-26-chapter-advance-design §6). The named run has no rematch, next, intro or quest of its
+   * own (content.ts). Optional: an old build ignores it and sends this run out again.
+   */
+  rematch?: string;
 };
 
 /**
