@@ -55,7 +55,8 @@ import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ChapterList, type NodeAction } from './ChapterList';
-import { announceEventWhenSafe, applyContentWhenSafe, offerAppUpdateWhenSafe } from './contentWatch';
+import { ContentPopup } from './contentPopup';
+import { announceEventWhenSafe, offerAppUpdateWhenSafe, watchContentWhenSafe } from './contentWatch';
 import { getCtx, statsOf, type GameCtx } from './ctx';
 import { addEventCard, addPill, phaseColor, pillWidth } from './eventLook';
 import { EventNoticePopup } from './eventNoticePopup';
@@ -144,6 +145,8 @@ export class LobbyScene extends Phaser.Scene {
   private list: ChapterList | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
+  /** The content popup, while it is open. */
+  private contentPopup: ContentPopup | null = null;
   /** The new-event notice, while it is open. */
   private notice: EventNoticePopup | null = null;
   /** The 이벤트 plate and its dot. */
@@ -168,6 +171,7 @@ export class LobbyScene extends Phaser.Scene {
     this.leaving = false;
     this.list = null;
     this.updatePopup = null;
+    this.contentPopup = null;
     this.notice = null;
     this.banner = null;
     this.bannerSig = null;
@@ -181,10 +185,10 @@ export class LobbyScene extends Phaser.Scene {
     this.input.enabled = true;
     this.featured = lobbyChar(this.registry, ctx.progress, ctx.pack);
     centerCamera(this);
-    // A content release installed meanwhile is shown here once nothing is open (ctx.content), a
-    // newer APK build is offered (ctx.appUpdate), then an event that opened is announced.
+    // A content release found meanwhile is fetched or asked about here once nothing is open
+    // (ctx.content), a newer APK build is offered (ctx.appUpdate), then an event that opened is announced.
     const free = (): boolean => this.ready && !this.busy();
-    applyContentWhenSafe(this, free);
+    watchContentWhenSafe(this, free, () => this.openContent());
     offerAppUpdateWhenSafe(this, free, (offer, up) => this.openUpdate(offer, up));
     announceEventWhenSafe(this, free, ev => this.openNotice(ev));
     // The room (협회 숙소), full bleed.
@@ -749,7 +753,7 @@ export class LobbyScene extends Phaser.Scene {
 
   /** True while the lobby is leaving or something is open over it (a list, a popup, the menu, the title picker). */
   private busy(): boolean {
-    return this.leaving || this.list !== null || this.updatePopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+    return this.leaving || this.list !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
   }
 
   /** Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here). */
@@ -772,6 +776,17 @@ export class LobbyScene extends Phaser.Scene {
       if (this.updatePopup === popup) this.updatePopup = null;
       this.publish();
     });
+    this.publish();
+  }
+
+  /** Opens the content popup (watchContentWhenSafe: the lobby is up with nothing open). */
+  private openContent(): void {
+    const popup = this.contentPopup = new ContentPopup(this, this.theme, getCtx(this).content, this.scene.key, () => this.publish(), () => {
+      if (this.contentPopup === popup) this.contentPopup = null;
+      this.publish();
+    });
+    // The buttons' rects are final once the popup has come in.
+    this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
     this.publish();
   }
 
@@ -823,8 +838,9 @@ export class LobbyScene extends Phaser.Scene {
       talkTarget: this.tapRects()[0],
       talkTargets: this.tapRects(),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
-      modal: this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
+      modal: this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
       update: this.updatePopup?.view() ?? null,
+      content: this.contentPopup?.view() ?? null,
       events: {
         entry: { ...btn(this.eventEntry), dot: this.eventDot.visible },
         banner: this.banner ? {

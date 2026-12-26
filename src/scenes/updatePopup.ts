@@ -1,10 +1,15 @@
 // The app update popup of the title and the lobby: a newer APK is in the game-latest release
-// (src/core/appUpdate.ts), so it is downloaded at once and Android's installer opens when it is
-// in. Android asks the player to confirm the install, and the first time to allow FUNCH as an
-// install source, so the popup says what to press. 나중에 closes it and the game goes on; that build is offered again at the
-// next launch, and a newer build as soon as a check finds it (src/core/updateWatch.ts).
+// (src/core/appUpdate.ts). It asks first (spec 2026-12-26-first-run-and-content-download §3.7):
+// it opens saying which build there is and how much there is to download, and nothing is fetched
+// until 받기. While the APK comes the line says how much has arrived, and Android's installer
+// opens when it is in. Android asks the player to confirm the install, and the first time to allow
+// FUNCH as an install source, so the popup says what to press. 나중에 closes it and the game goes
+// on; during a download it also stops the download (Updater.cancel) and what came is thrown away.
+// That build is offered again at the next launch, and a newer build as soon as a check finds it
+// (src/core/updateWatch.ts).
 import type * as Phaser from 'phaser';
 import { apkUrl, type UpdateOffer } from '../core/appUpdate';
+import { formatBytes, formatProgress, percent } from '../core/format';
 import type { Updater } from '../platform/appUpdate';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
@@ -13,15 +18,20 @@ import { Modal } from '../ui/Modal';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 
-/** Where the update stands: downloading, downloaded and waiting on the player, installer open, failed. */
-export type UpdatePhase = 'downloading' | 'ready' | 'installing' | 'failed';
+/**
+ * Where the update stands: asking (nothing downloaded yet), downloading, downloaded and waiting on
+ * the player, installer open, failed.
+ */
+export type UpdatePhase = 'offer' | 'downloading' | 'ready' | 'installing' | 'failed';
 
 /** What the title or the lobby publishes about the popup (window.game.state.title.update, .lobby.update). */
 export type UpdateView = {
   phase: UpdatePhase;
   installed: number;
   build: number;
-  /** Download progress, 0..100. */
+  /** How much there is to download, in bytes (latest.json's `size`). */
+  size: number;
+  /** Download progress, 0..100 (0 while it only asks). */
   pct: number;
   /** The popup's one action button and what it says now. */
   action: { rect: Rect; enabled: boolean; label: string };
@@ -36,15 +46,19 @@ const RECT = { x: 420, y: 200, w: 1080 } as const;
 const ACTION_W = 360;
 const BAR_H = 12;
 
-/** Opens the popup and starts the download. */
+/** Opens the popup on its question; the download starts when the player presses 받기. */
 export class UpdatePopup {
   readonly modal: Modal;
-  private phase: UpdatePhase = 'downloading';
+  private phase: UpdatePhase = 'offer';
   private pct = 0;
+  /** How many bytes of the APK have come, of how many (latest.json's size until the download says its own). */
+  private done = 0;
+  private total: number;
   /** The install setting is off: the action opens it (then becomes 설치). */
   private needsSetting = false;
   /** The phone did not open that setting for us: the popup says where the player finds it. */
   private settingShut = false;
+  /** True from 나중에 on (before the exit motion ends): nothing more is shown, opened or reported. */
   private closed = false;
   /**
    * An install request is in flight (Android is asked whether FUNCH may install, or the installer
@@ -52,8 +66,8 @@ export class UpdatePopup {
    */
   private busy = false;
   /** What the action button says now, and whether its phase lets it be pressed. */
-  private actionLabel = '받는 중';
-  private actionOn = false;
+  private actionLabel = '받기';
+  private actionOn = true;
   private readonly status: Phaser.GameObjects.Text;
   private readonly bar: Phaser.GameObjects.Graphics;
   private readonly action: Button;
@@ -62,6 +76,7 @@ export class UpdatePopup {
   /**
    * @param onChange called whenever what the popup shows changes (the screen republishes)
    * @param onClose called once the popup has closed
+   * @example this.updatePopup = new UpdatePopup(this, theme, offer, up.updater, up.url, () => this.publish(), () => { this.updatePopup = null; });
    */
   constructor(
     private readonly scene: Phaser.Scene,
@@ -73,44 +88,73 @@ export class UpdatePopup {
     onClose: () => void,
   ) {
     const t = theme, sp = t.space;
+    this.total = offer.latest.size;
     const line = (token: keyof Theme['text'], n = 1): number => Math.round(t.text[token].size * t.text[token].lineHeight) * n;
     const h = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5] + line('body', 2) + sp[4] + BAR_H + sp[5] + t.sizes.buttonH;
     this.modal = new Modal(scene, { ...RECT, h }, {
       title: '새 버전이 있습니다', eyebrow: `BUILD ${offer.installed} → ${offer.latest.build}`, closeLabel: '나중에', theme: t,
-      onClose: () => { this.closed = true; onClose(); },
+      onClose,
     });
+    // 나중에 counts from the tap, not from the end of the exit motion (and a popup taken away with
+    // its screen has left too).
+    this.modal.once('closing', () => this.leave());
+    this.modal.once('destroy', () => this.leave());
     this.modal.closeButton?.setName('later');
     const b = this.modal.contentRect();
     this.status = addText(scene, t, 'body', '', t.colors.text, { wrapWidth: b.w }).setPosition(b.x, b.y);
     this.barRect = { x: b.x, y: b.y + line('body', 2) + sp[4], w: b.w, h: BAR_H };
     this.bar = scene.add.graphics();
-    this.action = new Button(scene, 0, 0, { label: '받는 중', variant: 'primary', width: ACTION_W, disabled: true, theme: t, onTap: () => this.act() });
+    this.action = new Button(scene, 0, 0, { label: this.actionLabel, variant: 'primary', width: ACTION_W, theme: t, onTap: () => this.act() });
     this.action.setName('update-action').setPosition(b.x + b.w - this.action.faceW, this.barRect.y + BAR_H + sp[5]);
     this.modal.panel.add([this.status, this.bar, this.action]);
     this.render();
-    void this.download();
   }
 
   /** What the title or the lobby publishes. */
   view(): UpdateView {
     // Button.bounds() is already in world coordinates.
     return {
-      phase: this.phase, installed: this.offer.installed, build: this.offer.latest.build, pct: this.pct,
+      phase: this.phase, installed: this.offer.installed, build: this.offer.latest.build, size: this.offer.latest.size, pct: this.pct,
       action: { rect: this.action.bounds(), enabled: !this.action.disabled, label: this.actionLabel },
       later: this.modal.closeButton?.bounds() ?? { x: 0, y: 0, w: 0, h: 0 },
       status: this.status.text,
     };
   }
 
+  /**
+   * 나중에 (or the popup went with its screen): from here on nothing is shown or opened, and a
+   * download that runs is stopped. The updater may have no cancel (it is optional): the download
+   * then runs to its end and is left unused.
+   */
+  private leave(): void {
+    if (this.closed) return;
+    const running = this.phase === 'downloading';
+    this.closed = true;
+    if (!running) return;
+    void Promise.resolve().then(() => this.updater.cancel?.()).catch((e: unknown) => {
+      console.warn('app update: the download did not stop', e);
+    });
+  }
+
+  /** 받기 (and 다시 받기): downloads the APK from its start, then goes on to the installer. */
   private async download(): Promise<void> {
+    const { latest } = this.offer;
+    this.done = 0;
+    this.total = latest.size;
     this.set('downloading', 0);
     try {
-      const { latest } = this.offer;
       await this.updater.download(apkUrl(this.latestUrl, latest.apk), latest.sha256, (done, total) => {
-        const pct = total > 0 ? Math.min(100, Math.floor((done * 100) / total)) : 0;
-        if (pct !== this.pct) this.set('downloading', pct);
+        // The answer's own length when it has one, else the size latest.json gives.
+        const all = total > 0 ? total : latest.size;
+        const pct = percent(done, all);
+        if (pct === this.pct) return;
+        this.done = done;
+        this.total = all;
+        this.set('downloading', pct);
       });
     } catch (e) {
+      // 나중에 stopped it: that is the player's choice, not a failure to show or to report.
+      if (this.closed) return;
       console.warn('app update: download failed', e);
       this.set('failed', this.pct);
       return;
@@ -155,8 +199,8 @@ export class UpdatePopup {
   }
 
   private act(): void {
-    if (this.closed || this.busy) return;
-    if (this.phase === 'failed') void this.download();
+    if (this.closed || this.busy || this.phase === 'downloading') return;
+    if (this.phase === 'offer' || this.phase === 'failed') void this.download();
     else if (this.phase === 'ready' && this.needsSetting && this.actionLabel === '설정 열기') {
       void this.updater.openInstallSettings().then(() => true, e => {
         console.warn('app update: the install setting did not open', e);
@@ -177,10 +221,12 @@ export class UpdatePopup {
   }
 
   private render(label?: string): void {
-    const t = this.theme, c = t.colors, b = this.offer.latest.build;
+    const t = this.theme, c = t.colors, { build: b, size } = this.offer.latest;
     const [text, act, on] = ((): [string, string, boolean] => {
       switch (this.phase) {
-        case 'downloading': return [`새 버전(빌드 ${b})을 받고 있습니다 · ${this.pct}%`, '받는 중', false];
+        case 'offer': return [`새 버전(빌드 ${b})이 있습니다. 받을 크기 ${formatBytes(size)}.`, '받기', true];
+        case 'downloading':
+          return [`새 버전(빌드 ${b})을 받고 있습니다 · ${this.pct}% (${formatProgress(this.done, this.total)})`, '받는 중', false];
         case 'ready': return this.needsSetting
           ? [this.settingShut
             ? "설정 화면이 열리지 않았습니다. 폰 설정의 '출처를 알 수 없는 앱 설치'에서 FUNCH를 허용한 뒤 '설치'를 눌러 주세요."
@@ -195,7 +241,10 @@ export class UpdatePopup {
     this.actionOn = on;
     this.action.setLabel(act).setDisabled(!on || this.busy);
     const r = this.barRect;
-    this.bar.clear().fillStyle(hexToInt(c.panelEdge)).fillRect(r.x, r.y, r.w, r.h)
+    this.bar.clear();
+    // The question has no bar: nothing is coming yet, and an empty one would read as a stall.
+    if (this.phase === 'offer') return;
+    this.bar.fillStyle(hexToInt(c.panelEdge)).fillRect(r.x, r.y, r.w, r.h)
       .fillStyle(hexToInt(this.phase === 'failed' ? c.danger : c.gold)).fillRect(r.x, r.y, Math.round((r.w * this.pct) / 100), r.h);
   }
 }

@@ -5,7 +5,7 @@
 // it), and manifest.json listing every file with its sha256 (src/core/update.ts). Pure: no
 // Phaser, no fetch; Node runs it for the workflow (tools/content/publish.mjs).
 import type { ContentPack } from './types';
-import { installedPath, readLocalManifest, verified, type FileStore, type Manifest, type ManifestFile } from './update';
+import { fileAt, readLocalManifest, verified, type FileStore, type Manifest, type ManifestFile } from './update';
 
 /** A picture's name, which is its texture key and what scripts ask for: lower-case words joined by `_` (guide 02 §4). */
 export const ART_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
@@ -61,8 +61,9 @@ export function packArt(manifest: Manifest): Map<string, ManifestFile> {
 
 /**
  * The pictures of the installed pack `packId` whose key `want` accepts (every one by default), read
- * from `store` and checked against its manifest: key to bytes. A missing or changed file is left out
- * and named in `failed`. Never throws.
+ * from `store` where its list keeps each one (update.ts fileAt: an install from an older build is
+ * read in its old place) and checked against the manifest: key to bytes. A missing or changed file
+ * is left out and named in `failed`. Never throws.
  * @example await installedArt(files, 'adult', key => key === 'cg_taeho_gym_01')
  */
 export async function installedArt(
@@ -74,7 +75,7 @@ export async function installedArt(
   for (const [key, entry] of packArt(manifest)) {
     if (!want(key)) continue;
     try {
-      const data = await store.read(installedPath(manifest, entry.path));
+      const data = await store.read(fileAt(manifest, entry));
       if (await verified(data, entry)) files.set(key, data!);
       else failed.push(key);
     } catch {

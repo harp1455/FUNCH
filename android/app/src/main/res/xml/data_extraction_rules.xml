@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later (android:dataExtractionRules): the same rule as backup_rules.xml, once for
+     the cloud backup and once for a move to a new phone. The downloaded content under packs/ is left
+     out; the save and the settings are kept (design 2026-12-26 §3.9). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="packs/"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="packs/"/>
+    </device-transfer>
+</data-extraction-rules>

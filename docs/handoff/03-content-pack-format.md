@@ -312,7 +312,7 @@ scenes.kai_adult_1.onComplete.statBonus.mods: 'atk' is not a number
 - `contentBaseUrl`은 APK 빌드의 서버 주소(비밀값 `R2_PUBLIC_URL`)에 `meta.contentPath`(`funch/live`)를 붙인 것이다. `data/config.json`의 `meta.contentBaseUrl`을 채우면 그 주소가 먼저다(시험 서버용). 둘 다 없으면 업데이트가 꺼진다. 예를 들어 `https://example.com/funch/adult`이면 앱은 `https://example.com/funch/adult/manifest.json`을 받고, 파일은 `https://example.com/funch/adult/<path>`에서 받는다. 끝의 `/`는 무시한다.
 - **URL에 비밀번호나 토큰을 넣지 않는다.** 앱 안에 들어가 누구나 볼 수 있다.
 - 서버는 HTTPS 정적 파일 서버면 된다. 성인 콘텐츠를 허용하는 호스팅인지 약관을 확인한다. 안드로이드 앱은 앱 안의 통신 기능으로 받아 CORS가 필요 없다. 웹 판에서 받으려면 서버가 CORS 헤더를 보내야 한다(06 문서 5절).
-- 앱 안에서는 `packs/<packId>/<version>/<path>`에 설치되고, `packs/<packId>/manifest.json`이 지금 쓰는 버전을 가리킨다.
+- 앱 안에서는 파일 내용이 `packs/<packId>/files/<sha256>`에 한 번씩만 저장되고, `packs/<packId>/manifest.json`(설치 목록)이 지금 쓰는 버전과 파일마다의 자리(`at`)를 적는다. 새 버전은 `packs/<packId>/next.json`(받아 둔 목록)으로 기다리다가 다음 시작 때 설치 목록이 된다. 예전 빌드가 `packs/<packId>/<version>/<path>`에 설치한 파일은 옮기지 않고 그 자리에서 읽는다(06 문서 5절).
 
 ### 8.2 `manifest.json` 필드
 

@@ -33,7 +33,6 @@ import { addText, fitText } from '../ui/text';
 //             the event hub (`from: 'Event'`, with its `eventId`), it goes back to the hub showing
 //             that event, and a chain into a run carries the way back to it (eventRoute.ts).
 import * as Phaser from 'phaser';
-import { withTimeout } from '../core/boot';
 import { calmOverheat, isOverheated } from '../core/care';
 import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
@@ -47,8 +46,9 @@ import { Backlog } from '../ui/Backlog';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { DialogueBox, type Choice } from '../ui/DialogueBox';
-import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
+import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { storyPictures } from '../ui/storyArt';
+import { loadStoryArt, wallClock } from '../ui/storyArtLoad';
 import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -120,6 +120,8 @@ export class StoryScene extends Phaser.Scene {
   private stageSig = -1;
   /** The window's veil last published: republished once a thinning or thickening has ended. */
   private veilSig = -1;
+  /** 1 once the wait for the scene's pictures went into its second round (ui/storyArtLoad.ts), else 0. */
+  private artRetry: 0 | 1 = 0;
 
   constructor() { super('Story'); }
 
@@ -165,6 +167,7 @@ export class StoryScene extends Phaser.Scene {
     this.replay = ctx.progress.seenScenes.includes(def.id) || def.standIn !== undefined;
     this.names = { name: ctx.progress.playerName, title: ctx.playerTitle };
 
+    this.artRetry = 0;
     const keys = storyPictures(ctx.pack.scripts[def.script], key => (ctx.storyArt.keys.includes(key) ? key : null))
       .filter(key => !this.textures.exists(key));
     if (keys.length === 0) { this.build(def); return; }
@@ -176,22 +179,65 @@ export class StoryScene extends Phaser.Scene {
       // A CG's soft copy (StoryStage) goes with it.
       for (const key of keys) for (const k of [key, `${key}~soft`]) if (this.textures.exists(k)) this.textures.remove(k);
     });
-    void this.loadPictures(keys, () => open).then(() => { if (open) this.build(def); });
+    // Whatever the wait runs into, the story opens: with its pictures, or with what stands in for them.
+    void this.loadPictures(keys, () => open)
+      .catch((e: unknown) => console.warn('story: the wait for its pictures stopped:', e))
+      .then(() => { if (open) this.build(def); });
   }
 
   /**
-   * Reads `keys` from ctx.storyArt and makes them textures, waited on at most config
-   * artLoadTimeoutMs. Never rejects: one that fails or is late is warned about, and the page shows
-   * what stands in for it. Nothing is loaded once `isOpen` says the scene has been left.
+   * Reads `keys` from ctx.storyArt and makes them textures (ui/storyArtLoad.ts, spec
+   * 2026-12-26-first-run §3.8): a first wait of config storyArtTimeoutMs, then, when some have not
+   * come, storyArtRetryMs more in which what is still being read is waited for and what failed is
+   * read once more (the address's ?artWait=<ms> replaces both waits). Meanwhile the screen is the
+   * wipe's colour, says '그림 불러오는 중' once config storyArtMarkMs has passed, and tells the checks
+   * `{ ready: false, loading: true, retry }`. Never rejects: a picture that fails or is late is
+   * warned about, and the page shows what stands in for it. Nothing is loaded once `isOpen` says
+   * the scene has been left, nor once the wait is over.
    */
   private async loadPictures(keys: readonly string[], isOpen: () => boolean): Promise<void> {
-    const { storyArt, tuning } = getCtx(this), ms = tuning.artLoadTimeoutMs, started = Date.now();
-    const urls = await withTimeout(storyArt.read(keys), ms, null).catch(() => null);
-    if (urls === null) { console.warn(`story: its pictures could not be read within ${ms} ms: ${keys.join(', ')}`); return; }
-    if (!isOpen()) return;
-    const result = await loadArt(this.load, urls, Math.max(0, ms - (Date.now() - started)), (...args) => console.warn(...args));
-    // Loaded textures keep their own copy (revoking a bundled picture's address does nothing).
-    if (!result.timedOut) for (const url of Object.values(urls)) URL.revokeObjectURL(url);
+    const { storyArt, tuning } = getCtx(this), t = this.theme;
+    const artWait = Number(params.get('artWait')) || 0;
+    const warn = (...args: unknown[]): void => console.warn(...args);
+    const revoke = (files: Record<string, string>): void => { for (const url of Object.values(files)) URL.revokeObjectURL(url); };
+    const say = (): void => {
+      publishState(this, 'story', { ready: false, loading: true, retry: this.artRetry });
+      publishState(this, 'bounds', uiBounds(this));
+    };
+    // Not at once: a story whose pictures come quickly never flashes it.
+    const mark = addText(this, t, 'body', '그림 불러오는 중', t.colors.textDim).setOrigin(0.5)
+      .setPosition(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h / 2).setVisible(false);
+    const later = this.time.delayedCall(tuning.storyArtMarkMs, () => { mark.setVisible(true); say(); });
+    say();
+    let waiting = true;
+    const wanted = (): boolean => waiting && isOpen();
+    try {
+      await loadStoryArt({
+        keys, clock: wallClock, warn,
+        timeoutMs: artWait > 0 ? artWait : tuning.storyArtTimeoutMs,
+        retryMs: artWait > 0 ? artWait : tuning.storyArtRetryMs,
+        has: key => this.textures.exists(key),
+        read: async some => {
+          // The test seam for a slow device (src/env.d.ts); players have none.
+          await window.__funchArtDelay?.(some);
+          if (!wanted()) return {};
+          const urls = await storyArt.read(some);
+          if (wanted()) return urls;
+          revoke(urls); // too late: the story has started without them, or was left
+          return {};
+        },
+        load: async (files, waitMs) => {
+          const loaded = await loadArt(this.load, files, waitMs, warn);
+          // Loaded textures keep their own copy (revoking a bundled picture's address does nothing); one still loading needs its address.
+          if (!loaded.timedOut) revoke(files);
+          return loaded;
+        },
+        onRetry: () => { if (isOpen()) { this.artRetry = 1; say(); } },
+      });
+    } finally {
+      waiting = false;
+      if (isOpen()) { later.remove(); mark.destroy(); }
+    }
   }
 
   /** Builds the screen for `def`, its pictures being in, and opens the first page. */
@@ -467,6 +513,8 @@ export class StoryScene extends Phaser.Scene {
     const rest = (i: number): Rect => ({ x: CHOICE.x, y: CHOICE.y + i * CHOICE.pitch, w: CHOICE.w, h: CHOICE.h });
     publishState(this, 'story', {
       ready: this.ready && !this.finished,
+      loading: false,
+      retry: this.artRetry,
       sceneId: this.def.id,
       heading: this.heading,
       kind: this.def.kind,

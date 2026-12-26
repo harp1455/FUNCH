@@ -111,6 +111,8 @@ async function runAt(rate, exe) {
   await page.goto(pathToFileURL(path.join(ROOT, 'data/config.json')).href);
   await page.evaluate(s => localStorage.setItem('funch.save', s), SAVE);
   await page.addInitScript({ path: path.join(__dirname, 'instrument.js') });
+  // Past the 19+ question (the seam src/core/adultCheck.ts reads; tests/integration/game.ts adult()).
+  await page.addInitScript(() => { window.__funchAdult = true; });
   await page.goto(`${pathToFileURL(opt.build).href}?scene=Lobby&seed=1${opt.clamp > 1 ? `&perfclamp=${opt.clamp}` : ''}`);
   const cdp = await ctx.newCDPSession(page);
 

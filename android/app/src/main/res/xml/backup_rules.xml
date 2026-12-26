@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older (android:fullBackupContent): what Android's backup leaves out, for the cloud
+     backup and for a move to a new phone alike. Only the downloaded content: it lies under packs/ in
+     the app's files folder (src/platform/fileStore.ts), can be downloaded again, and is large enough
+     to push the whole backup over its 25 MB limit, which would stop the save from being backed up
+     too. The save and the settings are backed up as before (design 2026-12-26 §3.9). -->
+<full-backup-content>
+    <exclude domain="file" path="packs/"/>
+</full-backup-content>

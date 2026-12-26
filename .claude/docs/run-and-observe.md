@@ -59,6 +59,11 @@ engine has a native way.
 
 ### Web — headless Chrome or Edge
 
+> **FUNCH:** the game asks a 19+ question on Boot before any screen, so `page-shot.sh` on
+> `dist-single/index.html` stops on that question. Take FUNCH screens with
+> `tools/ui-shots/shots.mjs` or a Playwright spec (`tests/integration/game.ts` `open()`), which
+> answer it through the test seam `window.__funchAdult`.
+
 ```
 bash .claude/scripts/page-shot.sh index.html production/qa/evidence/shop-panel/01-shop-open.png --query scene=shop --wait 2000
 ```

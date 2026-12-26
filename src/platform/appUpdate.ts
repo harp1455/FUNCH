@@ -1,7 +1,8 @@
 // The Android side of the app update (src/core/appUpdate.ts is the pure part): the AppUpdate
 // plugin in android/app/src/main/java/com/funch/game/AppUpdatePlugin.java reads the installed
 // versionCode, fetches latest.json (and content-server files) without the WebView's CORS rules, downloads the APK into the
-// app's cache checking its SHA-256, and opens Android's installer. Android always asks the player
+// app's cache checking its SHA-256 (and stops that download when the player says 나중에 while it
+// runs), and opens Android's installer. Android always asks the player
 // to confirm an install (and, the first time, to allow FUNCH as an install source); nothing is
 // installed silently. On the web there is no updater: the page is the newest build already.
 // Each fetch also hands over the server's HTTP Date, which the game's clock for season events
@@ -16,8 +17,13 @@ export type Updater = {
   /** Whether Android lets FUNCH open its installer (the "install unknown apps" setting). */
   canInstall(): Promise<boolean>;
   fetchText(url: string): Promise<string>;
-  /** Downloads the APK, reporting progress; rejects when it fails or its SHA-256 differs. */
+  /** Downloads the APK, reporting progress; rejects when it fails, is stopped or its SHA-256 differs. */
   download(url: string, sha256: string, onProgress: (done: number, total: number) => void): Promise<void>;
+  /**
+   * Stops the download in flight (나중에 while it runs): its `download` then rejects and what came
+   * so far is thrown away. Optional: a stand-in may have none, and the download then runs on.
+   */
+  cancel?(): Promise<void>;
   /** Opens Android's installer on the downloaded APK. */
   install(): Promise<void>;
   /** Opens the "install unknown apps" setting for FUNCH. */
@@ -37,6 +43,7 @@ type AppUpdatePlugin = {
   fetchText(o: { url: string }): Promise<{ text: string; date?: number }>;
   fetchBytes(o: { url: string }): Promise<{ data: string; date?: number }>;
   download(o: { url: string; sha256: string }): Promise<void>;
+  cancel(): Promise<void>;
   install(): Promise<void>;
   openInstallSettings(): Promise<void>;
   addListener(event: 'progress', fn: (e: { done: number; total: number }) => void): Promise<PluginListenerHandle>;
@@ -80,6 +87,7 @@ function nativeUpdater(onDate: ServerDateObserver | undefined): Updater {
         await sub.remove();
       }
     },
+    cancel: () => plugin_.cancel(),
     install: () => plugin_.install(),
     openInstallSettings: () => plugin_.openInstallSettings(),
   };
@@ -99,7 +107,7 @@ export function appUpdater(onDate?: ServerDateObserver): Updater | null {
  * How the Android app fetches content-server files: through the plugin, outside the WebView, so
  * the server needs no CORS rules for the app's https://localhost page. Each answer's HTTP Date
  * goes to `onDate`. Null elsewhere (the web build uses the browser's fetch).
- * @example updateContent({ ..., fetchBytes: nativeFetchBytes(clock.observe) ?? fetchBytes })
+ * @example checkContent({ ..., fetchBytes: nativeFetchBytes(clock.observe) ?? fetchBytes })
  */
 export function nativeFetchBytes(onDate?: ServerDateObserver): ((url: string) => Promise<Uint8Array>) | null {
   if (Capacitor.getPlatform() !== 'android') return null;

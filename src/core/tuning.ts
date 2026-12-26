@@ -118,6 +118,24 @@ export type Tuning = {
   appCheckMs: number;
   resumeCheckGapMs: number;
   /**
+   * A story's own pictures (backgrounds and CGs, spec 2026-12-26-first-run §3.8): the first wait in
+   * ms for them, the further wait while what failed is read once more, and how long the wait runs
+   * before the screen says '그림 불러오는 중'. After both waits the story starts with placeholders
+   * for what has not come.
+   */
+  storyArtTimeoutMs: number;
+  storyArtRetryMs: number;
+  storyArtMarkMs: number;
+  /**
+   * Content releases (spec 2026-12-26-first-run §3.5, §3.6): an update whose download is at least
+   * `contentAskBytes` is offered with its size before it is fetched (a smaller one is fetched
+   * quietly on the title or the lobby); on a first run the server's list is waited for at most
+   * `contentFirstCheckMs`, and the first download fetches `contentParallel` files at a time.
+   */
+  contentAskBytes: number;
+  contentFirstCheckMs: number;
+  contentParallel: number;
+  /**
    * Season events (core/events.ts): how often (ms) a screen that shows them (the event hub, the
    * lobby's banner) works out their phases again while it is open, so a season that opens or
    * closes meanwhile changes it in place.
@@ -262,6 +280,7 @@ type ConfigLike = {
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; levelGrowthMin?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
+  storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
   overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; careMax?: Entry; overheatAffection?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
@@ -333,6 +352,12 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     contentCheckMs: (cfg.contentCheckMs ?? config.contentCheckMs).value,
     appCheckMs: (cfg.appCheckMs ?? config.appCheckMs).value,
     resumeCheckGapMs: (cfg.resumeCheckGapMs ?? config.resumeCheckGapMs).value,
+    storyArtTimeoutMs: (cfg.storyArtTimeoutMs ?? config.storyArtTimeoutMs).value,
+    storyArtRetryMs: (cfg.storyArtRetryMs ?? config.storyArtRetryMs).value,
+    storyArtMarkMs: (cfg.storyArtMarkMs ?? config.storyArtMarkMs).value,
+    contentAskBytes: (cfg.contentAskBytes ?? config.contentAskBytes).value,
+    contentFirstCheckMs: (cfg.contentFirstCheckMs ?? config.contentFirstCheckMs).value,
+    contentParallel: (cfg.contentParallel ?? config.contentParallel).value,
     eventRefreshMs: (cfg.eventRefreshMs ?? config.eventRefreshMs).value,
     eventToastMs: (cfg.eventToastMs ?? config.eventToastMs).value,
     clockSaveDriftMs: (cfg.clockSaveDriftMs ?? config.clockSaveDriftMs).value,
