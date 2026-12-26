@@ -86,7 +86,7 @@ import type { ContentPack, SkillDef } from '../core/types';
 import { loadSeenGuides, type SeenGuides } from '../platform/guidesSeen';
 import { battleArt, faceArt, textureResolver } from '../ui/art';
 import { pictureOf } from '../ui/bake';
-import { typeColor } from '../ui/battleMarks';
+import { elementColor, typeColor } from '../ui/battleMarks';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { vecs } from '../ui/draw';
@@ -105,7 +105,7 @@ import type { AugmentScene } from './AugmentScene';
 import { BlockRing, PLAIN_RING, type RingWay } from './BlockRing';
 import type { MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
-import { BattleFx, type MarkKind } from './battleFx';
+import { BattleFx } from './battleFx';
 import { ALLY_CARDS, AUG_ROW, HUD, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from './battleLayout';
 import { actionBeats, cutinBeats, ringFloor } from './battleRhythm';
 import { commitSettings, getCtx } from './ctx';
@@ -490,7 +490,8 @@ export class BattleScene extends Phaser.Scene {
     this.ultBtn.prepare(ults.map(({ u, skill }) => {
       return { uid: u.uid, char: u.defId, skill, art: battleArt(art, u.defId) ?? null, focusY: 0.02 };
     }));
-    this.cutIn.prepare(ults.map(({ u, skill }) => ({ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId), skillName: skill.name })));
+    this.cutIn.prepare(ults.map(({ u, skill }) => ({ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId),
+      skillName: skill.name, color: skill.type ? typeColor(this.theme, skill.type) : this.theme.colors.gold })));
     this.rallyCut = new RallyCut(this, this.theme, DEPTH.cutin, art, () => !this.paused, this.place);
     this.rallyCut.prepare(allies);
     // Resolve the same words as live events. Trait names come from the active pack.
@@ -508,13 +509,14 @@ export class BattleScene extends Phaser.Scene {
   }
 
   /** Builds what was queued, a frame's budget at a time (nothing in the frame the battle was created in). */
-  update(): void {
+  update(_time: number, delta: number): void {
     if (this.createFrame) {
       this.createFrame = false;
       return;
     }
     if (this.leaving) return;
     const budget = getCtx(this).tuning.battle.buildBudgetMs;
+    this.fx.impacts.tick(delta * this.speed());
     this.ultBtn?.update(budget);
     this.cutIn?.update(budget);
     this.rallyCut?.update(budget);
@@ -930,9 +932,12 @@ export class BattleScene extends Phaser.Scene {
     this.tweens.killTweensOf(fig.box);
     this.fx.field.bringToTop(fig.box); // he strikes in front of whoever stands beside him
     if (events.some(e => e.t === 'ultimate' && e.src === actorUid)) return this.cutin(next, fig, events, out, skill);
-    const strike = (): Phaser.Tweens.Tween => this.tweens.add({
-      targets: fig.box, ...out, duration: ms(m.strike.ms), ease: m.strike.ease, onComplete: () => this.impact(next, fig, events, skill),
-    });
+    const strike = (): void => {
+      if (strikes) this.fx.impacts.drive(fig.center.x, fig.center.y, toward, skill?.type ? typeColor(this.theme, skill.type) : this.theme.colors.danger, false);
+      this.tweens.add({
+        targets: fig.box, ...out, duration: ms(m.strike.ms), ease: m.strike.ease, onComplete: () => this.impact(next, fig, events, skill),
+      });
+    };
     const reared = this.reared;
     this.reared = false;
     if (reared) strike();
@@ -949,7 +954,10 @@ export class BattleScene extends Phaser.Scene {
     const beats = cutinBeats(m, this.speed()), home = fig.home;
     this.tweens.add({ targets: fig.box, scale: knobs.readyScale, duration: this.fx.ms(m.ready.ms), ease: m.ready.ease });
     this.cutIn.play(fig.uid, ctx.pack.characters[this.unit(fig.uid).defId].ultimate ?? '', beats, {
-      out: () => this.tweens.add({ targets: fig.box, ...out, duration: Math.max(1, beats.out), ease: m.strike.ease }),
+      out: () => {
+        this.fx.impacts.drive(fig.center.x, fig.center.y, 1, this.theme.colors.flare, true);
+        this.tweens.add({ targets: fig.box, ...out, duration: Math.max(1, beats.out), ease: m.strike.ease });
+      },
       hit: skipped => {
         if (skipped) {
           this.tweens.killTweensOf(fig.box);
@@ -962,7 +970,7 @@ export class BattleScene extends Phaser.Scene {
 
   /**
    * The hit lands (play()): effects now, the HUD on the next frame, all inside the hit-stop. A skill
-   * of several blows shows a number for each. A break holds longer, lights the view and says so. An
+   * of several blows shows a number for each. A break holds longer, splinters the target and says so. An
    * ultimate's hit shakes harder (config fxCutinShakeMs/Px) and its numbers punch in bigger
    * (fxCutinPunchScale).
    */
@@ -972,32 +980,53 @@ export class BattleScene extends Phaser.Scene {
     this.state = next;
     const popups = popupsOf(events), hits = Math.max(1, skill?.hits ?? 1);
     const breaks = events.some(e => e.t === 'break'), perfect = events.some(e => e.t === 'block' && e.amount === 2);
-    const mark: MarkKind = skill?.element === 'claw' ? 'claw' : skill?.type ?? 'strike';
-    const color = skill?.type ? typeColor(t, skill.type) : t.colors.danger;
+    const mark = skill?.id === 'mujin_strike' ? 'claw' : skill?.element ?? skill?.type ?? 'strike';
+    const color = skill?.element ? elementColor(t, skill.element) : skill?.type ? typeColor(t, skill.type) : t.colors.danger;
+    for (const e of events) {
+      if (e.t !== 'charge' && e.t !== 'guard') continue;
+      const target = this.figures.get(e.dst ?? e.src);
+      if (!target) continue;
+      this.fx.impacts.aid(e.t, target.center.x, target.center.y, Math.min(target.slot.w, target.slot.h), target.side === 'ally' ? 1 : -1);
+    }
     const struck = new Set<UnitFigure>();
     popups.forEach((p, i) => {
       const f = this.figures.get(p.dst)!, own = p.style === 'normal' || p.style === 'crit';
+      const block = own && events.find(e => e.t === 'block' && e.dst === p.dst);
+      const fracture = events.some(e => e.t === 'break' && e.dst === p.dst);
+      const size = Math.min(f.slot.w, f.slot.h, 414);
       const blows = own && f !== fig ? splitHits(p.amount, hits) : [p.amount];
       blows.forEach((amount, k) => {
         // Several blows land one after another, each a little off the last.
         const n = blows.length, side = k - (n - 1) / 2;
         const x = f.center.x + side * Math.min(BLOWS.dx, BLOWS.w / n), y = f.center.y + (n > 1 ? BLOWS.dy * (k % 2 ? -1 : 1) : 0);
-        this.fx.popup(x, y, { ...p, amount }, i * m.stagger.ms + k * knobs.splitMs, m.hitStop.ms, { punch: ultimate ? knobs.cutinPunchScale : undefined, tagged: k === n - 1 });
-        if (p.style === 'heal') return;
-        const land = (): void => this.fx.mark(own ? mark : 'strike', x, y, Math.min(f.slot.w, f.slot.h) * (ultimate || p.weak ? 1.15 : 0.8), own ? color : t.colors.gold);
+        const last = k === n - 1, finish = ultimate && own && last;
+        const finalScale = Math.min(knobs.cutinPunchScale, skill?.target === 'allEnemies' ? knobs.punchScale : knobs.punchCritScale);
+        const punch = finish ? finalScale : n > 1 && !last ? knobs.punchScale * 0.8 : undefined;
+        this.fx.popup(x, y - (f.side === 'enemy' ? 38 : 0), { ...p, amount }, i * m.stagger.ms + k * knobs.splitMs, m.hitStop.ms, { punch, tagged: last, combo: n > 1 && !last });
+        if (p.style === 'heal') {
+          this.fx.impacts.aid('heal', x, y, size, 1);
+          return;
+        }
+        const land = (): void => {
+          const kind = block ? (block.amount === 2 ? 'perfect' : 'block') : !own ? 'strike' : mark;
+          const heavy = finish || (last && (fracture || p.style === 'crit'));
+          const scale = n > 1 && !last ? 0.78 : p.weak || finish ? 1.06 : 0.9;
+          const px = f.center.x + (x - f.center.x) * 0.32;
+          const py = f.center.y + (y - f.center.y) * 0.54;
+          this.fx.hit(kind, px, py, size * scale, own ? color : t.colors.gold, f.side === 'enemy' ? 1 : -1, heavy, k, fracture && last, finish ? skill?.id : undefined);
+          if ((last && !finish) || f.side === 'ally') this.flashHit(f, !!block);
+          if (k > 0) this.fx.shake(finish ? 'ultimate' : heavy ? 'crit' : 'hit');
+        };
         if (k === 0) land();
-        else this.fx.wait(ms(k * knobs.splitMs), () => { land(); this.flashHit(f, false); this.fx.shake('hit'); });
+        else this.fx.wait(ms(k * knobs.splitMs), land);
       });
       if (p.style === 'heal') return;
-      this.fx.burst(f.center.x, f.center.y, own ? color : t.colors.gold);
-      this.flashHit(f, perfect);
       if (f !== fig) struck.add(f);
     });
     const said = this.sayWords(events);
     // How long what is written over the allies' cards still shows, from now.
     const over = Math.max(said, ...popups.flatMap((p, i) => (this.allies.has(p.dst) ? [this.fx.popupMs(i * m.stagger.ms, m.hitStop.ms)] : [])));
-    if (breaks || perfect) this.fx.flashView(perfect ? 0.08 : 0.16);
-    if (popups.some(p => p.style !== 'heal')) this.fx.shake(ultimate || breaks ? 'ultimate' : popups.some(p => p.style === 'crit') ? 'crit' : 'hit');
+    if (popups.some(p => p.style !== 'heal')) this.fx.shake((ultimate && hits === 1) || breaks ? 'ultimate' : popups.some(p => p.style === 'crit') ? 'crit' : 'hit');
     if (ultimate) this.ultHits += 1;
     // The hit beat of the HUD comes on the scene clock's next frame, inside the hold (P3: the hit's
     // frame stays light): only what the hit changed moves.
@@ -1022,11 +1051,11 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
-  /** The struck unit lights up: an enemy white, an ally's card red — gold when the blow was turned aside. */
+  /** The struck unit lights up: an enemy amber, an ally's card red — mint when the blow was turned aside. */
   private flashHit(f: UnitFigure, turned: boolean): void {
     const m = this.theme.motion.hitFlash, col = this.theme.colors;
-    if (f.side === 'enemy') this.fx.flash(f.face, this.fx.ms(m.ms), () => f.restTint());
-    else for (const o of f.washed) this.fx.wash(o, turned ? col.gold : col.danger, this.fx.ms(m.ms * 1.6));
+    if (f.side === 'enemy') this.fx.flash(f.face, this.fx.ms(m.ms), () => f.restTint(), col.flare);
+    else for (const o of f.washed) this.fx.wash(o, turned ? col.ice : col.danger, this.fx.ms(m.ms * 1.6));
   }
 
   /**
@@ -1118,12 +1147,11 @@ export class BattleScene extends Phaser.Scene {
           { x: home.x + knobs.lungePx * 1.6, duration: ms(m.strike.ms), ease: m.strike.ease },
           { x: home.x, duration: ms(m.settle.ms), ease: m.settle.ease },
         ] });
-        this.fx.popup(x, y, { dst: e.dst!, amount: e.amount ?? 0, style: 'crit' }, 0, m.hitStop.ms, { punch: last ? knobs.cutinPunchScale : undefined, tagged: false });
-        this.fx.mark((['strike', 'rush', 'grip'] as const)[i % 3], x, y, Math.min(f.slot.w, f.slot.h) * 1.1, last ? t.colors.gold : t.colors.accent);
-        this.fx.burst(f.center.x, f.center.y, t.colors.gold);
-        this.flashHit(f, false);
+        this.fx.popup(x, y - 49, { dst: e.dst!, amount: e.amount ?? 0, style: 'crit' }, 0, m.hitStop.ms, { punch: last ? knobs.punchCritScale : undefined, tagged: false });
+        this.fx.impacts.drive(by.center.x, by.center.y, 1, t.colors.surge, last);
+        this.fx.hit(last ? 'finish' : lane % 2 ? 'rush' : 'strike', x, y, Math.min(f.slot.w, f.slot.h, 414), t.colors.gold, 1, last, i, false);
+        if (!last) this.flashHit(f, false);
         this.fx.shake(last ? 'ultimate' : 'crit');
-        if (last) this.fx.flashView(0.4);
       }));
       this.fx.wait(ms(1 + (blows.length - 1) * knobs.rallyStepMs + m.strike.ms), () => {
         this.state = next;

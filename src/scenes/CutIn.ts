@@ -1,5 +1,6 @@
 // Solo entrance and camera push. Timed by cutinBeats, skipped as a single unit.
 import * as Phaser from 'phaser';
+import { CutLight } from './CutLight';
 import type { BattleTuning } from '../core/tuning';
 import type { ArtResolver } from '../ui/art';
 import { hexToInt, rgba } from '../ui/color';
@@ -13,7 +14,7 @@ import type { CutinBeats } from './battleRhythm';
 import { setInMotion } from './uiBounds';
 
 /** One ally's cut-in: whose it is and what it says. */
-export type CutinFace = { uid: string; charId: string; name: string; skillName: string };
+export type CutinFace = { uid: string; charId: string; name: string; skillName: string; color: string };
 
 /** Where the cut-in is: the band coming in, holding, or leaving as the actor strikes. */
 export type CutinPhase = 'in' | 'hold' | 'out';
@@ -31,8 +32,9 @@ export class CutIn {
   skipped = 0;
   private readonly dim: Phaser.GameObjects.Rectangle;
   private readonly band: Phaser.GameObjects.Container;
+  private readonly light: CutLight;
   private readonly zone: Phaser.GameObjects.Zone;
-  private readonly faces = new Map<string, { box: Phaser.GameObjects.Container; art: boolean; img: Phaser.GameObjects.Image; copy: Phaser.GameObjects.Container }>();
+  private readonly faces = new Map<string, { box: Phaser.GameObjects.Container; color: string; art: boolean; img: Phaser.GameObjects.Image; copy: Phaser.GameObjects.Container }>();
   private readonly queue = new BuildQueue<string>(() => performance.now());
   private readonly sky: Phaser.GameObjects.Image;
   private now: (CutinNow & { cues: CutinCues }) | null = null;
@@ -61,6 +63,7 @@ export class CutIn {
     this.sky = backdrop(scene, false, place);
     this.band = scene.add.container(0, 0, [this.sky]).setDepth(depth + 1).setVisible(false);
     // The skip tap: the whole view, over the field and the HUD, under the top-band controls.
+    this.light = new CutLight(scene, theme, false);
     this.zone = scene.add.zone(v.x, v.y, v.w, v.h).setOrigin(0, 0).setDepth(depth + 2).setInteractive();
     this.zone.input!.enabled = false;
     this.zone.on('pointerup', () => this.skip());
@@ -94,7 +97,7 @@ export class CutIn {
       const copy = this.scene.add.container(left ? 1820 : 100, 535, [name, title, bar]);
       const box = this.scene.add.container(0, 0, [img, shade, copy]).setVisible(false);
       this.band.add(box);
-      this.faces.set(f.uid, { box, art: this.art(`cutin_${f.charId}`) !== null, img, copy });
+      this.faces.set(f.uid, { box, color: f.color, art: this.art(`cutin_${f.charId}`) !== null, img, copy });
     }, f.uid);
   }
 
@@ -139,6 +142,8 @@ export class CutIn {
     if (face) {
       const { img, copy } = face, left = img.originX < 0.5, dir = left ? -1 : 1;
       const scale = viewArea(this.scene).h / img.height;
+      this.light.mount(band);
+      this.running.push(this.light.play(beats.total, dir, face.color));
       this.sky.setFlipX(left).setX(960 - dir * 56);
       this.running.push(tw.add({ targets: this.sky, x: 960 + dir * 56, duration: beats.total, ease: m.recover.ease }));
       img.setPosition(960 + dir * 740, viewArea(this.scene).y + 52).setScale(scale);
