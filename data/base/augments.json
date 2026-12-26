@@ -32,7 +32,7 @@
     "name": "팔뚝에 핏줄이 선다",
     "text": "팔뚝이 굵어지고 핏줄이 선다. 공격력이 오른다.",
     "mods": {
-      "atk": 4
+      "atk": 2
     },
     "tags": [
       "upper"
@@ -99,8 +99,8 @@
     "name": "종아리가 단단해진다",
     "text": "종아리가 돌처럼 뭉친다. 속도가 오른다.",
     "mods": {
-      "spd": 3,
-      "atk": 2
+      "spd": 2,
+      "atk": 1
     },
     "tags": [
       "lower"
@@ -205,10 +205,11 @@
   "sweat_up": {
     "id": "sweat_up",
     "name": "땀이 식지 않는다",
-    "text": "온몸이 땀으로 번들거린다. 열기를 1 더 갖고 시작한다.",
+    "text": "땀이 번들거린다. 열기를 1 더 갖고, 체력이 절반 이하면 더 세게 친다.",
     "mods": {},
     "perks": {
-      "heatStart": 1
+      "heatStart": 1,
+      "grit": 0.4
     },
     "tags": [
       "heat"
@@ -231,11 +232,11 @@
   "steam_up": {
     "id": "steam_up",
     "name": "김이 피어오른다",
-    "text": "살갗에서 김이 오른다. 열기를 2 더 담는다.",
+    "text": "살갗에서 김이 오른다. 열기를 2 더 담고, 2 더 갖고 시작한다.",
     "mods": {},
     "perks": {
       "heatMax": 2,
-      "heatStart": 1
+      "heatStart": 2
     },
     "tags": [
       "heat"

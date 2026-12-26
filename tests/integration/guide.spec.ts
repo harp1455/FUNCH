@@ -108,8 +108,9 @@ test('@guide the first big attack opens the 막기 guide, then a slow practice r
   test.setTimeout(120_000);
   await seed(page, fresh());
   await seen(page, ['weak', 'rally', 'ult', 'heat', 'auto']);
-  // The first hunt's second battle: the treadmill gathers for a big attack.
-  const errors = await open(page, 'scene=Battle&seed=1&battle=2', 1920, 1080, { guides: true });
+  // The first hunt's third battle: the smith gathers for a big attack (in its second battle the
+  // treadmill gathers too, but AUTO beats it before it strikes).
+  const errors = await open(page, 'scene=Battle&seed=1&battle=3', 1920, 1080, { guides: true });
   let b = (await arrive<Screens>(page, 'Battle')).battle!;
   await tap(page, b.targets.auto.rect);
   await tap(page, b.targets.fast.rect);
@@ -135,7 +136,7 @@ test('@guide under AUTO the 막기 ring still closes, and with 막기 판정 자
   await seed(page, fresh());
   await page.evaluate(() => localStorage.setItem('funch.settings', JSON.stringify({ textSpeed: 'normal', autoSpeed: 'normal', block: 'auto' })));
   await seen(page, ALL);
-  const errors = await open(page, 'scene=Battle&seed=1&battle=2', 1920, 1080, { guides: true });
+  const errors = await open(page, 'scene=Battle&seed=1&battle=3', 1920, 1080, { guides: true });
   const b = (await arrive<Screens>(page, 'Battle')).battle!;
   await tap(page, b.targets.auto.rect);
   await tap(page, b.targets.fast.rect);
@@ -231,7 +232,8 @@ test('@guide under AUTO the 전원 협공 guide waits for the player\'s own turn
   test.setTimeout(120_000);
   await seed(page, fresh());
   await seen(page, ['weak', 'ult', 'heat', 'block', 'auto']);
-  const errors = await open(page, 'scene=Battle&seed=1', 1920, 1080, { guides: true });
+  // The first hunt's second battle: AUTO breaks a dumbbell and calls 전원 협공 (the first ends before any break).
+  const errors = await open(page, 'scene=Battle&seed=1&battle=2', 1920, 1080, { guides: true });
   const b = (await arrive<Screens>(page, 'Battle')).battle!;
   await tap(page, b.targets.auto.rect);
   await tap(page, b.targets.fast.rect);
@@ -248,7 +250,7 @@ test('@guide 안내 끄기 on the 막기 card leaves the plain ring, not the pra
   test.setTimeout(120_000);
   await seed(page, fresh());
   await seen(page, ['weak', 'rally', 'ult', 'heat', 'auto']);
-  const errors = await open(page, 'scene=Battle&seed=1&battle=2', 2400, 1080, { guides: true });
+  const errors = await open(page, 'scene=Battle&seed=1&battle=3', 2400, 1080, { guides: true });
   const b = (await arrive<Screens>(page, 'Battle')).battle!;
   await tap(page, b.targets.auto.rect);
   await tap(page, b.targets.fast.rect);
