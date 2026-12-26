@@ -27,8 +27,9 @@
 // careLead's companion and condition hold (태호, after 「첫 과열」), this device has not seen the care
 // guide and guides are on (seenGuides.ts), he stands here as the 대표 for now (the kept 대표 동료
 // setting is not changed), his speech panel holds a line of guide_lobby_care, the primary calls to
-// the care room (nextStep lead) and the 케어 tile wears a dot. Once the care room's guide card has
-// been closed, the lobby is as before.
+// the care room (nextStep lead) and the 케어 tile wears a dot (it, like the primary, opens the care
+// room on him). The call hides while a list, card or popup is open over the lobby, and a tap on him
+// says another of its lines. Once the care room's guide card has been closed, the lobby is as before.
 // Eye path (Z): face → name and readouts → goal card → the primary button.
 // Season events (spec 2026-12-23-season-events §2.5, D4 and D10): an 이벤트 plate left of
 // the wallet always opens the event hub (EventScene), with a dot while an open event has something
@@ -54,12 +55,12 @@ import { nextBond, statsFor, type BondGoal } from '../core/bond';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
-import { pickLine, wordOf } from '../core/lines';
+import { linePool, wordOf } from '../core/lines';
 import { runFoes } from '../core/party';
 import { huntRunId } from '../core/rematch';
 import { sortieDraft } from '../core/sortie';
 import { canUpgrade } from '../core/stats';
-import { personalizeLine, withSubject } from '../core/text';
+import { breakAfterLastSentence, personalizeLine, withSubject } from '../core/text';
 import { shownTitle } from '../core/titles';
 import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
@@ -125,7 +126,8 @@ const TEAM = { x: 1256, y: 382, w: 592, h: 222, chipW: 100, chipGap: 12, face: 8
 const TALK = { x: 640, y: 120, w: 600, holdMs: 4200 } as const;
 /**
  * The care lead's call stays up, so its panel is narrower and ends `gap` left of the first tile
- * (the tap's panel, gone in a few seconds, may lie over the 편성 tile's corner).
+ * (the tap's panel, gone in a few seconds, may lie over the 편성 tile's corner); a call that wraps
+ * breaks after its last sentence (core/text.ts breakAfterLastSentence), not before its last word.
  */
 const TALK_HELD = { w: 480, gap: 24 } as const;
 /** Draw order: the speech panel over the standing. */
@@ -199,6 +201,8 @@ export class LobbyScene extends Phaser.Scene {
   private talkTimer: Phaser.Time.TimerEvent | null = null;
   /** The speech panel holds the care lead's call: it stays up, with no timer to hide it. */
   private talkHeld = false;
+  /** The care lead's call line last shown (a tap on him says another). */
+  private leadSaid: ScriptLine | null = null;
   /**
    * The companion who calls the player to the care room (core/careLead.ts careLeadOn), or null:
    * worked out at create, and again once this launch's seen guides are read (seenGuides.ts).
@@ -263,6 +267,7 @@ export class LobbyScene extends Phaser.Scene {
     this.talkText = '';
     this.talkTimer = null;
     this.talkHeld = false;
+    this.leadSaid = null;
     this.bondGoal = null;
     this.primary = null;
     this.input.enabled = true;
@@ -306,7 +311,8 @@ export class LobbyScene extends Phaser.Scene {
       party: tile('party', 0, '편성', 'squad', () => this.go('Party')),
       gallery: tile('gallery', 1, '회상', 'film', () => this.go('Gallery')),
       story: tile('story', 2, '이야기', 'book', () => this.openChapter()),
-      care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.featured })),
+      // While the care lead is on, on him (whoever stands here: a team chip may have brought in another).
+      care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.lead ?? this.featured })),
     };
     this.newTag = addNewTag(this, t, {
       x: TILE.xs[1] + TILE.w - NEW_TAG.inset - NEW_TAG.w, y: TILE.ys[0] - NEW_TAG.inset, w: NEW_TAG.w, h: NEW_TAG.h,
@@ -825,10 +831,15 @@ export class LobbyScene extends Phaser.Scene {
     if (line) this.showTalk(line, true);
   }
 
-  /** A line of the care lead's call (guide_lobby_care) while he is the one standing, else null (none, or an empty pool). */
+  /**
+   * A line of the care lead's call (guide_lobby_care) while he is the one standing, else null (none,
+   * or an empty pool): another than the one shown last when the pool has another.
+   */
   private leadLine(): ScriptLine | null {
     if (this.lead === null || this.featured !== this.lead) return null;
-    return pickLine(getCtx(this).pack, CARE_GUIDE_POOL.lobby, talkRng);
+    const pool = linePool(getCtx(this).pack, CARE_GUIDE_POOL.lobby), others = pool.filter(l => l !== this.leadSaid);
+    const from = others.length > 0 ? others : pool;
+    return from.length === 0 ? null : from[Math.min(from.length - 1, Math.floor(talkRng() * from.length))];
   }
 
   /** The care lead now (core/careLead.ts careLeadOn): none while the care room is not built or this launch has not read the seen guides yet. */
@@ -857,9 +868,11 @@ export class LobbyScene extends Phaser.Scene {
     const line = personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle });
     this.talkText = line.text;
     this.talkHeld = held;
+    if (held) this.leadSaid = raw;
     const { panel, text } = this.talk;
     const w = held ? TALK_HELD.w : TALK.w, x = held ? TILE.xs[0] - TALK_HELD.gap - TALK_HELD.w : TALK.x;
     text.setWordWrapWidth(w - 2 * sp[6], true).setText(line.text);
+    if (held && text.getWrappedText().length > 1) text.setText(breakAfterLastSentence(line.text));
     // The panel fits its text; rebuilt at the new height (Panel draws its frame once).
     const h = text.height + 2 * sp[5];
     const fresh = new Panel(this, x, TALK.y, w, h, { variant: 'default', theme: t }).setDepth(DEPTH.talk);
@@ -1051,9 +1064,23 @@ export class LobbyScene extends Phaser.Scene {
     card.modal.once(Modal.OPENED, () => this.publish());
   }
 
-  /** True while the lobby is leaving or something is open over it (a list, a card or a popup, the menu, the title picker). */
+  /** True while the lobby is leaving or something is open over it (covered). */
   private busy(): boolean {
-    return this.leaving || this.list !== null || this.opened !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+    return this.leaving || this.covered();
+  }
+
+  /** True while something is open over the lobby: a list, a card or a popup, the menu, the title picker. */
+  private covered(): boolean {
+    return this.list !== null || this.opened !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+  }
+
+  /**
+   * The speech panel hides while something is open over the lobby (the care lead's call stays up and
+   * would show through a popup's veil) and comes back once it is closed, if its line is still up.
+   * publish() calls it: every opening and closing publishes.
+   */
+  private syncTalk(): void {
+    if (this.talk) this.talk.panel.setVisible(this.talkText !== '' && !this.covered());
   }
 
   /** Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here). */
@@ -1114,6 +1141,7 @@ export class LobbyScene extends Phaser.Scene {
 
   private publish(): void {
     const ctx = getCtx(this);
+    this.syncTalk();
     const btn = (b: Button): { rect: Rect; enabled: boolean } => ({ rect: b.bounds(), enabled: !b.disabled });
     publishState(this, 'lobby', {
       ready: this.ready && !this.leaving,
@@ -1146,6 +1174,8 @@ export class LobbyScene extends Phaser.Scene {
       team: [...this.teamChips].map(([id, c]) => ({ id, rect: c.rect, fatigue: fatigueOf(ctx.progress, id), overheated: isOverheated(ctx.progress, id, ctx.tuning) })),
       talk: this.talkText || null,
       talkHeld: this.talkText !== '' && this.talkHeld,
+      // The speech panel shows now (it hides while something is open over the lobby, syncTalk).
+      talkShown: this.talkText !== '' && this.talk.panel.visible,
       careLead: this.lead,
       talkTarget: this.tapRects()[0],
       talkTargets: this.tapRects(),

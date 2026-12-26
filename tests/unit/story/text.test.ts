@@ -1,6 +1,6 @@
 // Vitest: the player's name and honorific in script text (R24, src/core/text.ts).
 import { describe, expect, it } from 'vitest';
-import { fillNames, keepQuotesWhole, personalizeLine, withAnd, withSubject, withTopic, type PlayerNames } from '../../../src/core/text';
+import { breakAfterLastSentence, fillNames, keepQuotesWhole, personalizeLine, withAnd, withSubject, withTopic, type PlayerNames } from '../../../src/core/text';
 import type { ScriptLine } from '../../../src/core/types';
 
 const WHO: PlayerNames = { name: '한결', title: '담당관' };
@@ -111,5 +111,16 @@ describe('keepQuotesWhole', () => {
     expect(keepQuotesWhole('괄호 없는 줄은 그대로')).toBe('괄호 없는 줄은 그대로');
     expect(keepQuotesWhole('닫히지 않은 「괄호 그대로')).toBe('닫히지 않은 「괄호 그대로');
     expect(keepQuotesWhole('「과열 진정」').length).toBe('「과열 진정」'.length);
+  });
+});
+
+describe('breakAfterLastSentence', () => {
+  it('breaks the line after its last sentence, and leaves one sentence alone', () => {
+    // Arrange / Act / Assert
+    expect(breakAfterLastSentence('서류는 나중에 해. 케어 방에서 기다린다.')).toBe('서류는 나중에 해.\n케어 방에서 기다린다.');
+    expect(breakAfterLastSentence('한결, 잠깐 케어 방으로. 보여 줄 게 있다.')).toBe('한결, 잠깐 케어 방으로.\n보여 줄 게 있다.');
+    expect(breakAfterLastSentence('하나. 둘? 셋!')).toBe('하나. 둘?\n셋!');
+    expect(breakAfterLastSentence('케어 방에 와 봐.')).toBe('케어 방에 와 봐.');
+    expect(breakAfterLastSentence('끝에 공백. ')).toBe('끝에 공백. ');
   });
 });

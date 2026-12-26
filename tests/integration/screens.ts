@@ -140,6 +140,8 @@ export type LobbyView = {
   talk: string | null;
   /** The bubble holds the care lead's call (it stays up). */
   talkHeld: boolean;
+  /** The bubble shows now: it hides while a list, card or popup is open over the lobby. */
+  talkShown: boolean;
   /** The companion who calls the player to the care room (core/careLead.ts careLeadOn), or null. */
   careLead: string | null;
   talkTarget: Rect;

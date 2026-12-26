@@ -93,3 +93,13 @@ export function keepQuotesWhole(s: string): string {
   return s.replace(/「[^」]*」/g, (q) => q.replaceAll(' ', '\u00a0'));
 }
 
+/**
+ * `s` with a line break in place of the space after its last sentence (after ". ", "? " or "! "),
+ * or `s` itself with only one sentence: a short speech panel whose line wraps breaks there, so a
+ * word is not left alone on its last line.
+ * @example breakAfterLastSentence('서류는 나중에 해. 케어 방에서 기다린다.') // '서류는 나중에 해.\n케어 방에서 기다린다.'
+ */
+export function breakAfterLastSentence(s: string): string {
+  const i = Math.max(...['. ', '? ', '! '].map((end) => s.trimEnd().lastIndexOf(end)));
+  return i < 0 ? s : `${s.slice(0, i + 1)}\n${s.slice(i + 2)}`;
+}
