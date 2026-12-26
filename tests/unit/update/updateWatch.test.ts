@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UpdateOffer } from '../../../src/core/appUpdate';
 import type { SessionStore } from '../../../src/core/contentApply';
-import { OFFERED_KEY, createAppOffers, releaseTries, repeatTask } from '../../../src/core/updateWatch';
+import { OFFERED_KEY, createAppOffers, repeatTask } from '../../../src/core/updateWatch';
 
 /** Lets every pending promise callback run. */
 const settle = (): Promise<void> => new Promise(r => { setTimeout(r, 0); });
@@ -98,24 +98,6 @@ describe('repeatTask', () => {
     await c.tick(1000);
     r.poke();
     expect(t.runs).toBe(1);
-  });
-});
-
-describe('releaseTries', () => {
-  it('lets a release that failed to download try again up to the limit', () => {
-    const tries = releaseTries(3);
-    for (let i = 0; i < 3; i++) {
-      expect(tries.allowed('1.0.4')).toBe(true);
-      tries.failed('1.0.4', 'failed');
-    }
-    expect(tries.allowed('1.0.4')).toBe(false);
-    expect(tries.allowed('1.0.5')).toBe(true);
-  });
-
-  it('never tries again a release the game could not boot with', () => {
-    const tries = releaseTries(3);
-    tries.failed('1.0.4', 'invalid');
-    expect(tries.allowed('1.0.4')).toBe(false);
   });
 });
 

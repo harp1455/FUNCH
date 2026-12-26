@@ -105,6 +105,8 @@ async function play(query, party = ['taeho', 'ijun'], exp = 160, seed = 1, extra
       }
     }
   });
+  // The 19+ question counts as answered (the seam window.__funchAdult): the shots start past it.
+  await page.addInitScript(() => { window.__funchAdult = true; });
   if (extra.now !== undefined) await page.addInitScript(at => { window.__funchNow = () => at; }, extra.now);
   await page.goto(pathToFileURL(resolve(ROOT, 'data/config.json')).href); // the build's origin (file://)
   await page.evaluate(s => localStorage.setItem('funch.save', s), saveOf(party, exp, extra.save));

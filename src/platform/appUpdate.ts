@@ -107,7 +107,7 @@ export function appUpdater(onDate?: ServerDateObserver): Updater | null {
  * How the Android app fetches content-server files: through the plugin, outside the WebView, so
  * the server needs no CORS rules for the app's https://localhost page. Each answer's HTTP Date
  * goes to `onDate`. Null elsewhere (the web build uses the browser's fetch).
- * @example updateContent({ ..., fetchBytes: nativeFetchBytes(clock.observe) ?? fetchBytes })
+ * @example checkContent({ ..., fetchBytes: nativeFetchBytes(clock.observe) ?? fetchBytes })
  */
 export function nativeFetchBytes(onDate?: ServerDateObserver): ((url: string) => Promise<Uint8Array>) | null {
   if (Capacitor.getPlatform() !== 'android') return null;

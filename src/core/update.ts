@@ -53,16 +53,6 @@ export interface FileStore {
 }
 
 /**
- * What one background content check ended in, as Boot logs it (`content update: <result>`).
- * 'updated': a newer release was downloaded just now and waits for the reload. 'staged': it was
- * downloaded by an earlier check and still waits. 'wrongPack': the server's manifest names another
- * pack than the one the game loads, so nothing was downloaded. 'invalid': the release's `pack.json`
- * failed the content check (P-02), so the installed version is kept. 'skipped': the release already
- * failed this launch and was left alone (src/core/updateWatch.ts releaseTries).
- */
-export type UpdateResult = 'disabled' | 'none' | 'updated' | 'staged' | 'needAppUpdate' | 'failed' | 'offline' | 'wrongPack' | 'invalid' | 'skipped';
-
-/**
  * Checks a downloaded `pack.json` (parsed, any shape) before it replaces the installed version:
  * the problems found, none when the game can boot with it (boot.ts packProblems: merged with the
  * base pack, validatePack).

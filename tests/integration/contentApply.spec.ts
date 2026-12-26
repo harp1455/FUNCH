@@ -1,169 +1,234 @@
-// Playwright: a content release downloaded during a launch shows in that launch
-// (src/core/contentApply.ts, src/scenes/contentWatch.ts, docs/handoff/06-distribution.md §5).
-// Once the download and its checks have installed the release, the game waits for the title or the
-// lobby with nothing open, saves, reloads the page once and comes back to the same screen with the
-// note "새 콘텐츠를 적용했어요". A release that fails its checks changes nothing and never reloads;
-// a battle or a run is never interrupted: the release waits until the player is back in the lobby.
+// Playwright: a content release found while the game runs (critique 34, 35; src/core/contentApply.ts,
+// src/scenes/contentWatch.ts, src/scenes/contentPopup.ts, docs/handoff/06-distribution.md §5).
+// The game never changes under the player: a small release is fetched without a word on the title
+// or the lobby, a large one is asked about first with its size (?contentAsk=0 here), and a fetched
+// one asks 지금 적용 / 다음에 켤 때. 지금 적용 saves, reloads the page once and comes back to the
+// same screen with the note "새 콘텐츠를 적용했어요"; 다음에 켤 때 changes nothing until the next
+// launch. A battle or a run is never interrupted: the release waits for the lobby.
 // The checks repeat while the game runs (src/core/updateWatch.ts; ?updateEvery and ?updateGap
-// shorten them here), so a release published while the game is open shows the same way.
-// The server is the test seam window.__funchContent (src/env.d.ts): an in-page map of the release's
-// files, set again on every load of the page. The release is a dummy: an empty pack and a 4×6 PNG.
+// shorten them here). The device already has content (game.ts seedPack), so the first-run screen
+// (firstRun.spec.ts) is not in the way; the server is the stand-in of contentServer.ts.
 import { expect, test, type Page } from '@playwright/test';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EVIDENCE, arrive, hold, open, seed, seedSave, state, tap, type BaseState } from './game';
+import { formatBytes } from '../../src/core/format';
+import { EVIDENCE, arrive, expectInsideSafe, hold, open, seed, seedPack, seedSave, state, tap, type BaseState } from './game';
+import {
+  NOTE, QUIET, TINY, contentLog, emptyPack, fetched, letGo, loads, publish, release, serve, textureSize, type ContentState,
+} from './contentServer';
 import { takeFirst } from './play';
-import type { Screens } from './screens';
+import type { ContentPopupView, Screens } from './screens';
 
-const meta = (JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { meta: { appVersion: string; contentPackId: string } }).meta;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { joins?: unknown[] }>;
 /** Characters who are with the player from the start (as run.spec.ts picks its party). */
 const roster = Object.keys(characters).filter(id => !characters[id].joins?.length);
+const appUpdateUrl = (JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { meta: { appUpdateUrl: string } }).meta.appUpdateUrl;
 
-/** A 4×6 solid PNG: no bundled picture has that size, so a texture of it came from the release. */
-const TINY = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAIAAABrW6giAAAAFElEQVR4nGM8EaDBAANMDEiAHA4AYcIBTILgGfkAAAAASUVORK5CYII=', 'base64');
-/** Where the stand-in server is (never reached: the seam's fetchBytes answers from the map). */
-const SERVER = 'https://content.test/live';
-const NOTE = '새 콘텐츠를 적용했어요';
+type View = Screens & BaseState & ContentState;
 
-type Content = { contentNote?: string | null; content?: { pending: string | null } };
-type View = Screens & BaseState & Content;
-
-const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-
-/**
- * The files of a release as the publish tool lays them out (src/core/distribution.ts buildRelease):
- * manifest.json, pack.json (a pack with nothing in it) and art/<sha12>/<key>.<ext>, by URL, base64.
- * `listed` (default: the bytes) is what the manifest describes, so a test can serve a changed file.
- */
-function release(version: string, art: Record<string, { data: Buffer; listed?: Buffer }>): Record<string, string> {
-  const pack = Buffer.from(JSON.stringify({
-    id: meta.contentPackId, version,
-    characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, scenes: {}, chapters: {}, upgrades: [], scripts: {},
-  }), 'utf8');
-  const entries = [{ path: 'pack.json', data: pack, listed: pack }];
-  for (const [name, a] of Object.entries(art)) {
-    const listed = a.listed ?? a.data, [key, ext] = name.split('.');
-    entries.push({ path: `art/${sha(listed).slice(0, 12)}/${key}.${ext}`, data: a.data, listed });
-  }
-  const manifest = {
-    packId: meta.contentPackId, version, minAppVersion: meta.appVersion,
-    files: entries.map(e => ({ path: e.path, sha256: sha(e.listed), size: e.listed.length })),
-  };
-  return Object.fromEntries([
-    [`${SERVER}/manifest.json`, Buffer.from(JSON.stringify(manifest), 'utf8').toString('base64')],
-    ...entries.map(e => [`${SERVER}/${e.path}`, e.data.toString('base64')]),
-  ]);
-}
-
-/** Serves `files` to the game on this and every later load of the page (publish() swaps them until the next load). */
-async function serve(page: Page, files: Record<string, string>): Promise<void> {
-  await page.addInitScript((f: Record<string, string>) => {
-    const w = window as unknown as { __srv: Record<string, string> };
-    w.__srv = f;
-    window.__funchContent = {
-      baseUrl: 'https://content.test/live',
-      fetchBytes: async (url: string) => {
-        const b64 = w.__srv[url];
-        if (b64 === undefined) throw new Error(`not on the stand-in server: ${url}`);
-        return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-      },
-    };
-  }, files);
-}
-
-/** Puts a new release on the stand-in server while the game runs (as the publish workflow would). */
-const publish = (page: Page, files: Record<string, string>): Promise<void> =>
-  page.evaluate(f => { (window as unknown as { __srv: Record<string, string> }).__srv = f; }, files);
-
-/** Counts the loads of the game page (the first one and every reload). */
-function loads(page: Page): { n: number } {
-  const count = { n: 0 };
-  page.on('load', () => { count.n += 1; });
-  return count;
-}
-
-/** The launch's content update results, as Boot logs them ("content update: <result>…"). */
-function updates(page: Page): string[] {
-  const seen: string[] = [];
-  page.on('console', m => {
-    const t = m.text();
-    if (t.startsWith('content update: ')) seen.push(t.slice('content update: '.length).split(' ')[0]);
-  });
-  return seen;
-}
+/** What the device has before the test: release 1.0.1, with nothing in it. */
+const installed = (page: Page): Promise<void> => seedPack(page, emptyPack('1.0.1'));
+/** A release that changes the title's figure. */
+const next = (version = '1.0.2') => release(version, { 'title_key.png': { data: TINY } });
 
 /** window.game.state, or null while the page is between documents (a reload under way). */
 const stateNow = (page: Page): Promise<View | null> => page.evaluate(() => (window.game?.state ?? null) as View | null).catch(() => null);
 
-/** The size of texture `key` (0×0 when there is none). */
-const textureSize = (page: Page, key: string): Promise<{ w: number; h: number }> => page.evaluate(k => {
-  const g = window.__phaserGame;
-  if (!g || !g.textures.exists(k)) return { w: 0, h: 0 };
-  const src = g.textures.get(k).getSourceImage() as { width: number; height: number };
-  return { w: src.width, h: src.height };
-}, key);
+/** The content popup of the screen that is up, or null. */
+const popupNow = async (page: Page): Promise<ContentPopupView | null> => {
+  const s = await stateNow(page);
+  return s?.title?.content ?? s?.lobby?.content ?? null;
+};
 
-test('@dist a release installed during the launch shows on the title after one reload, with a note', async ({ page }) => {
+/** Waits for the content popup to reach `phase`, then returns what it shows. */
+async function popup(page: Page, phase: ContentPopupView['phase']): Promise<ContentPopupView> {
+  await expect.poll(async () => (await popupNow(page))?.phase ?? null, { timeout: 15_000 }).toBe(phase);
+  // Its buttons answer once it has opened.
+  await expect.poll(async () => (await popupNow(page))?.action.enabled ?? false, { timeout: 5_000 }).toBe(phase !== 'downloading');
+  return (await popupNow(page))!;
+}
+
+/** Waits until no content popup is open on the title. */
+const closed = (page: Page): Promise<void> =>
+  expect.poll(async () => {
+    const s = await stateNow(page);
+    return s?.title ? s.title.modal : 'no title';
+  }, { timeout: 5_000 }).toBeNull();
+
+test('@dist a small release is fetched without a word; the title asks, and 지금 적용 reloads once with a note', async ({ page }) => {
+  const r = next();
+  await installed(page);
   await seed(page, seedSave({ currency: 77 }));
-  await serve(page, release('1.0.2', { 'title_key.png': { data: TINY } }));
-  const loaded = loads(page), results = updates(page);
+  await serve(page, r.files);
+  const loaded = loads(page), log = contentLog(page);
   const errors = await open(page, 'seed=1');
+  await arrive<View>(page, 'Title');
+  const ask = await popup(page, 'ready');
+  expect(ask).toMatchObject({
+    title: '새 콘텐츠를 받았습니다',
+    status: '지금 적용하면 화면을 한 번 새로 고칩니다. 진행 상황은 그대로입니다.',
+    action: { label: '지금 적용' }, other: { label: '다음에 켤 때' },
+  });
+  let s = await state<View>(page);
+  expect(s.title!.modal).toBe('content');
+  expect(s.content).toEqual({ pending: '1.0.2', available: null, due: 'ready', downloading: false });
+  expectInsideSafe(s);
+  // Nothing has changed on the screen yet.
+  expect(loaded.n).toBe(1);
+  expect(await textureSize(page, 'title_key')).not.toEqual({ w: 4, h: 6 });
+  await page.screenshot({ path: `${EVIDENCE}/content-ready-title.png` });
+
+  await tap(page, ask.action.rect);
   await expect.poll(() => loaded.n, { timeout: 15_000 }).toBe(2);
   await expect(page.locator('#content-note')).toHaveText(NOTE);
   await expect.poll(async () => (await stateNow(page))?.title?.ready ?? false, { timeout: 10_000 }).toBe(true);
   if (await page.locator('#content-note').isVisible()) await page.screenshot({ path: `${EVIDENCE}/content-applied-title.png` });
-  const s = await state<View>(page);
+  s = await state<View>(page);
   expect(s.scene).toBe('Title');
   expect(s.contentNote).toBe('1.0.2');
-  expect(s.content).toEqual({ pending: null });
   expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
   expect(s.title!.art).toBe('title_key');
   expect(s.progress?.currency).toBe(77); // the save came through the reload
-  // Once: the reloaded launch finds the release installed and never reloads again.
-  await expect.poll(() => results, { timeout: 10_000 }).toEqual(['updated', 'none']);
+  // Once: the reloaded launch finds the release installed, and asks nothing more.
+  await expect.poll(() => log, { timeout: 10_000 }).toEqual([
+    'check: update 1.0.2', 'download: staged 1.0.2', 'commit: committed 1.0.2', 'check: none',
+  ]);
   await page.waitForTimeout(2000);
   expect(loaded.n).toBe(2);
+  s = await state<View>(page);
+  expect(s.content).toEqual(QUIET);
+  expect(s.title!.modal).toBeNull();
   await expect(page.locator('#content-note')).toHaveCount(0, { timeout: 5_000 });
   expect(errors).toEqual([]);
 });
 
-test('@dist a release whose files fail the checks changes nothing: no reload, no note, the old pictures stay', async ({ page }) => {
+test('@dist 다음에 켤 때 changes nothing now; the next launch has the release, without a note', async ({ page }) => {
+  await installed(page);
   await seed(page, seedSave());
-  await serve(page, release('1.0.2', { 'title_key.png': { data: Buffer.from('not the picture'), listed: TINY } }));
-  const loaded = loads(page), results = updates(page);
+  await serve(page, next().files);
+  const loaded = loads(page), log = contentLog(page);
   const errors = await open(page, 'seed=1');
   await arrive<View>(page, 'Title');
-  await expect.poll(() => results, { timeout: 10_000 }).toEqual(['failed']);
-  await page.waitForTimeout(1500);
-  const s = await state<View>(page);
+  const ask = await popup(page, 'ready');
+  await tap(page, ask.other!.rect);
+  await closed(page);
+  await page.waitForTimeout(1500); // not asked again, and nothing reloads
+  let s = await state<View>(page);
+  expect(s.title!.modal).toBeNull();
+  expect(s.content).toEqual({ pending: '1.0.2', available: null, due: null, downloading: false });
   expect(loaded.n).toBe(1);
-  expect(s.content).toEqual({ pending: null });
+  expect(await textureSize(page, 'title_key')).not.toEqual({ w: 4, h: 6 });
+
+  // The next launch (here: the page loaded again) starts with the release.
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  s = await arrive<View>(page, 'Title');
+  expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
   expect(s.contentNote).toBeNull();
   await expect(page.locator('#content-note')).toHaveCount(0);
+  expect(log).toContain('commit: committed 1.0.2');
+  expect(errors).toEqual([]);
+});
+
+test('@dist a large release asks first with its size; 받기 shows the progress, then asks to apply', async ({ page }) => {
+  const r = next();
+  await installed(page);
+  await seed(page, seedSave());
+  await serve(page, r.files, { hold: true });
+  const loaded = loads(page);
+  const errors = await open(page, 'seed=1&contentAsk=0');
+  await arrive<View>(page, 'Title');
+  const ask = await popup(page, 'offer');
+  expect(ask).toMatchObject({
+    title: '새 콘텐츠가 있습니다',
+    status: `받을 크기 ${formatBytes(r.bytes)}. 받는 동안 잠시 기다려 주세요.`,
+    action: { label: '받기' }, other: { label: '나중에' },
+  });
+  expectInsideSafe(await state(page));
+  expect(await fetched(page)).toEqual(['manifest.json']); // nothing is fetched before the answer
+  await page.screenshot({ path: `${EVIDENCE}/content-offer-title.png` });
+
+  await tap(page, ask.action.rect);
+  const going = await popup(page, 'downloading');
+  expect(going).toMatchObject({ status: `0 / ${formatBytes(r.bytes)} · 0%`, pct: 0, action: { label: '받는 중', enabled: false }, other: { label: '그만 받기', enabled: true } });
+  expect((await state<View>(page)).content).toMatchObject({ downloading: true, due: null });
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/content-downloading-title.png` });
+
+  await letGo(page);
+  const ready = await popup(page, 'ready');
+  expect(ready).toMatchObject({ title: '새 콘텐츠를 받았습니다', pct: 100, action: { label: '지금 적용' }, other: { label: '다음에 켤 때' } });
+  expect(loaded.n).toBe(1);
+  await tap(page, ready.action.rect);
+  await expect.poll(() => loaded.n, { timeout: 15_000 }).toBe(2);
+  await expect(page.locator('#content-note')).toHaveText(NOTE);
+  await expect.poll(async () => (await stateNow(page))?.title?.ready ?? false, { timeout: 10_000 }).toBe(true);
+  expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
+  expect(errors).toEqual([]);
+});
+
+test('@dist 나중에 leaves a large release alone for the session; 그만 받기 stops a fetch that runs', async ({ page }) => {
+  await installed(page);
+  await seed(page, seedSave());
+  await serve(page, next().files, { hold: true });
+  const loaded = loads(page), log = contentLog(page);
+  // The check runs again every 700 ms: the release is found again and again.
+  const errors = await open(page, 'seed=1&contentAsk=0&updateEvery=700');
+  await arrive<View>(page, 'Title');
+  let ask = await popup(page, 'offer');
+  await tap(page, ask.action.rect);
+  const going = await popup(page, 'downloading');
+  await tap(page, going.other!.rect);
+  await expect.poll(async () => (await popupNow(page))?.other?.enabled ?? null, { timeout: 5_000 }).toBe(false);
+  await letGo(page);
+  await closed(page);
+  expect(log).toContain('download: cancelled 1.0.2');
+  // Stopped is put off: later checks find the release and do not ask.
+  const checks = log.filter(l => l.startsWith('check')).length;
+  await expect.poll(() => log.filter(l => l.startsWith('check')).length, { timeout: 10_000 }).toBeGreaterThanOrEqual(checks + 2);
+  let s = await state<View>(page);
+  expect(s.title!.modal).toBeNull();
+  expect(s.content).toMatchObject({ pending: null, available: { version: '1.0.2' }, due: null, downloading: false });
+
+  // A newer release is another question; 나중에 puts that one off too.
+  await publish(page, next('1.0.3').files);
+  ask = await popup(page, 'offer');
+  await tap(page, ask.other!.rect);
+  await closed(page);
+  const after = log.filter(l => l.startsWith('check')).length;
+  await expect.poll(() => log.filter(l => l.startsWith('check')).length, { timeout: 10_000 }).toBeGreaterThanOrEqual(after + 2);
+  s = await state<View>(page);
+  expect(s.title!.modal).toBeNull();
+  expect(log.filter(l => l.startsWith('download'))).toEqual(['download: cancelled 1.0.2']);
+  expect(loaded.n).toBe(1);
   expect(await textureSize(page, 'title_key')).not.toEqual({ w: 4, h: 6 });
   expect(errors).toEqual([]);
 });
 
-test('@dist a release installed during a run waits for the lobby, then reloads once and comes back to the lobby', async ({ page }) => {
+test('@dist a release found during a run waits for the lobby; 지금 적용 there comes back to the lobby', async ({ page }) => {
   test.setTimeout(90_000);
+  await installed(page);
   await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: [roster[0]], currency: 55 }));
-  await serve(page, release('1.0.2', { 'title_key.png': { data: TINY } }));
-  const loaded = loads(page), results = updates(page);
+  await serve(page, next().files);
+  const loaded = loads(page), log = contentLog(page);
   const errors = await open(page, 'scene=Run&seed=1');
   await takeFirst(page); // the hunt opens on an augment pick
   let s = await arrive<View>(page, 'Run');
-  await expect.poll(async () => (await state<View>(page)).content?.pending ?? null, { timeout: 10_000 }).toBe('1.0.2');
-  expect(results).toEqual(['updated']);
-  await page.waitForTimeout(1200); // the run screen is never interrupted
-  expect(loaded.n).toBe(1);
+  await expect.poll(async () => (await state<View>(page)).content?.available?.version ?? null, { timeout: 10_000 }).toBe('1.0.2');
+  await page.waitForTimeout(1200); // the run is never interrupted, and nothing is fetched under it
+  expect(await fetched(page)).toEqual(['manifest.json']);
   expect((await state<View>(page)).scene).toBe('Run');
   await hold(page, s.run!.abandon.rect, () => expect.poll(async () => (await state<View>(page)).scene, { timeout: 15_000 }).toBe('Result'));
   s = await arrive<View>(page, 'Result');
   await page.waitForTimeout(1200); // nor the result
-  expect(loaded.n).toBe(1);
+  expect(await fetched(page)).toEqual(['manifest.json']);
   await tap(page, s.result!.cta.rect);
+  await arrive<View>(page, 'Lobby');
+  const ask = await popup(page, 'ready');
+  expect((await state<View>(page)).lobby!.modal).toBe('content');
+  expectInsideSafe(await state(page));
+  expect(loaded.n).toBe(1);
+  await tap(page, ask.action.rect);
   await expect.poll(() => loaded.n, { timeout: 15_000 }).toBe(2);
   await expect(page.locator('#content-note')).toHaveText(NOTE);
   await expect.poll(async () => (await stateNow(page))?.lobby?.ready ?? false, { timeout: 10_000 }).toBe(true);
@@ -172,59 +237,140 @@ test('@dist a release installed during a run waits for the lobby, then reloads o
   expect(s.contentNote).toBe('1.0.2');
   expect(s.progress?.currency).toBe(55);
   expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
-  await expect.poll(() => results, { timeout: 10_000 }).toEqual(['updated', 'none']);
+  await expect.poll(() => log.at(-1), { timeout: 10_000 }).toBe('check: none');
   await page.waitForTimeout(1500);
   expect(loaded.n).toBe(2);
   expect(errors).toEqual([]);
 });
 
-test('@dist a release published while the game is open is found by a later check and shown on the title', async ({ page }) => {
+test('@dist a release published while the game is open is found by a later check and asked about on the title', async ({ page }) => {
+  await installed(page);
   await seed(page, seedSave());
   await serve(page, {}); // nothing published yet
-  const loaded = loads(page), results = updates(page);
+  const loaded = loads(page), log = contentLog(page);
   const errors = await open(page, 'seed=1&updateEvery=700');
   await arrive<View>(page, 'Title');
-  await expect.poll(() => results.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-  expect(new Set(results)).toEqual(new Set(['offline']));
+  await expect.poll(() => log.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  expect(new Set(log)).toEqual(new Set(['check: offline']));
+  expect((await state<View>(page)).title!.modal).toBeNull();
+  await publish(page, next('1.0.3').files);
+  const ask = await popup(page, 'ready');
+  expect(log).toContain('download: staged 1.0.3');
   expect(loaded.n).toBe(1);
-  await publish(page, release('1.0.3', { 'title_key.png': { data: TINY } }));
+  await tap(page, ask.action.rect);
   await expect.poll(() => loaded.n, { timeout: 10_000 }).toBe(2);
   await expect(page.locator('#content-note')).toHaveText(NOTE);
   await expect.poll(async () => (await stateNow(page))?.title?.ready ?? false, { timeout: 10_000 }).toBe(true);
   const s = await state<View>(page);
   expect(s.contentNote).toBe('1.0.3');
   expect(await textureSize(page, 'title_key')).toEqual({ w: 4, h: 6 });
-  expect(results).toContain('updated');
-  await page.waitForTimeout(2000); // the checks go on (the page's server is empty again): no second reload
+  await page.waitForTimeout(2000); // the checks go on (the page's server is empty again): nothing more happens
   expect(loaded.n).toBe(2);
+  expect((await state<View>(page)).title!.modal).toBeNull();
   expect(errors).toEqual([]);
 });
 
-test('@dist coming back to the game checks at once; a release that fails is not downloaded again and again', async ({ page }) => {
+test('@dist a release that fails is tried three times in a launch, then left; a good one after it is fetched', async ({ page }) => {
+  await installed(page);
   await seed(page, seedSave());
   await serve(page, {});
-  const loaded = loads(page), results = updates(page);
+  const loaded = loads(page), log = contentLog(page);
   // Checks only at launch and on coming back (the interval is longer than the test).
   const errors = await open(page, 'seed=1&updateEvery=600000&updateGap=300');
   await arrive<View>(page, 'Title');
-  await expect.poll(() => results, { timeout: 10_000 }).toEqual(['offline']);
+  await expect.poll(() => log, { timeout: 10_000 }).toEqual(['check: offline']);
   const back = (): Promise<void> => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
   // A broken release: its picture does not match the manifest.
-  await publish(page, release('1.0.4', { 'title_key.png': { data: Buffer.from('not the picture'), listed: TINY } }));
-  for (let i = 0; i < 4; i++) {
+  await publish(page, release('1.0.4', { 'title_key.png': { data: Buffer.from('not the picture'), listed: TINY } }).files);
+  const tried = ['check: update 1.0.4', 'download: failed 1.0.4'];
+  for (let i = 1; i <= 3; i++) {
     await page.waitForTimeout(400);
     await back();
-    await expect.poll(() => results.length, { timeout: 5_000 }).toBe(i + 2);
+    await expect.poll(() => log, { timeout: 5_000 }).toEqual(['check: offline', ...Array.from({ length: i }, () => tried).flat()]);
   }
-  expect(results).toEqual(['offline', 'failed', 'failed', 'failed', 'skipped']);
-  expect(loaded.n).toBe(1);
-  // A good release next: found on the next return, shown once.
-  await publish(page, release('1.0.5', { 'title_key.png': { data: TINY } }));
+  // Left for this launch: the next check sees it and fetches nothing. Nothing was asked.
   await page.waitForTimeout(400);
   await back();
+  await expect.poll(() => log.length, { timeout: 5_000 }).toBe(8);
+  await page.waitForTimeout(800);
+  expect(log.slice(7)).toEqual(['check: update 1.0.4']);
+  let s = await state<View>(page);
+  expect(s.content).toEqual(QUIET);
+  expect(s.title!.modal).toBeNull();
+  expect(loaded.n).toBe(1);
+  // A good release next: found on the next return and fetched.
+  await publish(page, next('1.0.5').files);
+  await page.waitForTimeout(400);
+  await back();
+  const ask = await popup(page, 'ready');
+  expect(log.slice(8)).toEqual(['check: update 1.0.5', 'download: staged 1.0.5']);
+  await tap(page, ask.action.rect);
   await expect.poll(() => loaded.n, { timeout: 10_000 }).toBe(2);
-  await expect(page.locator('#content-note')).toHaveText(NOTE);
   await expect.poll(async () => (await stateNow(page))?.title?.ready ?? false, { timeout: 10_000 }).toBe(true);
-  expect((await state<View>(page)).contentNote).toBe('1.0.5');
+  s = await state<View>(page);
+  expect(s.contentNote).toBe('1.0.5');
+  expect(errors).toEqual([]);
+});
+
+test('@dist a release this app cannot boot with is never installed, and nothing is asked', async ({ page }) => {
+  // A scene whose script is not in the pack (P-02).
+  const bad = { ...emptyPack('1.0.2'), scenes: { test_bad: { id: 'test_bad', kind: 'story', requires: [], script: 'no_such_script', onComplete: {} } } };
+  await installed(page);
+  await seed(page, seedSave());
+  await serve(page, release('1.0.2', { 'title_key.png': { data: TINY } }, { pack: bad }).files);
+  const loaded = loads(page), log = contentLog(page);
+  const errors = await open(page, 'seed=1&updateEvery=600000&updateGap=300');
+  await arrive<View>(page, 'Title');
+  await expect.poll(() => log, { timeout: 10_000 }).toEqual(['check: update 1.0.2', 'download: invalid 1.0.2']);
+  // Given up at once: coming back checks, and does not fetch it again.
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => log.length, { timeout: 5_000 }).toBe(3);
+  await page.waitForTimeout(800);
+  expect(log.slice(2)).toEqual(['check: update 1.0.2']);
+  const s = await state<View>(page);
+  expect(s.content).toEqual(QUIET);
+  expect(s.title!.modal).toBeNull();
+  expect((await fetched(page)).filter(u => u.startsWith('art/'))).toEqual([]); // the pack is checked before any picture
+  expect(loaded.n).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('@dist the app update offer waits behind the content question', async ({ page }) => {
+  // A stand-in updater with a newer build (window.__funchUpdater, as update.spec.ts sets it). Its
+  // latest.json answers once the test lets it (window.__appGo), so the content question is up first.
+  await page.addInitScript((url: string) => {
+    const latest = { build: 99, version: '0.1.0', commit: 'abc1234', apk: 'funch-99.apk', sha256: 'ab'.repeat(32), size: 4_200_000 };
+    const w = window as unknown as Record<string, unknown>;
+    const go = new Promise<void>((r) => { w.__appGo = r; });
+    w.__funchUpdater = {
+      installedBuild: async () => 1,
+      canInstall: async () => true,
+      fetchText: async (asked: string) => {
+        if (asked !== url) throw new Error(`not the release's latest.json: ${asked}`);
+        await go;
+        return JSON.stringify(latest);
+      },
+      download: async () => undefined,
+      install: async () => undefined,
+      openInstallSettings: async () => undefined,
+    };
+  }, appUpdateUrl);
+  await installed(page);
+  await seed(page, seedSave());
+  await serve(page, next().files);
+  const errors = await open(page, 'seed=1');
+  await arrive<View>(page, 'Title');
+  const ask = await popup(page, 'ready');
+  await page.evaluate(() => (window as unknown as { __appGo: () => void }).__appGo());
+  await page.waitForTimeout(1200); // the app update is known by now, and waits
+  let s = await state<View>(page);
+  expect(s.title!.modal).toBe('content');
+  expect(s.title!.update).toBeNull();
+  await tap(page, ask.other!.rect);
+  await expect.poll(async () => (await state<View>(page)).title!.modal, { timeout: 5_000 }).toBe('update');
+  s = await state<View>(page);
+  expect(s.title!.content).toBeNull();
+  expect(s.title!.update).not.toBeNull();
   expect(errors).toEqual([]);
 });

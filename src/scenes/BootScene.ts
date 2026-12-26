@@ -1,39 +1,53 @@
 // Boot: the first scene. It loads what every screen shares (R10/R20, R24) and puts it in the
-// registry as the GameCtx, then starts the first screen:
-//   1. content — the base pack, merged with the installed pack only when the merge validates
-//      (a bad or slow pack boots with the base pack and a console warning). With a content server,
-//      the scenes this boot only has stand-ins for are marked so they are never recorded
-//      (src/core/standIn.ts: dummy adult scenes, and on a fallback the scenes the last installed
-//      pack gave otherwise than the repository's copy, by scriptHash); once per save, on a boot that used the installed pack, a dummy adult scene an older
-//      build recorded is taken back (its bonus with it);
-//   2. a background update check when there is a content server (the build's server root and
-//      config meta.contentPath, or config meta.contentBaseUrl; src/core/distribution.ts) — never
-//      awaited, never fatal, its result logged, and repeated every few minutes and on coming back
-//      to the game (src/core/updateWatch.ts); a release it installs is shown in this launch as
-//      soon as the title or the lobby is up with nothing open (ctx.content: save, then one page
-//      reload; a note says so after it). The Android app fetches through its plugin (no CORS).
+// registry as the GameCtx, then starts the first screen. In order:
+//   1. the 19+ question, once on a device and before anything is asked of a server
+//      (src/core/adultCheck.ts, src/scenes/adultGate.ts);
+//   2. the season events' clock (ctx.clock: the HTTP Date of the Android fetches;
+//      src/platform/serverClock.ts), kept apart from the save;
+//   3. content. With a content server (the build's server root and config meta.contentPath, or
+//      config meta.contentBaseUrl; src/core/distribution.ts):
+//      - a release fetched earlier becomes the installed one (src/core/update.ts commitStaged).
+//        This is the only place the installed release changes, so a running game never has its
+//        files swapped under it;
+//      - with nothing installed, the first-run screen asks before it fetches, shows the progress
+//        and can be put off (src/core/firstRun.ts, src/scenes/firstDownload.ts); what it fetched
+//        is switched in at once, without a reload, and read with the longest waits the config
+//        allows;
+//      - the base pack, merged with the installed pack only when the merge validates (a bad or
+//        slow pack boots with the base pack and a console warning). The scenes this boot only has
+//        stand-ins for are marked so they are never recorded (src/core/standIn.ts: dummy adult
+//        scenes, and on a fallback the scenes the last installed pack gave otherwise than the
+//        repository's copy, by scriptHash); once per save, on a boot that used the installed pack,
+//        a dummy adult scene an older build recorded is taken back (its bonus with it);
+//      - a background check, never awaited and never fatal, repeated every few minutes and on
+//        coming back to the game (src/core/updateWatch.ts). It reads the server's list only and
+//        tells ctx.content what it found (src/core/contentApply.ts); fetching and asking happen on
+//        the title and the lobby (src/scenes/contentWatch.ts). The Android app fetches through
+//        its plugin (no CORS).
 //      In the Android app, also a background check for a newer APK (config meta.appUpdateUrl),
-//      repeated the same way, that the title or the lobby offers once per build (ctx.appUpdate).
-//      The Android fetches tell the season events' clock the server's time (ctx.clock: their HTTP
-//      Date; src/platform/serverClock.ts), which is kept apart from the save;
-//   3. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
+//      repeated the same way, that the title or the lobby offers once per build (ctx.appUpdate);
+//   4. the save — an unreadable one is backed up and a new game starts (ctx.recovered); one that
 //      cannot be read at all, or not backed up, is never written over this launch (ctx.saveLocked);
-//   4. the character art as textures: the bundled pictures (assets/characters/) and the installed
+//   5. the character art as textures: the bundled pictures (assets/characters/) and the installed
 //      pack's (checked against its manifest; a pack picture replaces a bundled one of the same
 //      key), waited on at most config artLoadTimeoutMs; a picture that fails or is late shows its
 //      placeholder (src/ui/artLoad.ts). A story's own pictures (CGs and backgrounds, 2560x1440
 //      each) are only listed here: StoryScene reads the ones its script needs (ctx.storyArt);
-//   5. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
+//   6. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
 //      seed 0, as shipped) a fresh seed each launch (R30). The seed is kept in the ctx and shown in
 //      window.game.state.seed.
-// Nothing is drawn: the page is black until the first screen wipes in. If any of it throws, the
-// error is logged and one plain line says the game could not start — never a silent black screen.
+// While Boot waits, the page's boot mark (index.html, src/platform/bootMark.ts) shows the logo and
+// 불러오는 중 on the navy; Boot hides it under its own card (src/scenes/bootCard.ts) and before the
+// first screen. If any of it throws, the error is logged and one plain line says the game could
+// not start: never a silent empty screen.
 import * as Phaser from 'phaser';
 import config from '../../data/config.json';
 import { checkForUpdate } from '../core/appUpdate';
 import { loadPlayingContent, packProblems, withTimeout } from '../core/boot';
 import { loadBasePack } from '../core/content';
+import { adultConfirmed, confirmAdult } from '../core/adultCheck';
 import { createContentApply, type SessionStore } from '../core/contentApply';
+import { startFirstRun, type FirstRun, type FirstRunOutcome } from '../core/firstRun';
 import { contentBaseUrl, installedArt, packArt } from '../core/distribution';
 import { revealText } from '../core/obscure';
 import { makeRng } from '../core/rng';
@@ -42,8 +56,11 @@ import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { repairOnBoot } from '../core/standIn';
 import { SETTINGS_KEY, applySettings, parseSettings } from '../core/settings';
 import { defaultTuning } from '../core/tuning';
-import { checkContent, commitStaged, loadInstalledPack, readLocalManifest, readStagedManifest, stageUpdate, type FileStore, type UpdateResult } from '../core/update';
-import { createAppOffers, releaseTries, repeatTask, type Repeater } from '../core/updateWatch';
+import {
+  checkContent, commitStaged, loadInstalledPack, readLocalManifest, readStagedManifest, stageUpdate,
+  type ContentCheck, type FileStore, type Manifest, type PackCheck, type StageResult,
+} from '../core/update';
+import { createAppOffers, repeatTask, type Repeater } from '../core/updateWatch';
 import { appUpdater, nativeFetchBytes } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
 import { loadServerClock } from '../platform/serverClock';
@@ -56,10 +73,14 @@ import { isStoryPicture } from '../ui/storyArt';
 import { SAFE, centerCamera } from '../ui/layout';
 import { addText } from '../ui/text';
 import { loadTheme } from '../ui/theme';
-import { hideBootMark } from '../platform/bootMark';
+import { hideBootMark, showBootMark } from '../platform/bootMark';
 import { showContentNote } from '../platform/contentNote';
 import { setSaveNotice } from '../platform/saveNotice';
+import { askAdult } from './adultGate';
+import { BootCard } from './bootCard';
+import { uiBounds } from './uiBounds';
 import { CTX_KEY, type GameCtx, type StoryArt } from './ctx';
+import { firstDownloadCard } from './firstDownload';
 import { publishGlobalState, publishState } from './hookState';
 
 /** What the player reads when boot fails. */
@@ -72,7 +93,7 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-/** How many times one content release may fail to download in a launch before it waits for the next. */
+/** How many times one content release may fail to download in a launch before it waits for the next launch. */
 const RELEASE_TRIES = 3;
 
 /** Calls `fn` every `ms` until the returned function is called. */
@@ -128,6 +149,23 @@ export class BootScene extends Phaser.Scene {
     const seam = window.__funchContent;
     const server = seam?.baseUrl ?? contentBaseUrl(revealText(__FUNCH_CONTENT_ROOT__), config.meta.contentBaseUrl, contentPath);
     const files = defaultFileStore();
+    const store = defaultStore();
+    const theme = loadTheme();
+    const warn = (...args: unknown[]): void => console.warn(...args);
+    centerCamera(this);
+    // Boot's own card hides the page's boot mark while it is up; the mark comes back when it goes.
+    const card = new BootCard(this, theme, { shown: hideBootMark, cleared: showBootMark });
+    const step = (view: unknown): void => this.step(view);
+
+    // 1. The 19+ question (critique 45): nothing is asked of a server before the answer, and the
+    // answer is on the device before Boot goes on (a reload right after must not ask again).
+    if (!(await adultConfirmed(store, window.__funchAdult))) {
+      await askAdult(card, step);
+      await confirmAdult(store, warn);
+      card.clear();
+    }
+    step({ step: 'loading' });
+
     // Saving state the content applier needs before it reloads (set once the save is made below).
     let saver: { flush: () => Promise<void> } | null = null;
     let saveFailing = false, saveLocked = true;
@@ -136,35 +174,76 @@ export class BootScene extends Phaser.Scene {
       reload: () => window.location.reload(),
       flush: () => saver?.flush() ?? Promise.resolve(),
       canReload: () => saver !== null && !saveLocked && !saveFailing,
+      // ?contentAsk=<bytes> (checks and development only) replaces the size from which a fetch is asked about first.
+      askBytes: params.has('contentAsk') ? Number(params.get('contentAsk')) || 0 : tuning.contentAskBytes,
+      maxTries: RELEASE_TRIES,
     });
-    const showContent = (): void => publishGlobalState(this.registry, 'content', { pending: content.pending });
+    const showContent = (): void => publishGlobalState(this.registry, 'content', {
+      pending: content.pending, available: content.available, due: content.due, downloading: content.downloading,
+    });
     content.onChange(showContent);
-    const store = defaultStore();
     // Before the first check below: the fetches report the server's Date to it.
     const clock = await loadServerClock({
       store, saveDriftMs: tuning.clockSaveDriftMs, saveFloorMs: tuning.clockSaveFloorMs,
-      pinned: () => window.__funchNow?.(), warn: (...args) => console.warn(...args),
+      pinned: () => window.__funchNow?.(), warn,
     });
     const base = loadBasePack();
-    // P-02: a new version replaces the installed one only if the game could boot with it.
-    const bootable = (installed: unknown): string[] => packProblems(base, installed);
-    // A release downloaded earlier (by the last launch, or by this one before a reload) becomes the
-    // installed one here, before anything reads the content: the installed list never changes while
-    // the game runs (spec 2026-12-26-first-run-and-content-download §3.4). Only the first look is
-    // limited in time (a store that does not answer must not stop the game); a switch that has
-    // started is waited for to its end.
-    const waiting = await withTimeout<{ version: string } | null | 'late'>(readStagedManifest(files, contentPackId), tuning.packLoadTimeoutMs, 'late');
-    if (waiting === 'late') console.warn(`content: the file store took over ${tuning.packLoadTimeoutMs} ms to answer; a downloaded release waits for the next start`);
-    const switched = waiting === null || waiting === 'late' ? { kind: 'none' as const } : await commitStaged({ store: files, packId: contentPackId, check: bootable });
-    if (switched.kind === 'committed') console.info(`content: release ${switched.version} is now the installed one`);
-    else if (switched.kind === 'dropped') console.warn(`content: the downloaded release ${switched.version} was left out (${switched.why}); the installed one stays`);
-    else if (switched.kind === 'failed') console.warn(`content: the downloaded release ${switched.version} could not be switched to; it is tried again at the next start`);
+    const fetcher = seam?.fetchBytes ?? nativeFetchBytes(clock.observe) ?? fetchBytes;
+    // P-02: a release replaces the installed one only if the game could boot with it.
+    const check: PackCheck = installed => packProblems(base, installed);
+    const look = (): Promise<ContentCheck> => checkContent({ baseUrl: server, appVersion, fetchBytes: fetcher, store: files, localPackId: contentPackId });
+    const stage = async (remote: Manifest, o: { onProgress: (done: number, total: number) => void; cancelled: () => boolean }, parallel: number): Promise<StageResult> => {
+      const result = await stageUpdate({ baseUrl: server, remote, fetchBytes: fetcher, store: files, check, parallel, ...o });
+      console.info(`content download: ${result} ${remote.version}`);
+      return result;
+    };
+    // The release this start switched to, if any (the note after 지금 적용 is shown only for it).
+    let switched: string | null = null;
+    // True when this start fetched its content on the first-run screen: it is read with the longest waits.
+    let fresh = false;
+    if (server !== '') {
+      // 3a. A release fetched earlier becomes the installed one, before anything reads the content:
+      // the installed list never changes while the game runs. Only the first look is limited in time
+      // (a store that does not answer must not stop the game); a switch that has started is waited for.
+      const waiting = await withTimeout<{ version: string } | null | 'late'>(readStagedManifest(files, contentPackId).catch(() => null), tuning.packLoadTimeoutMs, 'late');
+      if (waiting === 'late') console.warn(`content: the file store took over ${tuning.packLoadTimeoutMs} ms to answer; a downloaded release waits for the next start`);
+      if (waiting !== null && waiting !== 'late') {
+        const committed = await commitStaged({ store: files, packId: contentPackId, check });
+        if (committed.kind !== 'none') console.info(`content commit: ${committed.kind} ${committed.version}`);
+        if (committed.kind === 'dropped') console.warn(`content: the downloaded release ${committed.version} was left out (${committed.why}); the installed one stays`);
+        if (committed.kind === 'committed') switched = committed.version;
+      }
+      // 3b. Nothing installed: the first-run screen (critique 34). It is over before the repeated check
+      // starts. A store too slow to say counts as having content (the start is not held).
+      const local = waiting === 'late' ? 'late' : await withTimeout<Manifest | null | 'late'>(readLocalManifest(files, contentPackId).catch(() => null), tuning.packLoadTimeoutMs, 'late');
+      if (local === null) {
+        const outcome = await this.firstDownload(card, {
+          check: look, stage: (remote, o) => stage(remote, o, tuning.contentParallel), checkTimeoutMs: tuning.contentFirstCheckMs,
+          putOff: version => content.putOff(version),
+        });
+        console.info(`content first run: ${outcome.kind}`);
+        if (outcome.kind === 'staged') {
+          // The card stays (받았습니다. 시작하는 중입니다.) until the first screen.
+          const now = await commitStaged({ store: files, packId: contentPackId, check });
+          console.info(`content commit: ${now.kind}${now.kind === 'none' ? '' : ` ${now.version}`}`);
+          fresh = now.kind === 'committed';
+        } else {
+          card.clear();
+          // 나중에, 그만 받기, 계속: that release is not asked about again in this session.
+          if (outcome.kind === 'skipped' && outcome.version !== null) content.later(outcome.version);
+        }
+        step({ step: 'loading' });
+      }
+    }
+    // A short wait keeps a slow store from holding the start; what was fetched just now is waited for.
+    const packWait = fresh ? config.packLoadTimeoutMs.max : tuning.packLoadTimeoutMs;
+    const artWait = fresh ? config.artLoadTimeoutMs.max : tuning.artLoadTimeoutMs;
     // The scenes this boot only has stand-ins for are marked (critique 새1: never recorded).
     const { pack, source } = await loadPlayingContent({
       base,
       loadInstalled: () => loadInstalledPack(files, contentPackId),
-      timeoutMs: tuning.packLoadTimeoutMs,
-      warn: (...args) => console.warn(...args),
+      timeoutMs: packWait,
+      warn,
       hasServer: server !== '',
       store,
     });
@@ -176,33 +255,18 @@ export class BootScene extends Phaser.Scene {
     });
     const repeats: Repeater[] = [];
     if (server !== '') {
-      const tries = releaseTries(RELEASE_TRIES);
-      const fetchFile = seam?.fetchBytes ?? nativeFetchBytes(clock.observe) ?? fetchBytes;
-      // Behaviour as before on the new store: a newer release is downloaded at once, quietly and one
-      // file at a time, and the title or the lobby then reloads; the reloaded Boot switches to it above.
-      const lookForContent = async (): Promise<UpdateResult> => {
-        const found = await checkContent({ baseUrl: server, appVersion, fetchBytes: fetchFile, store: files, localPackId: contentPackId });
-        if (found.kind === 'staged') {
-          content.installed(found.version);
-          return 'staged';
+      // The check reads the server's list only. What it finds goes to ctx.content: the title and
+      // the lobby fetch a small release quietly and ask about a large or a fetched one.
+      const checkNow = async (): Promise<void> => {
+        const found = await look();
+        console.info(`content check: ${found.kind}${found.kind === 'update' || found.kind === 'staged' ? ` ${found.kind === 'update' ? found.remote.version : found.version}` : ''}`);
+        if (found.kind === 'staged') content.staged(found.version);
+        else if (found.kind === 'update') {
+          const { remote } = found;
+          content.found({ version: remote.version, bytes: found.bytes, count: found.count }, o => stage(remote, o, 1));
         }
-        if (found.kind !== 'update') return found.kind;
-        const { version } = found.remote;
-        if (!tries.allowed(version)) return 'skipped';
-        const staged = await stageUpdate({ baseUrl: server, remote: found.remote, fetchBytes: fetchFile, store: files, check: bootable, parallel: 1 });
-        if (staged !== 'staged') {
-          const result = staged === 'invalid' ? 'invalid' : 'failed';
-          tries.failed(version, result);
-          return result;
-        }
-        content.installed(version);
-        return 'updated';
       };
-      const checkContentNow = async (): Promise<void> => {
-        const result = await lookForContent();
-        console.info(`content update: ${result}${result === 'updated' || result === 'staged' ? ' (shown on the title or the lobby)' : ''}`);
-      };
-      repeats.push(repeat(checkContentNow, tuning.contentCheckMs));
+      repeats.push(repeat(checkNow, tuning.contentCheckMs));
     }
     const updater = appUpdater(clock.observe);
     let appUpdate: GameCtx['appUpdate'] = null;
@@ -210,7 +274,7 @@ export class BootScene extends Phaser.Scene {
       const offers = createAppOffers(sessionStore());
       const checkApp = async (): Promise<void> => offers.set(await checkForUpdate({
         url: appUpdateUrl, installedBuild: () => updater.installedBuild(), fetchText: u => updater.fetchText(u),
-        warn: (...args) => console.warn(...args),
+        warn,
       }));
       repeats.push(repeat(checkApp, tuning.appCheckMs));
       appUpdate = { updater, url: appUpdateUrl, offers };
@@ -226,12 +290,11 @@ export class BootScene extends Phaser.Scene {
     let progress = loaded.progress;
     if (locked) console.warn('save: the save could not be read or backed up; this launch starts a new game and never writes over it');
     else if (recovered) console.warn('save: the save could not be read; it was backed up and a new game started');
-    const theme = loadTheme();
     // G-01: a save this launch could not read stays the only copy, so nothing is written over it.
     // G-02: while writes fail, a notice shows and the newest progress is written again until it works.
     const save = locked
       ? lockedSaver()
-      : createSaver(store, (...args) => console.warn(...args), {
+      : createSaver(store, warn, {
         onStatus: ok => {
           saveFailing = !ok;
           setSaveNotice(ok ? null : 'failing', theme);
@@ -250,8 +313,8 @@ export class BootScene extends Phaser.Scene {
     }
     if (locked) setSaveNotice('locked', theme);
     if (BASE_ART.skipped.length) console.warn(`art: left out, their names are not lower-case words joined by _: ${BASE_ART.skipped.join(', ')}`);
-    await this.loadArt(files, contentPackId, tuning.artLoadTimeoutMs);
-    const storyArt = await this.storyArt(files, contentPackId, tuning.packLoadTimeoutMs);
+    await this.loadArt(files, contentPackId, artWait);
+    const storyArt = await this.storyArt(files, contentPackId, packWait);
     // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     // The player's settings (메뉴 › 설정) live beside the save; unreadable ones are the defaults.
@@ -261,13 +324,38 @@ export class BootScene extends Phaser.Scene {
       playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
     };
     this.registry.set(CTX_KEY, ctx);
-    // After a reload for a new content release: say so, and come back to the screen it left.
+    // After the reload 지금 적용 made: come back to the screen it left, and say the content changed
+    // when this start really switched to that release (a release dropped at the switch says nothing).
     const note = content.takeNote();
-    if (note !== null) showContentNote(theme);
-    publishGlobalState(this.registry, 'contentNote', note?.version ?? null);
+    const applied = note !== null && note.version === switched ? note.version : null;
+    if (applied !== null) showContentNote(theme);
+    publishGlobalState(this.registry, 'contentNote', applied);
     showContent();
     hideBootMark();
     this.scene.start(note?.resume === 'Lobby' || note?.resume === 'Title' ? note.resume : startSceneFromAddress());
+  }
+
+  /** Publishes what Boot shows (window.game.state.boot) and where its words and buttons are (.bounds). */
+  private step(view: unknown): void {
+    publishState(this, 'boot', view);
+    publishState(this, 'bounds', uiBounds(this));
+  }
+
+  /**
+   * The first launch's content download on Boot's card: resolves with how it ended (fetched and
+   * staged, put off, or nothing to fetch). Never rejects.
+   */
+  private firstDownload(card: BootCard, o: {
+    check: () => Promise<ContentCheck>;
+    stage: (remote: Manifest, o: { onProgress: (done: number, total: number) => void; cancelled: () => boolean }) => Promise<StageResult>;
+    checkTimeoutMs: number;
+    putOff: (version: string) => boolean;
+  }): Promise<FirstRunOutcome> {
+    // The run is made with the card's drawing as its listener, which asks for the run when a button is built.
+    const holder: { run: FirstRun | null } = { run: null };
+    const render = firstDownloadCard(card, () => holder.run!, view => this.step(view));
+    const run = holder.run = startFirstRun<Manifest>({ ...o, onChange: render });
+    return run.done;
   }
 
   /**

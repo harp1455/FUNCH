@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedSave, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, bootCard, expectInsideSafe, open, seed, seedSave, state as stateOf, tap, tapCard } from './game';
 import { mdScript } from './mdScripts';
 import { advanceTo, complete, depart, next, passGreeting, playToResult, settle, skipThroughChoices, type HuntDef } from './play';
 import { helpOpen, type Screen, type Screens } from './screens';
@@ -198,6 +198,9 @@ test('@care with a content server but no adult pack, his dummy scene stays locke
     questsDone: ['q_ch1_hunt1'], seenScenes: ['prologue_world', 'ch1_intro'], affection: { taeho: 10 }, fatigue: { taeho: OVERHEAT },
   }));
   const errors = await open(page, 'scene=Lobby');
+  // Nothing is installed and the server does not answer: the first-run screen says so, and 나중에 goes on.
+  await bootCard(page, 'content', 'offline');
+  await tapCard(page, 'first-later');
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.nodes.find(n => n.ref === 'taeho_adult_1')).toMatchObject({ state: 'locked', missing: ['콘텐츠를 받으면 열립니다'] });
   expect(s.lobby!.buttons.gallery.isNew).toBeFalsy();

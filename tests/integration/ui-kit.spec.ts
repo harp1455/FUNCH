@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { adult } from './game';
 
 const build = (query: string): string => `${pathToFileURL(resolve('dist-single/index.html')).href}?${query}`;
 type Knob = { value: number };
@@ -39,6 +40,7 @@ async function openKit(page: Page, w: number, h: number): Promise<string[]> {
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewportSize({ width: w, height: h });
+  await adult(page);
   await page.goto(build('manual=1&scene=UiKit'));
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   // Boot -> UiKit: Boot's loading is asynchronous, so step until UiKit is up, then once more

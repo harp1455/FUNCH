@@ -51,7 +51,7 @@ export const PACK_MALFORMED = 'pack: malformed';
  * message). Empty = usable. The same test
  * decides at boot (loadContent) and before a download replaces the installed version (P-02).
  * Season events are not part of it: a bad event is left out at boot (loadContent), never the pack.
- * @example updateContent({ ..., check: installed => packProblems(base, installed) })
+ * @example stageUpdate({ ..., check: installed => packProblems(base, installed) })
  */
 export function packProblems(base: ContentPack, installed: unknown): string[] {
   if (typeof installed !== 'object' || installed === null || Array.isArray(installed)) return ['pack: not an object'];

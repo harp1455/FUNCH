@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { adult } from './game';
 
 const build = (query: string): string => `${pathToFileURL(resolve('dist-single/index.html')).href}?${query}`;
 
@@ -12,6 +13,7 @@ async function open(page: Page, query: string): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await adult(page); // past the 19+ question (adult.spec.ts asks it)
   await page.goto(build(query));
   // Until the game installs its hook, window.game is the canvas (an element's id is a window
   // property), so wait for the hook itself: a library may start after the page has loaded.

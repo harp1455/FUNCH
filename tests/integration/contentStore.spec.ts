@@ -3,14 +3,15 @@
 // holds its content as that build installed it: every file under packs/<packId>/<version>/
 // (game.ts seedPack writes exactly that). A release that changes one picture must fetch that
 // picture and pack.json only, leave the unchanged picture where it lies (no copy, no move), and
-// after the reload show both. The server is the test seam window.__funchContent, which here also
+// after 지금 적용 and its one reload show both. The server is the test seam window.__funchContent, which here also
 // reports every address it is asked for. The pack is a dummy: nothing in it but three tiny PNGs.
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { arrive, open, seed, seedPack, seedSave, state, type BaseState } from './game';
+import { arrive, open, seed, seedPack, seedSave, state, tap, type BaseState } from './game';
+import { contentLog } from './contentServer';
 import type { Screens } from './screens';
 
 const meta = (JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as { meta: { appVersion: string; contentPackId: string } }).meta;
@@ -96,16 +97,6 @@ function loads(page: Page): { n: number } {
   return count;
 }
 
-/** The launch's content update results, as Boot logs them ("content update: <result>…"). */
-function updates(page: Page): string[] {
-  const seen: string[] = [];
-  page.on('console', m => {
-    const t = m.text();
-    if (t.startsWith('content update: ')) seen.push(t.slice('content update: '.length).split(' ')[0]);
-  });
-  return seen;
-}
-
 /** window.game.state, or null while the page is between documents (a reload under way). */
 const stateNow = (page: Page): Promise<View | null> => page.evaluate(() => (window.game?.state ?? null) as View | null).catch(() => null);
 
@@ -139,14 +130,18 @@ test('@dist an install from an older build is updated by fetching only the chang
   await seedPack(page, pack('1.0.1'), { 'title_key.png': { data: OLD_TITLE.data }, 'thumb_test_01.png': { data: THUMB.data } });
   await seed(page, seedSave({ currency: 77 }));
   const asked = await serve(page, release('1.0.2', { 'title_key.png': NEW_TITLE.data, 'thumb_test_01.png': THUMB.data }));
-  const loaded = loads(page), results = updates(page);
+  const loaded = loads(page), log = contentLog(page);
   const oldThumb = `${DIR}/1.0.1/${artPath('thumb_test_01.png', THUMB.data)}`;
 
-  // Act: the launch downloads the release, the title reloads once, the reloaded launch switches to it.
+  // Act: the title fetches the small release quietly and asks; 지금 적용 reloads once, and the
+  // reloaded launch switches to it.
   const errors = await open(page, 'seed=1');
+  await expect.poll(async () => (await stateNow(page))?.title?.content?.action.enabled ?? false, { timeout: 15_000 }).toBe(true);
+  expect((await state<View>(page)).title!.content!.phase).toBe('ready');
+  await tap(page, (await state<View>(page)).title!.content!.action.rect);
   await expect.poll(() => loaded.n, { timeout: 15_000 }).toBe(2);
   await expect.poll(async () => (await stateNow(page))?.title?.ready ?? false, { timeout: 10_000 }).toBe(true);
-  await expect.poll(() => results, { timeout: 10_000 }).toEqual(['updated', 'none']);
+  await expect.poll(() => log, { timeout: 10_000 }).toEqual(['check: update 1.0.2', 'download: staged 1.0.2', 'commit: committed 1.0.2', 'check: none']);
 
   // Assert: only pack.json and the changed picture were fetched (pack.json first), each once.
   const fetched = asked.filter(url => !url.endsWith('/manifest.json'));
