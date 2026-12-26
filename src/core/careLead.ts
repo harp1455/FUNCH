@@ -8,7 +8,7 @@
 // (scenes/seenGuides.ts, the battle guides' list). Pure: no Phaser.
 import { evaluate } from './conditions';
 import type { Progress } from './progress';
-import { withAnd, withSubject, withTopic } from './text';
+import { withAnd, withMeans, withTopic } from './text';
 import type { Condition, ContentPack, StatBlock } from './types';
 
 /**
@@ -70,13 +70,15 @@ const NAMES_CALM = /과열\s진정/;
 /**
  * The care room guide card's rule line, from the care actions as the data has them (so it stays
  * true when their numbers change, and names no gauge): the action that adds the most affection is
- * the closest (the first of a tie; none when no action adds any), the actions whose `fatigue` is
- * above 0 make the heat rise, and an overheated companion is calmed with 과열 진정. With today's
- * data/care_actions.json it reads
- * "상담이 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.".
- * A rising action that adds no affection only "열이 오른다"; when the closest one makes the heat rise
- * itself it "가장 가까워지지만 열이 오른다"; with none rising, the closest "가장 가까워진다"; with no
- * actions (or none that adds affection or makes the heat rise), only the calm sentence is left.
+ * the way to get closest (every one of a tie, joined; "어떤 케어든" when every action adds the same;
+ * none when no action adds any), the actions whose `fatigue` is above 0 make the heat rise, and an
+ * overheated companion is calmed with 과열 진정. With the data/care_actions.json of 2026-12-26 it
+ * reads "상담으로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.";
+ * with the heat change (every action affection 4, only training above 0) it reads
+ * "어떤 케어든 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.".
+ * A rising action that adds no affection only "열이 오른다"; when every closest one makes the heat
+ * rise itself they "가장 가까워지지만 열이 오른다"; with none rising, the closest "가장 가까워진다";
+ * with no actions (or none that adds affection or makes the heat rise), only the calm sentence is left.
  * @example careRuleLine(CARE_ACTIONS)
  */
 export function careRuleLine(actions: readonly CareRuleAction[]): string {
@@ -97,17 +99,27 @@ export function careCardRule(actions: readonly CareRuleAction[], opts: { overhea
   return calmSaid ? actionsSentence(actions) : careRuleLine(actions);
 }
 
+/** "A", "A와 B", "A, B와 C": names joined as one, for a particle to follow the last. */
+function joinNames(names: readonly string[]): string {
+  const last = names.at(-1), before = names.slice(0, -1);
+  if (last === undefined) return '';
+  return before.length === 0 ? last : `${[...before.slice(0, -1), withAnd(before.at(-1)!)].join(', ')} ${last}`;
+}
+
 /** The rule line's sentences about the actions (careRuleLine), without the calm sentence; '' with nothing to say. */
 function actionsSentence(actions: readonly CareRuleAction[]): string {
-  const top = actions.reduce<CareRuleAction | null>((best, a) => (a.affection > (best?.affection ?? 0) ? a : best), null);
-  const rising = actions.filter((a) => a !== top && a.fatigue > 0);
-  // "A", "A와 B", "A, B와 C": the topic particle follows the last one.
-  const names = rising.map((a) => a.label), last = names.at(-1), before = names.slice(0, -1);
-  const joined = last === undefined ? '' : before.length === 0 ? last : `${[...before.slice(0, -1), withAnd(before.at(-1)!)].join(', ')} ${last}`;
-  const risesBy = last === undefined ? '' : `${withTopic(joined)} ${rising.every((a) => a.affection > 0) ? '가까워지는 만큼 열이 오른다' : '열이 오른다'}`;
-  if (!top) return risesBy === '' ? '' : `${risesBy}.`;
-  const closest = withSubject(top.label), topHot = top.fatigue > 0;
-  if (risesBy === '') return `${closest} ${topHot ? '가장 가까워지지만 열이 오른다' : '가장 가까워진다'}.`;
-  if (topHot) return `${closest} 가장 가까워지지만 열이 오른다. ${risesBy}.`;
-  return `${closest} 가장 가까워지고, ${risesBy}.`;
+  const most = Math.max(0, ...actions.map((a) => a.affection));
+  const tops = most > 0 ? actions.filter((a) => a.affection === most) : [];
+  // Every action adds the same affection: no action is the closest, any care gets closer.
+  const any = tops.length > 1 && tops.length === actions.length;
+  // Every closest action makes the heat rise itself: said with them ("가장 가까워지지만 열이 오른다").
+  const topsHot = tops.length > 0 && !any && tops.every((a) => a.fatigue > 0);
+  const rising = actions.filter((a) => a.fatigue > 0 && !(topsHot && tops.includes(a)));
+  const risesBy = rising.length === 0 ? ''
+    : `${withTopic(joinNames(rising.map((a) => a.label)))} ${rising.every((a) => a.affection > 0) ? '가까워지는 만큼 열이 오른다' : '열이 오른다'}`;
+  if (tops.length === 0) return risesBy === '' ? '' : `${risesBy}.`;
+  if (any) return risesBy === '' ? '어떤 케어든 가까워진다.' : `어떤 케어든 가까워지고, ${risesBy}.`;
+  const closest = withMeans(joinNames(tops.map((a) => a.label)));
+  if (topsHot) return risesBy === '' ? `${closest} 가장 가까워지지만 열이 오른다.` : `${closest} 가장 가까워지지만 열이 오른다. ${risesBy}.`;
+  return risesBy === '' ? `${closest} 가장 가까워진다.` : `${closest} 가장 가까워지고, ${risesBy}.`;
 }

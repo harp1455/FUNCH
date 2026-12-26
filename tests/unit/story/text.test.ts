@@ -1,6 +1,6 @@
 // Vitest: the player's name and honorific in script text (R24, src/core/text.ts).
 import { describe, expect, it } from 'vitest';
-import { breakAfterLastSentence, fillNames, keepQuotesWhole, personalizeLine, withAnd, withSubject, withTopic, type PlayerNames } from '../../../src/core/text';
+import { breakAfterLastSentence, fillNames, keepQuotesWhole, personalizeLine, withAnd, withMeans, withSubject, withTopic, type PlayerNames } from '../../../src/core/text';
 import type { ScriptLine } from '../../../src/core/types';
 
 const WHO: PlayerNames = { name: '한결', title: '담당관' };
@@ -97,6 +97,21 @@ describe('withTopic and withAnd', () => {
     // Arrange / Act / Assert
     expect(withTopic('AUTO')).toBe('AUTO은(는)');
     expect(withAnd('AUTO')).toBe('AUTO과(와)');
+  });
+});
+
+describe('withMeans', () => {
+  it('adds 로 after a vowel or a final ㄹ, and 으로 after any other final consonant', () => {
+    // Arrange / Act / Assert
+    expect(withMeans('상담')).toBe('상담으로');
+    expect(withMeans('함께 훈련')).toBe('함께 훈련으로');
+    expect(withMeans('식사 챙기기')).toBe('식사 챙기기로');
+    expect(withMeans('야간 순찰')).toBe('야간 순찰로');
+  });
+
+  it('adds both forms when the word does not end in a Hangul syllable', () => {
+    // Arrange / Act / Assert
+    expect(withMeans('AUTO')).toBe('AUTO(으)로');
   });
 });
 

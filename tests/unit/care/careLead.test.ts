@@ -28,7 +28,7 @@ const TODAY: CareRuleAction[] = [
   { label: '휴식 지시', affection: 1, fatigue: -30 },
   { label: '함께 훈련', affection: 3, fatigue: 10 },
 ];
-const RULE_TODAY = '상담이 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.';
+const RULE_TODAY = '상담으로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.';
 const CALM = '과열되면 「과열 진정」으로 풀어 준다.';
 
 describe('careLeadOn', () => {
@@ -144,10 +144,10 @@ describe('careRuleLine', () => {
     const cold = TODAY.map(a => (a.label === '함께 훈련' ? { ...a, affection: 0 } : a));
 
     // Act / Assert
-    expect(careRuleLine(meal)).toBe(`식사 챙기기가 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
-    expect(careRuleLine(two)).toBe(`상담이 가장 가까워지고, 휴식 지시와 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
-    expect(careRuleLine(three)).toBe(`상담이 가장 가까워지고, 휴식 지시, 함께 훈련과 야간 순찰은 가까워지는 만큼 열이 오른다. ${CALM}`);
-    expect(careRuleLine(cold)).toBe(`상담이 가장 가까워지고, 함께 훈련은 열이 오른다. ${CALM}`);
+    expect(careRuleLine(meal)).toBe(`식사 챙기기로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
+    expect(careRuleLine(two)).toBe(`상담으로 가장 가까워지고, 휴식 지시와 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
+    expect(careRuleLine(three)).toBe(`상담으로 가장 가까워지고, 휴식 지시, 함께 훈련과 야간 순찰은 가까워지는 만큼 열이 오른다. ${CALM}`);
+    expect(careRuleLine(cold)).toBe(`상담으로 가장 가까워지고, 함께 훈련은 열이 오른다. ${CALM}`);
   });
 
   it('says so when the closest action tires itself, when none tires, and with no action', () => {
@@ -157,10 +157,26 @@ describe('careRuleLine', () => {
     const both = [...trainTop.map(a => (a.label === '휴식 지시' ? { ...a, fatigue: 5 } : a))];
 
     // Act / Assert
-    expect(careRuleLine(trainTop)).toBe(`함께 훈련이 가장 가까워지지만 열이 오른다. ${CALM}`);
-    expect(careRuleLine(both)).toBe(`함께 훈련이 가장 가까워지지만 열이 오른다. 휴식 지시는 가까워지는 만큼 열이 오른다. ${CALM}`);
-    expect(careRuleLine(restful)).toBe(`상담이 가장 가까워진다. ${CALM}`);
+    expect(careRuleLine(trainTop)).toBe(`함께 훈련으로 가장 가까워지지만 열이 오른다. ${CALM}`);
+    expect(careRuleLine(both)).toBe(`함께 훈련으로 가장 가까워지지만 열이 오른다. 휴식 지시는 가까워지는 만큼 열이 오른다. ${CALM}`);
+    expect(careRuleLine(restful)).toBe(`상담으로 가장 가까워진다. ${CALM}`);
     expect(careRuleLine([])).toBe(CALM);
+  });
+
+  it('names every closest action of a tie, and none when every care adds the same (the heat change)', () => {
+    // Arrange: the heat change gives every action affection 4 and leaves only training above 0.
+    const heatChange = TODAY.map(a => ({ ...a, affection: 4, fatigue: a.label === '함께 훈련' ? 10 : 0 }));
+    const calmAll = heatChange.map(a => ({ ...a, fatigue: 0 }));
+    const twoTop = TODAY.map(a => (a.label === '식사 챙기기' ? { ...a, affection: 4 } : a));
+    const hotTie = TODAY.map(a => (a.label === '함께 훈련' ? { ...a, affection: 4 } : a));
+    const onlyOne = [TODAY[0]!];
+
+    // Act / Assert
+    expect(careRuleLine(heatChange)).toBe(`어떤 케어든 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
+    expect(careRuleLine(calmAll)).toBe(`어떤 케어든 가까워진다. ${CALM}`);
+    expect(careRuleLine(twoTop)).toBe(`상담과 식사 챙기기로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
+    expect(careRuleLine(hotTie)).toBe(`상담과 함께 훈련으로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
+    expect(careRuleLine(onlyOne)).toBe(`상담으로 가장 가까워진다. ${CALM}`);
   });
 
   it('names no closest action when none adds affection', () => {
@@ -176,11 +192,13 @@ describe('careRuleLine', () => {
   it('builds the shipped line from data/care_actions.json without naming the gauge or a long dash', () => {
     // Act
     const line = careRuleLine(CARE_ACTIONS);
-    const top = CARE_ACTIONS.reduce((b, a) => (a.affection > b.affection ? a : b));
+    const most = Math.max(...CARE_ACTIONS.map(a => a.affection));
+    const tops = CARE_ACTIONS.filter(a => a.affection === most);
 
-    // Assert
-    expect(line.startsWith(top.label)).toBe(true);
-    for (const a of CARE_ACTIONS.filter(x => x !== top && x.fatigue > 0)) expect(line).toContain(a.label);
+    // Assert: the closest action(s) lead, or "어떤 케어든" when every action adds the same.
+    if (tops.length === CARE_ACTIONS.length) expect(line.startsWith('어떤 케어든')).toBe(true);
+    else expect(line.startsWith(tops[0]!.label)).toBe(true);
+    for (const a of CARE_ACTIONS.filter(x => x.fatigue > 0)) expect(line).toContain(a.label);
     expect(line.endsWith(CALM)).toBe(true);
     expect(line).not.toMatch(/피로|히트|\u2014|\u00b7/);
   });
@@ -195,8 +213,8 @@ describe('careCardRule', () => {
 
   it('drops the calm sentence when his line names 과열 진정 already', () => {
     // Act / Assert
-    expect(careCardRule(TODAY, { overheated: false, said: '넘치면 「과열 진정」이다.' })).toBe('상담이 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다.');
-    expect(careCardRule(TODAY, { overheated: false, said: '넘치면 「과열\u00a0진정」이다.' })).toBe('상담이 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다.');
+    expect(careCardRule(TODAY, { overheated: false, said: '넘치면 「과열 진정」이다.' })).toBe('상담으로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다.');
+    expect(careCardRule(TODAY, { overheated: false, said: '넘치면 「과열\u00a0진정」이다.' })).toBe('상담으로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다.');
     expect(careCardRule([], { overheated: false, said: '넘치면 「과열 진정」이다.' })).toBe('');
   });
 

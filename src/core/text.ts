@@ -84,6 +84,22 @@ export function withAnd(word: string): string {
   return withParticle(word, '와', '과');
 }
 
+/** The final consonant ㄹ's index among a Hangul syllable's endings (withMeans: ㄹ takes 로, as a vowel does). */
+const FINAL_RIEUL = 8;
+
+/**
+ * `word` followed by the particle of means ("by", "through"): 로 after a vowel or a final ㄹ, 으로
+ * after any other final consonant. A word that does not end in a Hangul syllable gets (으)로.
+ * @example withMeans('상담') // '상담으로'
+ * @example withMeans('식사 챙기기') // '식사 챙기기로'
+ */
+export function withMeans(word: string): string {
+  const end = word.trimEnd(), code = end.codePointAt(end.length - 1) ?? 0;
+  if (code < HANGUL.first || code > HANGUL.last) return `${word}(으)로`;
+  const final = (code - HANGUL.first) % HANGUL.finals;
+  return `${word}${final === 0 || final === FINAL_RIEUL ? '로' : '으로'}`;
+}
+
 /**
  * `s` with the spaces inside each 「…」 made no-break spaces (U+00A0), so a word wrap never splits a
  * name in corner brackets, such as a button's name, across two lines. Nothing else changes.
