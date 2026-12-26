@@ -1,6 +1,7 @@
 // Where an enemy's picture comes from (pure: no Phaser, so the rules are unit-tested): the loaded
 // picture `enemy_<id>`, a cell of the bundled sheet `city_foes`, or the drawing of ui/foePaint.ts.
-// An enemy with no picture of its own stands as another's, drawn bigger in a boss's slot.
+// An enemy with no picture of its own stands as another's, drawn bigger in a boss's slot, though a
+// loaded picture never grows past the top of its slot (artScale), where the intent badge stands.
 
 /** The bundled sheet's four cells, in sheet order. */
 export const SHEET_CELLS = ['dumbbell', 'treadmill', 'smith', 'heat_lump'] as const;
@@ -32,4 +33,17 @@ export function foeSource(id: string, slotH: number, has: (key: string) => boole
   const cell = other ?? id;
   if ((SHEET_CELLS as readonly string[]).includes(cell)) return { kind: 'sheet', id: cell, grow };
   return { kind: 'drawn', id, grow: 1 };
+}
+
+/**
+ * The scale of a loaded picture `pic` (its size in px) standing in `slot` with its feet on the
+ * slot's bottom edge: fitted inside the slot, then `grow` times bigger (foeSource), but never
+ * taller than the slot, so its top stays under the intent badge over the slot (a boss's badge sits
+ * just above it). A picture fitted by its height cannot grow at all; a wide one fitted by its width
+ * grows until it is as tall as the slot.
+ * @example artScale({ w: 1000, h: 1000 }, { w: 620, h: 488 }, 1.3) // 0.488: fitted, not grown
+ */
+export function artScale(pic: { w: number; h: number }, slot: { w: number; h: number }, grow: number): number {
+  const fitted = Math.min(slot.w / pic.w, slot.h / pic.h);
+  return Math.min(fitted * grow, slot.h / pic.h);
 }

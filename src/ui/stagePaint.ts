@@ -543,19 +543,21 @@ function ballpark(c: Ctx, w: number, h: number): void {
   line(c, bowl.slice(1, -1), '#2E4560', 4);
   // The scoreboard, far off over the stands in the middle: low, small and dim, so it stays clear of
   // the HUD in the top-left corner and of the enemies' intent badges below it, and its figures never
-  // read as the screen's own.
-  const sx = mid + 50, sy = 98, sw = 280, sh = 70;
+  // read as the screen's own. It ends left of x 1180: 구장의 주인's floodlight horns rise over the
+  // boss slot from about x 1200 (battleLayout ENEMY_SLOTS[1]), and the front card's head stops near
+  // x 890, so it sits in the gap between them.
+  const sx = mid - 30, sy = 98, sw = 244, sh = 66;
   c.fillStyle = '#060B14';
   c.fillRect(sx, sy, sw, sh);
   line(c, box(sx, sy, sw, sh), '#22354B', 4, true);
   c.fillStyle = '#0E1828';
-  c.fillRect(sx + 128, sy + sh, 20, 244 - sy - sh);
+  c.fillRect(sx + sw / 2 - 10, sy + sh, 20, 244 - sy - sh);
   c.save();
   c.font = "700 18px 'Big Shoulders', sans-serif";
   c.textAlign = 'center';
   for (let i = 0; i < 9; i++) {
-    const x = sx + 76 + i * 23;
-    for (const [row, y] of [[0, sy + 30], [1, sy + 58]] as const) {
+    const x = sx + 70 + i * 19;
+    for (const [row, y] of [[0, sy + 28], [1, sy + 55]] as const) {
       const lit = i < 7;
       c.fillStyle = lit ? 'rgba(255,180,98,0.42)' : 'rgba(255,180,98,0.1)';
       c.fillText(lit ? (row === 0 && i === 4 ? '1' : '0') : '-', x, y);
@@ -563,8 +565,8 @@ function ballpark(c: Ctx, w: number, h: number): void {
   }
   c.textAlign = 'left';
   c.fillStyle = 'rgba(154,184,214,0.38)';
-  c.fillText('HOME', sx + 12, sy + 30);
-  c.fillText('AWAY', sx + 12, sy + 58);
+  c.fillText('HOME', sx + 10, sy + 28);
+  c.fillText('AWAY', sx + 10, sy + 55);
   c.restore();
   // Floodlight towers: banks of lamps, most on and cold, the one over the enemies red with 염.
   const tower = (x: number, y: number, cols: number, tint: string, dead: number): void => {
@@ -636,8 +638,14 @@ function ballpark(c: Ctx, w: number, h: number): void {
 
 const STAGES: Record<string, (c: Ctx, w: number, h: number) => void> = { gym, redevelopment, dorm, sauna, ballpark };
 
-/** 구장 on its own: a ballpark, not the 축구장, 농구장, 배구장 or 족구장 that end in the same two letters. */
-const BALLPARK = '(?<![축농배족])구장';
+/**
+ * The courts and halls that end in 구장 but are no ballpark: 축구장, 농구장, 배구장, 족구장, 탁구장,
+ * 당구장, 피구장, 정구장. The same letters as the story picture's row (data/backdrops.json
+ * bg_ballpark_night), so the drawing and the picture agree on what is a ballpark.
+ */
+const NOT_BALLPARK = '[축농배족탁당피정]구장';
+/** 구장 on its own: a ballpark, not one of NOT_BALLPARK. */
+const BALLPARK = `(?<!${NOT_BALLPARK.slice(0, -2)})구장`;
 
 /**
  * Words in a scene's background note, and the drawing that shows such a place (null: none does, and
@@ -650,7 +658,8 @@ const PLACE_WORDS: readonly (readonly [RegExp, string | null])[] = [
   [/옥상/, 'redevelopment'],
   [new RegExp(`(건물|헬스장|숙소|지부|찜질방|사우나|한증막|야구장|${BALLPARK})( 건물)? ?(앞|입구|정문|밖|바깥|외관)`), null],
   [/찜질방|불가마|사우나|한증막/, 'sauna'],
-  [new RegExp(`야구장|${BALLPARK}|관중석|더그아웃|마운드`), 'ballpark'],
+  // As the picture's row: a note that names one of NOT_BALLPARK anywhere is no ballpark (its 관중석 neither).
+  [new RegExp(`^(?!.*${NOT_BALLPARK}).*(야구장|${BALLPARK}|관중석|더그아웃|마운드)`), 'ballpark'],
   [/헬스장|머슬팩토리|훈련실|운동/, 'gym'],
   [/숙소|공용실|복도|사무실|지부/, 'dorm'],
 ];

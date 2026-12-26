@@ -127,7 +127,7 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
 | `bg_highrise_gym_night` | 훈련실 | `ch1_overheat` (보류 중) |
 | `bg_records_room_day` | 지부장실, 자료실, 서류 더미 | `ch1_intro` |
 | `bg_office_day` | 사무실 | `ch1_mujin` 앞부분 |
-| `bg_penthouse_night` | 공용실·거실 + 저녁·밤·새벽·자정 | `ch1_overheat` (보류 중) |
+| `bg_penthouse_night` | 공용실·거실 + 저녁·밤·새벽·자정 | `ch1_firstheat` 가운데(숙소 공용실, 밤 11시), `ch1_ballpark` 첫 장면(출동 전 공용실), `ch1_finale` 숙소 회식, `ch1_overheat` (보류 중) |
 | `bg_penthouse_day` | 공용실·거실 (그 밖의 시간) | `ch1_intro` 태호·이준 첫 만남 |
 | `bg_redevelopment_dusk` | 재개발·폐허 + 해 질 녘·노을·저녁·밤·새벽·자정 | `ch1_mujin_join` |
 | `bg_redevelopment_day` | 재개발·폐허 (그 밖의 시간) | `ch1_mujin` 뒷부분 |

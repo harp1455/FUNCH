@@ -3,7 +3,7 @@
 import * as Phaser from 'phaser';
 import { coverScale } from './art';
 import { hexToInt } from './color';
-import { foeSource, SHEET_CELLS } from './foeArt';
+import { artScale, foeSource, SHEET_CELLS } from './foeArt';
 import { FOE_MARGIN, foeSize, paintFoe } from './foePaint';
 import { SAFE, viewArea, type Rect } from './layout';
 import { paintStage } from './stagePaint';
@@ -72,13 +72,14 @@ export type FoeLook = { key: string; art: boolean; scale: number; originX: numbe
  * Enemy `id` standing in `slot` (its feet on the slot's bottom edge): the loaded picture
  * `enemy_<id>` fitted inside, else the bundled sheet's cell, else the drawing. 거대 염 덩어리 (the
  * rematch boss) stands as the 염 덩어리's picture, loaded or bundled, bigger in a boss's slot
- * (ui/foeArt.ts foeSource).
+ * (ui/foeArt.ts foeSource); a loaded picture grows no taller than the slot (artScale).
  */
 export function foeLook(scene: Phaser.Scene, id: string, slot: Rect): FoeLook {
   const from = foeSource(id, slot.h, k => scene.textures.exists(k), giant());
   if (from.kind === 'art') {
+    // Grown (a stand-in in a boss's slot) no taller than the slot: the intent badge stands over it.
     const art = `enemy_${from.id}`, src = scene.textures.get(art).getSourceImage();
-    return { key: art, art: true, scale: Math.min(slot.w / src.width, slot.h / src.height) * from.grow, originX: 0.5, originY: 1 };
+    return { key: art, art: true, scale: artScale({ w: src.width, h: src.height }, slot, from.grow), originX: 0.5, originY: 1 };
   }
   if (from.kind === 'sheet') {
     const cell = from.id, enemy = (SHEET_CELLS as readonly string[]).indexOf(cell);

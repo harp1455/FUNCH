@@ -42,6 +42,15 @@ describe('placeOf', () => {
     for (const words of ['축구장, 밤', '농구장 옆', '배구장', '족구장 앞']) expect(placeOf(words), words).toBeNull();
   });
 
+  it('leaves out of the ballpark the same courts and halls the story picture leaves out (data/backdrops.json bg_ballpark_night)', () => {
+    // The backdrops row's place starts ^(?!.*[축농배족탁당피정]구장): a note naming one of them anywhere is no ballpark.
+    for (const words of ['축구장', '축구장 관중석, 밤', '당구장', '동네 당구장, 밤', '탁구장', '탁구장 안', '피구장', '정구장 관중석']) {
+      expect(placeOf(words), words).not.toBe('ballpark');
+    }
+    expect(placeOf('문 닫은 구장, 밤')).toBe('ballpark');
+    expect(placeOf('야구장 관중석, 밤')).toBe('ballpark');
+  });
+
   it('draws a rooftop as the open city of the street', () => {
     for (const words of ['옥상, 밤', '숙소 옥상, 밤', '지부 건물 옥상']) expect(placeOf(words), words).toBe('redevelopment');
   });
