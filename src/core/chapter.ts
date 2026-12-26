@@ -209,3 +209,53 @@ export function sortieRun(nodes: readonly NodeView[]): { node: NodeView; n: numb
   const k = open < 0 ? runs.length - 1 : open;
   return { node: runs[k], n: k + 1, of: runs.length };
 }
+
+/**
+ * Progress moved on to the next chapter in pack order while the one it is in is finished (spec
+ * 2026-12-26-chapter-advance-design §4): a chapter ends only when it has nodes and a `nextRequires`
+ * that is not empty and is all met, and only when a chapter follows it in the pack; the move
+ * repeats while the chapter it lands in is finished too. A chapter with no node (준비 중) and one
+ * with no `nextRequires` never end, so the last chapter, an empty one and a chapter whose end is
+ * not written yet all hold the player. A `p.chapter` the pack does not have stays as it is (G-03:
+ * the lobby shows the pack's first chapter for it, chapterIdOf, and the save keeps its own id).
+ * Only `chapter` changes, so the save format is the same; `p` itself comes back when nothing moves.
+ * commitProgress (src/scenes/ctx.ts) calls it on every commit, after withJoined.
+ * @example
+ * const moved = advanceChapter(pack, progress, (c) => effectiveStats(c, progress, pack));
+ * if (moved.chapter !== progress.chapter) console.log(`${progress.chapter} -> ${moved.chapter}`); // 'ch1 -> ch2'
+ */
+export function advanceChapter(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock): Progress {
+  const order = Object.keys(pack.chapters);
+  let at = p.chapter;
+  for (;;) {
+    if (!Object.hasOwn(pack.chapters, at)) break;
+    const ch = pack.chapters[at], ends = Array.isArray(ch.nextRequires) ? ch.nextRequires : [];
+    const after = order[order.indexOf(at) + 1];
+    if (!Array.isArray(ch.nodes) || ch.nodes.length === 0 || ends.length === 0 || after === undefined) break;
+    if (!evaluate(ends, p, statsOf).ok) break;
+    at = after;
+  }
+  return at === p.chapter ? p : { ...p, chapter: at };
+}
+
+/**
+ * The chapters the story list has tabs for: from the pack's first chapter up to the lobby's
+ * (chapterIdOf), in pack order. Just the first chapter while the player is in it, and empty for a
+ * pack with no chapters.
+ * @example chapterTabs(pack, progress) // ['ch1', 'ch2'] once chapter 2 has opened
+ */
+export function chapterTabs(pack: ContentPack, p: Progress): string[] {
+  const order = Object.keys(pack.chapters), at = order.indexOf(chapterIdOf(pack, p));
+  return at < 0 ? [] : order.slice(0, at + 1);
+}
+
+/**
+ * The run nodes of every chapter before `chapterId` in pack order (NextStepOptions `earlier`):
+ * where nextStep finds a replay when this chapter has no run won yet, as a chapter that is 준비 중
+ * has none. Empty for the first chapter and for one the pack does not have.
+ * @example nextStep(chapterNodes(pack, p, statsOf), { earlier: earlierRuns(pack, p, statsOf, chapterIdOf(pack, p)) })
+ */
+export function earlierRuns(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, chapterId: string): NodeView[] {
+  const order = Object.keys(pack.chapters), at = order.indexOf(chapterId);
+  return at <= 0 ? [] : order.slice(0, at).flatMap((id) => chapterNodes(pack, p, statsOf, id).filter((n) => n.type === 'run'));
+}

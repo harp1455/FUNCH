@@ -2,10 +2,11 @@
 // state (done / open / locked with the missing conditions), minigame nodes left out, the main
 // path apart from the 결속 장면 by scene kind (NodeView main and bond, chapterCounts; any other kind
 // is neither), a run's intro story (introOf), and the next step (nextStep, nextNode; spec
-// 2026-12-26-chapter-advance-design §1).
+// 2026-12-26-chapter-advance-design §1); the move to the next chapter, the story list's tabs and the
+// earlier chapters' runs a replay is found among (advanceChapter, chapterTabs, earlierRuns; §4).
 import { describe, expect, it } from 'vitest';
 import {
-  chapterCounts, chapterIdOf, chapterNodes, chapterNumber, nextNode, nextStep, sortieRun, type NodeView,
+  advanceChapter, chapterCounts, chapterIdOf, chapterNodes, chapterNumber, chapterTabs, earlierRuns, nextNode, nextStep, sortieRun, type NodeView,
 } from '../../../src/core/chapter';
 import { loadBasePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
@@ -421,5 +422,129 @@ describe('chapterIdOf (G-03)', () => {
     const p = { ...newProgress(pack), chapter: 'toString' };
     expect(chapterIdOf(pack, p)).toBe(Object.keys(pack.chapters)[0]);
     expect(() => nodesFor(p)).not.toThrow();
+  });
+});
+
+/**
+ * The fixture with a second chapter after chapter 1: `nodes` and `nextRequires` as given (chapter 2
+ * 준비 중 has neither), and a third chapter when `third` is given.
+ */
+function withChapters(ch2: { nodes?: Pack['chapters'][string]['nodes']; nextRequires?: Pack['chapters'][string]['nextRequires'] } = {}, third = false): Pack {
+  const pk = structuredClone(pack);
+  pk.chapters.ch2 = { id: 'ch2', title: '제2장', nodes: ch2.nodes ?? [], nextRequires: ch2.nextRequires ?? [] };
+  if (third) pk.chapters.ch3 = { id: 'ch3', title: '제3장', nodes: [], nextRequires: [] };
+  return pk;
+}
+const advance = (pk: Pack, p: Progress): Progress => advanceChapter(pk, p, (c) => effectiveStats(c, p, pk));
+
+describe('advanceChapter', () => {
+  it('moves on to the next chapter in pack order once the chapter\'s nextRequires are all met', () => {
+    // Arrange: chapter 1 ends with its hunt (fixture nextRequires), chapter 2 follows.
+    const pk = withChapters();
+    const p = pastHunt();
+
+    // Act
+    const moved = advance(pk, p);
+
+    // Assert: only the chapter changes.
+    expect(moved.chapter).toBe('ch2');
+    expect({ ...moved, chapter: p.chapter }).toEqual(p);
+  });
+
+  it('gives the same progress back while the chapter is not finished', () => {
+    const pk = withChapters(), p = { ...newProgress(pack), seenScenes: ['ch1_intro'] };
+    expect(advance(pk, p)).toBe(p);
+  });
+
+  it('never ends a chapter with no node (준비 중), even with its nextRequires met', () => {
+    // Arrange: the player in an empty chapter 2 whose (met) condition would lead to chapter 3.
+    const pk = withChapters({ nextRequires: [{ kind: 'quest', id: 'q_ch1_hunt1' }] }, true);
+    const p = { ...pastHunt(), chapter: 'ch2' };
+
+    // Act / Assert
+    expect(advance(pk, p)).toBe(p);
+  });
+
+  it('never ends a chapter whose nextRequires is empty', () => {
+    // Arrange: chapter 1 with no end written, its hunt won; chapter 2 after it.
+    const pk = withChapters();
+    pk.chapters.ch1.nextRequires = [];
+
+    // Act / Assert
+    const p = pastHunt();
+    expect(advance(pk, p)).toBe(p);
+  });
+
+  it('moves on again while the chapter it lands in is finished too', () => {
+    // Arrange: chapter 2 has a node and ends with the same hunt; chapter 3 waits after it.
+    const pk = withChapters({ nodes: [{ id: 'm1', type: 'run', ref: 'ch1_hunt1', requires: [] }], nextRequires: [{ kind: 'quest', id: 'q_ch1_hunt1' }] }, true);
+
+    // Act / Assert: past chapter 2 into chapter 3, which is 준비 중 and holds.
+    expect(advance(pk, pastHunt()).chapter).toBe('ch3');
+  });
+
+  it('keeps the last chapter: no chapter follows it', () => {
+    const p = pastHunt();
+    expect(Object.keys(pack.chapters)).toEqual(['ch1']);
+    expect(advance(pack, p)).toBe(p);
+  });
+
+  it('leaves a chapter the pack does not have as it is (G-03), even a name every object has', () => {
+    const pk = withChapters();
+    for (const chapter of ['ch9', 'toString']) {
+      const p = { ...pastHunt(), chapter };
+      expect(advance(pk, p), chapter).toBe(p);
+    }
+  });
+
+  it("takes the base pack's chapter 1 to chapter 2 only once 「결산」 is seen", () => {
+    // Arrange: every story but the last seen and every hunt won.
+    const base = loadBasePack();
+    const stories = base.chapters.ch1.nodes.filter((n) => n.type === 'scene' && base.scenes[n.ref].kind === 'story').map((n) => n.ref);
+    const quests = base.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => base.runs[n.ref].completesQuest!);
+    const before = { ...newProgress(base), seenScenes: stories.filter((id) => id !== 'ch1_finale'), questsDone: quests };
+    const step = (p: Progress) => advanceChapter(base, p, (c) => effectiveStats(c, p, base));
+
+    // Act / Assert
+    expect(step(before)).toBe(before);
+    expect(step({ ...before, seenScenes: [...before.seenScenes, 'ch1_finale'] }).chapter).toBe('ch2');
+    expect(base.chapters.ch2).toEqual({ id: 'ch2', title: '제2장', nodes: [], nextRequires: [] });
+  });
+});
+
+describe('chapterTabs', () => {
+  it('lists the chapters from the first to the lobby\'s, in pack order', () => {
+    const pk = withChapters({}, true);
+    expect(chapterTabs(pk, newProgress(pack))).toEqual(['ch1']);
+    expect(chapterTabs(pk, { ...newProgress(pack), chapter: 'ch2' })).toEqual(['ch1', 'ch2']);
+    expect(chapterTabs(pk, { ...newProgress(pack), chapter: 'ch3' })).toEqual(['ch1', 'ch2', 'ch3']);
+  });
+
+  it('is the first chapter for a chapter the pack does not have, and nothing for a pack with no chapters', () => {
+    expect(chapterTabs(withChapters(), { ...newProgress(pack), chapter: 'ch9' })).toEqual(['ch1']);
+    expect(chapterTabs({ ...pack, chapters: {} }, newProgress(pack))).toEqual([]);
+  });
+});
+
+describe('earlierRuns', () => {
+  it("lists the run nodes of the chapters before the one asked for, in pack order, and feeds nextStep's replay", () => {
+    // Arrange: chapter 2 준비 중 after a won chapter 1.
+    const pk = withChapters({}, true);
+    const p = { ...pastHunt(), chapter: 'ch2' };
+    const statsOf = (c: string) => effectiveStats(c, p, pk);
+
+    // Act
+    const runs = earlierRuns(pk, p, statsOf, 'ch2');
+
+    // Assert
+    expect(runs.map((n) => [n.id, n.ref, n.state])).toEqual([['n2', 'ch1_hunt1', 'done']]);
+    expect(earlierRuns(pk, p, statsOf, 'ch3').map((n) => n.ref)).toEqual(['ch1_hunt1']);
+    expect(nextStep(nodesOf(pk, p), { earlier: runs })).toMatchObject({ kind: 'run', replay: true, node: { ref: 'ch1_hunt1' } });
+  });
+
+  it('is empty for the first chapter and for a chapter the pack does not have', () => {
+    const pk = withChapters(), p = pastHunt(), statsOf = (c: string) => effectiveStats(c, p, pk);
+    expect(earlierRuns(pk, p, statsOf, 'ch1')).toEqual([]);
+    expect(earlierRuns(pk, p, statsOf, 'ch9')).toEqual([]);
   });
 });
