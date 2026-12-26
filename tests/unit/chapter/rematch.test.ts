@@ -98,6 +98,7 @@ describe('rematchProblems', () => {
     // Assert: 재개발 구역 정리 now has one, so 재개발 구역's rematch is wrong; its own names a run with next and a quest.
     expect(chain).toEqual([
       `runs.${FIRST}.rematch: run '${AGAIN}' has its own rematch`,
+      `runs.${AGAIN}.rematch: the run completes no quest, so '${FIRST}' never goes out`,
       `runs.${AGAIN}.rematch: run '${FIRST}' has its own rematch`,
       `runs.${AGAIN}.rematch: run '${FIRST}' has its own next`,
       `runs.${AGAIN}.rematch: run '${FIRST}' has its own completesQuest`,
@@ -115,6 +116,14 @@ describe('rematchProblems', () => {
     expect(next).toEqual([`runs.${FIRST}.rematch: run '${AGAIN}' has its own next`]);
     expect(intro).toEqual([`runs.${FIRST}.rematch: run '${AGAIN}' has its own intro`]);
     expect(quest).toEqual([`runs.${FIRST}.rematch: run '${AGAIN}' has its own completesQuest`]);
+  });
+
+  it('names a rematch on a run that completes no quest (huntRunId would never swap it)', () => {
+    // Act
+    const errs = rematchProblems(withRun('ch1_sauna', { completesQuest: undefined, rematch: AGAIN }));
+
+    // Assert
+    expect(errs).toEqual([`runs.ch1_sauna.rematch: the run completes no quest, so '${AGAIN}' never goes out`]);
   });
 
   it('is part of validatePack', () => {
