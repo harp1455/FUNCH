@@ -42,7 +42,7 @@ import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { repairOnBoot } from '../core/standIn';
 import { SETTINGS_KEY, applySettings, parseSettings } from '../core/settings';
 import { defaultTuning } from '../core/tuning';
-import { loadInstalledPack, readLocalManifest, updateContent, type FileStore } from '../core/update';
+import { checkContent, commitStaged, loadInstalledPack, readLocalManifest, readStagedManifest, stageUpdate, type FileStore, type UpdateResult } from '../core/update';
 import { createAppOffers, releaseTries, repeatTask, type Repeater } from '../core/updateWatch';
 import { appUpdater, nativeFetchBytes } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
@@ -144,6 +144,19 @@ export class BootScene extends Phaser.Scene {
       pinned: () => window.__funchNow?.(), warn: (...args) => console.warn(...args),
     });
     const base = loadBasePack();
+    // P-02: a new version replaces the installed one only if the game could boot with it.
+    const bootable = (installed: unknown): string[] => packProblems(base, installed);
+    // A release downloaded earlier (by the last launch, or by this one before a reload) becomes the
+    // installed one here, before anything reads the content: the installed list never changes while
+    // the game runs (spec 2026-12-26-first-run-and-content-download §3.4). Only the first look is
+    // limited in time (a store that does not answer must not stop the game); a switch that has
+    // started is waited for to its end.
+    const waiting = await withTimeout<{ version: string } | null | 'late'>(readStagedManifest(files, contentPackId), tuning.packLoadTimeoutMs, 'late');
+    if (waiting === 'late') console.warn(`content: the file store took over ${tuning.packLoadTimeoutMs} ms to answer; a downloaded release waits for the next start`);
+    const switched = waiting === null || waiting === 'late' ? { kind: 'none' as const } : await commitStaged({ store: files, packId: contentPackId, check: bootable });
+    if (switched.kind === 'committed') console.info(`content: release ${switched.version} is now the installed one`);
+    else if (switched.kind === 'dropped') console.warn(`content: the downloaded release ${switched.version} was left out (${switched.why}); the installed one stays`);
+    else if (switched.kind === 'failed') console.warn(`content: the downloaded release ${switched.version} could not be switched to; it is tried again at the next start`);
     // The scenes this boot only has stand-ins for are marked (critique 새1: never recorded).
     const { pack, source } = await loadPlayingContent({
       base,
@@ -162,24 +175,32 @@ export class BootScene extends Phaser.Scene {
     const repeats: Repeater[] = [];
     if (server !== '') {
       const tries = releaseTries(RELEASE_TRIES);
-      const checkContent = async (): Promise<void> => {
-        let offered = '';
-        // P-02: a new version replaces the installed one only if the game could boot with it.
-        const result = await updateContent({
-          baseUrl: server, appVersion, fetchBytes: seam?.fetchBytes ?? nativeFetchBytes(clock.observe) ?? fetchBytes, store: files, localPackId: contentPackId,
-          check: installed => packProblems(base, installed),
-          skip: version => {
-            offered = version;
-            return !tries.allowed(version);
-          },
-        });
-        console.info(`content update: ${result}${result === 'updated' ? ' (shown on the title or the lobby)' : ''}`);
-        if ((result === 'failed' || result === 'invalid') && offered !== '') tries.failed(offered, result);
-        if (result !== 'updated') return;
-        const installed = await readLocalManifest(files, contentPackId).catch(() => null);
-        if (installed) content.installed(installed.version);
+      const fetchFile = seam?.fetchBytes ?? nativeFetchBytes(clock.observe) ?? fetchBytes;
+      // Behaviour as before on the new store: a newer release is downloaded at once, quietly and one
+      // file at a time, and the title or the lobby then reloads; the reloaded Boot switches to it above.
+      const lookForContent = async (): Promise<UpdateResult> => {
+        const found = await checkContent({ baseUrl: server, appVersion, fetchBytes: fetchFile, store: files, localPackId: contentPackId });
+        if (found.kind === 'staged') {
+          content.installed(found.version);
+          return 'staged';
+        }
+        if (found.kind !== 'update') return found.kind;
+        const { version } = found.remote;
+        if (!tries.allowed(version)) return 'skipped';
+        const staged = await stageUpdate({ baseUrl: server, remote: found.remote, fetchBytes: fetchFile, store: files, check: bootable, parallel: 1 });
+        if (staged !== 'staged') {
+          const result = staged === 'invalid' ? 'invalid' : 'failed';
+          tries.failed(version, result);
+          return result;
+        }
+        content.installed(version);
+        return 'updated';
       };
-      repeats.push(repeat(checkContent, tuning.contentCheckMs));
+      const checkContentNow = async (): Promise<void> => {
+        const result = await lookForContent();
+        console.info(`content update: ${result}${result === 'updated' || result === 'staged' ? ' (shown on the title or the lobby)' : ''}`);
+      };
+      repeats.push(repeat(checkContentNow, tuning.contentCheckMs));
     }
     const updater = appUpdater(clock.observe);
     let appUpdate: GameCtx['appUpdate'] = null;
