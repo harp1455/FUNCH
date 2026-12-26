@@ -319,7 +319,7 @@ export function validatePack(p: ContentPack): string[] {
     const w = `scenes.${s.id}`;
     need(`${w}.script`, 'script', s.script, p.scripts);
     if (s.char !== undefined) need(`${w}.char`, 'character', s.char, p.characters);
-    const { statBonus, affection } = s.onComplete;
+    const { statBonus, affection, heat } = s.onComplete;
     if (statBonus) {
       need(`${w}.onComplete.statBonus`, 'character', statBonus.char, p.characters);
       checkMods(`${w}.onComplete.statBonus.mods`, statBonus.mods);
@@ -327,6 +327,11 @@ export function validatePack(p: ContentPack): string[] {
     if (affection) {
       need(`${w}.onComplete.affection`, 'character', affection.char, p.characters);
       if (!isNum(affection.delta)) errs.push(`${w}.onComplete.affection.delta: not a number`);
+    }
+    // 히트 goes into the save (Progress.fatigue) and onto the screen: a whole number only.
+    if (heat) {
+      need(`${w}.onComplete.heat`, 'character', heat.char, p.characters);
+      if (!Number.isInteger(heat.delta)) errs.push(`${w}.onComplete.heat.delta: not a whole number`);
     }
     checkConds(`${w}.requires`, s.requires);
     if (s.next) {

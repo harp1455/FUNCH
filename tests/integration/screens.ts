@@ -42,6 +42,8 @@ export type TitleView = {
 export type GameMenuView = Record<string, Btn & { selected: boolean }>;
 /** Whether the help popup is up over the menu. */
 export const helpOpen = (m: GameMenuView): boolean => (m as unknown as { helpOpen: boolean }).helpOpen;
+/** Whether the open help popup's text ends inside its box (false while it is closed). */
+export const helpFits = (m: GameMenuView): boolean => (m as unknown as { helpFits: boolean }).helpFits;
 
 /** The greeting when the game opens (spec 2026-12-21-lobby-care-overheat §1): one roster member's line. */
 export type GreetView = {
@@ -59,6 +61,8 @@ export type CareView = {
   selected: string;
   art: string | null;
   careLeft: number;
+  /** The selected member's state word in the status panel: 안정, 달아오름 (tuning heatWarm) or 과열; '' with none selected. */
+  heatState: string;
   members: { id: string; rect: Rect; fatigue: number; overheated: boolean; affection: number }[];
   /** care-<id> buttons by action id; `caption` is its text and gains, or the condition it waits on. */
   actions: Record<string, Btn & { visible: boolean; caption: string }>;
@@ -118,7 +122,7 @@ export type LobbyView = {
   }>;
   wallet: Rect;
   modal: 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
-  /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
+  /** The featured member's 히트 (save field fatigue) and 과열, the care chances left, and every team chip. */
   fatigue: number;
   overheated: boolean;
   careLeft: number;
@@ -470,7 +474,7 @@ export type ResultView = {
   retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
   /** A run given up before its first battle: it paid nothing. */
   forfeit: boolean;
-  /** 피로도 the run added per member, where it stands, and whether he overheated. */
+  /** 히트 (save field fatigue) the run added per member, where it stands, and whether he overheated. */
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null: the CTA plays `episode`, else goes back to the lobby or the event hub. */
   story: string | null;

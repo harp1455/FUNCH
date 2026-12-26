@@ -194,7 +194,8 @@ export type RunDef = {
  * event that follows a won run of one of `runs`; `place`, an event of the place (a service scene,
  * a moment of closeness) that follows a won run at `place` or of one of `runs`; `attack`, a mutant
  * falls on a companion (an adult scene), after a won or a lost run there, once the companion's
- * first 결속 장면 has been seen.
+ * first 결속 장면 has been seen. The 염 it pressed into him makes his heat worse, and the event
+ * releases it (a companion or the 담당관 rescues him), so its first full view sets his 히트 to 0.
  */
 export type EpisodeType = 'story' | 'place' | 'attack';
 
@@ -219,6 +220,9 @@ export type EpisodeDef = {
  * A story, adult or episode scene; `script` is a key of `ContentPack.scripts`. An `episode` is an
  * 이벤트 장면 (통합 할 일 8): played after a hunt when its `episode` says so (core/episodes.ts), seen
  * again in 회상, never by 과열 진정, never a chapter node, and its first view raises no stat.
+ * The first full view of an adult scene (a 결속 장면), or of an `attack` episode (the heat is
+ * released inside the event), sets its `char`'s 히트 (Progress.fatigue) to 0 (story.ts finishStory,
+ * releasedBy); a replay or a stand-in never does.
  */
 export type SceneDef = {
   id: string;
@@ -240,6 +244,14 @@ export type SceneDef = {
     statBonus?: { char: string; mods: Partial<StatBlock> };
     setFlags?: string[];
     affection?: { char: string; delta: number };
+    /**
+     * Added once, on the first full view, to that character's 히트 gauge (Progress.fatigue, the
+     * 과열 gauge of core/care.ts; NOT the battle's team 열기, BattleState.heat), after the release a
+     * 결속 장면 or an attack episode gives (story.ts finishStory), and kept within 0..tuning
+     * overheatAt. A whole number; negative is a release by someone else (another 점화자). A delta
+     * of overheatAt or more brings him to 과열 (「첫 과열」).
+     */
+    heat?: { char: string; delta: number };
   };
   /**
    * Set by the game at boot, never by a pack (standIn.ts markStandIns replaces any value a pack

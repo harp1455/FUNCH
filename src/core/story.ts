@@ -1,7 +1,9 @@
+import { addFatigue, fatigueOf } from './care';
 import { evaluate } from './conditions';
 import { completeScene, type Progress } from './progress';
 import { playable } from './standIn';
 import { effectiveStats } from './stats';
+import { defaultTuning, type Tuning } from './tuning';
 import type { ContentPack, SceneDef, ScriptLine, StatBlock } from './types';
 
 export type { ScriptLine };
@@ -227,13 +229,34 @@ export function atEnd(cur: StoryCursor, pack: ContentPack): boolean {
 }
 
 /**
- * Progress once a scene has played to the end. The first time: the choices' flags and
- * affection (applyStory), then the scene's onComplete with `seenScenes` (completeScene). A
- * replay — the scene already in `seenScenes` — changes nothing and returns `p` itself, so a
- * scene's bonus and its choices count once.
- * @example if (next === 'done') void commitProgress(this, finishStory(ctx.progress, cur, scene));
+ * Whose 히트 (Progress.fatigue) the first full view of `scene` releases to 0: the `char` of a 결속
+ * 장면 (kind adult), or of an attack episode (the heat the mutant's 염 piled on him is released
+ * inside the event); null for any other scene (a story, a place or story episode).
+ * @example releasedBy(pack.scenes.taeho_adult_1) // 'taeho'
  */
-export function finishStory(p: Progress, cur: StoryCursor, scene: SceneDef): Progress {
+export function releasedBy(scene: SceneDef): string | null {
+  if (scene.char === undefined) return null;
+  if (scene.kind === 'adult') return scene.char;
+  if (scene.kind === 'episode' && scene.episode?.type === 'attack') return scene.char;
+  return null;
+}
+
+/**
+ * Progress once a scene has played to the end. The first time: the choices' flags and
+ * affection (applyStory), then the scene's onComplete with `seenScenes` (completeScene), then
+ * 히트: a 결속 장면 or an attack episode releases its character's to 0 (releasedBy; only when he
+ * had some, so a save gains no empty entry), and after that onComplete.heat is added, kept within
+ * 0..tuning.overheatAt. A replay — the scene already in `seenScenes` — changes nothing and returns
+ * `p` itself, so a scene's bonus, its choices and its 히트 count once. (The calm 과열 진정 gives is
+ * the caller's: StoryScene applies calmOverheat before this.)
+ * @example if (next === 'done') void commitProgress(this, finishStory(ctx.progress, cur, scene, ctx.tuning));
+ */
+export function finishStory(p: Progress, cur: StoryCursor, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'> = defaultTuning): Progress {
   if (p.seenScenes.includes(scene.id)) return p;
-  return completeScene(applyStory(p, cur), scene);
+  let out = completeScene(applyStory(p, cur), scene);
+  const who = releasedBy(scene);
+  if (who !== null && fatigueOf(out, who) > 0) out = { ...out, fatigue: { ...out.fatigue, [who]: 0 } };
+  const heat = scene.onComplete.heat;
+  if (heat && heat.delta !== 0) out = addFatigue(out, { [heat.char]: heat.delta }, tuning);
+  return out;
 }

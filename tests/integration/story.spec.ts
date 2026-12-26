@@ -566,11 +566,11 @@ for (const [w, h] of [[2340, 1080], [1920, 1440]]) {
   });
 }
 
-test('@story a 결속 장면\'s first view ends on a reward panel with its gain and his next goal, which goes on by itself; a plain replay has none', async ({ page }) => {
-  // Arrange: taeho_adult_1 open and unseen (the hunt done, 「첫 과열」 seen).
+test('@story a 결속 장면\'s first view ends on a reward panel with its gain, the 히트 it released and his next goal, which goes on by itself; a plain replay has none', async ({ page }) => {
+  // Arrange: taeho_adult_1 open and unseen (the hunt done, 「첫 과열」 seen), and 태호 carrying some 히트.
   const stories = ['ch1_intro', 'ch1_amp', 'ch1_firstheat'];
   const bonus = scenes.taeho_adult_1.onComplete.statBonus!;
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: stories }));
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: stories, fatigue: { taeho: 40 } }));
   const errors = await open(page, 'scene=Gallery');
   const play = async (): Promise<StoryView> => {
     await tap(page, (await arrive(page, 'Gallery')).gallery!.targets.cards.taeho_adult_1);
@@ -587,7 +587,7 @@ test('@story a 결속 장면\'s first view ends on a reward panel with its gain 
   // Assert: the panel names the gain and the next goal on the progress just made…
   expect(first.replay).toBe(false);
   expect(first.reward).toMatchObject({
-    title: '강태호 · 1단계', gains: [`강태호 공격력 +${bonus.mods.atk}`], calm: null,
+    title: '강태호 · 1단계', gains: [`강태호 공격력 +${bonus.mods.atk}`, '강태호 히트 0'], calm: null,
     next: `다음 결속: 강태호 · 2단계, 조건 1/${scenes.taeho_adult_2.requires.length}`,
   });
   await page.waitForTimeout(theme.motion.rewardReveal.ms + 100);
@@ -599,6 +599,7 @@ test('@story a 결속 장면\'s first view ends on a reward panel with its gain 
   // …and the story goes back by itself, with no tap.
   let g = await arrive(page, 'Gallery');
   expect(g.progress!.sceneBonuses).toEqual({ [bonus.char]: bonus.mods });
+  expect(g.progress!.fatigue.taeho).toBe(0); // the first full view released it, from 회상 too
 
   // A plain replay gives nothing, so it shows no panel.
   const again = await play();

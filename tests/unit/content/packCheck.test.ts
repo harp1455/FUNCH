@@ -154,6 +154,25 @@ describe('fixedAndEpisodeProblems (통합 8)', () => {
     ]);
   });
 
+  it('names a positive heat on the companion a 결속 장면 or an attack releases; other heat passes', () => {
+    // Arrange
+    const pack = valid();
+    pack.scenes.ep_gym.onComplete = { heat: { char: 'kai', delta: 30 } };
+    pack.scenes.kai_adult_1.onComplete = { ...pack.scenes.kai_adult_1.onComplete, heat: { char: 'kai', delta: 5 } };
+    pack.scenes.kai_adult_2.onComplete = { ...pack.scenes.kai_adult_2.onComplete, heat: { char: 'kai', delta: -5 } };
+    pack.scenes.ep_place = { ...pack.scenes.ep_gym, id: 'ep_place', onComplete: { heat: { char: 'kai', delta: 30 } }, episode: { type: 'place', place: 'gym' } };
+    pack.scenes.ch1_intro.onComplete = { heat: { char: 'kai', delta: 100 } };
+
+    // Act
+    const errs = fixedAndEpisodeProblems(pack);
+
+    // Assert
+    expect(errs).toEqual([
+      "scenes.kai_adult_1.onComplete.heat: its first view releases 'kai', so it adds him no 히트",
+      "scenes.ep_gym.onComplete.heat: its first view releases 'kai', so it adds him no 히트",
+    ]);
+  });
+
   it('reaches validatePack, which refuses such a pack', () => {
     const pack = valid();
     pack.chapters.ch1.fixed = ['nobody'];

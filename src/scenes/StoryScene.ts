@@ -24,10 +24,12 @@ import { addText, fitText } from '../ui/text';
 //             through every line ("read lines only" needs read tracking: a later task). `fast`
 //             (과열 진정's 빨리 보기) opens the scene with skip on.
 //   end       the first time a scene ends, its choices' flags and affection and its onComplete
-//             (bonus, flags) go into progress and are saved (finishStory); a replay changes
-//             nothing, and so does a scene that stands in for content this boot does not have
-//             (SceneDef standIn). A 과열 진정 scene (`calm`) saves the calm with its end only. When
-//             a 결속 장면's play gave something (a first view's gains, a calm), a small reward panel
+//             (bonus, flags, heat) go into progress and are saved (finishStory), and a 결속 장면 or
+//             an attack episode releases its character's 히트 to 0 (story.ts releasedBy), by
+//             whichever screen it was opened from; a replay changes nothing, and so does a scene
+//             that stands in for content this boot does not have (SceneDef standIn). A 과열 진정
+//             scene (`calm`) saves the calm with its end only. When
+//             a 결속 장면's play gave something (a first view's gains or its release of 히트, a calm), a small reward panel
 //             over the last frame says what, and what his next goal is (bondReward.ts); it goes on
 //             by itself after motion bondReward, or at a tap. Then back to the screen it came from, or on to the scene's `next` (another story
 //             that keeps the same `from`, once its conditions hold in the new progress (core
@@ -39,10 +41,10 @@ import { addText, fitText } from '../ui/text';
 import * as Phaser from 'phaser';
 import { nextBond } from '../core/bond';
 import { bondReward, type BondReward } from '../core/bondView';
-import { calmOverheat, isOverheated } from '../core/care';
+import { calmOverheat, fatigueOf, isOverheated } from '../core/care';
 import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
-import { advance, atEnd, backlog, chainTarget, current, finishStory, stageAt, startStory, type StoryCursor } from '../core/story';
+import { advance, atEnd, backlog, chainTarget, current, finishStory, releasedBy, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
 import type { Progress } from '../core/progress';
 import type { SceneDef, ScriptLine } from '../core/types';
@@ -501,9 +503,13 @@ export class StoryScene extends Phaser.Scene {
     // 과열 진정 counts once the scene is seen to its end (expansion 작업 2), then the scene's own record.
     const calming = this.calm !== undefined && isOverheated(ctx.progress, this.calm, ctx.tuning);
     const calmed = calming ? calmOverheat(ctx.progress, this.calm!, ctx.tuning) : ctx.progress;
-    const next = this.replay ? calmed : finishStory(calmed, this.cur, this.def);
+    // A first full view of a 결속 장면 (or an attack episode) releases his 히트 (finishStory); the
+    // reward panel says so when it was above 0 and no calm already did.
+    const who = this.replay ? null : releasedBy(this.def);
+    const released = who !== null && fatigueOf(calmed, who) > 0;
+    const next = this.replay ? calmed : finishStory(calmed, this.cur, this.def, ctx.tuning);
     if (next !== ctx.progress) void commitProgress(this, next);
-    const reward = this.rewardOf(calming);
+    const reward = this.rewardOf(calming, released);
     if (reward) this.reward = new BondRewardPanel(this, this.theme, reward, DEPTH.reward, () => { this.publish(); this.goOn(next); });
     this.publish();
     if (!reward) this.goOn(next);
@@ -513,10 +519,10 @@ export class StoryScene extends Phaser.Scene {
    * What the reward panel shows for the play that just ended (core/bondView.ts bondReward), or null:
    * the next goal is read on the progress just committed (the context's).
    */
-  private rewardOf(calming: boolean): BondReward | null {
+  private rewardOf(calming: boolean, released: boolean): BondReward | null {
     const ctx = getCtx(this), char = this.def.char;
     const goal = char === undefined ? null : nextBond(ctx.pack, ctx.progress, statsOf(ctx), char, ctx.clock.now());
-    return bondReward(ctx.pack, this.def, { firstView: !this.replay, calm: calming ? ctx.tuning.overheatAffection : null }, goal);
+    return bondReward(ctx.pack, this.def, { firstView: !this.replay, calm: calming ? ctx.tuning.overheatAffection : null, released }, goal);
   }
 
   /** After the end (and its reward panel): into the run, on to the chained scene, or back. */

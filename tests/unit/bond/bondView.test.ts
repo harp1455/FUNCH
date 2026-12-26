@@ -57,10 +57,11 @@ describe('nextBondLine', () => {
 });
 
 describe('calmEffect and calmNote', () => {
-  it('say the calm sets 피로 to 0 and adds the tuning\'s affection, without a middle-dot list', () => {
-    expect(calmEffect(6)).toBe('피로 0, 호감도 +6');
-    expect(calmEffect(0)).toBe('피로 0, 호감도 +0');
-    expect(calmNote(6)).toBe('어느 쪽을 골라도 같아요. 피로 0, 호감도 +6');
+  it('say the calm releases 히트 to 0 and adds the tuning\'s affection, without a middle-dot list', () => {
+    expect(calmEffect(6)).toBe('히트 0, 호감도 +6');
+    expect(calmEffect(0)).toBe('히트 0, 호감도 +0');
+    expect(calmNote(6)).toBe('어느 쪽을 골라도 히트를 풀어 줘요. 히트 0, 호감도 +6');
+    expect(calmNote(6)).not.toContain('피로');
     expect(calmNote(6)).not.toContain('·');
     expect(calmNote(6)).not.toContain('—');
   });
@@ -98,8 +99,26 @@ describe('bondReward', () => {
 
   it('shows the calm on a replay that calmed him, and nothing on a plain replay', () => {
     expect(bondReward(pack, pack.scenes.kai_adult_1, { firstView: false, calm: 6 }, goalOf(seen)))
-      .toMatchObject({ gains: [], calm: '피로 0, 호감도 +6' });
+      .toMatchObject({ gains: [], calm: '히트 0, 호감도 +6' });
     expect(bondReward(pack, pack.scenes.kai_adult_1, { firstView: false, calm: null }, goalOf(seen))).toBeNull();
+  });
+
+  it('adds a row when a first view released his 히트 outside a calm, and none on a calm or a replay', () => {
+    const scene = pack.scenes.kai_adult_1;
+    expect(bondReward(pack, scene, { firstView: true, calm: null, released: true }, goalOf(seen)))
+      .toMatchObject({ gains: ['카이 공격력 +3', '카이 히트 0'], calm: null });
+    expect(bondReward(pack, scene, { firstView: true, calm: 6, released: true }, goalOf(seen)))
+      .toMatchObject({ gains: ['카이 공격력 +3'], calm: '히트 0, 호감도 +6' });
+    expect(bondReward(pack, scene, { firstView: false, calm: null, released: true }, goalOf(seen))).toBeNull();
+    const bare = { ...scene, onComplete: {} };
+    expect(bondReward(pack, bare, { firstView: true, calm: null, released: true }, null)).toMatchObject({ gains: ['카이 히트 0'] });
+  });
+
+  it('lists an onComplete.heat among a first view\'s gains', () => {
+    const ep = { id: 'ep_kai', kind: 'episode' as const, char: 'kai', requires: [], script: 'ep_kai', onComplete: { heat: { char: 'kai', delta: 40 } } };
+    expect(bondReward(pack, ep, { firstView: true, calm: null }, null)).toMatchObject({ gains: ['카이 히트 +40'] });
+    expect(bondReward(pack, { ...ep, onComplete: { heat: { char: 'ren', delta: -20 } } }, { firstView: true, calm: null }, null))
+      .toMatchObject({ gains: ['렌 히트 -20'] });
   });
 
   it('shows an episode of one companion\'s first-view affection, and nothing for an episode of no one (통합 8)', () => {

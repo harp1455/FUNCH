@@ -21,9 +21,12 @@ import type { Screen, Screens } from './screens';
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
 const runs = read<Record<string, HuntDef & { completesQuest: string; intro?: { scene: string }; next?: { scene: string } }>>('data/base/runs.json');
 const scenes = read<Record<string, {
-  kind: string; next?: { scene: string }; onComplete: { statBonus?: { char: string; mods: Record<string, number> } };
+  kind: string; char?: string; next?: { scene: string };
+  onComplete: { statBonus?: { char: string; mods: Record<string, number> }; heat?: { char: string; delta: number } };
 }>>('data/base/scenes.json');
 const scripts = read<Record<string, { text: string }[]>>('data/base/scripts.json');
+/** 과열's mark (data/config.json overheatAt): 「첫 과열」 brings 태호's 히트 there (onComplete.heat). */
+const OVERHEAT = read<{ overheatAt: { value: number } }>('data/config.json').overheatAt.value;
 
 const HUNT_ID = 'ch1_hunt1';
 const HUNT = runs[HUNT_ID];
@@ -150,9 +153,12 @@ test('@story the first win of the hunt goes on into 「첫 과열」, and its en
   await expect.poll(async () => (await state(page)).story!.line).not.toBe(at);
   await skipToEnd(page, FIRSTHEAT);
 
-  // …then at once the bond scene, its dummy script on this build.
+  // …then at once the bond scene, its dummy script on this build. 「첫 과열」 has brought 태호 to 과열 (onComplete.heat).
   st = await storyOf(page, BOND);
   expect(st).toMatchObject({ kind: 'adult', from: 'Lobby', replay: false, standIn: null });
+  const heat = scenes[FIRSTHEAT].onComplete.heat!;
+  expect(heat.char).toBe(scenes[BOND].char);
+  expect((await state(page)).progress!.fatigue[heat.char]).toBe(OVERHEAT);
   st = await complete(page);
   expect(st.text).toBe(scripts[BOND][0].text);
   while (!(await next(page)).done) { /* the dummy lines */ }
@@ -164,6 +170,8 @@ test('@story the first win of the hunt goes on into 「첫 과열」, and its en
   expect(s.progress!.sceneBonuses).toEqual({ [bonus.char]: bonus.mods });
   expect(s.progress!.affection[pick.affection!.char]).toBe(pick.affection!.delta);
   expect(s.progress!.questsDone).toEqual([HUNT.completesQuest]);
+  // the bond scene, seen to its end the first time, released his 히트
+  expect(s.progress!.fatigue[heat.char]).toBe(0);
   const node = (ref: string): string => s.lobby!.nodes.find(n => n.ref === ref)!.state;
   expect([node(FIRSTHEAT), node(BOND), node('ch1_mujin')]).toEqual(['done', 'done', 'open']);
   expect(errors).toEqual([]);
@@ -202,6 +210,8 @@ test('@story on a boot that only stands in for 강태호 · 1단계, 「첫 과�
   s = await arrive(page, 'Lobby');
   expect(s.progress!.seenScenes).toEqual([...PAST_INTRO, AMP, FIRSTHEAT]);
   expect(s.progress!.sceneBonuses).toEqual({});
+  // 「첫 과열」 brought 태호 to 과열 and nothing released it: he stays overheated until 과열 진정
+  expect(s.progress!.fatigue[scenes[FIRSTHEAT].onComplete.heat!.char]).toBe(OVERHEAT);
   expect(s.lobby!.nodes.find(n => n.ref === BOND)).toMatchObject({ state: 'locked', missing: ['콘텐츠를 받으면 열립니다'] });
   expect(errors).toEqual([]);
 });

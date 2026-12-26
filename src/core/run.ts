@@ -26,7 +26,7 @@ export type RunState = {
    */
   partyUlt: Record<string, number>;
   /**
-   * 피로도 the run's battles have left so far, by character id (core/care.ts battleFatigue, added by
+   * 히트 the run's battles have left so far, by character id (core/care.ts battleFatigue, added by
    * addRunFatigue); finishRun puts it into progress. A missing key (or field) means none.
    */
   fatigue?: Record<string, number>;
@@ -60,7 +60,7 @@ export function startRun(
 }
 
 /**
- * The run with one battle's 피로도 added (input untouched).
+ * The run with one battle's 히트 added (input untouched).
  * @example addRunFatigue(rs, battleFatigue(state, tuning))
  */
 export function addRunFatigue(rs: RunState, gains: Record<string, number>): RunState {
@@ -71,7 +71,7 @@ export function addRunFatigue(rs: RunState, gains: Record<string, number>): RunS
 
 /**
  * The run after one battle its party fought, won, lost or given up inside the battle: that
- * battle's 피로도 added (addRunFatigue), the battle counted (`fought`) and its tally added
+ * battle's 히트 added (addRunFatigue), the battle counted (`fought`) and its tally added
  * (grade.ts battleTally). Input untouched.
  * @example onBattleEnd(foughtBattle(rs, battleFatigue(state, tuning), battleTally(state)), 'win', ...)
  */
@@ -195,7 +195,7 @@ export function restBetween(rs: RunState, p: Progress, pack: ContentPack, tuning
  * Settles a finished run into a new Progress (inputs untouched; augments are
  * dropped). Won: currency (more with medals, core/grade.ts), exp per party member, quest recorded once. Lost:
  * each member gets floor(exp x `tuning.loseExpRatio`) only. Either way the run's
- * 피로도 goes on each member (capped at tuning.overheatAt) and the 케어 기회 refill
+ * 히트 goes on each member (capped at tuning.overheatAt) and the 케어 기회 refill
  * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2) — but a run given up
  * before it fought a battle (`fought` 0) pays and refills nothing, so 포기 → 다시 토벌
  * cannot farm exp or care chances (review 2026-12-22, 전투 전 포기 보상). The hunt's record

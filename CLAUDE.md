@@ -3,6 +3,11 @@
 Indie game development managed through 49 coordinated Claude Code subagents.
 Each agent owns a specific domain, enforcing separation of concerns and quality.
 
+## FUNCH: read first
+
+- World rules (heat, overheat, release, the 담당관, positions): `design/world-rules.md`. Read it before writing or changing any script, frame, line pool, or the care / overheat / bond systems. It wins over older drafts.
+- Game structure (all systems, flows, numbers): `design/game-structure.md`. Numbers in `data/` win over the doc; update the doc when a system changes.
+
 ## Technology Stack
 
 - **Engine**: [CHOOSE: Web / Godot 4 / Unity / Unreal Engine 5]

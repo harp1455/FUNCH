@@ -102,7 +102,7 @@ export type ProgressSummary = {
   questsDone: string[];
   seenScenes: string[];
   flags: string[];
-  /** Who has joined, 피로도 by character and the care chances left. */
+  /** Who has joined, 히트 (fatigue) by character and the care chances left. */
   roster: string[];
   fatigue: Record<string, number>;
   careLeft: number;

@@ -1,4 +1,4 @@
-// 케어, 피로도, 과열 and the line pools (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §1-§4).
+// 케어, 히트 (Progress.fatigue), 과열 and the line pools (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §1-§4).
 import { describe, expect, it } from 'vitest';
 import actions from '../../../data/care_actions.json';
 import {
@@ -34,6 +34,11 @@ describe('care data', () => {
     expect(CARE_ACTIONS.map(a => a.id)).toEqual(actions.actions.map(a => a.id));
     for (const a of CARE_ACTIONS) expect(a.label.length).toBeGreaterThan(0);
   });
+
+  it('no care action lowers 히트: food, rest and talk never calm it (only 함께 훈련 raises it)', () => {
+    for (const a of CARE_ACTIONS) expect(a.fatigue, a.id).toBeGreaterThanOrEqual(0);
+    expect(CARE_ACTIONS.filter(a => a.fatigue > 0).map(a => a.id)).toEqual(['train']);
+  });
 });
 
 describe('fatigue', () => {
@@ -55,7 +60,7 @@ describe('fatigue', () => {
     let rs = startRun('ch1_hunt1', ['kai', 'ren'], pack, () => 0, T);
     rs = foughtBattle(addRunFatigue(rs, { kai: 30 }), { kai: 30, ren: 12 });
     expect(rs.fatigue).toEqual({ kai: 60, ren: 12 });
-    expect(rs.fought).toBe(1); // addRunFatigue adds 피로도 only; foughtBattle also counts the battle
+    expect(rs.fought).toBe(1); // addRunFatigue adds 히트 only; foughtBattle also counts the battle
     const before = { ...fresh(), fatigue: { kai: 50 }, careLeft: 0 };
     const after = finishRun({ ...rs, status: 'won' }, before, pack, T);
     expect(after.fatigue).toEqual({ kai: 100, ren: 12 });
@@ -65,7 +70,7 @@ describe('fatigue', () => {
     expect(lost.fatigue.kai).toBe(100);
   });
 
-  it('overheated means 피로도 at overheatAt; the overheated cannot sortie', () => {
+  it('overheated means 히트 at overheatAt; the overheated cannot sortie', () => {
     const p = { ...fresh(), party: ['kai', 'ren'], fatigue: { kai: 100, ren: 99 } };
     expect(isOverheated(p, 'kai', T)).toBe(true);
     expect(isOverheated(p, 'ren', T)).toBe(false);
@@ -76,15 +81,30 @@ describe('fatigue', () => {
 });
 
 describe('care actions', () => {
-  it('spend a chance, add affection and move 피로도 within 0..overheatAt', () => {
+  it('spend a chance and add affection; talk, meal and rest leave 히트 as it was', () => {
     const p = { ...fresh(), fatigue: { kai: 10 } };
-    const rest = CARE_ACTIONS.find(a => a.fatigue < 0)!;
-    const r = applyCare(p, 'kai', rest.id, T);
-    if (!('progress' in r)) throw new Error('refused');
-    expect(r.progress.careLeft).toBe(T.careMax - 1);
-    expect(r.progress.affection.kai).toBe(rest.affection);
-    expect(r.progress.fatigue.kai).toBe(Math.max(0, 10 + rest.fatigue));
+    for (const id of ['talk', 'meal', 'rest']) {
+      const action = CARE_ACTIONS.find(a => a.id === id)!;
+      const r = applyCare(p, 'kai', id, T);
+      if (!('progress' in r)) throw new Error('refused');
+      expect(r.progress.careLeft).toBe(T.careMax - 1);
+      expect(r.progress.affection.kai).toBe(action.affection);
+      expect(r.progress.fatigue.kai, id).toBe(10);
+    }
     expect(p.careLeft).toBe(T.careMax); // input untouched
+  });
+
+  it('can never lower 히트, even with an action whose data says so', () => {
+    const talk = CARE_ACTIONS.find(a => a.id === 'talk')!;
+    const was = talk.fatigue;
+    try {
+      (talk as { fatigue: number }).fatigue = -30;
+      const r = applyCare({ ...fresh(), fatigue: { kai: 50 } }, 'kai', 'talk', T);
+      if (!('progress' in r)) throw new Error('refused');
+      expect(r.progress.fatigue.kai).toBe(50);
+    } finally {
+      (talk as { fatigue: number }).fatigue = was;
+    }
   });
 
   it('a tiring action can bring on 과열', () => {
@@ -109,7 +129,7 @@ describe('care actions', () => {
 });
 
 describe('과열 진정', () => {
-  it('cools to 0 and adds overheatAffection, spending no chance', () => {
+  it('releases 히트 to 0 and adds overheatAffection, spending no chance', () => {
     const p = { ...fresh(), fatigue: { kai: 100 }, careLeft: 0 };
     const q = calmOverheat(p, 'kai', T);
     expect(q.fatigue.kai).toBe(0);

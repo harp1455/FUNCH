@@ -65,8 +65,10 @@ const EPISODE_KINDS: readonly string[] = ['story', 'place', 'attack'];
  * twice; an episode's `episode` must name a known type, runs the pack has, a place as text and a
  * cast of known characters, none twice; an
  * attack must name its companion (it waits for his first 결속 장면); an episode raises no stat
- * (정하실 것 9: only the 결속 장면 do); only an episode has an `episode`; and no chapter lists an
- * episode as a node (it plays after hunts and in 회상, not from the chapter list). Messages are
+ * (정하실 것 9: only the 결속 장면 do); only an episode has an `episode`; no chapter lists an
+ * episode as a node (it plays after hunts and in 회상, not from the chapter list); and a scene
+ * whose first view releases its character's 히트 (a 결속 장면 or an attack, story.ts releasedBy)
+ * adds him none through onComplete.heat (a negative one is allowed). Messages are
  * `<collection>.<id>.<field>: <problem>`, in pack order.
  * @example fixedAndEpisodeProblems(pack) // [] for a valid pack
  */
@@ -90,6 +92,12 @@ export function fixedAndEpisodeProblems(p: ContentPack): string[] {
   for (const r of Object.values(p.runs)) checkFixed(`runs.${r.id}.fixed`, r.fixed);
   for (const s of Object.values(p.scenes)) {
     const w = `scenes.${s.id}`, ep = s.episode as unknown;
+    // Mirrors story.ts releasedBy (kept apart: this module stays free of the game's rule modules).
+    const heat = s.onComplete.heat as unknown;
+    const releases = s.char !== undefined && (s.kind === 'adult' || (s.kind === 'episode' && isObj(ep) && ep.type === 'attack'));
+    if (releases && isObj(heat) && heat.char === s.char && isNum(heat.delta) && heat.delta > 0) {
+      errs.push(`${w}.onComplete.heat: its first view releases '${s.char}', so it adds him no 히트`);
+    }
     if (s.kind !== 'episode') {
       if (ep !== undefined) errs.push(`${w}.episode: only an episode scene has one`);
       continue;

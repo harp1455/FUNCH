@@ -13,7 +13,7 @@
 //   medals    under the party, the run's three medals (core/grade.ts): lit with the currency each
 //             added, or unlit with what it asks.
 //   board     ① a row per member: face, level (→ the new one), the exp bar filling, "+60 EXP", the
-//             피로도 the run left on him ("피로 64 (+36)", blood "과열" once it reached overheatAt; spec
+//             히트 the run left on him ("히트 64 (+36)", blood "과열" once it reached overheatAt; spec
 //             2026-12-21-lobby-care-overheat §2) and what the new level taught him; LearnCall then
 //             says so across the screen for the first of them, ② what the battles counted up (with
 //             room for it), ③ currency, ④ 다음 결속 (won runs, 통합 할 일 5): the member whose next
@@ -114,7 +114,7 @@ const MEDALS = { x: 72, y: 920, w: 312, h: 104, gap: 16 } as const;
 const BOARD = { x: 1128, y: 104, w: 720, bottom: 904, head: 68, foot: 24, gap: 16 } as const;
 /**
  * An exp row's height: as tall as the board allows, at most `max`; under `min` the tally makes way.
- * Under `floor` a row's 피로도 line would run into the next row's EXP number (makeExpRow: the lines
+ * Under `floor` a row's 히트 line would run into the next row's EXP number (makeExpRow: the lines
  * sit 0.3 and 0.27 of the row from its middle), so a lost run's 진 까닭 then keeps only its head line.
  */
 const EXP_ROWS = { min: 92, max: 160, floor: 78 } as const;
@@ -150,7 +150,7 @@ const VEIL = 0.46;
 /** What the run paid, read off the progress before and after. */
 type Rewards = {
   won: boolean; runId: string; exp: Record<string, number>; currency: number; unlocked: { id: string; title: string }[]; party: string[]; mvp: string;
-  /** Per member: the 피로도 the run added, where it stands now, and whether he is overheated. */
+  /** Per member: the 히트 the run added, where it stands now, and whether he is overheated. */
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The run's `next` story scene when the run was won and that scene is unseen: the CTA plays it. */
   story: string | null;
@@ -479,7 +479,7 @@ export class ResultScene extends Phaser.Scene {
     return { to: 'Care', label: '케어로', note: '전원 과열 — 케어에서 진정시키세요', char: hot[0] ?? null };
   }
 
-  /** A member's row on the board in `r`: face, name, level, exp bar, "+0 EXP", 피로도, and what he learned. */
+  /** A member's row on the board in `r`: face, name, level, exp bar, "+0 EXP", 히트, and what he learned. */
   private makeExpRow(ctx: GameCtx, board: Panel, id: string, r: Rect): ExpRow {
     const t = this.theme, col = t.colors, sp = t.space, w = this.rewards, row = this.add.container(0, 0), cy = r.y + r.h / 2;
     const f = Math.round(r.h - 24), pick = faceArt(textureResolver(this.textures), id);
@@ -489,7 +489,7 @@ export class ResultScene extends Phaser.Scene {
     const level = addText(this, t, 'numberSmall', '', col.gold).setOrigin(0, 0.5).setPosition(x + name.width + sp[4], top);
     const num = addText(this, t, 'numberStat', '+0 EXP', col.accent2).setOrigin(1, 0.5).setPosition(right, top);
     const g = this.add.graphics();
-    const tired = w.fatigue[id], text = tired ? (tired.hot ? `과열 · 피로 ${tired.now} (+${tired.gain})` : `피로 ${tired.now} (+${tired.gain})`) : '';
+    const tired = w.fatigue[id], text = tired ? (tired.hot ? `과열 · 히트 ${tired.now} (+${tired.gain})` : `히트 ${tired.now} (+${tired.gain})`) : '';
     const fatigue = addText(this, t, 'caption', text, tired?.hot ? col.danger : col.textDim).setOrigin(1, 0.5).setPosition(right, low);
     const names = (w.learned[id] ?? []).map(l => l.name).join(' · ');
     const learned = addText(this, t, 'caption', '', col.gold).setOrigin(0, 0.5).setPosition(x, low).setAlpha(0);

@@ -176,10 +176,19 @@ test('@huntEvents once 태호\'s first 결속 장면 is seen, a lost hunt offers
   expectNoOverlap(s);
   expectNoteOverButtons(s, EP_TITLE.attack);
   await page.screenshot({ path: `${EVIDENCE}/result-episode-lost.png` });
+  // the lost hunt left 히트 on him (a battle, and he fell)
+  expect(s.result!.fatigue[TAEHO].now).toBeGreaterThan(0);
 
   await tap(page, s.result!.cta.rect);
   s = await arrive(page, 'Story');
   expect(s.story).toMatchObject({ sceneId: EP.attack, kind: 'episode', from: 'Lobby' });
+  // The raid's heat is released inside the event: its first full view sets his 히트 to 0, and the
+  // reward panel says so.
+  for (let i = 0; i < 8 && !(await state(page)).story?.done; i++) await next(page);
+  await expect.poll(async () => (await state(page)).story?.reward?.gains ?? null, { timeout: 10_000 }).toContain(`${characters[TAEHO].name} 히트 0`);
+  s = await arrive(page, 'Lobby');
+  expect(s.progress!.seenScenes).toContain(EP.attack);
+  expect(s.progress!.fatigue[TAEHO]).toBe(0);
   expect(errors).toEqual([]);
 });
 

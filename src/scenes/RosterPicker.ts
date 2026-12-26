@@ -43,7 +43,7 @@ export function rosterOpen(scene: Phaser.Scene): boolean {
 /**
  * The searchable member list over a screen (편성, 케어, 회상); only the visible page has portrait cards.
  * A tap on a card closes it and gives the member to `pick`. With `party` each card says whether he
- * is in it; without, how tired he is. A member of `fixed` (고정 출격, core party.ts fixedMembers)
+ * is in it; without, his 히트. A member of `fixed` (고정 출격, core party.ts fixedMembers)
  * says "고정" (and "과열" after it while he is overheated); what a tap on him does is `pick`'s (the
  * party screen keeps him). While it is open, the page it shows is published as
  * window.game.state.roster ({ cards: RosterCardView[] }), and null once it closes.
@@ -118,7 +118,7 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
       fitText(name, characterName(pack, id), { w: 232, h: 44 });
       const hot = isOverheated(progress, id, tuning);
       const status = fixed.includes(id) ? (hot ? [FIXED_LABEL, '과열'] : [FIXED_LABEL])
-        : [party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `피로 ${fatigueOf(progress, id)}`];
+        : [party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `히트 ${fatigueOf(progress, id)}`];
       const tag = addText(scene, t, 'caption', '', hot ? col.danger : col.flare).setPosition(x + 16, y + 274);
       fitText(tag, [roleOf(id, pack), ...status].join('   /   '), { w: 236, h: 32 });
       content.add([image, name, tag]);

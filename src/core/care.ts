@@ -1,16 +1,24 @@
-// 케어, 피로도 and 과열 (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §2-§3).
-//   fatigue   every battle leaves 피로도 on each ally who fought it (battleFatigue); a finished run
+// 케어, 히트 and 과열 (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §2-§3, and its
+// 2026-12-26 world rules in docs/superpowers/specs/2026-12-26-heat-world-design.md). The gauge is
+// called 히트 on screen and `fatigue` in code and in the save (Progress.fatigue); it is not the
+// battle's team 열기 (BattleState.heat).
+//   fatigue   a 점화자 who uses his power or gets hurt gets 히트: every battle leaves some on each
+//             ally who fought it (battleFatigue), more per ultimate and when he fell; a finished run
 //             adds the run's total to progress, each character capped at tuning.overheatAt.
 //   overheat  at overheatAt a character is 과열 (overheated): he cannot sortie (sortieParty) and the
 //             ordinary care actions are closed to him until he is calmed (calmOverheat).
 //   care      the care actions of data/care_actions.json, each spending one 케어 기회 (careLeft; a
-//             finished run refills it to tuning.careMax): affection up, fatigue up or down.
-//   calm      과열 진정 spends no chance: fatigue back to 0, overheatAffection more affection, and the
-//             first adult scene of his that is unlocked and not yet seen plays (bondScene; a season
-//             scene only while its event is open); when there is none the scene is passed and only
-//             the affection changes.
-// The story's own 과열 / 폭주 (an episode, e.g. 무진's) is not this gauge: scenes set flags and the
-// chapter plays the episode's runs (spec §5). Pure: no Phaser.
+//             finished run refills it to tuning.careMax): affection up; 함께 훈련 also raises 히트.
+//             No care action lowers it (food, rest, talk or cooling never calm it; applyCare
+//             guards it).
+//   calm      과열 진정 spends no chance: 히트 released to 0, overheatAffection more affection, and
+//             the first adult scene of his that is unlocked and not yet seen plays (bondScene; a
+//             season scene only while its event is open); when there is none the scene is passed
+//             and only the affection changes.
+// A scene may move this gauge on its first full view (SceneDef onComplete.heat, e.g. 「첫 과열」),
+// and the first full view of a 결속 장면 or an attack episode releases its character's 히트 to 0
+// (story.ts finishStory). 폭주 itself (무진's) stays in scenes, flags and its runs (spec §5).
+// Pure: no Phaser.
 import actionsFile from '../../data/care_actions.json';
 import type { BattleState } from './battle';
 import { chapterNodes } from './chapter';
@@ -30,19 +38,23 @@ export type CareAction = {
   text: string;
   /** Affection it adds. */
   affection: number;
-  /** 피로도 change: negative rests, positive tires (a training session). */
+  /**
+   * 히트 change (Progress.fatigue): 0 for talk, meal and rest (affection only), positive for a
+   * training session. Never lowers it: applyCare adds no negative value (only 과열 진정 and the
+   * first full view of his 결속 장면 release it).
+   */
   fatigue: number;
 };
 
 /** The care actions in menu order. */
 export const CARE_ACTIONS: readonly CareAction[] = actionsFile.actions;
 
-/** A character's 피로도 (0 when the save has no entry). */
+/** A character's 히트 (Progress.fatigue; 0 when the save has no entry). */
 export function fatigueOf(p: Progress, char: string): number {
   return p.fatigue[char] ?? 0;
 }
 
-/** True when `char` is overheated: his 피로도 has reached tuning.overheatAt. */
+/** True when `char` is overheated: his 히트 has reached tuning.overheatAt. */
 export function isOverheated(p: Progress, char: string, tuning: Pick<Tuning, 'overheatAt'>): boolean {
   return fatigueOf(p, char) >= tuning.overheatAt;
 }
@@ -53,7 +65,7 @@ export function overheatedIds(p: Progress, pack: ContentPack, tuning: Pick<Tunin
 }
 
 /**
- * The 피로도 one battle leaves, by character id: each ally on the field gets fatigueBattle, plus
+ * The 히트 one battle leaves, by character id: each ally on the field gets fatigueBattle, plus
  * fatigueUlt per ultimate it used, plus fatigueKo when it fell. Enemies get none.
  * @example addRunFatigue(rs, battleFatigue(state, ctx.tuning))
  */
@@ -73,7 +85,7 @@ export function battleFatigue(
 const clamp = (v: number, max: number): number => Math.max(0, Math.min(max, v));
 
 /**
- * Progress with `gains` added to each character's 피로도, capped at overheatAt (input untouched).
+ * Progress with `gains` added to each character's 히트, kept within 0..overheatAt (input untouched).
  * @example addFatigue(p, { taeho: 40 }, tuning)
  */
 export function addFatigue(p: Progress, gains: Record<string, number>, tuning: Pick<Tuning, 'overheatAt'>): Progress {
@@ -82,7 +94,7 @@ export function addFatigue(p: Progress, gains: Record<string, number>, tuning: P
   return { ...p, fatigue };
 }
 
-/** The characters overheated in `after` who were not in `before` (what a run's 피로도 just did). */
+/** The characters overheated in `after` who were not in `before` (what a run's 히트 just did). */
 export function newlyOverheated(before: Progress, after: Progress, tuning: Pick<Tuning, 'overheatAt'>): string[] {
   return Object.keys(after.fatigue).filter((c) => isOverheated(after, c, tuning) && !isOverheated(before, c, tuning));
 }
@@ -91,8 +103,9 @@ export function newlyOverheated(before: Progress, after: Progress, tuning: Pick<
 export type CareRefusal = 'unknown' | 'overheated' | 'noChance';
 
 /**
- * One care action on `char`: spends a 케어 기회, adds the action's affection and moves his 피로도
- * (between 0 and overheatAt; a training session can bring on 과열). Refused for an unknown action,
+ * One care action on `char`: spends a 케어 기회, adds the action's affection and raises his 히트 by
+ * the action's `fatigue` (함께 훈련; up to overheatAt, so it can bring on 과열). It never lowers 히트,
+ * whatever the data says: talk, food and rest do not calm it. Refused for an unknown action,
  * an overheated character (he needs 과열 진정) or no care chance left. Input untouched.
  * @example const r = applyCare(p, 'taeho', 'talk', tuning); if ('progress' in r) void commitProgress(this, r.progress);
  */
@@ -106,12 +119,12 @@ export function applyCare(
   const out = addAffection(p, char, action.affection);
   return {
     action,
-    progress: { ...out, careLeft: p.careLeft - 1, fatigue: { ...out.fatigue, [char]: clamp(fatigueOf(p, char) + action.fatigue, tuning.overheatAt) } },
+    progress: { ...out, careLeft: p.careLeft - 1, fatigue: { ...out.fatigue, [char]: clamp(fatigueOf(p, char) + Math.max(0, action.fatigue), tuning.overheatAt) } },
   };
 }
 
 /**
- * 과열 진정: `char`'s 피로도 back to 0 and overheatAffection more affection. Spends no care chance.
+ * 과열 진정: `char`'s 히트 released to 0 and overheatAffection more affection. Spends no care chance.
  * Who plays the scene is the caller's (bondScene); the scene's own rewards come when it ends.
  */
 export function calmOverheat(p: Progress, char: string, tuning: Pick<Tuning, 'overheatAffection'>): Progress {

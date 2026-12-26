@@ -269,6 +269,24 @@ describe('validatePack: numbers that reach the save', () => {
     ]);
   });
 
+  it('reports a scene heat (onComplete.heat) on an unknown character, or a delta that is not a whole number', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = { char: 'ghost', delta: 10 };
+      p.scenes.kai_adult_1.onComplete.heat = { char: 'kai', delta: '1' as unknown as number };
+      p.scenes.kai_adult_2.onComplete.heat = { char: 'kai', delta: 1.5 };
+    }));
+    expect(errs).toContain("scenes.ch1_intro.onComplete.heat: unknown character 'ghost'");
+    expect(errs).toContain('scenes.kai_adult_1.onComplete.heat.delta: not a whole number');
+    expect(errs).toContain('scenes.kai_adult_2.onComplete.heat.delta: not a whole number');
+  });
+
+  it('accepts a whole heat on a story scene, and a negative one on a 결속 장면', () => {
+    expect(validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = { char: 'kai', delta: 100 };
+      p.scenes.kai_adult_1.onComplete.heat = { char: 'ren', delta: -20 };
+    }))).toEqual([]);
+  });
+
   it('reports a scene affection delta that is not a number', () => {
     const errs = validatePack(packWith((p) => {
       p.scenes.kai_adult_1.onComplete.affection = { char: 'kai', delta: '1' as unknown as number };
@@ -597,8 +615,10 @@ describe('base pack content', () => {
     expect(base.runs.ch1_hunt1).toMatchObject({ intro: { scene: 'ch1_amp' }, next: { scene: 'ch1_firstheat' } });
     expect(base.scenes.ch1_amp).toMatchObject({ kind: 'story', script: 'ch1_amp', requires: [], onComplete: {} });
     expect(base.scenes.ch1_firstheat).toMatchObject({
-      kind: 'story', script: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }], next: { scene: 'taeho_adult_1' }, onComplete: {},
+      kind: 'story', script: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }], next: { scene: 'taeho_adult_1' },
     });
+    // 「첫 과열」 brings 태호 to 과열 on its first view (onComplete.heat, at least overheatAt); 1단계 then releases it
+    expect(base.scenes.ch1_firstheat.onComplete).toEqual({ heat: { char: 'taeho', delta: 100 } });
     expect(base.scenes.taeho_adult_1.requires).toEqual([{ kind: 'quest', id: 'q_ch1_hunt1' }, { kind: 'sceneSeen', id: 'ch1_firstheat' }]);
     for (const id of ['ch1_amp', 'ch1_firstheat']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n10')).toEqual({ id: 'n10', type: 'scene', ref: 'ch1_amp', requires: [{ kind: 'sceneSeen', id: 'ch1_intro' }] });

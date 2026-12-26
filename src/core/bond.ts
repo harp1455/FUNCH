@@ -125,7 +125,9 @@ export function replayable(pack: ContentPack, p: Progress, char: string): SceneD
 
 /**
  * What seeing `scene` for the first time gives, as lines for the reward panel: its stat bonus
- * ("강태호 공격력 +3") and its affection ("백이준 호감도 +2"); [] when it gives neither.
+ * ("강태호 공격력 +3"), its affection ("백이준 호감도 +2") and its onComplete.heat ("카이 히트 +40");
+ * [] when it gives none. (The release of his 히트 a 결속 장면 gives depends on the save, so the
+ * reward panel adds it: bondView.ts bondReward.)
  * @example firstViewGains(pack, pack.scenes.taeho_adult_1) // ['강태호 공격력 +3']
  */
 export function firstViewGains(pack: ContentPack, scene: SceneDef): string[] {
@@ -135,5 +137,7 @@ export function firstViewGains(pack: ContentPack, scene: SceneDef): string[] {
   if (bonus && Object.keys(bonus.mods).length > 0) out.push(`${name(bonus.char)} ${modsLine({ mods: bonus.mods })}`);
   const aff = scene.onComplete.affection;
   if (aff && aff.delta !== 0) out.push(`${name(aff.char)} 호감도 ${aff.delta > 0 ? '+' : ''}${aff.delta}`);
+  const heat = scene.onComplete.heat;
+  if (heat && heat.delta !== 0) out.push(`${name(heat.char)} 히트 ${heat.delta > 0 ? '+' : ''}${heat.delta}`);
   return out;
 }

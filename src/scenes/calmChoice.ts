@@ -4,8 +4,8 @@
 //   chips     with more than one scene to play again, one chip a scene, labelled by its stage
 //             ("1단계"), the one he saw last picked first; with one, its title on a line instead.
 //   buttons   다시 보기 (the scene again), 빨리 보기 (the same with the window's skip on) and 스킵하기
-//             (the calm at once, his calm line shown); all three calm him the same way.
-//   note      one line saying so: 피로 0 and the affection tuning overheatAffection adds.
+//             (the calm at once, his calm line shown); all three release his 히트 the same way.
+//   note      one line saying so: 히트 0 (released) and the affection tuning overheatAffection adds.
 // 닫기 closes it and nothing happens. What a pick does is the care room's (CareScene.calmDown).
 import type * as Phaser from 'phaser';
 import { BOND_TEXT, calmNote, stageLabel } from '../core/bondView';

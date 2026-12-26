@@ -1,5 +1,5 @@
 // Playwright @care (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md): the greeting when
-// the game opens (§1), 피로도 and 과열 after a hunt and in the lobby (§2), the care room's 과열 진정
+// the game opens (§1), 히트 (save field fatigue) and 과열 after a hunt and in the lobby (§2), the care room's 과열 진정
 // (§3), the menu popup every top band opens (§4), 무진's rampage hunt going on to his join (§5) and
 // two speakers side by side on the story stage (§6). Every number the checks expect comes from
 // data/. Real time (helpers in game.ts, drivers in play.ts).
@@ -9,10 +9,10 @@ import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, bootCard, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap, tapCard, type Rect } from './game';
 import { mdScript } from './mdScripts';
 import { advanceTo, complete, depart, next, passGreeting, playToResult, settle, skipThroughChoices, story, type HuntDef } from './play';
-import { helpOpen, type Screen, type Screens } from './screens';
+import { helpFits, helpOpen, type Screen, type Screens } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
-const config = read<Record<'overheatAt' | 'overheatAffection' | 'careMax', { value: number }>>('data/config.json');
+const config = read<Record<'overheatAt' | 'overheatAffection' | 'careMax' | 'heatWarm', { value: number }>>('data/config.json');
 const theme = read<{ sizes: { touchMin: number }; motion: Record<'rewardReveal' | 'bondReward', { ms: number }> }>('data/theme.json');
 const careActions = read<{ actions: { id: string; affection: number }[] }>('data/care_actions.json').actions;
 const runs = read<Record<string, HuntDef & { next?: { scene: string } }>>('data/base/runs.json');
@@ -86,6 +86,8 @@ test('@care the lobby menu opens: a speed setting holds after a reload, help ope
   await tap(page, m.help.rect);
   await expect.poll(async () => helpOpen((await state(page)).lobby!.gameMenu!)).toBe(true);
   await settle(page);
+  // the help's text (열기, 히트, 과열, 케어, 결속 장면; 2026-12-26 world rules) ends inside its box
+  expect(helpFits((await state(page)).lobby!.gameMenu!)).toBe(true);
   await page.screenshot({ path: `${EVIDENCE}/care-menu-help.png` });
   await tap(page, (await state(page)).lobby!.gameMenu!.helpClose.rect);
   await expect.poll(async () => helpOpen((await state(page)).lobby!.gameMenu!)).toBe(false);
@@ -146,6 +148,7 @@ test('@care with everyone overheated the lobby still leads to the next story; �
   expect(s.care!.selected).toBe('taeho');
   expect(s.care!.calm).toMatchObject({ visible: true, enabled: true });
   for (const a of Object.values(s.care!.actions)) expect(a.visible).toBe(false);
+  expect(s.care!.heatState).toBe('과열');
   await settle(page);
   await page.screenshot({ path: `${EVIDENCE}/care-overheated.png` });
   // taeho_adult_1 still waits on 「첫 과열」: no scene is played, his calm line shows instead.
@@ -163,6 +166,7 @@ test('@care with everyone overheated the lobby still leads to the next story; �
   s = await state(page);
   expect(s.care!.calm.visible).toBe(false);
   expect(s.care!.actions.talk.enabled).toBe(true);
+  expect(s.care!.heatState).toBe('안정');
 
   await tap(page, s.care!.back.rect);
   s = await arrive(page, 'Lobby');
@@ -375,7 +379,7 @@ test('@care 과열 진정 with a seen scene and no new one asks how; 닫기 does
   // Assert
   expect(c.scenes).toEqual([{ id: 'taeho_adult_1', title: '강태호 · 1단계', rect: null, selected: true }]);
   expect(c.picked).toBe('taeho_adult_1');
-  expect(c.note).toBe(`어느 쪽을 골라도 같아요. 피로 0, 호감도 +${CALM}`);
+  expect(c.note).toBe(`어느 쪽을 골라도 히트를 풀어 줘요. 히트 0, 호감도 +${CALM}`);
   expect([c.replay.enabled, c.fast.enabled, c.skip.enabled]).toEqual([true, true, true]);
   expectTouchable(c.replay.rect, c.fast.rect, c.skip.rect, c.close!.rect);
   expectInsideSafe(await state(page));
@@ -420,7 +424,7 @@ test('@care 다시 보기 plays his seen scene again as a replay, and its end sa
   expect(s.progress!.fatigue.taeho).toBe(OVERHEAT);
   await playThrough(page);
   const r = (await story(page)).reward!;
-  expect(r).toMatchObject({ title: '강태호 · 1단계', gains: [], calm: `피로 0, 호감도 +${CALM}` });
+  expect(r).toMatchObject({ title: '강태호 · 1단계', gains: [], calm: `히트 0, 호감도 +${CALM}` });
   expect(r.next).toMatch(/^다음 결속: 강태호 · 2단계, 조건 \d+\/\d+$/);
   await page.waitForTimeout(theme.motion.rewardReveal.ms);
   expectInsideSafe(await state(page));
@@ -460,7 +464,7 @@ test('@care 빨리 보기 with two seen scenes: chips pick the one seen last fir
   const last = longPack.scripts[LONG].length - 1;
   await expect.poll(async () => { const v = await story(page); return [v.line, v.skip]; }, { timeout: 15_000 }).toEqual([last, false]);
   expect((await next(page)).done).toBe(true);
-  expect((await story(page)).reward).toMatchObject({ gains: [], calm: `피로 0, 호감도 +${CALM}` });
+  expect((await story(page)).reward).toMatchObject({ gains: [], calm: `히트 0, 호감도 +${CALM}` });
   s = await arrive(page, 'Care');
   expect(s.progress).toMatchObject({ fatigue: { taeho: 0 }, affection: { taeho: CALM } });
   expect(s.progress!.seenScenes).toEqual([...PAST_TAEHO_1, LONG]);
@@ -493,11 +497,14 @@ test('@care the status panel names his next 결속 장면 over every condition: 
   expect(errors).toEqual([]);
 });
 
-test('@care 지금 보기 plays his ready 결속 장면; the reward panel names its gain, a tap goes on, and the story comes back here', async ({ page }) => {
-  // Arrange: 1단계 is open and unseen, and he is not overheated.
-  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_FIRSTHEAT }));
+test('@care 지금 보기 plays his ready 결속 장면; the reward panel names its gain and the 히트 it released, a tap goes on, and the story comes back here', async ({ page }) => {
+  // Arrange: 1단계 is open and unseen, and he is not overheated but 달아오름 (at heatWarm's share of overheatAt).
+  const warm = Math.ceil(OVERHEAT * config.heatWarm.value);
+  await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_FIRSTHEAT, fatigue: { taeho: warm } }));
   const errors = await open(page, 'scene=Care');
   let s = await arrive(page, 'Care');
+  expect(s.care!.heatState).toBe('달아오름');
+  expect(s.care!.members.find(m => m.id === 'taeho')).toMatchObject({ fatigue: warm, overheated: false });
   expect(s.care!.bond).toMatchObject({ sceneId: 'taeho_adult_1', ready: true, missing: [] });
   expect(s.care!.play).toMatchObject({ visible: true, enabled: true });
   expectTouchable(s.care!.play.rect);
@@ -514,7 +521,8 @@ test('@care 지금 보기 plays his ready 결속 장면; the reward panel names 
   // Assert: the first view's gain and his next goal; a tap (after skipGuard) goes on before the panel would.
   const bonus = TAEHO_1_BONUS;
   const r = (await story(page)).reward!;
-  expect(r).toMatchObject({ title: '강태호 · 1단계', gains: [`강태호 공격력 +${bonus.mods.atk}`], calm: null });
+  // the first full view released his 히트 (no 과열 진정, so no calm row and no calm affection)
+  expect(r).toMatchObject({ title: '강태호 · 1단계', gains: [`강태호 공격력 +${bonus.mods.atk}`, '강태호 히트 0'], calm: null });
   expect(r.next).toBe(`다음 결속: 강태호 · 2단계, 조건 1/${scenes.taeho_adult_2.requires.length}`);
   const shownAt = Date.now();
   await page.waitForTimeout(400);
@@ -525,6 +533,9 @@ test('@care 지금 보기 plays his ready 결속 장면; the reward panel names 
   expect(s.care!.selected).toBe('taeho');
   expect(s.progress!.seenScenes).toEqual(PAST_TAEHO_1);
   expect(s.progress!.sceneBonuses).toEqual({ taeho: bonus.mods });
+  expect(s.progress!.fatigue.taeho).toBe(0);
+  expect(s.progress!.affection.taeho ?? 0).toBe(0);
+  expect(s.care!.heatState).toBe('안정');
   expect(s.care!.bond).toMatchObject({ sceneId: 'taeho_adult_2', ready: false });
   expect(errors).toEqual([]);
 });

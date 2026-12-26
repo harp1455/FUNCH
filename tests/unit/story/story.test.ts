@@ -5,11 +5,15 @@ import { scriptSources } from '../../../src/core/baseScripts';
 import { parseScriptsMd, scriptIdOf } from '../../../src/core/scriptMd';
 import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
-import { newProgress } from '../../../src/core/progress';
+import { newProgress, type Progress } from '../../../src/core/progress';
 import {
   advance, applyStory, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor,
 } from '../../../src/core/story';
-import type { ContentPack, ScriptLine } from '../../../src/core/types';
+import { defaultTuning, type Tuning } from '../../../src/core/tuning';
+import type { ContentPack, EpisodeType, SceneDef, ScriptLine } from '../../../src/core/types';
+
+/** The rules' tuning, with the 과열 mark pinned. */
+const T: Tuning = { ...defaultTuning, overheatAt: 100 };
 
 /** Base pack clone with an extra synthetic script `t`. */
 function packWithScript(script: ScriptLine[]): ContentPack {
@@ -267,12 +271,81 @@ describe('finishStory', () => {
     expect(p.seenScenes).toEqual(['ch1_intro']); // input untouched
   });
 
-  it('a replay changes nothing: no second bonus, no second choice effects', () => {
-    const p = { ...newProgress(base), seenScenes: ['kai_adult_1'], sceneBonuses: { kai: { atk: 3 } } };
+  it('a replay changes nothing: no second bonus, no second choice effects, no release of 히트', () => {
+    const p = { ...newProgress(base), seenScenes: ['kai_adult_1'], sceneBonuses: { kai: { atk: 3 } }, fatigue: { kai: 100 } };
     const cur: StoryCursor = { ...startStory('kai_adult_1', base), flagsSet: ['f_pick'], affectionDelta: { kai: 2 } };
-    const out = finishStory(p, cur, base.scenes.kai_adult_1);
+    const out = finishStory(p, cur, base.scenes.kai_adult_1, T);
     expect(out).toBe(p);
     expect(out.sceneBonuses).toEqual({ kai: { atk: 3 } });
+    expect(out.fatigue.kai).toBe(100);
+  });
+});
+
+describe('finishStory and 히트 (Progress.fatigue)', () => {
+  const base = loadTestPack();
+  /** The test pack with extra scenes over it, each with a one-line script of its own id. */
+  const withScenes = (...defs: SceneDef[]): ContentPack => ({
+    ...base,
+    scenes: { ...base.scenes, ...Object.fromEntries(defs.map(d => [d.id, d])) },
+    scripts: { ...base.scripts, ...Object.fromEntries(defs.map(d => [d.script, [{ text: d.id, end: true }]])) },
+  });
+  const episode = (id: string, type: EpisodeType, char?: string): SceneDef => ({
+    id, kind: 'episode', ...(char ? { char } : {}), requires: [], script: id, onComplete: {}, episode: { type, place: 'gym' },
+  });
+  const play = (pk: ContentPack, p: Progress, id: string): Progress => finishStory(p, startStory(pk.scenes[id].script, pk), pk.scenes[id], T);
+
+  it('the first full view of a 결속 장면 releases his 히트 to 0', () => {
+    const p = { ...newProgress(base), questsDone: ['q_ch1_hunt1'], fatigue: { kai: 80, ren: 40 } };
+    const out = play(base, p, 'kai_adult_1');
+    expect(out.fatigue).toEqual({ kai: 0, ren: 40 });
+    expect(p.fatigue.kai).toBe(80); // input untouched
+    // and a second play is a replay: nothing moves
+    const again = play(base, { ...out, fatigue: { kai: 60 } }, 'kai_adult_1');
+    expect(again.fatigue.kai).toBe(60);
+  });
+
+  it('a first view at 0 히트 writes no new entry', () => {
+    const out = play(base, newProgress(base), 'kai_adult_1');
+    expect(out.fatigue).toEqual({});
+  });
+
+  it('the first full view of an attack episode releases its companion\'s 히트; place and story episodes leave it', () => {
+    const pk = withScenes(episode('ep_attack', 'attack', 'kai'), episode('ep_place', 'place', 'kai'), episode('ep_story', 'story', 'kai'), episode('ep_cast', 'place'));
+    const p = { ...newProgress(pk), fatigue: { kai: 70 } };
+    expect(play(pk, p, 'ep_attack').fatigue.kai).toBe(0);
+    expect(play(pk, p, 'ep_place').fatigue.kai).toBe(70);
+    expect(play(pk, p, 'ep_story').fatigue.kai).toBe(70);
+    expect(play(pk, p, 'ep_cast').fatigue.kai).toBe(70);
+    // a story scene of his releases nothing either
+    expect(play(pk, p, 'ch1_intro').fatigue.kai).toBe(70);
+  });
+
+  it('onComplete.heat adds to that character\'s 히트 once, kept within 0..overheatAt', () => {
+    const up: SceneDef = { id: 'heat_up', kind: 'story', char: 'ren', requires: [], script: 'heat_up', onComplete: { heat: { char: 'kai', delta: 30 } } };
+    const down: SceneDef = { id: 'heat_down', kind: 'story', requires: [], script: 'heat_down', onComplete: { heat: { char: 'kai', delta: -50 } } };
+    const pk = withScenes(up, down);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 20 } }, 'heat_up').fatigue.kai).toBe(50);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 90 } }, 'heat_up').fatigue.kai).toBe(T.overheatAt);
+    expect(play(pk, newProgress(pk), 'heat_up').fatigue.kai).toBe(30);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 20 } }, 'heat_down').fatigue.kai).toBe(0);
+    // once: a replay adds nothing
+    const once = play(pk, { ...newProgress(pk), fatigue: { kai: 20 } }, 'heat_up');
+    expect(play(pk, once, 'heat_up').fatigue.kai).toBe(50);
+  });
+
+  it('the cap is the tuning\'s overheatAt', () => {
+    const up: SceneDef = { id: 'heat_up', kind: 'story', requires: [], script: 'heat_up', onComplete: { heat: { char: 'kai', delta: 500 } } };
+    const pk = withScenes(up);
+    const out = finishStory(newProgress(pk), startStory('heat_up', pk), up, { ...T, overheatAt: 60 });
+    expect(out.fatigue.kai).toBe(60);
+  });
+
+  it('the release comes before onComplete.heat', () => {
+    const scene: SceneDef = { ...base.scenes.kai_adult_1, id: 'kai_adult_x', script: 'kai_adult_x', onComplete: { heat: { char: 'kai', delta: -10 } } };
+    const other: SceneDef = { ...base.scenes.kai_adult_1, id: 'kai_adult_y', script: 'kai_adult_y', onComplete: { heat: { char: 'ren', delta: 25 } } };
+    const pk = withScenes(scene, other);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80 } }, 'kai_adult_x').fatigue.kai).toBe(0);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80, ren: 10 } }, 'kai_adult_y').fatigue).toEqual({ kai: 0, ren: 35 });
   });
 });
 
