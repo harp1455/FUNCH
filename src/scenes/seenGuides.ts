@@ -5,8 +5,13 @@
 // a second copy whose writes would overwrite the other's ids. Guides are on unless the checks
 // turned them off (window.__funchGuide false: src/hook.ts, tests/integration/game.ts open).
 import type * as Phaser from 'phaser';
+import { GUIDES } from '../core/battleGuide';
+import { CARE_GUIDE } from '../core/careLead';
 import { loadSeenGuides, type SeenGuides } from '../platform/guidesSeen';
 import { getCtx } from './ctx';
+
+/** Every guide's id, the battle guides' and the care guide's: what a guide card's 안내 끄기 stores (battle and care room alike). */
+export const EVERY_GUIDE: readonly string[] = [...GUIDES.map(g => g.id), CARE_GUIDE];
 
 /** The registry key the device's seen guides are kept under for the game (read from the store once a launch). */
 export const SEEN_GUIDES_KEY = 'guidesSeen';

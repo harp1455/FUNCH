@@ -119,7 +119,7 @@ import { OrderStrip, chipTexture } from './OrderStrip';
 import { PausePanel, openGuideHelp } from './PausePanel';
 import { RallyButton, RallyCut } from './Rally';
 import { getRun, sessionFor, setRun, type RunLoss, type RunSession } from './runSession';
-import { guidesOn, seenGuides } from './seenGuides';
+import { EVERY_GUIDE, guidesOn, seenGuides } from './seenGuides';
 import { SkillBoard, type SkillCellView } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
@@ -1402,8 +1402,9 @@ export class BattleScene extends Phaser.Scene {
       after();
       this.publish();
     }, () => {
+      // Every guide off on this device, the care room's too (seenGuides.ts EVERY_GUIDE).
       this.guidesOff = true;
-      this.seen?.add(...GUIDES.map(g => g.id));
+      this.seen?.add(...EVERY_GUIDE);
     });
     this.publish();
   }
