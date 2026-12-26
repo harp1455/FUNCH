@@ -9,8 +9,10 @@
 //   good    AUTO's choices by hand, every gathered big attack met 'good': the menu's 막기 판정 '자동'
 //   smart   tries every move he has to the end of the battle and takes the best; blocks like `tap`
 //
-//   node tools/balance/battle-sim.mjs                          # both hunts, a new save, seeds 1-200
+//   node tools/balance/battle-sim.mjs                          # every hunt, a new save, seeds 1-200
 //   node tools/balance/battle-sim.mjs --run ch1_mujin --level 3 --party taeho,ijun --seeds 1-100
+//   node tools/balance/battle-sim.mjs --run ch1_sauna --levels taeho=3,ijun=3,mujin=1   # a level each;
+//                                                              # without --party the party is the named ones
 //   node tools/balance/battle-sim.mjs --players auto,tap       # some players only (smart is slow)
 //   node tools/balance/battle-sim.mjs --set ultGainAct=30,ultGainHit=8   # data/config.json values replaced
 //   node tools/balance/battle-sim.mjs --augment none           # take no augment at all
@@ -22,12 +24,13 @@
 //
 // Augments by default: at each pick a card that completes a set step, else the first card dealt.
 import {
-  arg, augmentId, DEFAULT_POLICY, flag, measure, pack, PLAYER_NAMES, playersFor, policyLabel, seedsFromArgs, setsFromArgs, setsLabel,
-  tuningWith, ultsByBattle,
+  arg, augmentId, DEFAULT_POLICY, flag, levelsFromArgs, levelsLabel, measure, pack, PLAYER_NAMES, playersFor, policyLabel, seedsFromArgs,
+  setsFromArgs, setsLabel, tuningWith, ultsByBattle, warnLevelsOutside,
 } from './sim.mjs';
 
 const { lo, hi } = seedsFromArgs();
-const party = arg('party', 'taeho,ijun').split(',');
+const levels = levelsFromArgs();
+const party = arg('party', levels ? Object.keys(levels).join(',') : 'taeho,ijun').split(',');
 const level = Number(arg('level', 1));
 const runs = arg('run', Object.keys(pack.runs).join(',')).split(',');
 const verbose = flag('verbose');
@@ -35,7 +38,9 @@ const sets = setsFromArgs();
 const tuning = tuningWith(sets);
 const PLAYERS = playersFor(tuning);
 
-for (const r of runs) if (!(r in pack.runs)) throw new Error(`--run: unknown run '${r}' (one of ${Object.keys(pack.runs).join(', ')})`);
+for (const c of party) if (!Object.hasOwn(pack.characters, c)) throw new Error(`--party: unknown character '${c}' (one of ${Object.keys(pack.characters).join(', ')})`);
+warnLevelsOutside(levels, party);
+for (const r of runs) if (!Object.hasOwn(pack.runs, r)) throw new Error(`--run: unknown run '${r}' (one of ${Object.keys(pack.runs).join(', ')})`);
 
 const augmentArg = arg('augment', null), openingArg = arg('opening', null);
 if (augmentArg && openingArg) throw new Error('--augment and --opening do not go together');
@@ -60,7 +65,7 @@ function play(run, name, policy) {
   const onBattle = verbose
     ? (index, s, seed) => console.log(seed, name, index, s.result, 'rounds', s.round, s.units.filter((u) => u.side === 'ally').map((a) => `${a.defId} ${a.hp}/${a.stats.hp}`).join(' '))
     : undefined;
-  return measure({ lo, hi, run, party, level, player: PLAYERS[name], tuning, policy, onBattle });
+  return measure({ lo, hi, run, party, level, levels, player: PLAYERS[name], tuning, policy, onBattle });
 }
 
 const pct = (m) => String(Math.round((100 * m.win) / m.runs));
@@ -69,7 +74,8 @@ const per = (m, x, d = 1) => (x / m.runs).toFixed(d);
 for (const run of runs) {
   const list = policies();
   const extra = `${list.length === 1 && list[0] !== DEFAULT_POLICY ? `  augments ${policyLabel(list[0])}` : ''}${Object.keys(sets).length ? `  set ${setsLabel(sets)}` : ''}`;
-  console.log(`\n${run}  party ${party.join('+')}  level ${level}  seeds ${lo}-${hi}${extra}`);
+  const lv = levels ? `levels ${levelsLabel(party, levels, level)}` : `level ${level}`;
+  console.log(`\n${run}  party ${party.join('+')}  ${lv}  seeds ${lo}-${hi}${extra}`);
   if (all) {
     // One row per augment policy: the win rate and the ultimates per run of each player.
     console.log(`| augments | tags | rarity | ${players.map((p) => `${p} win %`).join(' | ')} | ${players.map((p) => `${p} ults/run`).join(' | ')} |`);

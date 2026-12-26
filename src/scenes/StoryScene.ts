@@ -33,7 +33,8 @@ import { addText, fitText } from '../ui/text';
 //             over the last frame says what, and what his next goal is (bondReward.ts); it goes on
 //             by itself after motion bondReward, or at a tap. Then back to the screen it came from, or on to the scene's `next` (another story
 //             that keeps the same `from`, once its conditions hold in the new progress (core
-//             chainTarget), or a run's party screen) on a first play only. A run's intro (`run`,
+//             chainTarget), or a run's party screen, opened with the sortie draft as the lobby's
+//             출격 opens it: core sortieDraft) on a first play only. A run's intro (`run`,
 //             from the party screen's 출격) goes on into that run instead, and leaving it goes back
 //             to the party screen. Opened from
 //             the event hub (`from: 'Event'`, with its `eventId`), it goes back to the hub showing
@@ -44,6 +45,7 @@ import { bondReward, type BondReward } from '../core/bondView';
 import { calmOverheat, fatigueOf, isOverheated } from '../core/care';
 import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
+import { sortieDraft } from '../core/sortie';
 import { advance, atEnd, backlog, chainTarget, current, finishStory, releasedBy, stageAt, startStory, type StoryCursor } from '../core/story';
 import { PLAYER_SPEAKER, fillNames, personalizeLine, type PlayerNames } from '../core/text';
 import type { Progress } from '../core/progress';
@@ -535,7 +537,9 @@ export class StoryScene extends Phaser.Scene {
     const chain = chainTarget(ctx.pack, next, this.def, this.replay);
     if (!chain) this.goBack();
     else if ('scene' in chain) wipeTo(this, this.theme, 'Story', { sceneId: chain.scene, from: this.from, char: this.char, party: this.party, ...carry(this.back) });
-    else wipeTo(this, this.theme, 'Party', { runId: chain.run, ...carry(this.back) });
+    // Into a run's party screen with the sortie draft (core sortieDraft), as the lobby's 출격 opens it:
+    // read on the context's progress, the one just committed (withJoined put a new member on the roster there).
+    else wipeTo(this, this.theme, 'Party', { runId: chain.run, draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning), ...carry(this.back) });
   }
 
   // --- checks --------------------------------------------------------------------------------

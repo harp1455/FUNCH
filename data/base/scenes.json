@@ -71,6 +71,60 @@
     },
     "char": "mujin"
   },
+  "ch1_sauna": {
+    "id": "ch1_sauna",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "ch1_mujin_join"
+      }
+    ],
+    "script": "ch1_sauna",
+    "next": { "run": "ch1_sauna" },
+    "onComplete": {},
+    "char": "mujin"
+  },
+  "ch1_sauna_after": {
+    "id": "ch1_sauna_after",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_sauna"
+      }
+    ],
+    "script": "ch1_sauna_after",
+    "onComplete": {},
+    "char": "taeho"
+  },
+  "ch1_ballpark": {
+    "id": "ch1_ballpark",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "ch1_sauna_after"
+      }
+    ],
+    "script": "ch1_ballpark",
+    "next": { "run": "ch1_ballpark" },
+    "onComplete": {},
+    "char": "ijun"
+  },
+  "ch1_finale": {
+    "id": "ch1_finale",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ch1_ballpark"
+      }
+    ],
+    "script": "ch1_finale",
+    "onComplete": {},
+    "char": "taeho"
+  },
   "join_stub": {
     "id": "join_stub",
     "kind": "story",

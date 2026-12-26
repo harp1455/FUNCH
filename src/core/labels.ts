@@ -108,6 +108,15 @@ export function sceneTitle(pack: ContentPack, sceneId: string): string {
 }
 
 /**
+ * A node's title as a line inside a card that already names its chapter (the lobby's goal card): the
+ * chapter title sceneTitle puts in front ("<chapter title> <n>화") left out; any other title as it is.
+ * @example inChapter('제1장 7화 「김 서린 휴게실」', '제1장') // '7화 「김 서린 휴게실」'
+ */
+export function inChapter(title: string, chapterTitle: string | undefined): string {
+  return chapterTitle && title.startsWith(`${chapterTitle} `) ? title.slice(chapterTitle.length + 1) : title;
+}
+
+/**
  * A run's title: "<name> 토벌" when the run has a `name`, else "<chapter title> 토벌", numbered when
  * the chapter has more than one run. Falls back to the run id when no chapter lists it.
  * @example runTitle(pack, 'ch1_hunt1') // '머슬팩토리 토벌'

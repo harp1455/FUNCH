@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PACK_LIMITS, castOf, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
-import { runTitle, sceneTitle } from '../../../src/core/labels';
+import { inChapter, runTitle, sceneTitle } from '../../../src/core/labels';
 import { loadTestPack } from '../fixtures/pack';
 import type { Condition, ContentPack } from '../../../src/core/types';
 
@@ -484,7 +484,10 @@ describe('base pack content', () => {
 
   it('has the required shape', () => {
     expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
-    expect(Object.keys(base.enemies)).toEqual(['dumbbell', 'treadmill', 'smith', 'heat_lump', 'mujin_rampage']);
+    expect(Object.keys(base.enemies)).toEqual([
+      'dumbbell', 'treadmill', 'smith', 'heat_lump', 'mujin_rampage',
+      'hot_stone', 'massage_chair', 'kiln', 'pitching_machine', 'roar_lump', 'ballpark_owner', 'heat_giant',
+    ]);
     expect(Object.keys(base.augments)).toHaveLength(22);
     expect(base.upgrades).toHaveLength(4);
     expect(base.runs.ch1_hunt1.battles).toHaveLength(3);
@@ -570,11 +573,63 @@ describe('base pack content', () => {
     // 무진 is the third to join (user, 2026-12-21): the placeholder scene no longer sets his flag.
     expect(base.scenes.join_stub.onComplete.setFlags).toEqual(['join_doyun', 'join_giseok']);
     // The two bridge scenes (n10 「첫 출동」, n11 「첫 과열」) go in after 발령 and after the first hunt; the minigame
-    // row n4, which only ever said 준비 중, is gone (spec 2026-12-26-chapter-advance-design §1): 10 rows.
-    expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual(['n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n5', 'n6']);
+    // row n4, which only ever said 준비 중, is gone (spec 2026-12-26-chapter-advance-design §1); the rest of
+    // chapter 1 (n12 to n17, §2) goes after 무진's join and before the 결속 장면: 16 rows.
+    expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual([
+      'n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n12', 'n13', 'n14', 'n15', 'n16', 'n17', 'n5', 'n6',
+    ]);
     expect(base.chapters.ch1.nodes.some((n) => n.type === 'minigame')).toBe(false);
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n7')!.requires).toEqual([{ kind: 'sceneSeen', id: 'ch1_firstheat' }]);
     for (const id of ['ch1_mujin', 'ch1_mujin_join']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
+  });
+
+  it('has the two later chapter 1 hunts, the bathhouse and the ballpark, and the rematch in the redevelopment zone', () => {
+    const r = base.runs;
+    expect(Object.keys(r)[0]).toBe('ch1_hunt1');
+    expect(r.ch1_sauna).toMatchObject({
+      name: '찜질방', stage: 'sauna', completesQuest: 'q_ch1_sauna',
+      battles: [['hot_stone', 'hot_stone'], ['massage_chair', 'hot_stone'], ['kiln']],
+    });
+    expect(r.ch1_ballpark).toMatchObject({
+      name: '야구장', stage: 'ballpark', completesQuest: 'q_ch1_ballpark',
+      battles: [['pitching_machine', 'roar_lump'], ['roar_lump', 'roar_lump', 'pitching_machine'], ['ballpark_owner']],
+    });
+    // The rematch is 재개발 구역 again with 거대 염 덩어리 at its end: same pay, no quest, and nothing before or after it.
+    expect(r.ch1_mujin_rematch).toMatchObject({
+      name: '재개발 구역 정리', stage: r.ch1_mujin.stage, rewards: r.ch1_mujin.rewards, par: 14,
+      battles: [...r.ch1_mujin.battles.slice(0, 2), ['heat_giant']],
+    });
+    for (const id of ['ch1_sauna', 'ch1_ballpark', 'ch1_mujin_rematch']) {
+      expect(r[id], id).toMatchObject({ augmentChoices: 3, openingPick: true });
+      expect(r[id].par, id).toBeGreaterThan(0);
+    }
+    // The bathhouse and the ballpark open on no scene and stand in for no other hunt; what follows
+    // them (`next`: their after scenes, and later after-hunt events) is the chapter's, so it is not
+    // pinned here. The rematch stands in for 재개발 구역 (spec §6): nothing before or after it, no
+    // rematch of its own and no quest.
+    for (const id of ['ch1_sauna', 'ch1_ballpark']) {
+      for (const k of ['intro', 'rematch']) expect(k in r[id], `${id}.${k}`).toBe(false);
+    }
+    for (const k of ['next', 'intro', 'rematch', 'completesQuest']) expect(k in r.ch1_mujin_rematch, `ch1_mujin_rematch.${k}`).toBe(false);
+    // Each new hunt pays a little more than the one before it.
+    for (const k of ['exp', 'currency'] as const) {
+      expect(r.ch1_sauna.rewards[k] ?? 0, k).toBeGreaterThan(r.ch1_mujin.rewards[k] ?? 0);
+      expect(r.ch1_ballpark.rewards[k] ?? 0, k).toBeGreaterThan(r.ch1_sauna.rewards[k] ?? 0);
+    }
+    const e = base.enemies;
+    expect(['hot_stone', 'massage_chair', 'kiln', 'pitching_machine', 'roar_lump', 'ballpark_owner', 'heat_giant'].map((id) => e[id].name)).toEqual([
+      '달궈진 맥반석', '폭주 안마의자', '불가마', '폭주 피칭머신', '함성 덩어리', '구장의 주인', '거대 염 덩어리',
+    ]);
+    // Each boss changes how it fights when it rages, not only where in its pattern it stands.
+    for (const boss of ['kiln', 'ballpark_owner', 'heat_giant']) {
+      expect(e[boss].rage, boss).toBeDefined();
+      expect(e[boss].rage!.pattern, boss).not.toEqual(e[boss].pattern);
+    }
+    // 태호 shrugs off fire from level 2, so the bathhouse hits with more than fire.
+    const sauna = new Set(r.ch1_sauna.battles.flat().flatMap((id) => [...e[id].pattern, ...(e[id].rage?.pattern ?? [])]));
+    const elements = new Set([...sauna].filter((s) => base.skills[s].kind === 'damage').map((s) => base.skills[s].element ?? 'none'));
+    expect(elements.has('fire')).toBe(true);
+    expect([...elements].some((el) => el !== 'fire')).toBe(true);
   });
 
   it('reads every character\'s line pools from lines-<char>.md: twenty greetings, and heat, care and calm lines', () => {
@@ -627,6 +682,47 @@ describe('base pack content', () => {
     expect(sceneTitle(base, 'ch1_firstheat')).toBe('제1장 3화 「첫 과열」');
   });
 
+  it('ends chapter 1 with 「불가마」, 찜질방, 「김 서린 휴게실」, 「구장의 주인」, 야구장 and 「결산」, then opens chapter 2 (spec §2)', () => {
+    // Each story opens the hunt after it and each hunt's first win plays the story after it.
+    const cond = (kind: string, id: string) => ({ kind, id });
+    expect(base.scenes.ch1_sauna).toMatchObject({ kind: 'story', script: 'ch1_sauna', requires: [cond('sceneSeen', 'ch1_mujin_join')], next: { run: 'ch1_sauna' }, onComplete: {} });
+    expect(base.scenes.ch1_sauna_after).toMatchObject({ kind: 'story', script: 'ch1_sauna_after', requires: [cond('quest', 'q_ch1_sauna')], onComplete: {} });
+    expect(base.scenes.ch1_ballpark).toMatchObject({ kind: 'story', script: 'ch1_ballpark', requires: [cond('sceneSeen', 'ch1_sauna_after')], next: { run: 'ch1_ballpark' }, onComplete: {} });
+    expect(base.scenes.ch1_finale).toMatchObject({ kind: 'story', script: 'ch1_finale', requires: [cond('quest', 'q_ch1_ballpark')], onComplete: {} });
+    for (const id of ['ch1_sauna_after', 'ch1_finale']) expect('next' in base.scenes[id], id).toBe(false);
+    expect(base.runs.ch1_sauna.next).toEqual({ scene: 'ch1_sauna_after' });
+    expect(base.runs.ch1_ballpark.next).toEqual({ scene: 'ch1_finale' });
+    const nodes = base.chapters.ch1.nodes;
+    expect(nodes.slice(nodes.findIndex((n) => n.id === 'n12'), nodes.findIndex((n) => n.id === 'n17') + 1)).toEqual([
+      { id: 'n12', type: 'scene', ref: 'ch1_sauna', requires: [cond('sceneSeen', 'ch1_mujin_join')] },
+      { id: 'n13', type: 'run', ref: 'ch1_sauna', requires: [cond('sceneSeen', 'ch1_sauna')] },
+      { id: 'n14', type: 'scene', ref: 'ch1_sauna_after', requires: [cond('quest', 'q_ch1_sauna')] },
+      { id: 'n15', type: 'scene', ref: 'ch1_ballpark', requires: [cond('sceneSeen', 'ch1_sauna_after')] },
+      { id: 'n16', type: 'run', ref: 'ch1_ballpark', requires: [cond('sceneSeen', 'ch1_ballpark')] },
+      { id: 'n17', type: 'scene', ref: 'ch1_finale', requires: [cond('quest', 'q_ch1_ballpark')] },
+    ]);
+    // Chapter 1 ends once 「결산」 is seen; chapter 2 waits after it with nothing yet (준비 중).
+    expect(base.chapters.ch1.nextRequires).toEqual([cond('sceneSeen', 'ch1_finale')]);
+    expect(Object.keys(base.chapters)).toEqual(['ch1', 'ch2']);
+    expect(base.chapters.ch2).toEqual({ id: 'ch2', title: '제2장', nodes: [], nextRequires: [] });
+    // The new stories are 6화 to 9화 with their md titles; 1화 to 5화 keep their numbers.
+    expect(['ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join', 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale'].map((id) => sceneTitle(base, id))).toEqual([
+      '제1장 1화 「발령」', '제1장 2화 「첫 출동」', '제1장 3화 「첫 과열」', '제1장 4화 「수상한 지원자」', '제1장 5화 「늑대의 체온」',
+      '제1장 6화 「불가마」', '제1장 7화 「김 서린 휴게실」', '제1장 8화 「구장의 주인」', '제1장 9화 「결산」',
+    ]);
+    for (const id of ['ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
+  });
+
+  it('leaves the chapter title out of a title shown in a card that names the chapter (inChapter)', () => {
+    const ch1 = base.chapters.ch1.title;
+    expect(inChapter(sceneTitle(base, 'ch1_sauna_after'), ch1)).toBe('7화 「김 서린 휴게실」');
+    // A hunt's title, another chapter's title, a title that only starts with the same letters, no chapter: as they are.
+    expect(inChapter(runTitle(base, 'ch1_sauna'), ch1)).toBe(runTitle(base, 'ch1_sauna'));
+    expect(inChapter('제2장 1화 「새 지부」', ch1)).toBe('제2장 1화 「새 지부」');
+    expect(inChapter(`${ch1}의 끝`, ch1)).toBe(`${ch1}의 끝`);
+    expect(inChapter(sceneTitle(base, 'ch1_intro'), undefined)).toBe(sceneTitle(base, 'ch1_intro'));
+  });
+
   it('reads the story scripts from the md files: prologue and 발령, no held script, valid', () => {
     expect(base.scenes.prologue_world).toMatchObject({ kind: 'story', script: 'prologue_world', title: '프롤로그', requires: [] });
     // only what a script revision cannot change: the text itself is pinned on the frozen copies in tests/unit/fixtures/scripts
@@ -639,8 +735,11 @@ describe('base pack content', () => {
     const pools = /^(greet|heat|calm|guide|care_[a-z]+)_[a-z]+$/;
     expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual([
       'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
-      'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join', 'ch1_amp', 'ch1_firstheat',
+      'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join', 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale',
+      'ch1_amp', 'ch1_firstheat',
     ]);
+    // The care guide's line pools (guide_lobby_care, guide_care) wait for the care lead (spec §5, a later PR).
+    for (const id of ['guide_lobby_care', 'guide_care']) expect(base.scripts[id], id).toBeUndefined();
     expect(validatePack(base)).toEqual([]);
     expect(sceneTitle(base, 'prologue_world')).toBe('프롤로그');
   });
@@ -675,7 +774,8 @@ describe('base pack content', () => {
   it('lists the story scenes, then every character\'s adult scenes by stage, with placeholder text only', () => {
     // join_stub only sets the join flags of 도윤 and 기석 until their join scenes are written; it is in no chapter.
     expect(Object.keys(base.scenes)).toEqual([
-      'prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join', 'join_stub',
+      'prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join',
+      'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale', 'join_stub',
       'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
     ]);
     expect(base.scenes.ch1_intro.char).toBe('taeho');

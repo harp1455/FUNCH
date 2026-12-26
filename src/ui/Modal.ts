@@ -2,7 +2,8 @@
 // §3.3 panelIn / panelOut). A flat `bg` scrim covers the whole view and swallows taps, so the
 // screen beneath stays visible but cannot be pressed; a default Panel frame holds a small
 // number-font eyebrow, a title and the caller's content; a ghost 닫기 closes it unless the
-// caller leaves it out. Comes in from 24px below while fading in, leaves faster than it came.
+// caller leaves it out. Comes in from 24px below while fading in, leaves faster than it came; it
+// emits Modal.OPENED once it has come to rest (where its buttons are is final from then on).
 import * as Phaser from 'phaser';
 import { Button } from './Button';
 import { hexToInt } from './color';
@@ -37,6 +38,12 @@ export type ModalOptions = {
  * m.panel.add(addText(this, theme, 'body', '…', theme.colors.text).setPosition(b.x, b.y));
  */
 export class Modal extends Phaser.GameObjects.Container {
+  /**
+   * The event a modal emits once its entrance has ended and the panel stands at rest: a screen that
+   * publishes where the modal's buttons are does it again then. Not emitted when it closes first.
+   * @example modal.once(Modal.OPENED, () => this.publish());
+   */
+  static readonly OPENED = 'opened';
   /** The frame; add content to it in its own coordinates (see contentRect()). */
   readonly panel: Panel;
   /** The ghost close button, when there is one. */
@@ -93,7 +100,7 @@ export class Modal extends Phaser.GameObjects.Container {
     this.scrim.setAlpha(0);
     this.panel.setAlpha(0).setY(rect.y + t.space[5]);
     scene.tweens.add({ targets: this.scrim, alpha: 1, duration: m.ms, ease: m.ease });
-    scene.tweens.add({ targets: this.panel, alpha: 1, y: rect.y, duration: m.ms, ease: m.ease });
+    scene.tweens.add({ targets: this.panel, alpha: 1, y: rect.y, duration: m.ms, ease: m.ease, onComplete: () => this.emit(Modal.OPENED) });
   }
 
   /** The rect below the title (and close button) for content, in the panel's coordinates. */

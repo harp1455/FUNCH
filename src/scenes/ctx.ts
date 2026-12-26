@@ -7,6 +7,7 @@
 import type * as Phaser from 'phaser';
 import type { ContentApply } from '../core/contentApply';
 import type { AppOffers } from '../core/updateWatch';
+import { advanceChapter } from '../core/chapter';
 import { withJoined, type Progress } from '../core/progress';
 import type { KeyValueStore } from '../core/save';
 import { SETTINGS_KEY, applySettings, type Settings } from '../core/settings';
@@ -121,14 +122,32 @@ export function getCtx(scene: Phaser.Scene): GameCtx {
 }
 
 /**
+ * The registry key under which commitProgress leaves the chapter move a commit made, as
+ * ChapterOpened, until the lobby shows its chapter-open card once and takes it away (spec
+ * 2026-12-26-chapter-advance-design §4). The registry lives as long as the page, so a reload never
+ * shows the card again.
+ */
+export const CHAPTER_OPENED_KEY = 'chapterOpened';
+
+/** A chapter move: the chapter the player left and the one he is in now (chapter ids). */
+export type ChapterOpened = { from: string; to: string };
+
+/**
  * Makes `next` the current progress and saves it. Returns the save's promise (false when the
  * write failed; the game keeps going either way, and the first failure is warned on the console).
+ * Every member who has joined goes on the roster (withJoined), then the chapter moves on when the
+ * one the player is in is finished (core/chapter.ts advanceChapter); a move is left in the registry
+ * under CHAPTER_OPENED_KEY for the lobby (a second move before the lobby keeps the first `from`).
  * @example void commitProgress(this, calmOverheat(ctx.progress, 'taeho', ctx.tuning));
  */
 export function commitProgress(scene: Phaser.Scene, next: Progress): Promise<boolean> {
   const ctx = getCtx(scene);
-  const stats = (char: string) => effectiveStats(char, next, ctx.pack);
-  const progress = withJoined(next, ctx.pack, stats);
+  const joined = withJoined(next, ctx.pack, (char: string) => effectiveStats(char, next, ctx.pack));
+  const progress = advanceChapter(ctx.pack, joined, (char: string) => effectiveStats(char, joined, ctx.pack));
+  if (progress.chapter !== joined.chapter) {
+    const before = scene.registry.get(CHAPTER_OPENED_KEY) as ChapterOpened | undefined;
+    scene.registry.set(CHAPTER_OPENED_KEY, { from: before?.from ?? joined.chapter, to: progress.chapter } satisfies ChapterOpened);
+  }
   scene.registry.set(CTX_KEY, { ...ctx, progress });
   return ctx.save(progress);
 }

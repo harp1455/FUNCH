@@ -33,6 +33,17 @@ describe('backdropArt', () => {
       // …and the bridge scenes' gym (ch1-bridge-*.md)
       '헬스장 내부, 붉은 아지랑이': null,
       '헬스장 앞, 밤': null,
+      // …and the end of chapter 1 (ch1-05..08): the jjimjilbang and the ballpark at night, which
+      // show their pictures once installed (no picture of them yet: the drawn places stand in)
+      '찜질방 입구, 낮': 'bg_jjimjilbang',
+      '찜질방 불가마 앞, 저녁': 'bg_jjimjilbang',
+      '찜질방 휴게실, 저녁': 'bg_jjimjilbang',
+      '숙소 공용실, 밤': 'bg_penthouse_night',
+      '폐장한 야구장 앞, 밤': 'bg_ballpark_night',
+      '야구장 관중석, 밤': 'bg_ballpark_night',
+      '야구장 마운드, 새벽': 'bg_ballpark_night',
+      '지부장실, 낮': 'bg_records_room_day',
+      '숙소 공용실, 밤. 창밖으로 도시 야경': 'bg_penthouse_night',
     };
     for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
     // …and no script of the folder names a place this list has not judged
@@ -74,6 +85,29 @@ describe('backdropArt', () => {
       '맑은 아침의 도시 전경': null,
       '지부 옥상. 도시 전경이 내려다보인다, 낮': null,
       '지부 건물 앞, 밤': null,
+    };
+    for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
+  });
+
+  it('shows the jjimjilbang at any hour and the ballpark only after dark, and neither before its picture is installed', () => {
+    expect(backdropArt('한증막, 새벽', all)).toBe('bg_jjimjilbang');
+    expect(backdropArt('사우나 복도', all)).toBe('bg_jjimjilbang');
+    expect(backdropArt('구장 더그아웃, 야간', all)).toBe('bg_ballpark_night');
+    expect(backdropArt('야구장 관중석, 낮', all)).toBeNull();
+    expect(backdropArt('찜질방 입구, 낮', without('bg_jjimjilbang'))).toBeNull();
+    expect(backdropArt('야구장 관중석, 밤', without('bg_ballpark_night'))).toBeNull();
+  });
+
+  it('keeps the ballpark picture off the other grounds and halls that end in 구장', () => {
+    const want: Record<string, string | null> = {
+      '문 닫은 구장 앞, 밤': 'bg_ballpark_night',
+      '축구장, 밤': null,
+      '축구장 관중석, 밤': null,
+      '농구장, 밤': null,
+      '배구장, 밤': null,
+      '족구장, 밤': null,
+      '동네 당구장, 밤': null,
+      '탁구장, 저녁': null,
     };
     for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
   });

@@ -1,5 +1,6 @@
-// The party the lobby proposes when it opens the party screen for a sortie (spec
-// 2026-12-26-chapter-advance-design §1, "출격 편성"). Only the party screen saves progress.party,
+// The party the lobby proposes when it opens the party screen for a sortie, and a story proposes
+// when it goes on into its run (spec 2026-12-26-chapter-advance-design §1, "출격 편성"; the
+// lobby's departFor, StoryScene goOn). Only the party screen saves progress.party,
 // and withJoined (progress.ts) puts a member who joins during play on the roster alone, so without
 // this 무진 would wait outside a saved party of two until the player added him by hand. Pure: no
 // Phaser, and the save is only read.
@@ -9,7 +10,7 @@ import type { Tuning } from './tuning';
 import type { ContentPack } from './types';
 
 /**
- * The draft the party screen opens with for a sortie from the lobby (PartyData `draft`): first the
+ * The draft the party screen opens with for a sortie from the lobby or a story's run (PartyData `draft`): first the
  * saved party's members who are on the roster, in the pack and not overheated, in party order; then
  * each roster member not in the saved party who joined during play (his character has `joins`
  * conditions), has not fought yet (no exp) and is not overheated, in roster order; at most
