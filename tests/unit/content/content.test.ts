@@ -466,7 +466,10 @@ describe('base pack content', () => {
 
   it('has the required shape', () => {
     expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
-    expect(Object.keys(base.enemies)).toEqual(['dumbbell', 'treadmill', 'smith', 'heat_lump', 'mujin_rampage']);
+    expect(Object.keys(base.enemies)).toEqual([
+      'dumbbell', 'treadmill', 'smith', 'heat_lump', 'mujin_rampage',
+      'hot_stone', 'massage_chair', 'kiln', 'pitching_machine', 'roar_lump', 'ballpark_owner', 'heat_giant',
+    ]);
     expect(Object.keys(base.augments)).toHaveLength(22);
     expect(base.upgrades).toHaveLength(4);
     expect(base.runs.ch1_hunt1.battles).toHaveLength(3);
@@ -557,6 +560,45 @@ describe('base pack content', () => {
     expect(base.chapters.ch1.nodes.some((n) => n.type === 'minigame')).toBe(false);
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n7')!.requires).toEqual([{ kind: 'sceneSeen', id: 'ch1_firstheat' }]);
     for (const id of ['ch1_mujin', 'ch1_mujin_join']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
+  });
+
+  it('has the two later chapter 1 hunts, the bathhouse and the ballpark, and the rematch in the redevelopment zone', () => {
+    const r = base.runs;
+    expect(Object.keys(r)[0]).toBe('ch1_hunt1');
+    expect(r.ch1_sauna).toMatchObject({
+      name: '찜질방', stage: 'sauna', completesQuest: 'q_ch1_sauna',
+      battles: [['hot_stone', 'hot_stone'], ['massage_chair', 'hot_stone'], ['kiln']],
+    });
+    expect(r.ch1_ballpark).toMatchObject({
+      name: '야구장', stage: 'ballpark', completesQuest: 'q_ch1_ballpark',
+      battles: [['pitching_machine', 'roar_lump'], ['roar_lump', 'roar_lump', 'pitching_machine'], ['ballpark_owner']],
+    });
+    // The rematch is 재개발 구역 again with 거대 염 덩어리 at its end: same pay, no quest, and nothing before or after it.
+    expect(r.ch1_mujin_rematch).toMatchObject({
+      name: '재개발 구역 정리', stage: r.ch1_mujin.stage, rewards: r.ch1_mujin.rewards, par: 14,
+      battles: [...r.ch1_mujin.battles.slice(0, 2), ['heat_giant']],
+    });
+    expect(r.ch1_mujin_rematch.completesQuest).toBeUndefined();
+    for (const id of ['ch1_sauna', 'ch1_ballpark', 'ch1_mujin_rematch']) {
+      expect(r[id], id).toMatchObject({ augmentChoices: 3, openingPick: true });
+      expect(r[id].par, id).toBeGreaterThan(0);
+      for (const k of ['next', 'intro', 'rematch']) expect(k in r[id], `${id}.${k}`).toBe(false);
+    }
+    // Each new hunt pays a little more than the one before it.
+    for (const k of ['exp', 'currency'] as const) {
+      expect(r.ch1_sauna.rewards[k] ?? 0, k).toBeGreaterThan(r.ch1_mujin.rewards[k] ?? 0);
+      expect(r.ch1_ballpark.rewards[k] ?? 0, k).toBeGreaterThan(r.ch1_sauna.rewards[k] ?? 0);
+    }
+    const e = base.enemies;
+    expect(['hot_stone', 'massage_chair', 'kiln', 'pitching_machine', 'roar_lump', 'ballpark_owner', 'heat_giant'].map((id) => e[id].name)).toEqual([
+      '달궈진 맥반석', '폭주 안마의자', '불가마', '폭주 피칭머신', '함성 덩어리', '구장의 주인', '거대 염 덩어리',
+    ]);
+    for (const boss of ['kiln', 'ballpark_owner', 'heat_giant']) expect(e[boss].rage, boss).toBeDefined();
+    // 태호 shrugs off fire from level 2, so the bathhouse hits with more than fire.
+    const sauna = new Set(r.ch1_sauna.battles.flat().flatMap((id) => [...e[id].pattern, ...(e[id].rage?.pattern ?? [])]));
+    const elements = new Set([...sauna].filter((s) => base.skills[s].kind === 'damage').map((s) => base.skills[s].element ?? 'none'));
+    expect(elements.has('fire')).toBe(true);
+    expect([...elements].some((el) => el !== 'fire')).toBe(true);
   });
 
   it('reads every character\'s line pools from lines-<char>.md: twenty greetings, and heat, care and calm lines', () => {

@@ -13,6 +13,18 @@ describe('placeOf', () => {
     for (const words of ['재개발 구역', '헬스장', '숙소']) expect(STAGE_NAMES).toContain(placeOf(words));
   });
 
+  it('reads the bathhouse and the ballpark of the chapter 1 hunts', () => {
+    expect(placeOf('찜질방 불가마 앞, 밤')).toBe('sauna');
+    expect(placeOf('찜질방 휴게실')).toBe('sauna');
+    expect(placeOf('사우나 탈의실')).toBe('sauna');
+    expect(placeOf('한증막 안')).toBe('sauna');
+    expect(placeOf('폐장한 야구장, 밤')).toBe('ballpark');
+    expect(placeOf('구장 관중석')).toBe('ballpark');
+    expect(placeOf('더그아웃 안')).toBe('ballpark');
+    expect(placeOf('마운드 위, 조명탑 불빛')).toBe('ballpark');
+    for (const words of ['찜질방', '야구장']) expect(STAGE_NAMES).toContain(placeOf(words));
+  });
+
   it('shows no drawing of a place it does not have', () => {
     for (const words of ['검은 화면', '낡은 3층 건물 앞, 낮', "중앙로 '머슬팩토리' 헬스장 앞, 저녁", 'bg_village']) expect(placeOf(words)).toBeNull();
   });

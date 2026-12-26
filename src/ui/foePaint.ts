@@ -320,6 +320,317 @@ function mujinRampage(c: Ctx): void {
   line(c, smooth([P(48, 15.4), P(64, 16.4), P(77, 27.4), P(80, 42)], 8, false), 'rgba(255,176,59,0.75)', 1);
 }
 
+/** The two burning eyes of a face, the far one mirrored about x = `axis`. */
+function eyes(c: Ctx, x: number, y: number, w: number, h: number, drop: number, axis: number): void {
+  eye(c, x, y, w, h, drop);
+  c.save();
+  c.translate(2 * axis, 0);
+  c.scale(-1, 1);
+  eye(c, x, y, w, h, drop);
+  c.restore();
+}
+
+/** 달궈진 맥반석: a lump of speckled bath stone baked red-hot, split along its seams, puffing steam. */
+function hotStone(c: Ctx): void {
+  light(c, 50, 78, 54, [[0, 'rgba(242,87,43,0.45)'], [1, 'rgba(242,87,43,0)']]);
+  // Pebbles at its feet, glowing where they touch it.
+  for (const [x, y, r] of [[12, 96, 6], [86, 95, 7], [24, 99, 4], [76, 99, 4]] as const) {
+    fill(c, poly(x, y, r, 9, 0.4, 1.3), vgrad(c, y - r, y + r, [[0, '#7A6658'], [1, '#2E2420']]));
+    glow(c, HOT.ember, 4, () => line(c, [P(x - r, y + r * 0.4), P(x + r, y + r * 0.3)], HOT.ember, 0.9));
+  }
+  const body = smooth([P(50, 28), P(68, 31), P(84, 44), P(90, 64), P(84, 86), P(66, 97), P(36, 98), P(16, 88), P(9, 68), P(16, 46), P(32, 32)], 10);
+  fill(c, body, vgrad(c, 28, 98, [[0, '#9A8574'], [0.45, '#6A574A'], [1, '#2E2320']]));
+  within(c, body, () => {
+    // The speckles of 맥반석, and its belly lit from inside.
+    const r = noise(41);
+    for (let i = 0; i < 70; i++) {
+      const x = 8 + r() * 84, y = 28 + r() * 70, s = 0.6 + r() * 1.4;
+      fill(c, poly(x, y, s, 6, r()), r() > 0.45 ? 'rgba(230,214,196,0.55)' : 'rgba(26,18,14,0.6)');
+    }
+    light(c, 50, 96, 46, [[0, 'rgba(255,120,50,0.8)'], [0.5, 'rgba(242,87,43,0.4)'], [1, 'rgba(242,87,43,0)']]);
+    fill(c, smooth([P(30, 34), P(52, 30), P(70, 36), P(56, 40), P(36, 42)], 6), 'rgba(255,240,220,0.18)');
+  });
+  line(c, body, HOT.soot, 1.4, true);
+  for (const [a, b, s] of [[P(20, 50), P(36, 70), 3], [P(70, 36), P(84, 60), 5], [P(60, 92), P(74, 76), 7], [P(14, 80), P(28, 92), 9]] as const) crack(c, a, b, 5, 2.4, 1.1, HOT.ember, HOT.core, s);
+  // Brows of stone, the eyes and a split mouth.
+  fill(c, [P(19, 52), P(40, 57), P(39, 61), P(19, 57)], HOT.soot);
+  fill(c, [P(66, 52), P(46, 57), P(47, 61), P(66, 57)], HOT.soot);
+  eyes(c, 21, 57, 15, 6.5, 4, 42.5);
+  maw(c, [P(24, 72), P(30, 75), P(35, 71), P(41, 76), P(47, 71), P(53, 76), P(58, 71), P(63, 74)],
+    [P(26, 79), P(31, 86), P(37, 81), P(42, 88), P(48, 81), P(54, 87), P(59, 80), P(62, 77)]);
+  // Steam off its top, and the shimmer of heat.
+  for (const [x, y, s] of [[40, 18, 9], [56, 12, 11], [70, 22, 8]] as const) light(c, x, y, s, [[0, 'rgba(255,246,236,0.5)'], [1, 'rgba(255,246,236,0)']]);
+  licks(c, [[42, 32, 4, 12], [58, 31, 5, 15], [74, 38, 3.4, 10]], 0.85);
+}
+
+/** 폭주 안마의자: a reclining massage chair come alive; its armrest reaches out with kneading rollers. */
+function massageChair(c: Ctx): void {
+  const hide = { rim: '#8C7A80', light: '#55464C', mid: '#3A2F35', dark: '#241D22', deep: '#120E11' };
+  light(c, 56, 56, 56, [[0, 'rgba(242,87,43,0.3)'], [1, 'rgba(242,87,43,0)']]);
+  licks(c, [[76, 8, 4, 13], [86, 12, 3.4, 10]], 0.8);
+  // The base and the leg rest, swung down like a jaw.
+  fill(c, box(40, 78, 30, 14), vgrad(c, 78, 92, [[0, IRON.dark], [1, IRON.deep]]));
+  fill(c, [P(30, 90), P(84, 90), P(90, 100), P(24, 100)], vgrad(c, 90, 100, [[0, IRON.mid], [1, IRON.deep]]));
+  const legRest = smooth([P(14, 70), P(28, 72), P(24, 88), P(16, 99), P(4, 99), P(6, 84)], 8);
+  fill(c, legRest, vgrad(c, 70, 99, [[0, hide.light], [1, hide.dark]]));
+  for (const y of [78, 86, 93]) line(c, [P(9, y), P(23, y + 1)], hide.deep, 1.2);
+  glow(c, HOT.ember, 5, () => line(c, smooth([P(18, 73), P(20, 86), P(14, 97)], 6, false), HOT.ember, 0.9));
+  // The backrest, leaning back to the right, its rollers showing hot through the seams.
+  const back = smooth([P(54, 80), P(57, 50), P(63, 26), P(72, 14), P(90, 16), P(95, 30), P(89, 58), P(82, 84)], 10);
+  fill(c, back, vgrad(c, 14, 84, [[0, hide.light], [0.5, hide.mid], [1, hide.dark]]));
+  within(c, back, () => {
+    for (let i = 0; i < 5; i++) {
+      const y = 28 + i * 11, x = 80 - i * 3;
+      glow(c, HOT.ember, 6, () => fill(c, poly(x, y, 3.6, 12), HOT.ember));
+      fill(c, poly(x, y, 1.8, 12), HOT.flame);
+    }
+    for (let i = 0; i < 6; i++) line(c, [P(58, 30 + i * 10), P(94, 26 + i * 10)], hide.deep, 1);
+  });
+  line(c, back, hide.deep, 1.4, true);
+  // The headrest: a padded pillow wearing its face.
+  const head = smooth([P(62, 10), P(76, 3), P(94, 6), P(98, 18), P(90, 28), P(70, 28), P(60, 22)], 8);
+  fill(c, head, vgrad(c, 3, 28, [[0, hide.rim], [0.4, hide.light], [1, hide.mid]]));
+  line(c, head, hide.deep, 1.2, true);
+  fill(c, [P(64, 12), P(76, 15), P(76, 18), P(64, 16)], hide.deep);
+  fill(c, [P(92, 12), P(80, 15), P(80, 18), P(92, 16)], hide.deep);
+  eyes(c, 65, 15, 10, 4.4, 2.8, 78);
+  maw(c, [P(68, 21), P(71, 22.5), P(74, 20.6), P(77, 23), P(80, 20.6), P(83, 22.5), P(87, 21)], [P(69, 23.6), P(72, 26.4), P(75, 24), P(78, 27), P(81, 24), P(84, 26), P(86, 23)]);
+  // The seat cushion.
+  const seat = smooth([P(16, 66), P(40, 62), P(62, 64), P(66, 76), P(58, 84), P(28, 84), P(14, 76)], 8);
+  fill(c, seat, vgrad(c, 62, 84, [[0, hide.rim], [0.3, hide.light], [1, hide.dark]]));
+  line(c, seat, hide.deep, 1.2, true);
+  line(c, smooth([P(22, 72), P(40, 69), P(58, 71)], 6, false), hide.deep, 1);
+  // The near armrest, thrown forward as an arm, the rollers for fists.
+  const arm = smooth([P(66, 52), P(48, 46), P(30, 44), P(18, 40), P(14, 48), P(28, 54), P(46, 58), P(64, 62)], 8);
+  fill(c, arm, vgrad(c, 40, 62, [[0, hide.light], [1, hide.dark]]));
+  line(c, arm, hide.deep, 1.2, true);
+  line(c, smooth([P(62, 54), P(44, 50), P(24, 46)], 6, false), hide.rim, 0.8);
+  for (const [x, y] of [[10, 38], [8, 50]] as const) {
+    fill(c, poly(x, y, 6.4, 16), vgrad(c, y - 6, y + 6, [[0, IRON.rim], [0.5, IRON.mid], [1, IRON.deep]]));
+    for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; fill(c, poly(x + Math.cos(a) * 4.6, y + Math.sin(a) * 4.6, 1.5, 6), IRON.light); }
+    glow(c, HOT.ember, 5, () => fill(c, poly(x, y, 2.2, 10), HOT.flame));
+  }
+  // The remote, dangling on its cord.
+  line(c, smooth([P(64, 60), P(70, 72), P(66, 84)], 6, false), hide.deep, 1);
+  fill(c, box(62, 84, 7, 12), IRON.dark);
+  for (let i = 0; i < 3; i++) fill(c, box(63.6, 86 + i * 3.2, 3.8, 1.8), i ? IRON.light : HOT.ember);
+}
+
+/** 불가마: the kiln itself, a clay dome come alive; its arched mouth is full of fire. */
+function kiln(c: Ctx): void {
+  light(c, 46, 70, 70, [[0, 'rgba(242,87,43,0.5)'], [1, 'rgba(242,87,43,0)']]);
+  // The chimney on its crown, throwing flame and smoke.
+  for (const [x, y, s] of [[86, 0, 10], [92, -6, 8], [82, -8, 7]] as const) light(c, x, y, s, [[0, 'rgba(60,40,36,0.55)'], [1, 'rgba(60,40,36,0)']]);
+  fill(c, box(78, 10, 13, 20), vgrad(c, 10, 30, [[0, '#8A5236'], [1, '#4A2A1A']]));
+  for (let y = 14; y < 30; y += 5) line(c, [P(78, y), P(91, y)], 'rgba(30,14,8,0.5)', 0.8);
+  line(c, box(78, 10, 13, 20), HOT.soot, 1.2, true);
+  licks(c, [[85, 11, 5, 14], [82, 10, 3, 9]], 0.95);
+  // The dome: rows of clay brick, darker round its edge.
+  const dome = smooth([P(4, 100), P(6, 70), P(16, 40), P(34, 18), P(54, 12), P(74, 18), P(90, 38), P(98, 68), P(98, 100)], 10);
+  fill(c, dome, vgrad(c, 12, 100, [[0, '#A8683E'], [0.55, '#7E4628'], [1, '#4A2616']]));
+  within(c, dome, () => {
+    const b = noise(61);
+    for (let y = 96, row = 0; y > 8; y -= 6, row++) {
+      for (let x = (row % 2) * 5; x < 100; x += 10) {
+        const v = b();
+        c.fillStyle = v > 0.78 ? 'rgba(255,200,150,0.16)' : v < 0.3 ? 'rgba(30,12,6,0.26)' : 'rgba(30,12,6,0.1)';
+        c.fillRect(x + 0.5, y + 0.5, 9, 5);
+      }
+    }
+    light(c, 40, 82, 40, [[0, 'rgba(255,150,70,0.6)'], [1, 'rgba(255,150,70,0)']]);
+    const side = c.createLinearGradient(0, 0, 100, 0);
+    side.addColorStop(0, 'rgba(20,8,4,0.3)');
+    side.addColorStop(0.35, 'rgba(20,8,4,0)');
+    side.addColorStop(0.75, 'rgba(20,8,4,0.12)');
+    side.addColorStop(1, 'rgba(20,8,4,0.55)');
+    c.fillStyle = side;
+    c.fillRect(0, 0, 100, 100);
+  });
+  line(c, dome, HOT.soot, 1.6, true);
+  for (const [a, b, s] of [[P(58, 16), P(66, 40), 3], [P(88, 44), P(76, 64), 5], [P(20, 40), P(28, 56), 7], [P(84, 80), P(92, 96), 9]] as const) crack(c, a, b, 5, 2.4, 1.1, HOT.ember, HOT.core, s);
+  // The eyes: two vents above the mouth, white-hot.
+  fill(c, [P(16, 42), P(36, 48), P(35, 54), P(16, 49)], HOT.soot);
+  fill(c, [P(66, 42), P(46, 48), P(47, 54), P(66, 49)], HOT.soot);
+  eyes(c, 18, 47, 15, 6.6, 4.4, 41);
+  // The mouth: the arched door of the kiln, teeth of broken brick, coals and fire inside.
+  const mouth = smooth([P(20, 100), P(20, 76), P(26, 64), P(41, 58), P(56, 64), P(62, 76), P(62, 100)], 10);
+  fill(c, mouth.map((p) => P(41 + (p.x - 41) * 1.18, 100 + (p.y - 100) * 1.12)), '#3A1A0E');
+  glow(c, HOT.ember, 12, () => fill(c, mouth, vgrad(c, 58, 100, [[0, HOT.deep], [0.35, HOT.ember], [0.7, HOT.flame], [1, HOT.core]])));
+  within(c, mouth, () => {
+    const r = noise(67);
+    for (let i = 0; i < 14; i++) {
+      const x = 22 + r() * 38, y = 92 + r() * 8, s = 2 + r() * 3;
+      fill(c, [P(x, y - s), P(x + s * 1.4, y - s * 0.4), P(x + s, y + s), P(x - s * 0.6, y + s * 0.5)], r() > 0.5 ? '#C8401E' : '#7A1C12');
+    }
+    licks(c, [[32, 92, 5, 18], [44, 94, 6, 24], [54, 92, 4, 16]], 1);
+  });
+  for (const [x, w, h] of [[24, 5, 7], [31, 5, 6], [38, 6, 8], [45, 5, 6], [52, 5, 7]] as const) {
+    fill(c, [P(x, 62 + (x === 38 ? -3 : 0)), P(x + w, 62 + (x === 38 ? -3 : 0)), P(x + w / 2, 62 + h)], '#C9A27A');
+  }
+  // Stubby arms of brick, the near one with a stone held up to throw.
+  for (const s of [-1, 1]) {
+    const x = (v: number): number => 50 + (v - 50) * s;
+    const arm = smooth([P(x(8), 66), P(x(-6), 64), P(x(-10), 76), P(x(-4), 86), P(x(6), 84)], 8);
+    fill(c, arm, vgrad(c, 62, 88, [[0, '#8A5236'], [1, '#4A2616']]));
+    line(c, arm, HOT.soot, 1.1, true);
+  }
+  fill(c, poly(-9, 60, 6, 9, 0.3, 1.2), vgrad(c, 54, 66, [[0, '#9A8574'], [1, '#3A2E28']]));
+  glow(c, HOT.ember, 6, () => crack(c, P(-13, 58), P(-5, 63), 3, 1, 0.7, HOT.ember, HOT.core, 11));
+}
+
+/** 폭주 피칭머신: a two-wheel pitching machine on its tripod; the wheels are its eyes, a burning ball in its mouth. */
+function pitchingMachine(c: Ctx): void {
+  light(c, 46, 44, 52, [[0, 'rgba(242,87,43,0.32)'], [1, 'rgba(242,87,43,0)']]);
+  // The tripod and its trailing cable.
+  for (const [x0, x1, shade] of [[54, 82, IRON.dark], [50, 22, IRON.mid], [52, 52, IRON.light]] as const) {
+    line(c, [P(x0, 60), P(x1, 100)], IRON.deep, 5.4);
+    line(c, [P(x0, 60), P(x1, 100)], shade, 3.4);
+  }
+  line(c, smooth([P(70, 58), P(88, 70), P(96, 92), P(104, 100)], 8, false), '#151515', 1.6);
+  for (const [x, y] of [[101, 96], [104, 92]] as const) glow(c, HOT.flame, 4, () => fill(c, poly(x, y, 1.2, 4), HOT.core));
+  // The hopper on top, a wire basket full of balls, and its feed tube.
+  line(c, smooth([P(56, 22), P(52, 14), P(54, 6)], 6, false), IRON.deep, 4);
+  line(c, smooth([P(56, 22), P(52, 14), P(54, 6)], 6, false), IRON.light, 2.4);
+  const basket = [P(44, -6), P(82, -6), P(76, 10), P(50, 10)];
+  for (const [x, y] of [[50, -6], [58, -8], [66, -7], [74, -6], [54, -1], [62, -2], [70, -1], [58, 4], [66, 4]] as const) {
+    fill(c, poly(x, y, 4.2, 14), '#ECE6DA');
+    line(c, smooth([P(x - 2.6, y - 2.6), P(x - 1, y), P(x - 2.6, y + 2.6)], 4, false), '#C2402A', 0.6);
+  }
+  line(c, basket, IRON.rim, 1, true);
+  for (let x = 48; x < 82; x += 5) line(c, [P(x, -6), P(x - 1 + (x - 63) * -0.2, 10)], 'rgba(200,194,180,0.5)', 0.5);
+  // The head: a casing striped like a warning sign, two wheels for eyes.
+  const head = [P(12, 22), P(74, 20), P(80, 28), P(78, 58), P(70, 64), P(14, 62), P(8, 54), P(8, 30)];
+  fill(c, move(head, 3, 2), IRON.deep);
+  fill(c, head, vgrad(c, 20, 64, [[0, IRON.light], [0.5, IRON.mid], [1, IRON.dark]]));
+  within(c, head, () => {
+    for (let x = 0; x < 90; x += 9) fill(c, [P(x, 56), P(x + 4.5, 56), P(x + 0.5, 66), P(x - 4, 66)], '#E2B23A');
+    fill(c, box(0, 53, 90, 3), IRON.deep);
+  });
+  line(c, [P(12, 22), P(74, 20), P(80, 28)], IRON.rim, 1);
+  line(c, head, IRON.deep, 1.3, true);
+  for (const x of [26, 56]) {
+    fill(c, poly(x, 38, 12, 24), vgrad(c, 26, 50, [[0, '#2E2C2B'], [1, '#121111']]));
+    line(c, poly(x, 38, 12, 24), IRON.rim, 0.9, true);
+    for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4 + 0.2; line(c, [P(x + Math.cos(a) * 4, 38 + Math.sin(a) * 4), P(x + Math.cos(a) * 10, 38 + Math.sin(a) * 10)], IRON.mid, 1.2); }
+    glow(c, HOT.ember, 7, () => { line(c, poly(x, 38, 8.6, 24), HOT.ember, 1.6, true); });
+    fill(c, poly(x, 38, 4.4, 12), HOT.flame);
+    fill(c, poly(x, 38, 2, 10), HOT.core);
+  }
+  // The brows, and the mouth where the ball comes out.
+  fill(c, [P(14, 24), P(36, 28), P(36, 31), P(14, 28)], IRON.deep);
+  fill(c, [P(68, 24), P(46, 28), P(46, 31), P(68, 28)], IRON.deep);
+  maw(c, [P(28, 50), P(33, 52), P(38, 49.5), P(43, 52.5), P(48, 49.5), P(53, 52)], [P(29, 54), P(34, 56.5), P(39, 54), P(44, 57), P(49, 54), P(52, 55)]);
+  // A pitch on its way: a burning ball and its trail.
+  fill(c, smooth([P(-7, 40), P(6, 36), P(18, 40), P(6, 44)], 6), 'rgba(242,87,43,0.45)');
+  glow(c, HOT.ember, 8, () => fill(c, poly(-7, 40, 5, 16), '#F4EEE2'));
+  line(c, smooth([P(-9, 36), P(-6, 40), P(-9, 44)], 4, false), '#C2402A', 0.8);
+}
+
+/** 함성 덩어리: years of crowd noise soaked in 염, a screaming cloud waving thunder sticks. */
+function roarLump(c: Ctx): void {
+  const smoke = { light: '#8A3A52', mid: '#5E1E36', dark: '#3A1024', deep: '#1E0812' };
+  light(c, 52, 60, 60, [[0, 'rgba(242,87,43,0.36)'], [1, 'rgba(242,87,43,0)']]);
+  // The roar itself, rings of sound thrown to the left.
+  for (const [r, a] of [[22, 0.7], [30, 0.5], [38, 0.3]] as const) {
+    c.save();
+    c.globalAlpha *= a;
+    glow(c, HOT.ember, 6, () => line(c, Array.from({ length: 13 }, (_, i) => { const t = Math.PI * (0.72 + (i / 12) * 0.56); return P(36 + Math.cos(t) * r, 62 + Math.sin(t) * r); }), HOT.flame, 1.6));
+    c.restore();
+  }
+  // The body: a churning cloud.
+  const body = smooth([P(50, 22), P(64, 18), P(78, 28), P(90, 44), P(92, 64), P(86, 84), P(72, 98), P(44, 99), P(26, 92), P(14, 76), P(14, 54), P(24, 34), P(36, 24)], 10);
+  fill(c, fur(body, 4, 5, 0.6, 7), vgrad(c, 18, 99, [[0, smoke.light], [0.5, smoke.mid], [1, smoke.dark]]));
+  within(c, body, () => {
+    const r = noise(73);
+    for (let i = 0; i < 10; i++) {
+      const x = 20 + r() * 70, y = 30 + r() * 64, s = 6 + r() * 12;
+      light(c, x, y, s, [[0, 'rgba(255,140,90,0.22)'], [1, 'rgba(255,140,90,0)']]);
+    }
+    for (let i = 0; i < 6; i++) line(c, smooth([P(20 + i * 12, 96), P(26 + i * 12, 70), P(18 + i * 12, 44)], 6, false), 'rgba(30,6,16,0.35)', 1.2);
+    // Faces in the crowd: small open mouths and eyes inside the cloud.
+    for (const [x, y] of [[74, 36], [82, 60], [70, 84], [24, 82]] as const) {
+      fill(c, poly(x, y, 2.4, 10, 0, 0.8), 'rgba(255,170,90,0.6)');
+      fill(c, poly(x - 2, y - 4, 0.8, 6), 'rgba(255,220,170,0.7)');
+      fill(c, poly(x + 2, y - 4, 0.8, 6), 'rgba(255,220,170,0.7)');
+    }
+  });
+  // Its face: eyes squeezed with shouting, a huge open mouth.
+  fill(c, [P(26, 40), P(44, 46), P(43, 50), P(26, 45)], smoke.deep);
+  fill(c, [P(66, 40), P(50, 46), P(51, 50), P(66, 45)], smoke.deep);
+  eyes(c, 28, 45, 13, 5.4, 3.6, 47);
+  const mouth = smooth([P(30, 58), P(46, 54), P(62, 58), P(62, 72), P(48, 84), P(32, 76)], 10);
+  glow(c, HOT.ember, 10, () => fill(c, mouth, vgrad(c, 54, 84, [[0, HOT.deep], [0.5, HOT.ember], [1, HOT.flame]])));
+  fill(c, smooth([P(36, 74), P(46, 70), P(56, 74), P(48, 80)], 6), '#FFB0A0');
+  for (const x of [34, 40, 46, 52, 58]) fill(c, [P(x, 57), P(x + 4, 56.5), P(x + 2, 61)], '#F4EEDF');
+  // Two thunder sticks waved overhead.
+  for (const [x0, y0, x1, y1, col] of [[18, 40, 4, 8, '#E2552B'], [86, 40, 98, 6, '#3E9EB8']] as const) {
+    line(c, [P(x0, y0), P(x1, y1)], smoke.deep, 7.4);
+    line(c, [P(x0, y0), P(x1, y1)], col, 5.6);
+    line(c, [P(x0 + 1, y0 - 2), P(x1 + 1, y1 + 2)], 'rgba(255,255,255,0.35)', 1);
+  }
+}
+
+/** 구장의 주인: a great beast grown out of years of crowd roar soaked in 염; floodlights for horns, rows of seats down its back. */
+function ballparkOwner(c: Ctx): void {
+  const hide = { rim: '#7F92B8', light: '#3A4766', mid: '#24304A', dark: '#151C30', deep: '#0A0E1A' };
+  light(c, 50, 50, 62, [[0, 'rgba(255,72,48,0.36)'], [1, 'rgba(255,72,48,0)']]);
+  // The roar, thrown from its jaws.
+  for (const [r, a] of [[16, 0.7], [24, 0.45], [32, 0.25]] as const) {
+    c.save();
+    c.globalAlpha *= a;
+    glow(c, HOT.ember, 6, () => line(c, Array.from({ length: 11 }, (_, i) => { const t = Math.PI * (0.75 + (i / 10) * 0.5); return P(10 + Math.cos(t) * r, 44 + Math.sin(t) * r); }), HOT.flame, 1.6));
+    c.restore();
+  }
+  // The hind leg and the far arm, behind.
+  const hind = smooth([P(66, 56), P(88, 60), P(96, 80), P(92, 99), P(70, 99), P(72, 84), P(62, 72)], 8);
+  fill(c, fur(hind, 2.6, 3.6, 0.5, 9), hide.dark);
+  const farArm = smooth([P(52, 36), P(60, 54), P(58, 78), P(62, 99), P(48, 99), P(48, 80), P(44, 56)], 8);
+  fill(c, fur(farArm, 2.4, 3.6, 0.5, 13), hide.dark);
+  // The body: a hunched mass rising to great shoulders, seats in rows down its back.
+  const body = smooth([P(26, 28), P(40, 12), P(60, 6), P(80, 14), P(94, 34), P(96, 56), P(86, 72), P(62, 76), P(42, 68), P(28, 50)], 10);
+  fill(c, fur(body, 3.4, 3.6, 0.5, 17), vgrad(c, 6, 76, [[0, hide.light], [0.5, hide.mid], [1, hide.dark]]));
+  within(c, body, () => {
+    for (let row = 0; row < 5; row++) {
+      for (let k = 0; k < 9; k++) {
+        const t = (k + (row % 2) * 0.5) / 9, x = 44 + t * 50 + row * 2, y = 12 + row * 6 + Math.pow(t - 0.4, 2) * 34;
+        fill(c, box(x, y, 3.6, 2.6), row === 2 ? '#B4562E' : '#2E5E76');
+        fill(c, box(x, y + 2.6, 3.6, 0.9), hide.deep);
+      }
+    }
+    light(c, 46, 50, 20, [[0, 'rgba(255,72,48,0.4)'], [1, 'rgba(255,72,48,0)']]);
+  });
+  // A torn pennant caught on a shoulder.
+  fill(c, [P(78, 12), P(96, 4), P(90, 12), P(98, 18)], '#C23A2E');
+  line(c, [P(78, 12), P(80, 26)], hide.deep, 1);
+  // The chest: bare, scored with 염 like a scoreboard's grid.
+  const chest = smooth([P(32, 40), P(46, 36), P(56, 46), P(54, 62), P(42, 66), P(32, 56)], 8);
+  fill(c, chest, vgrad(c, 36, 66, [[0, '#4A5878'], [1, '#26304A']]));
+  for (const [a, b, s] of [[P(36, 44), P(50, 60), 3], [P(52, 42), P(40, 62), 5], [P(66, 20), P(80, 40), 7], [P(84, 40), P(90, 62), 9]] as const) crack(c, a, b, 5, 1.8, 1, HOT.ember, HOT.core, s);
+  // The near arm planted on its knuckles.
+  const arm = smooth([P(36, 30), P(26, 44), P(22, 62), P(18, 82), P(12, 96), P(30, 99), P(34, 84), P(40, 64), P(46, 44)], 10);
+  fill(c, fur(arm, 3, 3.4, 0.45, 21), vgrad(c, 30, 99, [[0, hide.light], [0.6, hide.mid], [1, hide.dark]]));
+  line(c, smooth([P(34, 38), P(28, 56), P(24, 76)], 8, false), hide.rim, 0.9);
+  for (const [x, y] of [[10, 97], [16, 99], [22, 99.4]] as const) fill(c, [P(x, y - 3), P(x + 4, y - 3), P(x - 2, y + 1.6)], '#E9E3D4');
+  // The head, low and forward, jaws wide.
+  const skull = smooth([P(36, 22), P(30, 14), P(18, 16), P(8, 24), P(4, 34), P(12, 38), P(24, 36), P(36, 34)], 8);
+  fill(c, fur(skull, 2.4, 3, 0.5, 31), vgrad(c, 14, 38, [[0, hide.light], [1, hide.mid]]));
+  const jaw = smooth([P(32, 38), P(22, 46), P(10, 52), P(4, 50), P(10, 44), P(22, 40)], 8);
+  fill(c, jaw, hide.dark);
+  maw(c, [P(4, 36), P(12, 38), P(22, 38), P(32, 37)], [P(6, 48), P(14, 45), P(24, 42), P(32, 39)]);
+  for (const [x, y, h] of [[6, 36, 4], [11, 37.4, 3], [16, 38, 3.4], [22, 38, 2.6]] as const) fill(c, [P(x, y), P(x + 2.2, y + 0.2), P(x + 1, y + h)], '#F4EEDF');
+  for (const [x, y, h] of [[8, 47.6, 3.6], [13, 45.6, 2.8], [18, 44, 2.6]] as const) fill(c, [P(x, y), P(x + 2.2, y - 0.6), P(x + 0.8, y - h)], '#F4EEDF');
+  fill(c, [P(10, 23), P(24, 25), P(23, 28), P(10, 27)], hide.deep);
+  eye(c, 12, 26, 9, 3.8, 2.4);
+  // Floodlights for horns: banks of lamps on bent poles, burning cold.
+  for (const [x0, y0, x1, y1] of [[18, 17, 6, 1], [28, 15, 20, -4]] as const) {
+    line(c, [P(x0, y0), P(x1, y1)], hide.deep, 3.4);
+    line(c, [P(x0, y0), P(x1, y1)], IRON.mid, 1.8);
+    fill(c, box(x1 - 7, y1 - 9, 14, 9), IRON.deep);
+    glow(c, '#BFE6FF', 8, () => { for (let k = 0; k < 3; k++) for (let j = 0; j < 2; j++) fill(c, box(x1 - 6 + k * 4.4, y1 - 8 + j * 4.2, 3.4, 3.2), '#F4FAFF'); });
+  }
+  licks(c, [[62, 8, 4, 12], [76, 12, 4, 12], [88, 24, 3, 10]], 0.8);
+}
+
 /** What stands in for an enemy with no figure of its own: a shade with burning eyes. */
 function shade(c: Ctx): void {
   const body = smooth([P(50, 12), P(66, 22), P(72, 40), P(88, 58), P(84, 82), P(74, 99), P(26, 99), P(16, 82), P(12, 58), P(28, 40), P(34, 22)], 10);
@@ -333,10 +644,16 @@ function shade(c: Ctx): void {
   c.restore();
 }
 
-const FOES: Record<string, (c: Ctx) => void> = { dumbbell, treadmill, smith, heat_lump: heatLump, mujin_rampage: mujinRampage };
+const FOES: Record<string, (c: Ctx) => void> = {
+  dumbbell, treadmill, smith, heat_lump: heatLump, mujin_rampage: mujinRampage,
+  hot_stone: hotStone, massage_chair: massageChair, kiln, pitching_machine: pitchingMachine, roar_lump: roarLump, ballpark_owner: ballparkOwner,
+};
 
 /** How big each foe stands, times its slot: a boss fills the slot, a lump does not. */
-const SIZE: Record<string, number> = { dumbbell: 0.86, treadmill: 1, smith: 1, heat_lump: 0.84, mujin_rampage: 1 };
+const SIZE: Record<string, number> = {
+  dumbbell: 0.86, treadmill: 1, smith: 1, heat_lump: 0.84, mujin_rampage: 1,
+  hot_stone: 0.74, massage_chair: 1, kiln: 1, pitching_machine: 0.94, roar_lump: 0.86, ballpark_owner: 1,
+};
 
 /** A foe's size in its slot (1 fills it). */
 export function foeSize(id: string): number {

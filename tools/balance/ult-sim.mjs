@@ -11,6 +11,7 @@
 //   node tools/balance/ult-sim.mjs --sweep             # act/hit pairs (step 5, --step) that give the
 //                                                      # full party its target, the solo's fewest first
 //   --run ch1_mujin --level 2 another hunt or level; --player tap|good another player than AUTO.
+//   --levels taeho=3,ijun=3,mujin=1  a level each for the characters named (the rest at --level).
 //
 // Each run plays as the game does (sim.mjs playRun): the base pack, a new save's stats (or
 // --level), the party the first n characters in pack order (or --party, by ids), one seeded rng
@@ -18,7 +19,7 @@
 // else the first dealt, the run's perks in each battle, hp and gauges carried with hpAfterBattle /
 // ultAfterBattle, the rest between battles (restBetween). battle-sim.mjs prints the same gauge
 // numbers for any player, augment and config value.
-import { arg, flag, measure, pack, playersFor, seedsFromArgs, setsFromArgs, setsLabel, tuningWith, ultsByBattle } from './sim.mjs';
+import { arg, flag, levelsFromArgs, measure, pack, playersFor, seedsFromArgs, setsFromArgs, setsLabel, tuningWith, ultsByBattle } from './sim.mjs';
 
 /** R9's targets: a five-member party's share of runs with an ultimate, a solo party's ultimates per battle. */
 const TARGET_FULL_RUNS = 0.9;
@@ -28,6 +29,7 @@ const runId = arg('run', 'ch1_hunt1');
 if (!(runId in pack.runs)) throw new Error(`--run: unknown run '${runId}'`);
 const { lo, hi } = seedsFromArgs();
 const level = Number(arg('level', 1));
+const levels = levelsFromArgs();
 const playerName = arg('player', 'auto');
 const order = Object.keys(pack.characters);
 const sets = setsFromArgs();
@@ -46,7 +48,7 @@ function gauge(tuning, sizeOrParty) {
   const party = Array.isArray(sizeOrParty) ? sizeOrParty : order.slice(0, sizeOrParty);
   const player = playersFor(tuning)[playerName];
   if (!player) throw new Error(`--player: unknown player '${playerName}'`);
-  const m = measure({ lo, hi, run: runId, party, level, player, tuning });
+  const m = measure({ lo, hi, run: runId, party, level, levels, player, tuning });
   const battles = m.foughtAt.reduce((a, b) => a + b, 0);
   return { size: party.length, party, runs: m.runs, withUlt: m.ultRuns, perRun: m.ults / m.runs, perBattle: m.ults / battles, byBattle: ultsByBattle(m), most: m.most, won: m.win };
 }
@@ -56,7 +58,8 @@ const partyArg = arg('party', null)?.split(',') ?? null;
 for (const id of partyArg ?? []) if (!(id in pack.characters)) throw new Error(`--party: unknown character '${id}'`);
 
 const pct = (n, d) => `${Math.round((100 * n) / d)}%`;
-const who = `${playerName === 'auto' ? 'AUTO' : playerName}, level ${level}, seeds ${lo}-${hi}${Object.keys(sets).length ? `, set ${setsLabel(sets)}` : ''}`;
+const levelWords = levels ? `level ${level}, ${Object.entries(levels).map(([c, n]) => `${c} ${n}`).join(', ')}` : `level ${level}`;
+const who = `${playerName === 'auto' ? 'AUTO' : playerName}, ${levelWords}, seeds ${lo}-${hi}${Object.keys(sets).length ? `, set ${setsLabel(sets)}` : ''}`;
 
 const max = Number(arg('max', base.ultMax));
 const act = Number(arg('act', base.ultGainAct)), hit = Number(arg('hit', base.ultGainHit));

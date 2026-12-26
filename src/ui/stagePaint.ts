@@ -309,12 +309,341 @@ function dorm(c: Ctx, w: number, h: number): void {
   vignette(c, w, h, 0.35, 0.55);
 }
 
-const STAGES: Record<string, (c: Ctx, w: number, h: number) => void> = { gym, redevelopment, dorm };
+/** A round paper lantern hanging from the ceiling at (x, y), `r` wide. */
+function lantern(c: Ctx, x: number, y: number, r: number): void {
+  line(c, [P(x, 0), P(x, y - r)], '#1A110C', 3);
+  light(c, x, y, r * 4.2, [[0, `${lamp}0.26)`], [1, `${lamp}0)`]]);
+  glow(c, '#FFC27A', 30, () => {
+    c.fillStyle = '#FFD9A0';
+    c.beginPath();
+    c.ellipse(x, y, r, r * 1.12, 0, 0, Math.PI * 2);
+    c.fill();
+  });
+  for (const k of [-0.55, 0, 0.55]) {
+    c.strokeStyle = 'rgba(150,90,50,0.45)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(x, y, r * Math.abs(k || 0.02), r * 1.12, 0, 0, Math.PI * 2);
+    c.stroke();
+  }
+  c.fillStyle = '#3A2418';
+  c.fillRect(x - r * 0.42, y - r * 1.2, r * 0.84, 7);
+  c.fillRect(x - r * 0.42, y + r * 1.08, r * 0.84, 7);
+}
+
+/** Soft puffs of steam: `n` pale clouds between x0..x1 and y0..y1, fixed in place. */
+function steam(c: Ctx, x0: number, x1: number, y0: number, y1: number, n: number, seed: number, alpha: number): void {
+  const r = noise(seed);
+  for (let i = 0; i < n; i++) {
+    const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0), s = 60 + r() * 150;
+    light(c, x, y, s, [[0, `rgba(255,240,226,${alpha * (0.5 + r() * 0.5)})`], [1, 'rgba(255,240,226,0)']]);
+  }
+}
+
+/**
+ * 찜질방: the 불가마 room of a bathhouse at night. Wooden walls, the clay dome of the kiln on the
+ * enemies' side with its arched mouth glowing, mats and wooden pillows on the warm floor, steam.
+ */
+function sauna(c: Ctx, w: number, h: number): void {
+  const mid = w / 2;
+  // Walls of narrow pine boards, darker toward the low ceiling.
+  c.fillStyle = vgrad(c, 0, HORIZON, [[0, '#24170F'], [0.3, '#4A3122'], [1, '#76523A']]);
+  c.fillRect(0, 0, w, HORIZON);
+  const r = noise(51);
+  for (let x = -20; x < w; x += 56) {
+    const v = r();
+    c.fillStyle = v > 0.72 ? 'rgba(255,214,170,0.07)' : v < 0.3 ? 'rgba(0,0,0,0.13)' : 'rgba(0,0,0,0.04)';
+    c.fillRect(x + 2, 92, 52, HORIZON - 92);
+    line(c, [P(x, 92), P(x, HORIZON)], 'rgba(28,16,10,0.55)', 2.4);
+    for (let k = 0; k < 3; k++) {
+      const gx = x + 9 + r() * 36;
+      line(c, [P(gx, 110 + r() * 90), P(gx + 5, 300 + r() * 80), P(gx - 3, HORIZON)], 'rgba(40,24,14,0.2)', 1.3);
+    }
+    if (r() > 0.6) {
+      const ky = 160 + r() * 300;
+      c.fillStyle = 'rgba(40,22,12,0.35)';
+      c.beginPath();
+      c.ellipse(x + 28, ky, 6, 9, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  // The low ceiling: dark beams over the boards.
+  c.fillStyle = '#1B120C';
+  c.fillRect(0, 0, w, 92);
+  for (let x = 40; x < w; x += 300) {
+    c.fillStyle = '#2C1E15';
+    c.fillRect(x, 0, 60, 92);
+  }
+  line(c, [P(0, 94), P(w, 94)], '#8C6646', 6);
+  // A rail along the wall, and the shelf of towels rolled into lamb heads and baskets of baked eggs.
+  line(c, [P(0, 420), P(w, 420)], '#9A7250', 7);
+  line(c, [P(0, 427), P(w, 427)], 'rgba(20,12,8,0.5)', 3);
+  const shelf = mid - 1060;
+  c.fillStyle = '#3A271B';
+  c.fillRect(shelf, 300, 420, 14);
+  c.fillRect(shelf, 400, 420, 14);
+  for (let i = 0; i < 5; i++) {
+    const x = shelf + 30 + i * 78, col = i % 2 ? '#F2E6D6' : '#E8C9B0';
+    for (const [y, s] of [[300, 1], [400, 1]] as const) {
+      if (y === 400 && i > 2) continue;
+      fill(c, [P(x - 30 * s, y), P(x - 26 * s, y - 34), P(x + 26 * s, y - 34), P(x + 30 * s, y)], col);
+      c.fillStyle = col;
+      for (const ex of [-18, 18]) { c.beginPath(); c.arc(x + ex, y - 34, 11, 0, Math.PI * 2); c.fill(); }
+      line(c, [P(x - 20, y - 14), P(x + 20, y - 14)], 'rgba(120,80,60,0.35)', 2);
+    }
+  }
+  for (const x of [shelf + 270, shelf + 350]) {
+    fill(c, [P(x - 34, 400), P(x - 28, 364), P(x + 28, 364), P(x + 34, 400)], '#8A5A32');
+    for (let k = 0; k < 4; k++) { c.fillStyle = k % 2 ? '#C79A6E' : '#A9784E'; c.beginPath(); c.ellipse(x - 18 + k * 12, 360, 9, 7, 0, 0, Math.PI * 2); c.fill(); }
+    line(c, [P(x - 32, 380), P(x + 32, 380)], 'rgba(40,20,10,0.4)', 2);
+  }
+  // The temperature board by the kiln: a wooden plate, its words burned in.
+  const bx = mid - 330, by = 150;
+  c.fillStyle = '#C79A6A';
+  c.fillRect(bx, by, 300, 150);
+  line(c, box(bx, by, 300, 150), '#3A2418', 8, true);
+  c.save();
+  c.textAlign = 'center';
+  c.fillStyle = '#4A2414';
+  c.font = "900 52px 'Asta Sans', sans-serif";
+  c.fillText('불가마', bx + 150, by + 66);
+  c.fillStyle = '#A8321F';
+  c.font = "800 44px 'Big Shoulders', sans-serif";
+  c.fillText('88°C', bx + 150, by + 124);
+  c.restore();
+  // The kiln: a dome of clay and brick rising from the floor, its arched mouth white-hot.
+  const kx = mid + 600, kw = 520, ktop = 150, base = HORIZON + 40;
+  light(c, kx, 380, 760, [[0, `${ember}0.42)`], [0.5, `${ember}0.14)`], [1, `${ember}0)`]]);
+  const dome: Pt[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const a = Math.PI + (i / 40) * Math.PI;
+    dome.push(P(kx + Math.cos(a) * kw, base + Math.sin(a) * (base - ktop)));
+  }
+  fill(c, dome, vgrad(c, ktop, base, [[0, '#7A4A30'], [0.5, '#9A5E3A'], [1, '#6A3E26']]));
+  within(c, dome, () => {
+    const b = noise(53);
+    for (let y = base - 22, row = 0; y > ktop - 10; y -= 26, row++) {
+      const half = Math.sqrt(Math.max(0, 1 - ((base - y) / (base - ktop)) ** 2)) * kw;
+      for (let x = kx - half - 40 + (row % 2) * 30; x < kx + half + 40; x += 60) {
+        const v = b();
+        c.fillStyle = v > 0.75 ? 'rgba(255,200,150,0.12)' : v < 0.3 ? 'rgba(30,12,6,0.22)' : 'rgba(30,12,6,0.08)';
+        c.fillRect(x + 2, y + 2, 56, 22);
+      }
+      line(c, [P(kx - half, y), P(kx + half, y)], 'rgba(40,18,8,0.4)', 2);
+    }
+    // Lit from its own mouth, shaded at the far edges.
+    light(c, kx, base - 60, 420, [[0, 'rgba(255,150,70,0.5)'], [1, 'rgba(255,150,70,0)']]);
+    const side = c.createLinearGradient(kx - kw, 0, kx + kw, 0);
+    side.addColorStop(0, 'rgba(20,10,6,0.5)');
+    side.addColorStop(0.32, 'rgba(20,10,6,0)');
+    side.addColorStop(0.68, 'rgba(20,10,6,0)');
+    side.addColorStop(1, 'rgba(20,10,6,0.55)');
+    c.fillStyle = side;
+    c.fillRect(kx - kw, ktop, 2 * kw, base - ktop);
+  });
+  line(c, dome, '#3A1E12', 6);
+  // The mouth: soot round the arch, burlap hung half across, the coals inside.
+  const mw = 150, mtop = base - 300;
+  const arch = (k: number): Pt[] => {
+    const pts: Pt[] = [P(kx - mw * k, base)];
+    for (let i = 0; i <= 24; i++) {
+      const a = Math.PI + (i / 24) * Math.PI;
+      pts.push(P(kx + Math.cos(a) * mw * k, mtop + mw * k * 0.9 + Math.sin(a) * mw * 0.9 * k));
+    }
+    pts.push(P(kx + mw * k, base));
+    return pts;
+  };
+  fill(c, arch(1.28), 'rgba(26,12,8,0.55)');
+  fill(c, arch(1.12), '#4A2414');
+  glow(c, '#FF883E', 60, () => fill(c, arch(1), vgrad(c, mtop, base, [[0, '#FF7A30'], [0.45, '#FFB45E'], [1, '#FFF1C4']])));
+  within(c, arch(1), () => {
+    light(c, kx, base - 20, 160, [[0, 'rgba(255,255,236,0.9)'], [1, 'rgba(255,255,236,0)']]);
+    const coal = noise(57);
+    for (let i = 0; i < 26; i++) {
+      const x = kx - mw + coal() * mw * 2, y = base - 10 - coal() * 46, s = 10 + coal() * 18;
+      fill(c, [P(x, y - s * 0.5), P(x + s, y - s * 0.3), P(x + s * 0.8, y + s * 0.4), P(x - s * 0.2, y + s * 0.3)], coal() > 0.5 ? '#C8401E' : '#7A1C12');
+    }
+  });
+  line(c, [P(kx - mw * 1.12, mtop + 46), P(kx + mw * 0.3, mtop + 30)], '#3A2418', 7);
+  for (let i = 0; i < 4; i++) {
+    const x = kx - mw * 1.05 + i * 42, len = 150 - i * 22;
+    fill(c, [P(x, mtop + 50 - i * 6), P(x + 40, mtop + 44 - i * 6), P(x + 36 + (i % 2) * 6, mtop + 50 + len), P(x + 4, mtop + 56 + len)], i % 2 ? '#8C6A44' : '#A07C50');
+    line(c, [P(x + 8, mtop + 60), P(x + 10, mtop + 40 + len)], 'rgba(60,40,20,0.35)', 2);
+  }
+  // The second, smaller kiln at the far right.
+  const k2 = mid + 1150, k2w = 260, k2top = 330;
+  const dome2: Pt[] = [];
+  for (let i = 0; i <= 30; i++) { const a = Math.PI + (i / 30) * Math.PI; dome2.push(P(k2 + Math.cos(a) * k2w, base + Math.sin(a) * (base - k2top))); }
+  fill(c, dome2, vgrad(c, k2top, base, [[0, '#5E3A26'], [1, '#4A2C1C']]));
+  line(c, dome2, '#2E180E', 5);
+  glow(c, '#FF883E', 30, () => { c.fillStyle = '#E8642C'; c.beginPath(); c.roundRect(k2 - 60, base - 120, 120, 120, [60, 60, 0, 0]); c.fill(); });
+  // The floor: warm oiled paper over heated stone, with woven mats and wooden pillows.
+  floor(c, w, h, '#3A2216', '#8E6242', 'rgba(40,22,12,0.22)', 260);
+  const mats: [number, number, number][] = [[mid - 1080, 600, 380], [mid - 600, 612, 360], [mid - 130, 600, 300]];
+  for (const [x, y, ww] of mats) {
+    const mat = [P(x + 40, y), P(x + ww + 10, y), P(x + ww + 70, y + 120), P(x - 30, y + 120)];
+    fill(c, mat, '#7A6A3A');
+    within(c, mat, () => { for (let k = 0; k < 14; k++) line(c, [P(x - 40, y + k * 9), P(x + ww + 80, y + k * 9)], k % 2 ? 'rgba(60,46,20,0.5)' : 'rgba(200,180,110,0.25)', 3); });
+    line(c, mat, '#4A3A1C', 4, true);
+    fill(c, [P(x + 60, y + 18), P(x + 150, y + 18), P(x + 158, y + 48), P(x + 52, y + 48)], '#A8784A');
+    fill(c, [P(x + 52, y + 48), P(x + 158, y + 48), P(x + 158, y + 60), P(x + 52, y + 60)], '#6E4A2C');
+  }
+  // Light: the lanterns over the party, the kiln's glow over the floor, steam over everything.
+  for (const x of [mid - 900, mid - 420, mid + 40]) lantern(c, x, 190, 34);
+  light(c, mid - 500, 700, 620, [[0, `${lamp}0.16)`], [1, `${lamp}0)`]]);
+  light(c, kx, 700, 760, [[0, `${ember}0.45)`], [0.55, `${ember}0.12)`], [1, `${ember}0)`]]);
+  steam(c, mid - 1100, mid + 300, 200, 560, 16, 61, 0.1);
+  steam(c, mid + 200, w, 120, 640, 22, 67, 0.16);
+  sparks(c, mid + 250, w - 40, 160, 720, 48, 71);
+  vignette(c, w, h, 0.6, 0.7);
+}
+
+/**
+ * 야구장: a closed ballpark at night. Empty stands and dark seats, the floodlights half on, the
+ * outfield wall, mown grass and the mound, and a red haze of 염 over the enemies' side.
+ */
+function ballpark(c: Ctx, w: number, h: number): void {
+  const mid = w / 2;
+  c.fillStyle = vgrad(c, 0, HORIZON, [[0, '#050913'], [0.45, '#0B1730'], [1, '#1A2C48']]);
+  c.fillRect(0, 0, w, HORIZON);
+  const s = noise(81);
+  for (let i = 0; i < 70; i++) {
+    const x = s() * w, y = s() * 200, a = 0.2 + s() * 0.5;
+    c.fillStyle = `rgba(220,232,255,${a})`;
+    c.fillRect(x, y, 2, 2);
+  }
+  light(c, mid + 760, 420, 980, [[0, 'rgba(255,72,48,0.42)'], [0.5, 'rgba(255,72,48,0.12)'], [1, 'rgba(255,72,48,0)']]);
+  // The stands: a bowl of rows rising behind the outfield, seats in blocks, aisles of steps.
+  const top = (x: number): number => 214 + Math.abs(x - mid) * 0.05;
+  const bowl: Pt[] = [P(0, 440)];
+  for (let x = 0; x <= w; x += 40) bowl.push(P(x, top(x)));
+  bowl.push(P(w, 440));
+  fill(c, bowl, vgrad(c, 200, 440, [[0, '#0E1A2C'], [1, '#18283E']]));
+  within(c, bowl, () => {
+    const b = noise(83);
+    for (let y = 226, row = 0; y < 440; y += 15, row++) {
+      for (let x = (row % 2) * 9; x < w; x += 18) {
+        const block = Math.floor((x + 90) / 300);
+        const col = block === 5 ? '#B4562E' : block % 2 ? '#1F4E63' : '#24425E';
+        c.fillStyle = b() > 0.96 ? '#5C7A90' : col;
+        c.fillRect(x, y, 14, 8);
+        c.fillStyle = 'rgba(0,0,0,0.35)';
+        c.fillRect(x, y + 8, 14, 3);
+      }
+    }
+    for (let x = 60; x < w; x += 300) {
+      fill(c, [P(x - 14, 200), P(x + 14, 200), P(x + 20, 440), P(x - 20, 440)], '#0C1522');
+      for (let y = 230; y < 440; y += 15) line(c, [P(x - 16, y), P(x + 16, y)], 'rgba(120,150,180,0.18)', 1.5);
+    }
+    // The upper deck's shadow and a cold sheen where the lights fall.
+    c.fillStyle = vgrad(c, 200, 300, [[0, 'rgba(4,8,16,0.75)'], [1, 'rgba(4,8,16,0)']]);
+    c.fillRect(0, 200, w, 100);
+    light(c, mid - 640, 330, 520, [[0, 'rgba(190,220,255,0.16)'], [1, 'rgba(190,220,255,0)']]);
+  });
+  line(c, bowl.slice(1, -1), '#2E4560', 4);
+  // The scoreboard over the stands on the party's side.
+  const sx = mid - 930, sy = 92, sw = 520, sh = 150;
+  c.fillStyle = '#060B14';
+  c.fillRect(sx, sy, sw, sh);
+  line(c, box(sx, sy, sw, sh), '#2E4560', 6, true);
+  c.fillStyle = '#0E1828';
+  c.fillRect(sx + 220, sy + sh, 26, 214 - sy - sh + 30);
+  c.save();
+  c.font = "800 26px 'Big Shoulders', sans-serif";
+  c.textAlign = 'center';
+  for (let i = 0; i < 9; i++) {
+    const x = sx + 120 + i * 40;
+    c.fillStyle = 'rgba(160,190,220,0.55)';
+    c.fillText(String(i + 1), x, sy + 36);
+    for (const [row, y] of [[0, sy + 82], [1, sy + 124]] as const) {
+      const lit = i < 7;
+      c.fillStyle = lit ? '#FFB462' : 'rgba(255,180,98,0.14)';
+      c.fillText(lit ? (row === 0 && i === 4 ? '1' : '0') : '-', x, y);
+    }
+  }
+  c.textAlign = 'left';
+  c.fillStyle = '#9AB8D6';
+  c.fillText('HOME', sx + 20, sy + 82);
+  c.fillText('AWAY', sx + 20, sy + 124);
+  c.restore();
+  // Floodlight towers: banks of lamps, most on and cold, the one over the enemies red with 염.
+  const tower = (x: number, y: number, cols: number, tint: string, dead: number): void => {
+    line(c, [P(x, y + 90), P(x - 10, 440)], '#0A1220', 16);
+    line(c, [P(x - 6, y + 90), P(x - 14, 440)], 'rgba(120,150,190,0.25)', 2);
+    const bw = cols * 34 + 16;
+    c.fillStyle = '#0A1220';
+    c.fillRect(x - bw / 2, y, bw, 100);
+    for (let r2 = 0; r2 < 3; r2++) for (let k = 0; k < cols; k++) {
+      const on = (r2 * cols + k) % 7 !== dead;
+      const lx = x - bw / 2 + 10 + k * 34, ly = y + 8 + r2 * 31;
+      if (on) glow(c, tint, 18, () => { c.fillStyle = '#F4FAFF'; c.fillRect(lx, ly, 26, 22); });
+      else { c.fillStyle = '#1A2436'; c.fillRect(lx, ly, 26, 22); }
+    }
+    light(c, x, y + 50, 260, [[0, tint.replace('rgb(', 'rgba(').replace(')', ',0.35)')], [1, tint.replace('rgb(', 'rgba(').replace(')', ',0)')]]);
+  };
+  tower(mid - 380, 40, 5, 'rgb(190,225,255)', 3);
+  tower(mid + 260, 60, 4, 'rgb(190,225,255)', 9);
+  tower(mid + 930, 30, 5, 'rgb(255,120,90)', 1);
+  cone(c, mid - 380, 140, 900, 160, 900, 0.08, 'rgba(200,230,255,');
+  cone(c, mid + 260, 160, 900, 140, 760, 0.06, 'rgba(200,230,255,');
+  // The outfield wall: dark padding, a yellow line on top, the distance marked.
+  c.fillStyle = vgrad(c, 440, HORIZON, [[0, '#123A3A'], [1, '#0A2426']]);
+  c.fillRect(0, 440, w, HORIZON - 440);
+  for (let x = 0; x < w; x += 160) line(c, [P(x, 446), P(x, HORIZON)], 'rgba(0,0,0,0.35)', 3);
+  line(c, [P(0, 442), P(w, 442)], '#E8C24A', 6);
+  c.save();
+  c.font = "800 46px 'Big Shoulders', sans-serif";
+  c.textAlign = 'center';
+  c.fillStyle = 'rgba(232,240,248,0.7)';
+  c.fillText('122', mid - 60, 520);
+  c.fillText('100', mid - 900, 520);
+  c.restore();
+  // The field: mown stripes of cold grass running to the wall, the dirt of the infield, the mound.
+  c.fillStyle = vgrad(c, HORIZON, h, [[0, '#123026'], [1, '#081A15']]);
+  c.fillRect(0, HORIZON, w, h - HORIZON);
+  within(c, box(0, HORIZON, w, h - HORIZON), () => {
+    const vx = mid, vy = HORIZON - 300;
+    for (let k = -12; k < 12; k += 2) {
+      const a = vx + k * 170, b2 = vx + (k + 1) * 170;
+      fill(c, [P(vx + (a - vx) * 0.4, HORIZON), P(vx + (b2 - vx) * 0.4, HORIZON), P(vx + (b2 - vx) * 1.9, h + (h - vy) * 0.1), P(vx + (a - vx) * 1.9, h + (h - vy) * 0.1)], 'rgba(120,200,160,0.06)');
+    }
+    const dirt: Pt[] = [];
+    for (let i = 0; i <= 40; i++) { const a = Math.PI * (1 + i / 40); dirt.push(P(mid - 100 + Math.cos(a) * 1500, h + 360 + Math.sin(a) * 520)); }
+    fill(c, dirt, vgrad(c, h - 160, h, [[0, '#4A3428'], [1, '#2A1C16']]));
+    line(c, dirt, 'rgba(160,120,90,0.35)', 3);
+    line(c, [P(mid - 1240, h + 40), P(mid - 380, HORIZON + 8)], 'rgba(236,240,244,0.55)', 5);
+    const mx = mid + 140, my = 650;
+    c.fillStyle = '#6A4A36';
+    c.beginPath(); c.ellipse(mx, my, 220, 46, 0, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = 'rgba(176,136,104,0.45)'; c.lineWidth = 4; c.stroke();
+    c.fillStyle = 'rgba(255,220,190,0.14)';
+    c.beginPath(); c.ellipse(mx - 20, my - 10, 150, 24, 0, 0, Math.PI * 2); c.fill();
+    // The pitcher's plate, faint so it reads as part of the mound and not as a mark on the screen.
+    c.fillStyle = 'rgba(237,239,242,0.28)';
+    c.fillRect(mx - 22, my - 7, 44, 6);
+    fill(c, [P(mid - 260, 600), P(mid - 226, 592), P(mid - 196, 600), P(mid - 228, 608)], '#E4E8EC');
+  });
+  // 염 creeping over the infield from the enemies' side.
+  light(c, mid + 700, 640, 760, [[0, 'rgba(255,74,52,0.38)'], [0.6, 'rgba(255,74,52,0.1)'], [1, 'rgba(255,74,52,0)']]);
+  for (const [a, b, sd] of [[P(mid + 260, 740), P(mid + 560, 660), 5], [P(mid + 560, 660), P(mid + 900, 700), 6], [P(mid + 520, 800), P(mid + 1040, 770), 7]] as const) {
+    crack(c, a, b, 9, 15, 3.6, '#F2402B', '#FFD0A0', sd);
+  }
+  for (let i = 0; i < 12; i++) {
+    const x = mid + 300 + s() * 900, y = 260 + s() * 380, rr = 90 + s() * 160;
+    light(c, x, y, rr, [[0, 'rgba(120,20,24,0.2)'], [1, 'rgba(120,20,24,0)']]);
+  }
+  sparks(c, mid + 200, w - 20, 120, 740, 50, 87);
+  vignette(c, w, h, 0.55, 0.72);
+}
+
+const STAGES: Record<string, (c: Ctx, w: number, h: number) => void> = { gym, redevelopment, dorm, sauna, ballpark };
 
 /** Words in a scene's background note, and the drawing that shows such a place (null: none does); the first match wins. */
 const PLACE_WORDS: readonly (readonly [RegExp, string | null])[] = [
   [/재개발/, 'redevelopment'],
   [/(건물|헬스장|숙소|지부) 앞/, null],
+  [/찜질방|불가마|사우나|한증막/, 'sauna'],
+  [/야구장|구장|관중석|더그아웃|마운드/, 'ballpark'],
   [/헬스장|머슬팩토리|훈련실|운동/, 'gym'],
   [/숙소|공용실|복도|사무실|지부/, 'dorm'],
 ];

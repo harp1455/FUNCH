@@ -59,5 +59,84 @@
     "next": {
       "scene": "ch1_mujin_join"
     }
+  },
+  "ch1_sauna": {
+    "id": "ch1_sauna",
+    "name": "찜질방",
+    "stage": "sauna",
+    "battles": [
+      [
+        "hot_stone",
+        "hot_stone"
+      ],
+      [
+        "massage_chair",
+        "hot_stone"
+      ],
+      [
+        "kiln"
+      ]
+    ],
+    "augmentChoices": 3,
+    "openingPick": true,
+    "par": 10,
+    "rewards": {
+      "exp": 120,
+      "currency": 150
+    },
+    "completesQuest": "q_ch1_sauna"
+  },
+  "ch1_ballpark": {
+    "id": "ch1_ballpark",
+    "name": "야구장",
+    "stage": "ballpark",
+    "battles": [
+      [
+        "pitching_machine",
+        "roar_lump"
+      ],
+      [
+        "roar_lump",
+        "roar_lump",
+        "pitching_machine"
+      ],
+      [
+        "ballpark_owner"
+      ]
+    ],
+    "augmentChoices": 3,
+    "openingPick": true,
+    "par": 13,
+    "rewards": {
+      "exp": 150,
+      "currency": 180
+    },
+    "completesQuest": "q_ch1_ballpark"
+  },
+  "ch1_mujin_rematch": {
+    "id": "ch1_mujin_rematch",
+    "name": "재개발 구역 정리",
+    "stage": "redevelopment",
+    "battles": [
+      [
+        "heat_lump",
+        "heat_lump"
+      ],
+      [
+        "heat_lump",
+        "heat_lump",
+        "heat_lump"
+      ],
+      [
+        "heat_giant"
+      ]
+    ],
+    "augmentChoices": 3,
+    "openingPick": true,
+    "par": 14,
+    "rewards": {
+      "exp": 90,
+      "currency": 120
+    }
   }
 }

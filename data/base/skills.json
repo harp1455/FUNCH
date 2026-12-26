@@ -429,5 +429,159 @@
     "cooldown": 0,
     "text": "모두를 염으로 덮는다",
     "element": "fire"
+  },
+  "e_hurl": {
+    "id": "e_hurl",
+    "name": "맥반석 던지기",
+    "target": "enemy",
+    "power": 1.2,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "달군 돌을 한 명에게 던진다",
+    "element": "metal"
+  },
+  "e_knead": {
+    "id": "e_knead",
+    "name": "주무르기",
+    "target": "enemy",
+    "power": 0.8,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명을 붙잡아 주무른다",
+    "element": "metal"
+  },
+  "e_recline": {
+    "id": "e_recline",
+    "name": "등받이 젖히기",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 온몸을 조여 온다"
+  },
+  "e_squeeze": {
+    "id": "e_squeeze",
+    "name": "전신 압박",
+    "target": "enemy",
+    "power": 1.7,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명을 꽉 조여 짓누른다",
+    "element": "metal"
+  },
+  "e_steam": {
+    "id": "e_steam",
+    "name": "김 뿜기",
+    "target": "allEnemies",
+    "power": 0.4,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두에게 뜨거운 김을 뿜는다",
+    "element": "fire"
+  },
+  "e_stoke": {
+    "id": "e_stoke",
+    "name": "불 지피기",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 아궁이를 연다"
+  },
+  "e_kiln_open": {
+    "id": "e_kiln_open",
+    "name": "아궁이 열기",
+    "target": "allEnemies",
+    "power": 3.6,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두를 불가마 열기로 덮는다",
+    "element": "fire"
+  },
+  "e_pitch": {
+    "id": "e_pitch",
+    "name": "강속구",
+    "target": "enemy",
+    "power": 1.2,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명에게 공을 꽂는다",
+    "element": "metal"
+  },
+  "e_windup": {
+    "id": "e_windup",
+    "name": "와인드업",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 공을 퍼붓는다"
+  },
+  "e_barrage": {
+    "id": "e_barrage",
+    "name": "연속 투구",
+    "target": "allEnemies",
+    "power": 2.0,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두에게 공을 퍼붓는다",
+    "element": "metal"
+  },
+  "e_jeer": {
+    "id": "e_jeer",
+    "name": "야유",
+    "target": "enemy",
+    "power": 1.0,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명에게 야유를 퍼붓는다"
+  },
+  "e_roar": {
+    "id": "e_roar",
+    "name": "함성",
+    "target": "allEnemies",
+    "power": 1.6,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두를 함성으로 덮친다"
+  },
+  "e_maul": {
+    "id": "e_maul",
+    "name": "후려치기",
+    "target": "enemy",
+    "power": 1.2,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명을 앞발로 후려친다",
+    "element": "claw"
+  },
+  "e_inhale": {
+    "id": "e_inhale",
+    "name": "숨 들이켜기",
+    "target": "self",
+    "power": 0,
+    "kind": "charge",
+    "cooldown": 0,
+    "text": "다음 차례에 구장을 뒤흔든다"
+  },
+  "e_full_house": {
+    "id": "e_full_house",
+    "name": "만원의 함성",
+    "target": "allEnemies",
+    "power": 3.4,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "모두를 염 섞인 함성으로 덮는다",
+    "element": "fire"
+  },
+  "e_crush": {
+    "id": "e_crush",
+    "name": "짓뭉개기",
+    "target": "enemy",
+    "power": 1.6,
+    "kind": "damage",
+    "cooldown": 0,
+    "text": "한 명을 깔아뭉갠다",
+    "element": "metal"
   }
 }
