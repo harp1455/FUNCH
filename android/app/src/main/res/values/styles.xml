@@ -22,10 +22,11 @@
 
 
     <!-- The start screen, shown from the tap on the icon until the app's first frame (the activity's
-         theme in AndroidManifest.xml): the navy with the icon's foreground in the middle. The two items
+         theme in AndroidManifest.xml): the navy with the app icon in a circle in the middle. The two items
          are androidx core-splashscreen's: Android 12 and later draw them as the system start screen,
          older versions as the window's background. splash_mark is 288 dp and only the circle in its
-         middle (192 dp) shows; `npm run icon` draws it from tools/icon/src/foreground.svg. -->
+         middle (192 dp) shows; `npm run icon` draws it from the icon's background and foreground
+         layers in tools/icon/src, so that circle is the icon. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/funch_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>

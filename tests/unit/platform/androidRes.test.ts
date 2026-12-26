@@ -3,14 +3,15 @@
 // committed files (a repo-consistency check, like tests/unit/ui/preview-sync.test.ts):
 //   - every drawable, mipmap or xml a resource file or the manifest names is in the project, and a
 //     picture is there at every density, in the size its density asks for;
-//   - the launcher icon has its three layers, and the Capacitor template's own icon and splash
-//     pictures are gone;
+//   - the launcher icon has its three layers, the start screen shows the icon, and the Capacitor
+//     template's own icon and splash pictures are gone;
 //   - the launch theme shows the mark on the navy and nothing else over it;
 //   - the backup rules leave out the downloaded content and nothing else.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DENSITIES, ICON_OUTPUTS, LAYERS, outputPath, pixels } from '../../../tools/icon/outputs.mjs';
+import { ALPHA_LAYERS, DENSITIES, ICON_OUTPUTS, LAYERS, outputPath, pixels } from '../../../tools/icon/outputs.mjs';
+import { layerProblem } from '../../../tools/icon/layerFile.mjs';
 
 const root = resolve(__dirname, '../../..');
 const MAIN = 'android/app/src/main';
@@ -83,14 +84,23 @@ describe('Android resources', () => {
     expect(DENSITIES.map(d => pixels(ICON_OUTPUTS.find(o => o.name === 'ic_launcher_foreground')!, d))).toEqual([108, 162, 216, 324, 432]);
   });
 
-  it('draws them from the three layer files in tools/icon/src', () => {
+  it('draws them from the layer files in tools/icon/src, each a 1024 x 1024 layer', () => {
     expect(Object.keys(LAYERS).sort()).toEqual(['background', 'foreground', 'monochrome']);
-    for (const file of Object.values(LAYERS) as string[]) {
-      const svg = read(`tools/icon/src/${file}`);
-      expect(svg, `${file} is a 1024 x 1024 layer`).toMatch(/<svg[^>]*viewBox="0 0 1024 1024"/);
-    }
+    expect(ALPHA_LAYERS).toEqual(['foreground', 'monochrome']);
+    const problems = (Object.entries(LAYERS) as [string, string][])
+      .map(([name, file]) => layerProblem(file, readFileSync(resolve(root, 'tools/icon/src', file)), { alpha: ALPHA_LAYERS.includes(name) }))
+      .filter(Boolean);
+    expect(problems).toEqual([]);
+    // Every layer file is drawn somewhere, and nothing names a layer that is not in the table.
     const used = new Set(ICON_OUTPUTS.flatMap(o => o.layers as string[]));
-    expect([...used].sort()).toEqual(['background', 'foreground', 'monochrome']);
+    expect([...used].sort()).toEqual(Object.keys(LAYERS).sort());
+    // No layer file is left over in the folder.
+    expect(readdirSync(resolve(root, 'tools/icon/src')).sort()).toEqual((Object.values(LAYERS) as string[]).sort());
+  });
+
+  it('shows the icon as a circle on the start screen', () => {
+    // The start screen shows the middle two thirds of splash_mark in a circle: the icon's own view.
+    expect(ICON_OUTPUTS.find(o => o.name === 'splash_mark')?.layers).toEqual(['background', 'foreground']);
   });
 
   it('gives the launcher icon its three layers, the themed one included', () => {
@@ -114,7 +124,7 @@ describe('Android resources', () => {
     expect(resFiles.filter(f => /^drawable-(land|port)-/.test(f))).toEqual([]);
   });
 
-  it('starts on the navy with the mark, and covers it with no picture of its own', () => {
+  it('starts on the navy with the icon, and covers it with no picture of its own', () => {
     const styles = read(`${RES}/values/styles.xml`);
     const launch = /<style name="AppTheme\.NoActionBarLaunch" parent="([^"]+)">([\s\S]*?)<\/style>/.exec(styles);
     expect(launch, 'the launch theme').not.toBeNull();

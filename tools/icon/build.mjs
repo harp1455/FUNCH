@@ -1,7 +1,9 @@
-// Draws the Android app icon and the start screen's mark from the three layer files in
-// tools/icon/src (background.svg, foreground.svg, monochrome.svg; each 1024 x 1024, one layer of an
-// adaptive icon) and writes them as PNG under android/app/src/main/res, one per screen density
-// (design 2026-12-26 §3.2; how to change the icon: docs/handoff/10-app-icon.md).
+// Draws the Android app icon and the start screen's picture from the layer files in tools/icon/src
+// (tools/icon/outputs.mjs LAYERS: background, foreground and monochrome, the three layers of an
+// adaptive icon; each 1024 x 1024, an SVG or a PNG or WebP picture) and writes them as PNG under
+// android/app/src/main/res, one per screen density. The start screen shows the icon (background
+// and foreground) in a circle (design 2026-12-26 §3.2; how to change the icon:
+// docs/handoff/10-app-icon.md).
 //
 //   npm run icon                       # every picture in tools/icon/outputs.mjs, 30 files
 //   npm run icon -- --out .scratch/icon   # somewhere else, to look before replacing the real ones
@@ -10,14 +12,15 @@
 // e2e checks use: PAGE_SHOT_BROWSER, what .claude/scripts/page-shot.sh finds, or Playwright's own
 // Chromium).
 //
-// The browser draws the SVG at each size, so there is no image library to install. CI has no
+// The browser draws the layers at each size, so there is no image library to install. CI has no
 // browser step: run this by hand after changing a layer and commit the PNGs it writes.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { DENSITIES, ICON_OUTPUTS, LAYERS, outputPath, pixels } from './outputs.mjs';
+import { ALPHA_LAYERS, DENSITIES, ICON_OUTPUTS, LAYERS, outputPath, pixels } from './outputs.mjs';
+import { layerProblem, layerType } from './layerFile.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -32,9 +35,10 @@ const ROUNDED = 1 / 6;
 
 /** The layer files as addresses a page can draw (a file:// picture would also do; this needs no folder access). */
 const layers = Object.fromEntries(Object.entries(LAYERS).map(([name, file]) => {
-  const svg = readFileSync(resolve(HERE, 'src', file));
-  if (!/viewBox="0 0 1024 1024"/.test(svg.toString('utf8'))) throw new Error(`${file}: a layer is drawn on viewBox="0 0 1024 1024"`);
-  return [name, `data:image/svg+xml;base64,${svg.toString('base64')}`];
+  const bytes = readFileSync(resolve(HERE, 'src', file));
+  const problem = layerProblem(file, bytes, { alpha: ALPHA_LAYERS.includes(name) });
+  if (problem) throw new Error(problem);
+  return [name, `data:${layerType(file)};base64,${bytes.toString('base64')}`];
 }));
 
 /** The browser playwright.config.ts would take; undefined: Playwright's own. */

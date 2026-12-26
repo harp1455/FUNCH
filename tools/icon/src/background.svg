@@ -1,3 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The tile split on a slant: the title's orange above, the game's navy below. The line runs through the
+       middle at 30 degrees (y = 512 + 0.577 (x - 512)), so 태호's white outline crosses both colours. -->
   <rect width="1024" height="1024" fill="#080E1C"/>
+  <path fill="#FF883E" d="M0 0H1024V807.6L0 216.4Z"/>
 </svg>
