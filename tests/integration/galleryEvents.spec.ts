@@ -4,19 +4,23 @@
 // where it is met and what it waits for. The 이벤트 tab holds the episodes of no one; 전체 lists every
 // 결속 card, then every episode, and its "해금" count counts 결속 장면 only. The grid scrolls down to
 // the last episode card, and with more members than tabs the 이벤트 tab keeps the place before
-// 전체 명단, which still picks a member. The episodes come from a test-only pack (episodePack.ts):
-// nothing of it is in data/.
+// 전체 명단, which still picks a member. An episode the save has seen whose replay waits for its
+// content (a stand-in) is headed "잠긴 이벤트" and counts as seen; an episode's condition popup has no
+// eyebrow over its title, a 결속 card's keeps "LOCKED · 조건 N". The episodes come from a test-only
+// pack (episodePack.ts): nothing of it is in data/.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap, type Rect } from './game';
-import { EP, EP_TITLE, episodePack } from './episodePack';
+import { STAND_IN_REPAIR, STAND_IN_TEXT } from '../../src/core/standIn';
+import { release, serve } from './contentServer';
+import { EP, EP_TITLE, PLACE, episodePack } from './episodePack';
 import { complete, next } from './play';
 import type { Screens } from './screens';
 
 type Gallery = NonNullable<Screens['gallery']>;
 
-const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, { kind: string; char?: string }>;
+const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, { kind: string; char?: string; script: string }>;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string }>;
 const theme = JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { space: number[] };
 /** The roster under test: 태호 and 이준 (the two a new game starts with). */
@@ -34,6 +38,9 @@ const HUNT_NAME = '[시험 체육관] 토벌';
 const WHERE = { story: `${HUNT_NAME} 승리 뒤`, won: `${HUNT_NAME} 외 1곳 승리 뒤`, any: `${HUNT_NAME} 외 1곳 뒤` };
 /** What the attack on 태호 waits for besides the hunt: his first 결속 장면 (labels.ts describeCondition). */
 const FIRST_BOND = `결속 장면: ${characters.taeho.name} · 1단계 열람`;
+
+/** The "n / m 해금" count's place: right-aligned on the tabs' line (y 120 to 184), clear of the tabs. */
+const COUNT_AREA = { x: 1500, y: 120, w: 1848 - 1500, h: 64 };
 
 /** Where the layout shots that are not evidence go (gitignored). */
 const SHOTS = '.scratch/gallery-events';
@@ -68,6 +75,10 @@ const inside = (inner: Rect, outer: Rect): boolean =>
 /** The published texts (uiBounds names them by their first 16 characters) that lie inside `r`. */
 const textsIn = (s: Screens, r: Rect): string[] =>
   s.bounds!.filter(b => b.name.startsWith('text:') && inside(b.rect, r)).map(b => b.name.slice('text:'.length));
+
+/** The texts inside `r` on one line, left to right. */
+const lineIn = (s: Screens, r: Rect): string[] =>
+  s.bounds!.filter(b => b.name.startsWith('text:') && inside(b.rect, r)).sort((a, b) => a.rect.x - b.rect.x).map(b => b.name.slice('text:'.length));
 
 /** The area two rects share (0 when they do not overlap). */
 const shared = (a: Rect, b: Rect): number =>
@@ -183,7 +194,7 @@ test('@galleryEvents 전체 lists every 결속 card, then every episode; its 해
   expect(g.total).toBe(bonds.length);
   expect(g.unlocked).toBe(0);
   const s = await state(page);
-  expect(s.bounds!.map(b => b.name)).toEqual(expect.arrayContaining(['text:해금', `text:/ ${bonds.length}`]));
+  expect(lineIn(s, COUNT_AREA)).toEqual(['0', `/ ${bonds.length}`, '해금']);
   expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '1', `/ ${all.length}`]);
   expectInsideSafe(s);
   expectNoOverlap(s);
@@ -277,5 +288,87 @@ test('@galleryEvents with more members than tabs, 이벤트 keeps the place befo
   await expect.poll(async () => (await state(page)).gallery!.filter).toBe(EXTRA[5]);
   s = await state(page);
   expect(s.gallery!.targets.eventsHead).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+/**
+ * A place event of 태호's whose script the test pack does not give (it names a base story's script):
+ * on a boot with a content server that uses the installed test pack, it stands in for content still
+ * to come (core/standIn.ts `missing`) and its replay waits. Dummy data only.
+ */
+const WAITING = 'test_ep_waiting_taeho';
+/** episodePack() with the WAITING episode. */
+function waitingPack(): Record<string, unknown> {
+  const pack = episodePack() as { scenes: Record<string, unknown> };
+  const script = Object.values(scenes).find(s => s.kind === 'story')!.script;
+  pack.scenes[WAITING] = {
+    id: WAITING, kind: 'episode', char: 'taeho', requires: [], script, onComplete: {}, episode: { type: 'place', place: PLACE },
+  };
+  return pack;
+}
+
+/**
+ * Taps `card` and waits for the condition popup; gives the popup's texts and buttons (it draws
+ * over everything, so they come after all that was published before the tap).
+ */
+async function popupOf(page: Page, card: Rect): Promise<{ name: string; rect: Rect }[]> {
+  const before = (await state(page)).bounds!;
+  await tap(page, card);
+  await expect.poll(async () => (await state(page)).gallery!.modal).toBe('conditions');
+  await page.waitForTimeout(400); // it has come in
+  const after = (await state(page)).bounds!;
+  expect(after.slice(0, before.length).map(b => b.name), 'the screen under the popup').toEqual(before.map(b => b.name));
+  return after.slice(before.length);
+}
+
+test('@galleryEvents an episode seen whose replay waits is "잠긴 이벤트" and counts as seen; an episode popup has no eyebrow', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Installed, and on the stand-in content server as its release (so nothing new is offered).
+  const pack = waitingPack();
+  await seedPack(page, asPack(pack));
+  await serve(page, release(asPack(pack).version, {}, { pack }).files);
+  // The save has seen it and has had the boot's one-time stand-in repair (which would take a seen stand-in back once).
+  const save = { ...JSON.parse(seedSave({ roster: ROSTER, party: ['taeho'], seenScenes: [EP.placeTaeho, WAITING] })), repairs: [STAND_IN_REPAIR] };
+  await seed(page, JSON.stringify(save));
+  const errors = await open(page, 'scene=Gallery');
+  expect((await arrive(page, 'Gallery')).progress!.seenScenes).toEqual([EP.placeTaeho, WAITING]);
+  const g = await onTab(page, 'taeho');
+
+  // Locked (it cannot replay) with what it waits for, after his other episodes.
+  const mine = [EP.story, EP.placeTaeho, EP.attack, WAITING];
+  expectSections(g, bondsOf('taeho'), mine);
+  expect(g.episodes.find(e => e.id === WAITING)).toMatchObject({ char: 'taeho', state: 'locked', type: 'place', missing: [STAND_IN_TEXT.missing] });
+  let s = await state(page);
+  const card = textsIn(s, g.targets.cards[WAITING]);
+  expect(card).toEqual(expect.arrayContaining(['잠긴 이벤트', STAND_IN_TEXT.missing]));
+  expect(card).not.toContain('아직 못 본 이벤트');
+  // An episode not seen yet keeps its own head.
+  expect(textsIn(s, g.targets.cards[EP.attack])).toContain('아직 못 본 이벤트');
+  // Both seen ones count: 태호's place event and this one.
+  expect(textsIn(s, g.targets.eventsHead!)).toEqual(['이벤트', '본 이벤트', '2', `/ ${mine.length}`]);
+  expectInsideSafe(s);
+  expectNoOverlap(s);
+  await page.screenshot({ path: `${EVIDENCE}/gallery-events-waiting.png` });
+
+  // Its popup: the episode's title first, no eyebrow over it; its one condition under it.
+  const title = g.episodes.find(e => e.id === WAITING)!.title;
+  let popup = await popupOf(page, g.targets.cards[WAITING]);
+  const texts = popup.filter(b => b.name.startsWith('text:')).map(b => b.name.slice('text:'.length));
+  expect(texts[0]).toBe(title.slice(0, 16));
+  expect(texts).toEqual(expect.arrayContaining([STAND_IN_TEXT.missing]));
+  expect(texts.filter(x => x.startsWith('LOCKED') || x === '잠긴 이벤트' || x === '아직 못 본 이벤트')).toEqual([]);
+  s = await state(page);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/gallery-events-popup.png` });
+
+  // Closed, a locked 결속 card's popup keeps its "LOCKED · 조건 N" over the title.
+  await tap(page, popup.find(b => b.name.startsWith('button:'))!.rect);
+  await expect.poll(async () => (await state(page)).gallery!.modal).toBeNull();
+  await page.waitForTimeout(400);
+  const bond = bondsOf('taeho')[0];
+  popup = await popupOf(page, (await state(page)).gallery!.targets.cards[bond]);
+  const first = popup.filter(b => b.name.startsWith('text:')).map(b => b.name.slice('text:'.length));
+  expect(first[0]).toMatch(/^LOCKED · 조건 \d+$/);
+  expect(first[1]).toBe(g.entries.find(e => e.id === bond)!.title.slice(0, 16));
   expect(errors).toEqual([]);
 });

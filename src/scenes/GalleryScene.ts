@@ -29,8 +29,10 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // 전체 명단 button when the members fill the row) only the episodes of no one. A seen episode card
 // plays like a seen 결속 card and names its kind (이야기, 장소, 습격 이벤트) on its picture; a locked
 // one is hatched with "아직 못 본 이벤트", where it is met (the hunt it follows) and its next
-// condition, and a tap lists them all. The "n / m 해금" count counts 결속 장면 only, as the lobby's
-// 회상 tile does.
+// condition, and a tap lists them all (a popup under the episode's title, with no eyebrow). One the
+// save has seen whose replay waits (a stand-in, core/standIn.ts) is locked too, headed "잠긴 이벤트"
+// with what it waits for, and counts as seen in "본 이벤트 n / m" (seenScenes). The "n / m 해금"
+// count counts 결속 장면 only, as the lobby's 회상 tile does.
 import * as Phaser from 'phaser';
 import { EVENT_LIMITED_TEXT } from '../core/events';
 import { galleryVisible, limitedScenes } from '../core/eventViews';
@@ -78,8 +80,11 @@ const EVENTS_HEAD = { h: 56, gap: 16 } as const;
 const EVENTS_TAB = 'events';
 /** How many tab places the row has (the last one goes to the 전체 명단 button when they do not all fit). */
 const TAB_ROOM = 8;
-/** The locked episode card's head, and the condition popup's eyebrow over one. */
-const EPISODE_LOCKED = '아직 못 본 이벤트';
+/**
+ * The head of a locked episode card: `unseen`, one the save has not seen; `waiting`, one it has
+ * seen whose replay waits for its content (a stand-in: episodes.ts gives it `locked`).
+ */
+const EPISODE_LOCKED = { unseen: '아직 못 본 이벤트', waiting: '잠긴 이벤트' } as const;
 /** Draw order: the grid scrolls under the header and the bottom band. */
 const DEPTH = { grid: 1, cover: 5, header: 6 } as const;
 
@@ -113,7 +118,7 @@ export class GalleryScene extends Phaser.Scene {
   /** Where the tab's 이벤트 header row is in the grid (unscrolled), or null when the tab has no episodes. */
   private eventsHead: Rect | null = null;
   private tabs = new Map<string, Button>();
-  /** Opens the whole roster when there are more members than tabs. */
+  /** Opens the whole roster when 전체, the members and 이벤트 together need more than TAB_ROOM places. */
   private picker: Button | null = null;
   private back!: Button;
   private menu!: Button;
@@ -267,9 +272,9 @@ export class GalleryScene extends Phaser.Scene {
   }
 
   /**
-   * The 이벤트 header row at grid y `y`: "이벤트" on the left, "본 이벤트 n / m" (the tab's seen
-   * episodes of all its episodes) right-aligned with the grid, in the type of the "n / m 해금" count,
-   * over a hairline.
+   * The 이벤트 header row at grid y `y`: "이벤트" on the left, "본 이벤트 n / m" (the tab's episodes
+   * the save has seen, a stand-in's too, of all its episodes) right-aligned with the grid, in the type
+   * of the "n / m 해금" count, over a hairline.
    */
   private makeEventsHead(eps: readonly EpisodeEntry[], y: number): Phaser.GameObjects.Container {
     const t = this.theme, col = t.colors, sp = t.space, cy = EVENTS_HEAD.h / 2;
@@ -277,7 +282,7 @@ export class GalleryScene extends Phaser.Scene {
     this.grid.add(head);
     const g = this.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(GRID.x, EVENTS_HEAD.h - t.shape.edge, COUNT_RIGHT - GRID.x, t.shape.edge);
     const label = addText(this, t, 'labelSmall', '이벤트', col.text).setOrigin(0, 0.5).setPosition(GRID.x, cy);
-    const seen = eps.filter(e => e.state === 'seen').length;
+    const seen = eps.filter(e => this.seenBefore(e.id)).length;
     const total = addText(this, t, 'numberStat', `/ ${eps.length}`, col.textDim).setOrigin(1, 0.5).setPosition(COUNT_RIGHT, cy);
     const n = addText(this, t, 'numberStat', String(seen), col.text).setOrigin(1, 0.5).setPosition(total.x - total.width - sp[2], cy);
     const word = addText(this, t, 'caption', '본 이벤트', col.textDim).setOrigin(1, 0.5).setPosition(n.x - n.width - sp[3], cy);
@@ -314,7 +319,7 @@ export class GalleryScene extends Phaser.Scene {
   /**
    * One card at (x, y), its state drawn as §3.12 describes; tapping plays it or lists its conditions.
    * An episode card is seen or locked (never NEW): seen, its kind on the picture's top-left corner;
-   * locked, the "아직 못 본 이벤트" face.
+   * locked, the "아직 못 본 이벤트" face, or "잠긴 이벤트" for one seen whose replay waits.
    */
   private makeCard(e: CardEntry, x: number, y: number): Phaser.GameObjects.Container {
     const t = this.theme, col = t.colors, sp = t.space, ep = episodeOf(e);
@@ -354,7 +359,7 @@ export class GalleryScene extends Phaser.Scene {
         drawHatch(g, t, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }, sp[3] + sp[1] / 2);
       }
       drawLock(g, t, CARD.w - LOCK.right - LOCK.size, LOCK.top, LOCK.size, col.textDim);
-      this.lockedFace(card, g, e, look.teaser, ep !== null);
+      this.lockedFace(card, g, e, look.teaser, ep ? EPISODE_LOCKED[this.seenBefore(e.id) ? 'waiting' : 'unseen'] : null);
     }
 
     // Name row: title (with 기간 한정 after it for a season scene), then a check (seen) or 미열람 (new) on the right.
@@ -383,21 +388,24 @@ export class GalleryScene extends Phaser.Scene {
       if (p.getDistance() > t.space[4]) return; // a drag scrolled the grid: not a tap
       if (p.worldY < this.gridTop() || p.worldY >= GRID.bottom) return; // the card is under a cover there
       if (playable) this.play(e.id);
-      else this.openConditions(e, ep ? EPISODE_LOCKED : `LOCKED · 조건 ${e.conditions.length}`);
+      else this.openConditions(e, ep ? undefined : `LOCKED · 조건 ${e.conditions.length}`);
     });
     card.add(hit);
     return card;
   }
 
   /**
-   * "LOCKED · 조건 N" (an episode: "아직 못 본 이벤트"), then the teaser in quotes (on at most two lines)
-   * when there is one, then the conditions (missing first): a 결속 card up to two lines, or one and a
-   * line that points at the popup; an episode up to two lines (its first is where it is met), and a
-   * line that points at the popup for the rest; only the first one under a teaser.
+   * "LOCKED · 조건 N" (an episode: `episodeHead`, EPISODE_LOCKED), then the teaser in quotes (on at
+   * most two lines) when there is one, then the conditions (missing first): a 결속 card up to two
+   * lines, or one and a line that points at the popup; an episode up to two lines (its first is
+   * where it is met), and a line that points at the popup for the rest; only the first one under a
+   * teaser.
    */
-  private lockedFace(card: Phaser.GameObjects.Container, g: Phaser.GameObjects.Graphics, e: CardEntry, teaser: string | null, episode: boolean): void {
-    const t = this.theme, col = t.colors, sp = t.space;
-    const head = addText(this, t, 'numberSmall', episode ? EPISODE_LOCKED : `LOCKED · 조건 ${e.conditions.length}`, col.textDim).setPosition(sp[6] - sp[1], sp[5] + sp[1]);
+  private lockedFace(
+    card: Phaser.GameObjects.Container, g: Phaser.GameObjects.Graphics, e: CardEntry, teaser: string | null, episodeHead: string | null,
+  ): void {
+    const t = this.theme, col = t.colors, sp = t.space, episode = episodeHead !== null;
+    const head = addText(this, t, 'numberSmall', episodeHead ?? `LOCKED · 조건 ${e.conditions.length}`, col.textDim).setPosition(sp[6] - sp[1], sp[5] + sp[1]);
     card.add(head);
     let y = head.y + head.height + sp[4];
     if (teaser !== null) {
@@ -416,11 +424,11 @@ export class GalleryScene extends Phaser.Scene {
       const met = typeof c !== 'string' && c.met;
       const dot = typeof c === 'string' ? col.danger : met ? col.accent2 : col.danger;
       const text = addText(this, t, 'caption', typeof c === 'string' ? c : c.text, met ? col.textDim : col.text).setPosition(head.x + sp[3] + sp[3], y);
-      // An episode's where-line names a hunt: kept on its one line inside the card.
+      // An episode's where-line names a hunt: kept on its one line inside the card (shrunk: its drawn height counts).
       if (episode) fitText(text, text.text, { w: CARD.w - text.x - head.x, h: text.height }, 0.8);
-      g.fillStyle(hexToInt(dot)).fillRect(head.x, y + (text.height - sp[3]) / 2, sp[3], sp[3]);
+      g.fillStyle(hexToInt(dot)).fillRect(head.x, y + (text.displayHeight - sp[3]) / 2, sp[3], sp[3]);
       card.add(text);
-      y += text.height;
+      y += text.displayHeight;
       if (typeof c !== 'string' && c.progress && !c.met) {
         const barY = y + sp[1];
         drawBar(g, t, { x: text.x, y: barY, w: COND_BAR_W, h: sp[1] + sp[1] / 2 }, c.progress.ratio, col.danger);
@@ -429,6 +437,14 @@ export class GalleryScene extends Phaser.Scene {
       }
       y += sp[2];
     }
+  }
+
+  /**
+   * True when the save has seen scene `id` (seenScenes), whatever its card's state: an episode seen
+   * whose replay waits for its content is `locked` (episodes.ts) but has been seen.
+   */
+  private seenBefore(id: string): boolean {
+    return getCtx(this).progress.seenScenes.includes(id);
   }
 
   /** Where the grid shows from: the header cover's bottom edge (the bottom band starts at GRID.bottom). */
@@ -469,13 +485,17 @@ export class GalleryScene extends Phaser.Scene {
     wipeTo(this, this.theme, 'Story', { sceneId, from: 'Gallery' });
   }
 
-  /** The full condition list of a locked scene, under `eyebrow` ("LOCKED · 조건 N", an episode's "아직 못 본 이벤트"). */
-  private openConditions(e: CardEntry, eyebrow: string): void {
+  /**
+   * The full condition list of a locked scene under its title, with `eyebrow` over the title when
+   * given ("LOCKED · 조건 N" for a 결속 card; none for an episode, whose title names it).
+   */
+  private openConditions(e: CardEntry, eyebrow?: string): void {
     if (this.modal || this.gameMenu || this.leaving) return;
     const t = this.theme, col = t.colors, sp = t.space;
     const line = (k: 'numberSmall' | 'subheading' | 'body'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
     const rowH = line('body') + sp[5];
-    const h = 2 * sp[6] + line('numberSmall') + sp[2] + line('subheading') + sp[5] + e.conditions.length * rowH;
+    const over = eyebrow ? line('numberSmall') + sp[2] : 0;
+    const h = 2 * sp[6] + over + line('subheading') + sp[5] + e.conditions.length * rowH;
     const modal = this.modal = new Modal(this, { x: COND_MODAL.x, y: Math.round((SAFE.h - h) / 2), w: COND_MODAL.w, h }, {
       title: e.title, eyebrow, theme: t,
       onClose: () => { this.modal = null; this.publish(); },
