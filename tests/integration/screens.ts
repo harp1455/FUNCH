@@ -32,8 +32,9 @@ export type TitleView = {
 };
 
 /**
- * The menu popup (src/scenes/GameMenu.ts view): speed steps `textSpeed-<id>`/`autoSpeed-<id>`, help,
- * the screen's action, close, and `helpClose` while the help popup is up (then `helpOpen` is true).
+ * The menu popup (src/scenes/GameMenu.ts view): the step buttons `<setting>-<id>` of the settings
+ * rows in view (`textSpeed-`, `autoSpeed-`, `block-`, `lockedPreview-on`/`-off`), help, the screen's
+ * action, close, and `helpClose` while the help popup is up (then `helpOpen` is true).
  */
 export type GameMenuView = Record<string, Btn & { selected: boolean }>;
 /** Whether the help popup is up over the menu. */
@@ -122,8 +123,16 @@ export type GalleryView = {
   ready: boolean;
   /** The tab shown: 'all' or a character id. */
   filter: string;
-  /** `limited`: the card carries 기간 한정 (its season event is open or in its reward days). */
-  entries: { id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[] }[];
+  /**
+   * `limited`: the card carries 기간 한정 (its season event is open or in its reward days).
+   * `preview`: what a locked card's picture area softens with 잠긴 장면 예고 on (the scene's
+   * thumbnail, the character's face, or neither: the hatch); 'none' for an open card or with the
+   * setting off. `teaser`: the script's one-line teaser the locked card quotes, or null.
+   */
+  entries: {
+    id: string; char: string | null; title: string; state: 'seen' | 'new' | 'locked'; limited: boolean; missing: string[];
+    preview: 'thumb' | 'face' | 'none'; teaser: string | null;
+  }[];
   /** Each card's rect on screen now (scrolled with the grid), and each filter tab by its id ('all' or a member who has joined). */
   targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect> };
   unlocked: number;
