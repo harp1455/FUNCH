@@ -83,3 +83,13 @@ export function withTopic(word: string): string {
 export function withAnd(word: string): string {
   return withParticle(word, '와', '과');
 }
+
+/**
+ * `s` with the spaces inside each 「…」 made no-break spaces (U+00A0), so a word wrap never splits a
+ * name in corner brackets, such as a button's name, across two lines. Nothing else changes.
+ * @example keepQuotesWhole('과열되면 「과열 진정」으로 풀어 준다.') // '과열되면 「과열\u00a0진정」으로 풀어 준다.'
+ */
+export function keepQuotesWhole(s: string): string {
+  return s.replace(/「[^」]*」/g, (q) => q.replaceAll(' ', '\u00a0'));
+}
+

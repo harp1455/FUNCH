@@ -26,22 +26,22 @@ import { openRoster } from './RosterPicker';
 //             over a dim; a tap finishes it, the next closes it. The gain pops off the readouts.
 //             Reactions and calm lines keep away from the lines this device showed lately
 //             (lineRecall.ts freshPoolLine, critique 28).
-//   안내      (spec 2026-12-26-chapter-advance-design §5, critique 55) the first visit while this
-//             device has not seen the care guide and guides are on: the battle's guide card
-//             (GuideCard) with 태호's line (guide_care) and the rule line (core/careLead.ts
-//             careRuleLine, from data/care_actions.json), lighting the care actions and 과열 진정
-//             (shown for the card's while, off unless he is overheated); closing it stores the care
-//             guide as seen (seenGuides.ts), and 안내 끄기 stores every guide.
+//   안내      (spec 2026-12-26-chapter-advance-design §5, critique 55) the first visit once the
+//             care guide is due (core/careLead.ts careGuideDue: config careLead's condition, 「첫
+//             과열」, holds, this device has not seen it and guides are on): the battle's guide card
+//             (GuideCard) with 태호's line (guide_care) and the rule line (careCardRule, from
+//             data/care_actions.json), lighting the care actions and 과열 진정 (shown for the card's
+//             while, off unless he is overheated); closing it stores the care guide as seen
+//             (seenGuides.ts), and 안내 끄기 stores every guide.
 import * as Phaser from 'phaser';
-import { GUIDES } from '../core/battleGuide';
 import { bondsOpened, nextBond, replayable, type BondGoal } from '../core/bond';
 import { BOND_TEXT, bondMissing } from '../core/bondView';
 import { CARE_ACTIONS, applyCare, bondScene, calmOverheat, careLock, fatigueOf, isOverheated } from '../core/care';
-import { CARE_GUIDE, CARE_GUIDE_POOL, careRuleLine } from '../core/careLead';
+import { CARE_GUIDE, CARE_GUIDE_POOL, careCardRule, careGuideDue } from '../core/careLead';
 import { castOf } from '../core/content';
 import { characterName, formatCondition } from '../core/labels';
 import { pickLine, poolId } from '../core/lines';
-import { personalizeLine } from '../core/text';
+import { keepQuotesWhole, personalizeLine } from '../core/text';
 import type { ScriptLine } from '../core/types';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
@@ -63,11 +63,14 @@ import { GameMenu } from './GameMenu';
 import { GuideCard, type GuideView } from './GuideCard';
 import { publishState } from './hookState';
 import { freshPoolLine } from './lineRecall';
-import { guidesOn, seenGuides, seenGuidesNow } from './seenGuides';
+import { EVERY_GUIDE, guidesOn, seenGuides, seenGuidesNow } from './seenGuides';
 import { uiBounds } from './uiBounds';
 
 /** What starts the care room: the member to select first (the lobby's featured one). */
 export type CareData = { char?: string };
+
+/** The care guide card (spec 2026-12-26-chapter-advance-design §5): its name over it, and its draw order (over all). */
+const GUIDE = { title: '케어', depth: 70 } as const;
 
 // Layout (world px).
 const BACK = { x: 72, y: 16 } as const;
@@ -86,10 +89,8 @@ const ROWS = { affection: 112, fatigue: 156, rule: 188, bond: 214, lines: 240, p
 const BAR_X = 168;
 /** 지금 보기's width. */
 const PLAY_W = 200;
-/** Draw order: the reaction's dim and window over everything but the menu; the bond block's flash shines through the dim; the guide card over all. */
-const DEPTH = { dim: 50, flash: 55, box: 60, guide: 70 } as const;
-/** The care guide card's name over it. */
-const GUIDE_TITLE = '케어';
+/** Draw order: the reaction's dim and window over everything but the menu; the bond block's flash shines through the dim. */
+const DEPTH = { dim: 50, flash: 55, box: 60 } as const;
 /** 피로도 at or above this share of overheatAt reads 피곤함. */
 const TIRED = 0.6;
 
@@ -200,7 +201,7 @@ export class CareScene extends Phaser.Scene {
     this.scale.on('resize', fit);
     this.events.once('shutdown', () => this.scale.off('resize', fit));
     this.box = new DialogueBox(this, t, { tuning: ctx.tuning, controls: false, onNext: () => this.closeAnswer() }).setDepth(DEPTH.box).setVisible(false);
-    this.guideCard = new GuideCard(this, t, textureResolver(this.textures), DEPTH.guide);
+    this.guideCard = new GuideCard(this, t, textureResolver(this.textures), GUIDE.depth);
 
     this.select(this.selected, false);
     wipeIn(this, t, () => { this.ready = true; this.teach(visit); this.publish(); });
@@ -411,9 +412,9 @@ export class CareScene extends Phaser.Scene {
   // --- the care guide ------------------------------------------------------------------------
 
   /**
-   * As the room is ready on visit `visit`: the care guide card, when guides are on and this device
-   * has not seen it (the seen guides are read first the first time a launch asks; a read that
-   * comes after the room was left does nothing).
+   * As the room is ready on visit `visit`: the care guide card, when guides are on and it is due
+   * (showGuide; the seen guides are read first the first time a launch asks; a read that comes
+   * after the room was left does nothing).
    */
   private teach(visit: number): void {
     if (!guidesOn()) return;
@@ -423,33 +424,38 @@ export class CareScene extends Phaser.Scene {
   }
 
   /**
-   * Opens the care guide card unless `seen` holds it: a line of guide_care (who says it: his face
-   * and name; none with an empty pool, the rule alone), the rule line from the care actions
-   * (careRuleLine), and the actions (while they show) and 과열 진정 lit; 과열 진정 shows for the
-   * card's while, off unless he is overheated. Closing it stores the care guide as seen; 안내 끄기
-   * stores the battle guides too, as it does in battle.
+   * Opens the care guide card while it is due (core/careLead.ts careGuideDue: before 「첫 과열」
+   * the room neither teaches nor stores it, so the lobby's call still comes after): a line of
+   * guide_care (who says it: his face and name; none with an empty pool, the rule alone), the rule
+   * line from the care actions (careCardRule: only the calm sentence while he is overheated, none
+   * of it his line says already), and the actions (while they show) and 과열 진정 lit; 과열 진정
+   * shows for the card's while, off unless he is overheated. Closing it stores the care guide as
+   * seen; 안내 끄기 stores every guide, as it does in battle.
    */
   private showGuide(seen: { ids(): readonly string[]; add(...ids: string[]): void }): void {
-    if (seen.ids().includes(CARE_GUIDE) || this.guide || !this.selected) return;
-    const ctx = getCtx(this), raw = pickLine(ctx.pack, CARE_GUIDE_POOL.room, this.rng);
+    if (this.guide || !this.selected) return;
+    const ctx = getCtx(this);
+    if (!careGuideDue(ctx.tuning.careLead, ctx.progress, statsOf(ctx), seen.ids(), guidesOn())) return;
+    const raw = pickLine(ctx.pack, CARE_GUIDE_POOL.room, this.rng);
     const who = raw?.speaker ? castOf(ctx.pack)[raw.speaker] : undefined;
     const speaker = who && Object.hasOwn(ctx.pack.characters, who) ? { id: who, name: characterName(ctx.pack, who) } : null;
     const line = raw ? personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle }).text : '';
-    const guide = this.guide = { speaker, line, rule: careRuleLine(CARE_ACTIONS) };
     const hot = isOverheated(ctx.progress, this.selected, ctx.tuning);
+    const guide = this.guide = { speaker, line, rule: careCardRule(CARE_ACTIONS, { overheated: hot, said: line }) };
     this.calm.setVisible(true);
     // One lit place: the actions' column (while they show) and 과열 진정 under it, as one box.
     const calm = this.calm.bounds();
     const column = !hot && CARE_ACTIONS.length > 0 ? { x: ACTION.x, y: ACTION.y, w: ACTION.w, h: (CARE_ACTIONS.length - 1) * ACTION.pitch + ACTION.h } : calm;
     const x = Math.min(column.x, calm.x), y = Math.min(column.y, calm.y);
     const focus: Rect[] = [{ x, y, w: Math.max(column.x + column.w, calm.x + calm.w) - x, h: Math.max(column.y + column.h, calm.y + calm.h) - y }];
-    this.guideCard.show({ title: GUIDE_TITLE, ...guide, focus }, () => {
+    // A name in 「…」 (「과열 진정」) is never split by the card's word wrap.
+    this.guideCard.show({ title: GUIDE.title, speaker, line: keepQuotesWhole(line), rule: keepQuotesWhole(guide.rule), focus }, () => {
       seen.add(CARE_GUIDE);
       this.guide = null;
       if (this.leaving) return;
       this.refresh();
       this.publish();
-    }, () => seen.add(...GUIDES.map(g => g.id), CARE_GUIDE));
+    }, () => seen.add(...EVERY_GUIDE));
     this.publish();
   }
 
@@ -621,7 +627,7 @@ export class CareScene extends Phaser.Scene {
       menu: btn(this.menu),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
       guide: this.guide && this.guideCard.rect ? {
-        title: GUIDE_TITLE, speaker: this.guide.speaker?.id ?? null, line: this.guide.line, rule: this.guide.rule,
+        title: GUIDE.title, speaker: this.guide.speaker?.id ?? null, line: this.guide.line, rule: this.guide.rule,
         rect: { ...this.guideCard.rect }, off: this.guideCard.offRect, lit: this.guideCard.lit.map(r => ({ ...r })),
       } : null,
     });

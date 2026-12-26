@@ -1,6 +1,6 @@
 // Vitest: the player's name and honorific in script text (R24, src/core/text.ts).
 import { describe, expect, it } from 'vitest';
-import { fillNames, personalizeLine, withAnd, withSubject, withTopic, type PlayerNames } from '../../../src/core/text';
+import { fillNames, keepQuotesWhole, personalizeLine, withAnd, withSubject, withTopic, type PlayerNames } from '../../../src/core/text';
 import type { ScriptLine } from '../../../src/core/types';
 
 const WHO: PlayerNames = { name: '한결', title: '담당관' };
@@ -97,5 +97,19 @@ describe('withTopic and withAnd', () => {
     // Arrange / Act / Assert
     expect(withTopic('AUTO')).toBe('AUTO은(는)');
     expect(withAnd('AUTO')).toBe('AUTO과(와)');
+  });
+});
+
+describe('keepQuotesWhole', () => {
+  it('joins the words inside each 「…」 with no-break spaces and leaves the rest alone', () => {
+    // Arrange
+    const NBSP = '\u00a0';
+
+    // Act / Assert
+    expect(keepQuotesWhole('과열되면 「과열 진정」으로 풀어 준다.')).toBe(`과열되면 「과열${NBSP}진정」으로 풀어 준다.`);
+    expect(keepQuotesWhole('「첫 과열」 뒤 「케어 방 처음」')).toBe(`「첫${NBSP}과열」 뒤 「케어${NBSP}방${NBSP}처음」`);
+    expect(keepQuotesWhole('괄호 없는 줄은 그대로')).toBe('괄호 없는 줄은 그대로');
+    expect(keepQuotesWhole('닫히지 않은 「괄호 그대로')).toBe('닫히지 않은 「괄호 그대로');
+    expect(keepQuotesWhole('「과열 진정」').length).toBe('「과열 진정」'.length);
   });
 });

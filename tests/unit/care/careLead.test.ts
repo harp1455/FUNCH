@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import config from '../../../data/config.json';
 import { CARE_ACTIONS } from '../../../src/core/care';
-import { CARE_GUIDE, CARE_GUIDE_POOL, CARE_GUIDE_POOLS, careLeadOn, careRuleLine, type CareLead, type CareRuleAction } from '../../../src/core/careLead';
+import { CARE_GUIDE, CARE_GUIDE_POOL, CARE_GUIDE_POOLS, careCardRule, careGuideDue, careLeadOn, careRuleLine, type CareLead, type CareRuleAction } from '../../../src/core/careLead';
 import { loadBasePack } from '../../../src/core/content';
 import { linePool } from '../../../src/core/lines';
 import { conditionChecker } from '../../../src/core/packCheck';
@@ -87,6 +87,41 @@ describe('careLeadOn', () => {
   });
 });
 
+describe('careGuideDue', () => {
+  it('is due after 「첫 과열」 while the care guide is unseen and guides are on, whoever is on the roster', () => {
+    // Arrange
+    const p = after('prologue_world', 'ch1_intro', FIRSTHEAT);
+    const outside: CareLead = { char: 'mujin', requires: LEAD.requires };
+
+    // Act / Assert: the card only needs the condition; the lobby's call also needs the companion.
+    expect(careGuideDue(LEAD, p, stats(p), [], true)).toBe(true);
+    expect(careGuideDue(outside, p, stats(p), ['weak'], true)).toBe(true);
+    expect(careLeadOn(outside, pack, p, stats(p), ['weak'], true)).toBeNull();
+  });
+
+  it('is not due before 「첫 과열」, so a first care room visit then neither teaches nor stores the guide', () => {
+    // Arrange
+    const p = after('prologue_world', 'ch1_intro');
+
+    // Act / Assert
+    expect(careGuideDue(LEAD, p, stats(p), [], true)).toBe(false);
+  });
+
+  it('is not due once seen, with guides off, before the seen list is read, with no lead, or with requires that is not a list', () => {
+    // Arrange
+    const p = after(FIRSTHEAT);
+    const broken = { char: 'taeho' } as unknown as CareLead;
+
+    // Act / Assert
+    expect(careGuideDue(LEAD, p, stats(p), [CARE_GUIDE], true)).toBe(false);
+    expect(careGuideDue(LEAD, p, stats(p), [], false)).toBe(false);
+    expect(careGuideDue(LEAD, p, stats(p), null, true)).toBe(false);
+    expect(careGuideDue(null, p, stats(p), [], true)).toBe(false);
+    expect(careGuideDue(broken, p, stats(p), [], true)).toBe(false);
+    expect(careLeadOn(broken, pack, p, stats(p), [], true)).toBeNull();
+  });
+});
+
 describe('careRuleLine', () => {
   it('reads as the spec gives it for the care actions of 2026-12-26', () => {
     // Act / Assert
@@ -128,6 +163,16 @@ describe('careRuleLine', () => {
     expect(careRuleLine([])).toBe(CALM);
   });
 
+  it('names no closest action when none adds affection', () => {
+    // Arrange
+    const flat = TODAY.map(a => ({ ...a, affection: 0 }));
+    const flatCold = flat.map(a => ({ ...a, fatigue: Math.min(a.fatigue, 0) }));
+
+    // Act / Assert
+    expect(careRuleLine(flat)).toBe(`함께 훈련은 열이 오른다. ${CALM}`);
+    expect(careRuleLine(flatCold)).toBe(CALM);
+  });
+
   it('builds the shipped line from data/care_actions.json without naming the gauge or a long dash', () => {
     // Act
     const line = careRuleLine(CARE_ACTIONS);
@@ -138,6 +183,27 @@ describe('careRuleLine', () => {
     for (const a of CARE_ACTIONS.filter(x => x !== top && x.fatigue > 0)) expect(line).toContain(a.label);
     expect(line.endsWith(CALM)).toBe(true);
     expect(line).not.toMatch(/피로|히트|\u2014|\u00b7/);
+  });
+});
+
+describe('careCardRule', () => {
+  it('is the rule line while the companion is not overheated and his line does not name 과열 진정', () => {
+    // Act / Assert
+    expect(careCardRule(TODAY, { overheated: false, said: '여기서 우리를 챙기면 된다.' })).toBe(RULE_TODAY);
+    expect(careCardRule(TODAY, { overheated: false, said: '' })).toBe(RULE_TODAY);
+  });
+
+  it('drops the calm sentence when his line names 과열 진정 already', () => {
+    // Act / Assert
+    expect(careCardRule(TODAY, { overheated: false, said: '넘치면 「과열 진정」이다.' })).toBe('상담이 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다.');
+    expect(careCardRule(TODAY, { overheated: false, said: '넘치면 「과열\u00a0진정」이다.' })).toBe('상담이 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다.');
+    expect(careCardRule([], { overheated: false, said: '넘치면 「과열 진정」이다.' })).toBe('');
+  });
+
+  it('is only the calm sentence while he is overheated (the action buttons are hidden), or nothing when his line says it', () => {
+    // Act / Assert
+    expect(careCardRule(TODAY, { overheated: true, said: '여기서 우리를 챙기면 된다.' })).toBe(CALM);
+    expect(careCardRule(TODAY, { overheated: true, said: '넘치면 「과열 진정」으로 풀어 줘.' })).toBe('');
   });
 });
 
@@ -172,5 +238,14 @@ describe('the care lead in the config and the base pack', () => {
       expect(lines.every(l => l.speaker === '태호'), id).toBe(true);
     }
     expect(CARE_GUIDE_POOL).toEqual({ lobby: 'guide_lobby_care', room: 'guide_care' });
+  });
+
+  it('keeps the care room lines true before and after the heat change: no gauge named, no long dash', () => {
+    // Act
+    const lines = linePool(pack, CARE_GUIDE_POOL.room).map(l => l.text);
+
+    // Assert: the gauge reads 피로도 today and 히트 after the heat thread; the rule line says the rest.
+    expect(lines.length).toBeGreaterThan(0);
+    for (const text of lines) expect(text).not.toMatch(/피로|히트|\u2014|\u00b7/);
   });
 });
