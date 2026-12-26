@@ -50,6 +50,7 @@ export class Modal extends Phaser.GameObjects.Container {
   private readonly rect: Rect;
   private readonly top: number;
   private readonly onClose?: () => void;
+  private readonly titleText: Phaser.GameObjects.Text;
 
   /** Makes the modal, adds it to the scene and plays its entrance. */
   constructor(scene: Phaser.Scene, rect: Rect, opts: ModalOptions) {
@@ -69,7 +70,7 @@ export class Modal extends Phaser.GameObjects.Container {
       this.panel.add(eb);
       y += eb.height + t.space[2];
     }
-    const title = addText(scene, t, 'subheading', opts.title, t.colors.paper).setPosition(c.x, y);
+    const title = this.titleText = addText(scene, t, 'subheading', opts.title, t.colors.paper).setPosition(c.x, y);
     this.panel.add(title);
     this.top = y + title.height + t.space[5];
     if (opts.closeLabel !== null) {
@@ -99,6 +100,16 @@ export class Modal extends Phaser.GameObjects.Container {
   contentRect(): Rect {
     const c = this.panel.content();
     return { x: c.x, y: this.top, w: c.w, h: c.y + c.h - this.top };
+  }
+
+  /**
+   * Rewrites the title (a popup whose question changes, e.g. from "there is new content" to
+   * "it is fetched"). One line: the content rect below it does not move.
+   * @example modal.setTitle('새 콘텐츠를 받았습니다');
+   */
+  setTitle(text: string): this {
+    this.titleText.setText(text);
+    return this;
   }
 
   /** The panel's world rect at rest. */

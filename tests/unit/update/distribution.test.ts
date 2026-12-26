@@ -7,7 +7,7 @@ import { packProblems } from '../../../src/core/boot';
 import {
   base64ToBytes, buildRelease, contentBaseUrl, emptyPack, installedArt, packArt, sha256Hex,
 } from '../../../src/core/distribution';
-import { applyUpdate, installedPath, isManifest, planUpdate, type FileStore, type Manifest } from '../../../src/core/update';
+import { commitStaged, fileAt, isManifest, readLocalManifest, stageUpdate, type FileStore, type Manifest } from '../../../src/core/update';
 
 const enc = new TextEncoder();
 
@@ -19,14 +19,24 @@ function memStore(): FileStore & { files: Map<string, Uint8Array> } {
     async write(p, d) { files.set(p, d); },
     async remove(p) { files.delete(p); },
     async rename(from, to) { files.set(to, files.get(from)!); files.delete(from); },
+    async size(p) { return files.get(p)?.length ?? null; },
   };
 }
 
-/** Installs `release` into `store` the way the game does after a download. */
-async function install(store: FileStore, release: Awaited<ReturnType<typeof buildRelease>>): Promise<void> {
-  const byPath = new Map(release.files.map(f => [f.path, f.data]));
-  const plan = planUpdate(null, release.manifest, '0.1.0');
-  expect(await applyUpdate(plan, release.manifest, async p => byPath.get(p)!, store)).toBe('ok');
+type Built = Awaited<ReturnType<typeof buildRelease>>;
+
+/** Installs `release` into `store` the way the game does: downloaded (stageUpdate), then switched to at the next start (commitStaged). */
+async function install(store: FileStore, release: Built): Promise<void> {
+  const byUrl = new Map(release.files.map(f => [`https://cdn.example/live/${f.path}`, f.data]));
+  expect(await stageUpdate({ baseUrl: 'https://cdn.example/live', remote: release.manifest, fetchBytes: async url => byUrl.get(url)!, store })).toBe('staged');
+  expect(await commitStaged({ store, packId: release.manifest.packId })).toEqual({ kind: 'committed', version: release.manifest.version });
+}
+
+/** Puts `release` in `store` the way builds before the content store did: every file under packs/<packId>/<version>/, a pointer with no `at`. */
+function installOld(store: ReturnType<typeof memStore>, release: Built): void {
+  const { packId, version } = release.manifest;
+  for (const f of release.files) store.files.set(`packs/${packId}/${version}/${f.path}`, f.data);
+  store.files.set(`packs/${packId}/manifest.json`, enc.encode(JSON.stringify(release.manifest)));
 }
 
 const TAEHO = enc.encode('taeho picture bytes');
@@ -146,10 +156,55 @@ describe('packArt and installedArt', () => {
     const store = memStore();
     const r = await buildRelease({ packId: 'adult', version: '1.0.9', minAppVersion: '0.1.0', upload: [{ name: 'art/title_key.webp', data: TAEHO }] });
     await install(store, r);
-    store.files.set(installedPath(r.manifest, r.files[0].path), enc.encode('broken'));
+    const installed = (await readLocalManifest(store, 'adult'))!;
+    store.files.set(fileAt(installed, installed.files.find(f => f.path === r.files[0].path)!), enc.encode('broken'));
     expect(await installedArt(store, 'adult')).toEqual({ files: new Map(), failed: ['title_key'] });
     expect(await installedArt(memStore(), 'adult')).toEqual({ files: new Map(), failed: [] });
     // only what is asked for is read: a broken picture nobody wants is not even looked at
     expect(await installedArt(store, 'adult', key => key !== 'title_key')).toEqual({ files: new Map(), failed: [] });
+  });
+
+  it('reads the pictures of an install from a build before the content store, where they lie', async () => {
+    // Arrange
+    const store = memStore();
+    const r = await buildRelease({
+      packId: 'adult', version: '1.0.8', minAppVersion: '0.1.0',
+      upload: [{ name: 'art/taeho_default_neutral.webp', data: TAEHO }, { name: 'art/title_key.webp', data: IJUN }],
+    });
+    installOld(store, r);
+
+    // Act
+    const got = await installedArt(store, 'adult');
+
+    // Assert
+    expect(got.failed).toEqual([]);
+    expect([...got.files.keys()].sort()).toEqual(['taeho_default_neutral', 'title_key']);
+    expect([...got.files.get('taeho_default_neutral')!]).toEqual([...TAEHO]);
+  });
+
+  it('after an update of such an install, reads the unchanged picture from its old place and the changed one from the new', async () => {
+    // Arrange: 1.0.9 changes title_key only.
+    const store = memStore();
+    const old = await buildRelease({
+      packId: 'adult', version: '1.0.8', minAppVersion: '0.1.0',
+      upload: [{ name: 'art/taeho_default_neutral.webp', data: TAEHO }, { name: 'art/title_key.webp', data: IJUN }],
+    });
+    installOld(store, old);
+    const next = await buildRelease({
+      packId: 'adult', version: '1.0.9', minAppVersion: '0.1.0',
+      upload: [{ name: 'art/taeho_default_neutral.webp', data: TAEHO }, { name: 'art/title_key.webp', data: enc.encode('a new title picture') }],
+    });
+    const taehoPath = old.files.find(f => f.path.endsWith('taeho_default_neutral.webp'))!.path;
+
+    // Act
+    await install(store, next);
+    const got = await installedArt(store, 'adult');
+
+    // Assert
+    expect(got.failed).toEqual([]);
+    expect([...got.files.get('taeho_default_neutral')!]).toEqual([...TAEHO]);
+    expect(new TextDecoder().decode(got.files.get('title_key')!)).toBe('a new title picture');
+    expect(store.files.has(`packs/adult/1.0.8/${taehoPath}`)).toBe(true); // not moved
+    expect([...store.files.keys()].filter(p => p.startsWith('packs/adult/1.0.8/'))).toEqual([`packs/adult/1.0.8/${taehoPath}`]);
   });
 });

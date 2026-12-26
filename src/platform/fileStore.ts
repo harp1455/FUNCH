@@ -71,6 +71,11 @@ export function indexedDbStore(dbName = 'funch-files'): FileStore {
       os.delete(from);
       await done(t);
     },
+    async size(path) {
+      // The stored value's length: IndexedDB has no size of a value without reading it.
+      const v = (await req((await tx('readonly')).objectStore(STORE).get(path))) as Uint8Array | undefined;
+      return v?.length ?? null;
+    },
   };
 }
 
@@ -102,6 +107,15 @@ export function capacitorFileStore(): FileStore {
       if (data === null) throw new Error(`rename: missing ${from}`);
       await store.write(to, data);
       await store.remove(from);
+    },
+    async size(path) {
+      // Filesystem.stat: the file's size from the file system, nothing crosses the bridge as base64.
+      try {
+        const info = await Filesystem.stat({ path, directory });
+        return info.type === 'file' ? info.size : null;
+      } catch {
+        return null;
+      }
     },
   };
   return store;

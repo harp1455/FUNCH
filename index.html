@@ -5,12 +5,73 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FUNCH</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  /* The colours are data/theme.json's (bg, paper, accent, textDim), written out because this page is
+     drawn before any script can read the theme; tests/unit/platform/bootColors.test.ts keeps them equal. */
+  html, body { margin: 0; height: 100%; background: #080E1C; overflow: hidden; }
   canvas { display: block; margin: 0 auto; touch-action: none; }
+  /* The boot mark (src/platform/bootMark.ts): over the canvas from the first paint until Boot hands
+     over, so the wait for the bundle, the fonts and the content is the navy with the mark, never black.
+     System font: the game's own faces are still loading. */
+  #boot-mark {
+    position: fixed; inset: 0; z-index: 15;
+    display: flex; align-items: center; justify-content: center;
+    background: #080E1C; color: #BCC8DA;
+    font: 500 min(2.6vh, 1.4625vw)/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+  #boot-mark[hidden] { display: none; }
+  /* Sizes follow the view the way the game's 1920x1080 stage does (fitted inside it, so the smaller of
+     the height's share and the width's): the words are its 28 px label, the wordmark 605 px wide. */
+  #boot-mark svg { display: block; width: min(56vh, 31.5vw); height: auto; }
+  #boot-mark .word { fill: #FAFCFF; }
+  #boot-mark .bar { fill: #FF883E; animation: boot-mark-glow 1.4s ease-in-out infinite alternate; }
+  /* As wide as the wordmark and two lines high: the longer words, a sentence to a line, move nothing. */
+  #boot-mark .lines { width: 0; min-width: 100%; min-height: 3em; margin-top: min(3.2vh, 1.8vw); word-break: keep-all; }
+  #boot-mark p { margin: 0; }
+  #boot-mark p span { display: inline-block; }
+  @keyframes boot-mark-glow { from { opacity: 1; } to { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { #boot-mark .bar { animation: none; } }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="boot-mark" data-slow-after-ms="20000">
+  <div>
+    <!-- The wordmark is the outline of FUNCH in Asta Sans ExtraBold (the title's face), 1000 units to
+         the em, so it looks the same before that font has loaded. Under it, the title's slanted bar. -->
+    <svg viewBox="75 -717 3296 911" role="img" aria-label="FUNCH">
+      <path class="word" d="M75 -707H531V-592H213V-410H499V-295H213V0H75ZM1221 -707V-259Q1221 -177 1189 -115.5Q1157 -54 1093.5 -20.5Q1030 13 933 13Q837 13 773 -20.5Q709 -54 677 -115.5Q645 -177 645 -259V-707H783V-266Q783 -215 796.5 -178.5Q810 -142 842.5 -122Q875 -102 933 -102Q991 -102 1023.5 -122Q1056 -142 1069.5 -178.5Q1083 -215 1083 -266V-707ZM1942 0H1815L1507 -491H1505V0H1370V-707H1497L1807 -215H1809V-707H1942ZM2538 -471Q2528 -539 2489 -570.5Q2450 -602 2382 -602Q2291 -602 2245.5 -540.5Q2200 -479 2200 -354Q2200 -228 2245.5 -166.5Q2291 -105 2382 -105Q2450 -105 2489.5 -136.5Q2529 -168 2539 -235H2677Q2666 -118 2588 -54Q2510 10 2382 10Q2232 10 2147 -83.5Q2062 -177 2062 -354Q2062 -531 2147.5 -624Q2233 -717 2382 -717Q2461 -717 2524.5 -688.5Q2588 -660 2628 -605Q2668 -550 2676 -471ZM2790 -707H2928V-413H3233V-707H3371V0H3233V-298H2928V0H2790Z"/>
+      <path class="bar" d="M84 150H635L626 194H75Z"/>
+    </svg>
+    <div class="lines" role="status">
+      <p id="boot-mark-wait">불러오는 중</p>
+      <p id="boot-mark-slow" hidden><span>시간이 걸리고 있습니다.</span> <span>계속 멈춰 있으면 앱을 다시 실행해 주세요.</span></p>
+    </div>
+  </div>
+</div>
+<script>
+  // The mark's own timer, inline and not a module: it runs while the page is read, so the words
+  // still change when the game's script never starts. Once the mark has been up for the time it
+  // names (data-slow-after-ms), the second line takes the first one's place. The count starts over
+  // each time the mark shows again and stops while it is hidden (src/platform/bootMark.ts flips `hidden`).
+  (function () {
+    var mark = document.getElementById('boot-mark');
+    var wait = document.getElementById('boot-mark-wait'), slow = document.getElementById('boot-mark-slow');
+    var timer = 0;
+    function count() {
+      clearTimeout(timer);
+      wait.hidden = false;
+      slow.hidden = true;
+      if (mark.hidden) return;
+      timer = setTimeout(function () {
+        wait.hidden = true;
+        slow.hidden = false;
+      }, Number(mark.getAttribute('data-slow-after-ms')));
+    }
+    count();
+    new MutationObserver(count).observe(mark, { attributes: true, attributeFilter: ['hidden'] });
+  })();
+</script>
 <script type="module" src="./src/main.ts"></script>
 </body>
 </html>

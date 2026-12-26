@@ -2,12 +2,12 @@
 // the content release and the app (APK) are checked at launch, then again every few minutes and
 // when the player comes back to the game, so a release published while the game is open (by the
 // script editor's 수정 완료, for one) reaches it without a restart. Showing what was found keeps
-// the launch rules: a release is applied on the title or the lobby only (src/core/contentApply.ts),
-// an APK build is offered there once.
+// the launch rules: a release is fetched and asked about on the title or the lobby only
+// (src/core/contentApply.ts, which also counts a release's failed downloads), an APK build is
+// offered there once.
 // Pure apart from its injected clock, timer and storage: no Phaser, no DOM.
 import type { UpdateOffer } from './appUpdate';
 import type { SessionStore } from './contentApply';
-import type { UpdateResult } from './update';
 
 /** A task repeated in the background. */
 export type Repeater = {
@@ -52,29 +52,6 @@ export function repeatTask(o: {
     stop() {
       stopped = true;
       stopEvery();
-    },
-  };
-}
-
-/** The releases this launch failed to install, so a broken one is not downloaded over and over. */
-export type ReleaseTries = {
-  /** Whether release `version` may be downloaded again. */
-  allowed(version: string): boolean;
-  /** Release `version` failed: 'failed' (a download or a file check) counts a try; 'invalid' (the game could not boot with its pack) ends them. */
-  failed(version: string, result: Extract<UpdateResult, 'failed' | 'invalid'>): void;
-};
-
-/**
- * Remembers failed releases for this launch: one that failed to download is tried again up to
- * `maxTries` times in all; one whose pack the game would not boot with is never tried again.
- * @example const tries = releaseTries(3); if (tries.allowed(v)) …; tries.failed(v, 'failed');
- */
-export function releaseTries(maxTries: number): ReleaseTries {
-  const counts = new Map<string, number>();
-  return {
-    allowed: version => (counts.get(version) ?? 0) < maxTries,
-    failed(version, result) {
-      counts.set(version, result === 'invalid' ? maxTries : (counts.get(version) ?? 0) + 1);
     },
   };
 }

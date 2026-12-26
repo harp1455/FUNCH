@@ -5,11 +5,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { adult } from './game';
 
 const build = (query: string): string => `${pathToFileURL(resolve('dist-single/index.html')).href}?${query}`;
 
 /** Opens the build and steps it until the title is up (Boot has put the ctx in the registry). */
 async function openToTitle(page: Page): Promise<void> {
+  await adult(page);
   await page.goto(build('manual=1'));
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   await expect.poll(async () => {

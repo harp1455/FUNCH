@@ -33,7 +33,8 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
-import { applyContentWhenSafe, offerAppUpdateWhenSafe } from './contentWatch';
+import { ContentPopup } from './contentPopup';
+import { offerAppUpdateWhenSafe, watchContentWhenSafe } from './contentWatch';
 import { UpdatePopup } from './updatePopup';
 
 // §3.4 layout (world px).
@@ -81,6 +82,8 @@ export class TitleScene extends Phaser.Scene {
   private updateCheck: 'off' | 'checking' | 'done' = 'off';
   /** The app update popup while it is open. */
   private updatePopup: UpdatePopup | null = null;
+  /** The content popup while it is open. */
+  private contentPopup: ContentPopup | null = null;
 
   constructor() { super('Title'); }
 
@@ -94,11 +97,12 @@ export class TitleScene extends Phaser.Scene {
     this.field = null;
     this.confirm = null;
     this.updatePopup = null;
+    this.contentPopup = null;
     this.updateCheck = ctx.appUpdate ? 'checking' : 'off';
     this.input.enabled = true;
     centerCamera(this);
-    // A content release installed meanwhile is shown here once nothing is open (ctx.content).
-    applyContentWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null && this.updatePopup === null);
+    // A content release found meanwhile is fetched or asked about here once nothing is open (ctx.content).
+    watchContentWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null, () => this.openContent());
     // A newer APK build is offered here (or in the lobby) once nothing is open (ctx.appUpdate).
     offerAppUpdateWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null, (offer, up) => this.openUpdate(offer, up));
     const up = ctx.appUpdate;
@@ -148,7 +152,7 @@ export class TitleScene extends Phaser.Scene {
     // In an APK the build number follows (its versionCode, the one the app update compares).
     const build = __FUNCH_BUILD_NUMBER__ > 0 ? ` (${__FUNCH_BUILD_NUMBER__})` : '';
     const version = addText(this, t, 'numberSmall', `VER ${ctx.appVersion}${build}`, col.textDim).setPosition(VERSION.x, VERSION.y);
-    addText(this, t, 'caption', '성인 전용 · 18+', col.gold).setOrigin(0, 0.5).setPosition(version.x + version.width + sp[5], version.y + version.height / 2);
+    addText(this, t, 'caption', '성인 전용 · 19+', col.gold).setOrigin(0, 0.5).setPosition(version.x + version.width + sp[5], version.y + version.height / 2);
     this.saveLine = !ctx.recovered ? null : ctx.saveLocked
       ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
       : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
@@ -212,6 +216,19 @@ export class TitleScene extends Phaser.Scene {
       this.publish();
     });
     this.modal = popup.modal;
+    this.publish();
+  }
+
+  /** Opens the content popup (watchContentWhenSafe: the title is up with nothing open). */
+  private openContent(): void {
+    const popup = this.contentPopup = new ContentPopup(this, this.theme, getCtx(this).content, this.scene.key, () => this.publish(), () => {
+      if (this.contentPopup === popup) this.contentPopup = null;
+      if (this.modal === popup.modal) this.modal = null;
+      this.publish();
+    });
+    this.modal = popup.modal;
+    // The buttons' rects are final once the popup has come in.
+    this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
     this.publish();
   }
 
@@ -304,7 +321,7 @@ export class TitleScene extends Phaser.Scene {
     const c = this.confirm;
     publishState(this, 'title', {
       ready: this.ready && !this.leaving,
-      modal: this.updatePopup ? 'update' : this.modal ? 'name' : null,
+      modal: this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.modal ? 'name' : null,
       targets: { start: { ...PROMPT }, version: this.versionZone },
       diag: this.diagOpen,
       saveLine: this.saveLine,
@@ -314,6 +331,7 @@ export class TitleScene extends Phaser.Scene {
       art: this.keyArt,
       updateCheck: this.updateCheck,
       update: this.updatePopup?.view() ?? null,
+      content: this.contentPopup?.view() ?? null,
     });
     publishState(this, 'bounds', uiBounds(this));
   }

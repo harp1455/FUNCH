@@ -125,12 +125,25 @@ export async function seedPack(page: Page, pack: { version: string }, art: Recor
   }), files);
 }
 
-/** Opens the build at a viewport size, collecting every page error and console error. */
-export async function open(page: Page, query = '', w = 1920, h = 1080): Promise<string[]> {
+/**
+ * Answers the 19+ question for every load of the page, before the game asks it (the seam
+ * window.__funchAdult, src/core/adultCheck.ts): every test starts with empty storage, so without
+ * it each would meet the question first. Only the question's own spec (adult.spec.ts) leaves it out.
+ */
+export async function adult(page: Page): Promise<void> {
+  await page.addInitScript(() => { window.__funchAdult = true; });
+}
+
+/**
+ * Opens the build at a viewport size, collecting every page error and console error. The 19+
+ * question counts as answered unless `opts.adult` is false.
+ */
+export async function open(page: Page, query = '', w = 1920, h = 1080, opts: { adult?: boolean } = {}): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewportSize({ width: w, height: h });
+  if (opts.adult !== false) await adult(page);
   await page.goto(build(query));
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   return errors;
@@ -207,6 +220,44 @@ export async function hold(page: Page, r: Rect, done: () => Promise<unknown>): P
   } finally {
     await page.mouse.up();
   }
+}
+
+/** One button of Boot's card (src/scenes/bootCard.ts CardView). */
+export type CardButton = { name: string; label: string; rect: Rect; enabled: boolean };
+/** What Boot publishes while it asks or waits (window.game.state.boot). */
+export type BootView = {
+  step: 'adult' | 'content' | 'loading';
+  /** The 19+ question's or the first download's state. */
+  phase?: string;
+  card?: {
+    title: string; body: string; note: string;
+    progress: { pct: number; line: string } | null;
+    buttons: CardButton[];
+    /** False just after the card was rebuilt, while it takes no taps. */
+    ready: boolean;
+  } | null;
+  error?: string;
+};
+
+/** window.game.state.boot, or null once Boot has handed over (or while the page is between documents). */
+export const bootView = (page: Page): Promise<BootView | null> =>
+  page.evaluate(() => ((window.game?.state as { boot?: BootView } | undefined)?.boot ?? null)).catch(() => null);
+
+/** Waits until Boot's card is in `phase` of `step` and takes taps, and returns what it shows. */
+export async function bootCard(page: Page, step: BootView['step'], phase: string): Promise<NonNullable<BootView['card']>> {
+  await expect.poll(async () => {
+    const b = await bootView(page);
+    return b?.step === step && b.phase === phase && !!b.card && b.card.ready;
+  }, { timeout: 15_000 }).toBe(true);
+  return (await bootView(page))!.card!;
+}
+
+/** Taps the button `name` of Boot's card. */
+export async function tapCard(page: Page, name: string): Promise<void> {
+  const button = (await bootView(page))?.card?.buttons.find(b => b.name === name);
+  expect(button, `the boot card's button ${name}`).toBeTruthy();
+  expect(button!.enabled, `${name} takes taps`).toBe(true);
+  await tap(page, button!.rect);
 }
 
 /** Every published label and button rect lies inside the 16:9 safe area (docs/ui/ui-direction.md §6 rule 1). */
