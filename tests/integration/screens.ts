@@ -3,6 +3,7 @@
 // Only the fields the checks read are listed; a scene may publish more.
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
+import type { ContentPopupView } from '../../src/scenes/contentPopup';
 import type { UpdateView } from '../../src/scenes/updatePopup';
 import type { BaseState, Btn, Rect } from './game';
 
@@ -10,7 +11,7 @@ import type { BaseState, Btn, Rect } from './game';
 export type TitleView = {
   ready: boolean;
   /** The popup open over the title: the first-run name entry or the app update offer. */
-  modal: 'name' | 'update' | null;
+  modal: 'name' | 'update' | 'content' | null;
   /** start: the prompt; version: the VER label's zone (five taps open the diagnostics panel). */
   targets: { start: Rect; version: Rect };
   /** The diagnostics panel is open over the title. */
@@ -26,6 +27,8 @@ export type TitleView = {
   updateCheck: 'off' | 'checking' | 'done';
   /** The update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
   update: UpdateView | null;
+  /** The content popup while it is open (src/scenes/contentPopup.ts ContentPopupView). */
+  content: ContentPopupView | null;
 };
 
 /**
@@ -76,7 +79,7 @@ export type LobbyView = {
   /** `fresh` and `total` (회상 only): the scenes its caption counts as new, and all it counts. */
   buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number }>;
   wallet: Rect;
-  modal: 'chapter' | 'update' | 'notice' | 'title' | 'menu' | null;
+  modal: 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
   /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
   fatigue: number;
   overheated: boolean;
@@ -108,6 +111,8 @@ export type LobbyView = {
   gameMenu: GameMenuView | null;
   /** The app update popup while it is open (src/scenes/updatePopup.ts UpdateView). */
   update: UpdateView | null;
+  /** The content popup while it is open (src/scenes/contentPopup.ts ContentPopupView). */
+  content: ContentPopupView | null;
   /** Each node row's button while the chapter list is open (an empty object when it is closed). */
   nodeActions: Record<string, Btn>;
 };
