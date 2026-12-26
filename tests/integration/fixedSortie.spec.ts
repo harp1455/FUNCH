@@ -218,7 +218,10 @@ test('@fixedSortie from the event hub an overheated fixed member holds the hunt:
   const p = s.party!;
   expect(p).toMatchObject({ mode: 'sortie', runId: SEASON_HUNT, fixed: ['taeho'], hotFixed: 'taeho', slots: slotsOf(['taeho', 'ijun']) });
   expect(p.cta).toMatchObject({ label: '출격', enabled: false });
-  expect(p.note).toBe(`${name('taeho')}가 과열이라 진정해야 출격할 수 있어요`);
+  expect(p.note).toBe(`${name('taeho')}가 과열이라 로비의 케어에서 진정한 뒤 출격할 수 있어요`);
+  // Once the screen has come in, the off primary is drawn dimmed, not at full strength.
+  const ctaAlpha = await page.evaluate(() => (window.__phaserGame!.scene.getScene('Party').children.getByName('cta') as unknown as { alpha: number }).alpha);
+  expect(ctaAlpha).toBeLessThan(1);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/party-fixed-hot-hub.png` });
 

@@ -258,7 +258,8 @@ test('@huntEvents a won hunt that opens a 결속 장면 and offers an event keep
   const level3 = config.levelExpBase.value * 2 + config.levelExpStep.value;
   const pack = episodePack(), gain = (pack.runs as Record<string, { rewards: { exp: number } }>)[HUNT.win].rewards.exp;
   await prepare(page, pack, {
-    party: [IJUN], seenScenes: ['ch1_intro', hunt.intro!.scene, hunt.next!.scene], questsDone: [hunt.completesQuest!],
+    // 태호 goes too: the story event is his, and an event follows only a hunt its companion went on.
+    party: [IJUN, TAEHO], seenScenes: ['ch1_intro', hunt.intro!.scene, hunt.next!.scene], questsDone: [hunt.completesQuest!],
     affection: { [IJUN]: affection }, exp: { [IJUN]: level3 - gain },
   });
   const errors = await open(page, `scene=Run&run=${HUNT.win}&seed=1`);

@@ -38,6 +38,8 @@ const HUNT_NAME = '[시험 체육관] 토벌';
 const WHERE = { story: `${HUNT_NAME} 승리 뒤`, won: `${HUNT_NAME} 외 1곳 승리 뒤`, any: `${HUNT_NAME} 외 1곳 뒤` };
 /** What the attack on 태호 waits for besides the hunt: his first 결속 장면 (labels.ts describeCondition). */
 const FIRST_BOND = `결속 장면: ${characters.taeho.name} · 1단계 열람`;
+/** Who must go on the hunt for 태호's events (core episodes.ts castOf): the last line of a locked one. */
+const CREW = `출격: ${characters.taeho.name}`;
 
 /** The "n / m 해금" count's place: right-aligned on the tabs' line (y 120 to 184), clear of the tabs. */
 const COUNT_AREA = { x: 1500, y: 120, w: 1848 - 1500, h: 64 };
@@ -129,9 +131,9 @@ test('@galleryEvents a member tab lists his 결속 cards, then his episodes; a s
   expect(byId[EP.placeTaeho]).toMatchObject({ state: 'seen', type: 'place', title: EP_TITLE.placeTaeho, missing: [] });
   expect(textsIn(s, g.targets.cards[EP.placeTaeho])).toEqual(expect.arrayContaining(['장소 이벤트', EP_TITLE.placeTaeho.slice(0, 16)]));
   // The locked attack: where it is met (after a won or a lost hunt), then his first 결속 장면.
-  expect(byId[EP.attack]).toMatchObject({ state: 'locked', type: 'attack', missing: [WHERE.any, FIRST_BOND] });
+  expect(byId[EP.attack]).toMatchObject({ state: 'locked', type: 'attack', missing: [WHERE.any, FIRST_BOND, CREW] });
   expect(textsIn(s, g.targets.cards[EP.attack])).toEqual(expect.arrayContaining(['아직 못 본 이벤트', WHERE.any.slice(0, 16), FIRST_BOND.slice(0, 16)]));
-  expect(byId[EP.story]).toMatchObject({ state: 'locked', type: 'story', missing: [WHERE.story] });
+  expect(byId[EP.story]).toMatchObject({ state: 'locked', type: 'story', missing: [WHERE.story, CREW] });
   expectInsideSafe(s);
   expectNoOverlap(s);
   await page.screenshot({ path: `${EVIDENCE}/gallery-events-member.png` });

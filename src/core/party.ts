@@ -40,7 +40,7 @@ export function toggleMember(party: readonly string[], id: string, max: number, 
  * the run as a node; with `runId` null (the party edited without a hunt) the `fixed` of the
  * chapter the lobby shows (chapter.ts chapterIdOf). Only characters the pack knows and the roster
  * holds, each once, at most `max`, in the list's order. [] for a run the pack does not have, and
- * for a hunt no chapter lists (a season hunt).
+ * for a hunt no chapter lists and with no `fixed` of its own (a season hunt, a rematch).
  * @example fixedMembers(pack, progress, 'ch1_hunt1', tuning.partyMax) // ['taeho', 'ijun'] once ch1 fixes them
  */
 export function fixedMembers(pack: Pick<ContentPack, 'runs' | 'chapters' | 'characters'>, p: Pick<Progress, 'roster' | 'chapter'>, runId: string | null, max: number): string[] {

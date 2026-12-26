@@ -429,9 +429,9 @@ export class ResultScene extends Phaser.Scene {
     // A lost run that fought: why (the battle left it on the session), and the help once the hunt is lost often enough in a row.
     const lostFought = rs.status === 'lost' && (rs.fought ?? 0) > 0, loss = rs.status === 'lost' ? session.loss : undefined;
     // 토벌 뒤 이벤트, judged on the new progress: only when the run's own story is not offered, and
-    // not for a run given up before its first battle.
+    // not for a run given up before its first battle; only events whose companions went on it.
     const epId = story === null && (rs.status === 'won' || lostFought)
-      ? huntEpisode(ctx.pack, after, stats(after), rs.runId, rs.status === 'won' ? 'won' : 'lost') : null;
+      ? huntEpisode(ctx.pack, after, stats(after), rs.runId, rs.party, rs.status === 'won' ? 'won' : 'lost') : null;
     const epType = epId ? ctx.pack.scenes[epId]?.episode?.type : undefined;
     const episode = epId && epType ? { id: epId, title: sceneTitle(ctx.pack, epId), type: epType } : null;
     const retry = this.retryWay(ctx, after, rs.runId);

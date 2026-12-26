@@ -286,7 +286,12 @@ export class PartyScene extends Phaser.Scene {
       c.setAlpha(0).setY(y + t.space[5]);
       this.tweens.add({
         targets: c, alpha: 1, y, duration: mo.panelIn.ms, ease: mo.panelIn.ease, delay: i * mo.stagger.ms,
-        onComplete: i === entering.length - 1 ? () => { this.ready = true; this.publish(); } : undefined,
+        onComplete: () => {
+          // The fade-in ends at full strength: a primary that starts off (기간 종료, an empty party,
+          // a hot 고정 member at the event hub) takes its dimmed look back.
+          if (c === this.cta) this.cta.setDisabled(this.cta.disabled);
+          if (i === entering.length - 1) { this.ready = true; this.publish(); }
+        },
       });
     });
     wipeIn(this, t);
@@ -552,14 +557,18 @@ export class PartyScene extends Phaser.Scene {
     return this.hub !== null && !this.shut && this.calmFirst(ctx).length > 0;
   }
 
-  /** The note line for calmFirst: "<A가> 과열이라 진정해야 출격할 수 있어요" (all of them named), or '' when there is none. */
+  /**
+   * The note line for calmFirst: "<A가> 과열이라 진정해야 출격할 수 있어요" (all of them named), or
+   * "<A가> 과열이라 로비의 케어에서 진정한 뒤 출격할 수 있어요" at the event hub (heldAtHub: the
+   * button cannot take him there), or '' when there is none.
+   */
   private calmNote(ctx: GameCtx = getCtx(this)): string {
     if (this.shut) return '';
     const names = this.calmFirst(ctx).map(id => characterName(ctx.pack, id));
     if (names.length === 0) return '';
     const who = names.length === 1 ? names[0]
       : `${names.slice(0, -2).map(n => `${n}, `).join('')}${josa(names[names.length - 2], '과와')} ${names[names.length - 1]}`;
-    return `${josa(who, '이가')} 과열이라 진정해야 출격할 수 있어요`;
+    return `${josa(who, '이가')} 과열이라 ${this.hub === null ? '진정해야' : '로비의 케어에서 진정한 뒤'} 출격할 수 있어요`;
   }
 
   /** True when `id` is overheated (he cannot be put in the party). */
@@ -776,7 +785,8 @@ export class PartyScene extends Phaser.Scene {
     }
     const ctx = getCtx(this), next = { ...ctx.progress, party: [...this.draft] };
     void commitProgress(this, next);
-    const calm = this.hub === null ? this.calmFirst(ctx)[0] : undefined;
+    // heldAtHub returned above, so a hot 고정 member here came from the lobby: his care room.
+    const calm = this.calmFirst(ctx)[0];
     if (calm) { this.go('Care', { char: calm } satisfies CareData); return; }
     if (this.runId === null || !isImplemented('Run')) { this.leave(); return; }
     // The run's intro story comes first while it is unseen (story.ts runIntro); its end starts the run.
