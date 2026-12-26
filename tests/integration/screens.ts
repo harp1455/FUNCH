@@ -85,6 +85,12 @@ export type CareView = {
   back: Btn;
   menu: Btn;
   gameMenu: GameMenuView | null;
+  /**
+   * The care guide card while it is up (spec 2026-12-26-chapter-advance-design §5): its name, who says
+   * its line (character id; null with none), the line and the rule line, where it stands, its 안내 끄기,
+   * and the places it lights (the actions and 과열 진정, each grown by the card's margin).
+   */
+  guide: { title: string; speaker: string | null; line: string; rule: string; rect: Rect; off: Rect | null; lit: Rect[] } | null;
 };
 
 /** One chapter node as the lobby lists it, with the conditions it still waits on. */
@@ -112,11 +118,12 @@ export type LobbyView = {
    * step it follows (core/chapter.ts nextStep): the kind, what it points at (a run or scene id, the
    * companion for care, the blocked node's ref or null for wait) and whether a run is a replay;
    * `subRect` where its note is drawn (it shrinks to fit before the chevrons), `chevronsX` the world x
-   * where its chevrons begin as drawn (src/ui/Button.ts PRIMARY_CHEVRONS).
+   * where its chevrons begin as drawn (src/ui/Button.ts PRIMARY_CHEVRONS). `dot` (케어 only): the care
+   * lead's dot on the tile.
    */
   buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & {
     isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number;
-    label?: string; step?: LobbyStep | null; subRect?: Rect | null; chevronsX?: number | null;
+    label?: string; step?: LobbyStep | null; subRect?: Rect | null; chevronsX?: number | null; dot?: boolean;
   }>;
   wallet: Rect;
   modal: 'chapterOpen' | 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
@@ -131,6 +138,10 @@ export type LobbyView = {
   team: { id: string; rect: Rect; fatigue: number; overheated: boolean }[];
   /** The featured member's word while his speech bubble is up, and where a tap on him lands. */
   talk: string | null;
+  /** The bubble holds the care lead's call (it stays up). */
+  talkHeld: boolean;
+  /** The companion who calls the player to the care room (core/careLead.ts careLeadOn), or null. */
+  careLead: string | null;
   talkTarget: Rect;
   /** Every zone a tap on him lands in (two around the event banner while it shows). */
   talkTargets: Rect[];
@@ -171,13 +182,18 @@ export type LobbyView = {
   goalNext: string;
   /** Where the 다음 line is drawn (world, as scaled to fit), and where the goal card's boss drawing begins on the left (world x; null with no boss). */
   goalNextRect: Rect;
+  /** The enemy id of the boss the goal card shows (the run that would go out: a rematch once its quest is done), or null with none. */
+  goalBoss: string | null;
   goalBossLeft: number | null;
   /** Where the goal card's row of diamonds (one a main-path node) ends on the right (world x): before the boss, as the 다음 line. */
   goalMarksEnd: number;
 };
 
-/** The lobby primary button's next step (LobbyView buttons.sortie.step). */
-export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string | null; replay: boolean };
+/**
+ * The lobby primary button's next step (LobbyView buttons.sortie.step); a run step also names the
+ * run that goes out (`runId`: the node's run, or its rematch once its quest is done, core/rematch.ts).
+ */
+export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string | null; replay: boolean; runId?: string };
 
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {
