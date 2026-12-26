@@ -113,6 +113,8 @@ async function runAt(rate, exe) {
   await page.addInitScript({ path: path.join(__dirname, 'instrument.js') });
   // Past the 19+ question (the seam src/core/adultCheck.ts reads; tests/integration/game.ts adult()).
   await page.addInitScript(() => { window.__funchAdult = true; });
+  // No battle guides (the seam window.__funchGuide, BattleScene): the measured battles do not hold.
+  await page.addInitScript(() => { window.__funchGuide = false; });
   await page.goto(`${pathToFileURL(opt.build).href}?scene=Lobby&seed=1${opt.clamp > 1 ? `&perfclamp=${opt.clamp}` : ''}`);
   const cdp = await ctx.newCDPSession(page);
 

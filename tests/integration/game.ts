@@ -138,15 +138,26 @@ export async function adult(page: Page): Promise<void> {
 }
 
 /**
- * Opens the build at a viewport size, collecting every page error and console error. The 19+
- * question counts as answered unless `opts.adult` is false.
+ * Turns the battle guides off for every load of the page (the seam window.__funchGuide,
+ * BattleScene; spec 2026-12-26-battle-teaching §7): a check not about them plays as a device that
+ * has seen them all, so the first battles do not hold under a guide card. guide.spec.ts keeps them.
  */
-export async function open(page: Page, query = '', w = 1920, h = 1080, opts: { adult?: boolean } = {}): Promise<string[]> {
+export async function noGuides(page: Page): Promise<void> {
+  await page.addInitScript(() => { window.__funchGuide = false; });
+}
+
+/**
+ * Opens the build at a viewport size, collecting every page error and console error. The 19+
+ * question counts as answered unless `opts.adult` is false; the battle guides are off unless
+ * `opts.guides` is true.
+ */
+export async function open(page: Page, query = '', w = 1920, h = 1080, opts: { adult?: boolean; guides?: boolean } = {}): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.setViewportSize({ width: w, height: h });
   if (opts.adult !== false) await adult(page);
+  if (opts.guides !== true) await noGuides(page);
   await page.goto(build(query));
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   return errors;

@@ -126,3 +126,35 @@ export function judgeBlock(at: number, t: BlockTiming): Block {
   const off = Math.abs(at - t.windupMs);
   return off <= t.perfectMs ? 'perfect' : off <= t.goodMs ? 'good' : 'miss';
 }
+
+/** The 막기 results from worst to best. */
+const BLOCK_RANK: readonly Block[] = ['miss', 'good', 'perfect'];
+
+/**
+ * The least a 막기 ring gives under the setting 막기 판정 (spec 2026-12-26-battle-teaching §3): what
+ * it gives when it closes untapped, and the floor under a tap. 자동 ('auto') is 'good'; 직접 and
+ * 넉넉하게 are 'miss' (넉넉하게 widens the windows instead, core settings applySettings).
+ * @example ringFloor(ctx.settings.block) // 'good' with 막기 판정 자동
+ */
+export function ringFloor(assist: 'tap' | 'easy' | 'auto'): Block {
+  return assist === 'auto' ? 'good' : 'miss';
+}
+
+/**
+ * A tap `at` ms into the ring, judged (judgeBlock) and never below `floor`.
+ * @example tapBlock(400, timing, 'good') // 'good': far too early, but 자동 keeps it 'good'
+ */
+export function tapBlock(at: number, t: BlockTiming, floor: Block): Block {
+  const got = judgeBlock(at, t);
+  return BLOCK_RANK.indexOf(got) >= BLOCK_RANK.indexOf(floor) ? got : floor;
+}
+
+/**
+ * When a ring nobody tapped is over, in ring ms: a ring with a 'miss' floor runs out its good window
+ * (a late tap still counts); one whose floor is 'good' closes as the perfect window passes, as
+ * nothing a tap could still give would beat the floor.
+ * @example ringEnds({ windupMs: 1050, goodMs: 220, perfectMs: 90 }, 'good') // 1140
+ */
+export function ringEnds(t: BlockTiming, floor: Block): number {
+  return floor === 'miss' ? t.windupMs + t.goodMs : floor === 'good' ? t.windupMs + t.perfectMs : t.windupMs;
+}

@@ -2,7 +2,7 @@
 // view, and how the turn-order strip's chips move when the queue advances (P1/P2 of the battle
 // feel findings). Pure: no Phaser.
 import { describe, expect, it } from 'vitest';
-import { actionBeats, countValue, cutinBeats, judgeBlock, orderMoves, sameView, shakeOffset } from '../../../src/scenes/battleRhythm';
+import { actionBeats, countValue, cutinBeats, judgeBlock, orderMoves, ringEnds, ringFloor, sameView, shakeOffset, tapBlock } from '../../../src/scenes/battleRhythm';
 
 describe('sameView', () => {
   it('is true for two views with the same fields', () => {
@@ -127,5 +127,22 @@ describe('judgeBlock', () => {
     expect([920, 1000, 1080].map(at => judgeBlock(at, t))).toEqual(['perfect', 'perfect', 'perfect']);
     expect([800, 919, 1081, 1200].map(at => judgeBlock(at, t))).toEqual(['good', 'good', 'good', 'good']);
     expect([799, 1201].map(at => judgeBlock(at, t))).toEqual(['miss', 'miss']);
+  });
+});
+
+describe('the 막기 setting on the ring (spec 2026-12-26-battle-teaching §3)', () => {
+  const t = { windupMs: 1000, goodMs: 200, perfectMs: 80 };
+
+  it('gives nothing to an untapped ring but with 자동, which gives good', () => {
+    expect((['tap', 'easy', 'auto'] as const).map(ringFloor)).toEqual(['miss', 'miss', 'good']);
+  });
+
+  it('judges a tap as judgeBlock does, but never below the floor', () => {
+    expect([400, 900, 1000].map(at => tapBlock(at, t, 'miss'))).toEqual(['miss', 'good', 'perfect']);
+    expect([400, 900, 1000].map(at => tapBlock(at, t, 'good'))).toEqual(['good', 'good', 'perfect']);
+  });
+
+  it('runs an untapped ring out to its good window, or to its perfect window when good is the floor', () => {
+    expect([ringEnds(t, 'miss'), ringEnds(t, 'good')]).toEqual([1200, 1080]);
   });
 });
