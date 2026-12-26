@@ -161,7 +161,7 @@ type ContentCheck =
 
 `bytes`와 `count`는 서버 목록의 파일 가운데 설치 목록과 받아 둔 목록 어디에도 같은 sha256이 없는 것의 합이다. 대본만 고친 배포는 `pack.json` 하나다.
 
-지금의 `applyUpdate`와 `updateContent`는 위 세 함수로 바뀐다. `planUpdate`, `isManifest`, `verified`, `compareVersions`는 그대로 둔다. `loadInstalledPack`과 `installedArt`는 포인터를 다시 읽지 않고 Boot가 넘긴 목록(그 실행이 시작할 때의 설치 목록)으로 읽는다.
+지금의 `applyUpdate`와 `updateContent`는 위 세 함수로 바뀐다. `planUpdate`, `isManifest`, `verified`, `compareVersions`는 그대로 둔다. `loadInstalledPack`과 `installedArt`는 지금처럼 설치 목록을 읽되, 파일의 자리는 `at`으로 찾는다. 설치 목록이 실행 중에 바뀌지 않으므로, 실행 내내 같은 버전의 파일을 읽는다.
 
 ### 3.5 첫 실행의 콘텐츠 받기 (34)
 

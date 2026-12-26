@@ -27,6 +27,18 @@ declare global {
      * @example window.__funchNow = () => Date.parse('2027-01-03T12:00:00+09:00');
      */
     __funchNow?: () => number;
+    /**
+     * Test seam: true counts as the 19+ question already answered on this device (src/core/adultCheck.ts),
+     * so a check that is not about that question starts past it. Set with page.addInitScript, which
+     * runs again after every reload. Never set by the game.
+     */
+    __funchAdult?: boolean;
+    /**
+     * Test seam: a slow device. Awaited before a story reads its own pictures (StoryScene), with the
+     * keys it is about to read. Never set by the game.
+     * @example window.__funchArtDelay = () => new Promise(done => setTimeout(done, 1500));
+     */
+    __funchArtDelay?: (keys: readonly string[]) => Promise<void>;
   }
 }
 

@@ -75,6 +75,14 @@ describe('tuning: lobby and name knobs', () => {
     }
   });
 
+  it('reads the story picture waits and the content download knobs from the shipped config, within their ranges', () => {
+    for (const k of ['storyArtTimeoutMs', 'storyArtRetryMs', 'storyArtMarkMs', 'contentAskBytes', 'contentFirstCheckMs', 'contentParallel'] as const) {
+      expect(defaultTuning[k], k).toBe(config[k].value);
+      expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
+      expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
+    }
+  });
+
   it('keeps the honorific and the installed pack id as config meta text', () => {
     expect(config.meta.playerTitle).toBe('담당관');
     expect(config.meta.contentPackId).toMatch(/^[A-Za-z0-9_-]+$/);
