@@ -102,6 +102,20 @@ describe('bondReward', () => {
     expect(bondReward(pack, pack.scenes.kai_adult_1, { firstView: false, calm: null }, goalOf(seen))).toBeNull();
   });
 
+  it('shows an episode of one companion\'s first-view affection, and nothing for an episode of no one (통합 8)', () => {
+    // Arrange
+    const ep = { id: 'ep_kai', kind: 'episode' as const, char: 'kai', requires: [], script: 'ep_kai', onComplete: { affection: { char: 'kai', delta: 2 } } };
+    const pk = { ...pack, scenes: { ...pack.scenes, ep_kai: ep }, scripts: { ...pack.scripts, ep_kai: [{ text: 'x', end: true }] } };
+
+    // Act
+    const mine = bondReward(pk, ep, { firstView: true, calm: null }, null);
+    const nobody = bondReward(pk, { ...ep, char: undefined }, { firstView: true, calm: null }, null);
+
+    // Assert
+    expect(mine).toMatchObject({ title: '카이 이벤트', gains: ['카이 호감도 +2'], calm: null });
+    expect(nobody).toBeNull();
+  });
+
   it('shows nothing for a story scene, nor for a first view that gives nothing', () => {
     const story = Object.values(pack.scenes).find((s) => s.kind === 'story')!;
     expect(bondReward(pack, story, { firstView: true, calm: 6 }, null)).toBeNull();

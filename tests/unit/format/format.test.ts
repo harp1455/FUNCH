@@ -1,6 +1,6 @@
-// Vitest: sizes as the player reads them (src/core/format.ts).
+// Vitest: sizes as the player reads them, and the particle after a name (src/core/format.ts).
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatProgress, percent } from '../../../src/core/format';
+import { formatBytes, josa, formatProgress, percent } from '../../../src/core/format';
 
 const KB = 1024, MB = 1024 * 1024;
 
@@ -52,5 +52,26 @@ describe('percent', () => {
   it('is 0 when the total is unknown', () => {
     expect(percent(10, 0)).toBe(0);
     expect(percent(10, -1)).toBe(0);
+  });
+});
+
+describe('josa', () => {
+  it('picks the particle that fits a name\'s last syllable', () => {
+    expect(josa('강태호', '이가')).toBe('강태호가');
+    expect(josa('백이준', '이가')).toBe('백이준이');
+    expect(josa('백이준', '은는')).toBe('백이준은');
+    expect(josa('무진', '을를')).toBe('무진을');
+    expect(josa('태호', '과와')).toBe('태호와');
+  });
+
+  it('takes 로 after ㄹ and after a vowel, 으로 after another final consonant', () => {
+    expect(josa('케어실', '으로로')).toBe('케어실로');
+    expect(josa('로비', '으로로')).toBe('로비로');
+    expect(josa('편성', '으로로')).toBe('편성으로');
+  });
+
+  it('gives the vowel form after a word that does not end in Hangul', () => {
+    expect(josa('kai', '이가')).toBe('kai가');
+    expect(josa('', '은는')).toBe('는');
   });
 });
