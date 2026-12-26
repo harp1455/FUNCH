@@ -1,6 +1,6 @@
 // Vitest: the player's name and honorific in script text (R24, src/core/text.ts).
 import { describe, expect, it } from 'vitest';
-import { fillNames, personalizeLine, type PlayerNames } from '../../../src/core/text';
+import { fillNames, personalizeLine, withSubject, type PlayerNames } from '../../../src/core/text';
 import type { ScriptLine } from '../../../src/core/types';
 
 const WHO: PlayerNames = { name: '한결', title: '담당관' };
@@ -67,5 +67,19 @@ describe('personalizeLine', () => {
 
   it('uses the honorific for a {{user}} speaker when the name is empty', () => {
     expect(personalizeLine({ speaker: '{{user}}', text: '…' }, { name: '', title: '담당관' }).speaker).toBe('담당관');
+  });
+});
+
+describe('withSubject', () => {
+  it('adds 가 after a last syllable with no final consonant and 이 after one with a final consonant', () => {
+    expect(withSubject('강태호')).toBe('강태호가');
+    expect(withSubject('백이준')).toBe('백이준이');
+    expect(withSubject('무진')).toBe('무진이');
+    expect(withSubject('카이')).toBe('카이가');
+  });
+
+  it('adds 이(가) when the word does not end in a Hangul syllable', () => {
+    expect(withSubject('Kai')).toBe('Kai이(가)');
+    expect(withSubject('')).toBe('이(가)');
   });
 });

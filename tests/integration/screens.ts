@@ -102,8 +102,18 @@ export type LobbyView = {
     bondText: string; bondHint: string | null;
   };
   nodes: NodeView[];
-  /** `fresh` and `total` (회상 only): the scenes its caption counts as new, and all it counts. */
-  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & { isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number }>;
+  /**
+   * `fresh` and `total` (회상 only): the scenes its caption counts as new, and all it counts.
+   * `caption` (케어 and 이야기): the tile's caption ('제1장 · 4 / 7' on 이야기: the main path only).
+   * `label` and `step` (sortie, the primary button, only): its label (출격 / 이야기 / 케어) and the next
+   * step it follows (core/chapter.ts nextStep): the kind, what it points at (a run or scene id, the
+   * companion for care, the blocked node's ref or null for wait) and whether a run is a replay;
+   * `subRect` where its note is drawn (it shrinks to fit before the chevrons).
+   */
+  buttons: Record<'party' | 'gallery' | 'story' | 'care' | 'sortie' | 'menu', Btn & {
+    isNew?: boolean; caption?: string; sub?: string; fresh?: number; total?: number;
+    label?: string; step?: LobbyStep | null; subRect?: Rect | null;
+  }>;
   wallet: Rect;
   modal: 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
   /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
@@ -141,7 +151,14 @@ export type LobbyView = {
   content: ContentPopupView | null;
   /** Each node row's button while the chapter list is open (an empty object when it is closed). */
   nodeActions: Record<string, Btn>;
+  /** The chapter list while it is open: the counts under its title ('본편 3 / 7', then '결속 장면 1 / 2' when it has any). */
+  chapterList: { counts: string[] } | null;
+  /** The goal card's 다음 line as shown ('다음 — <title>', or the words for a chapter whose story is done). */
+  goalNext: string;
 };
+
+/** The lobby primary button's next step (LobbyView buttons.sortie.step). */
+export type LobbyStep = { kind: 'care' | 'scene' | 'run' | 'wait'; ref: string | null; replay: boolean };
 
 /** The recollection gallery (Task 12, R11): every scene card in one of three states. */
 export type GalleryView = {

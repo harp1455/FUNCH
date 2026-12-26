@@ -176,11 +176,11 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   expect(['taeho', 'ijun']).toContain(greeted!.char);
   expect(lobby.featured).toMatchObject({ id: greeted!.char, name: { taeho: '강태호', ijun: '백이준' }[greeted!.char], affection: 0 });
   // 「첫 출동」 (n10) and 「첫 과열」 (n11) stand around the first hunt; 무진's story (n7), his rampage
-  // hunt (n8) and his join (n9) come after 태호 케어.
+  // hunt (n8) and his join (n9) come after 태호 케어. No minigame row (spec 2026-12-26-chapter-advance-design §1).
   expect(lobby.nodes.map(n => [n.id, n.type, n.state])).toEqual([
     ['n1', 'scene', 'open'], ['n10', 'scene', 'locked'], ['n2', 'run', 'locked'], ['n11', 'scene', 'locked'], ['n3', 'interact', 'locked'],
     ['n7', 'scene', 'locked'], ['n8', 'run', 'locked'], ['n9', 'scene', 'locked'],
-    ['n4', 'minigame', 'open'], ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'],
+    ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'],
   ]);
   expect(lobby.nodes.find(n => n.id === 'n2')!.missing).toEqual(['이야기: 제1장 1화 「발령」 열람']);
   for (const k of ['party', 'gallery', 'story', 'care', 'sortie'] as const) expect(lobby.buttons[k], k).toBeDefined();
@@ -194,8 +194,8 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   await tap(page, lobby.buttons.story.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
   await page.waitForTimeout(400);
-  // The popup keeps 32 clear of the screen's top edge (nine full rows used to fill the height; eleven
-  // shrink to fit, see the chapter 1 checks below). Its
+  // The popup keeps 32 clear of the screen's top edge (nine full rows used to fill the height; ten
+  // under the counts shrink to fit, see the chapter 1 checks below). Its
   // close button starts 15 below the panel's top; measured while the panel slides in from 24 below,
   // it reads lower, which with full rows was still only 43.
   expect((await state(page)).bounds!.find(r => r.name === 'button:chapter-close')!.rect.y).toBeGreaterThanOrEqual(32 + 15);
@@ -556,13 +556,13 @@ test('@flow turning 잠긴 장면 예고 off in the gallery keeps the grid where
 test.describe('@flow chapter 1 with the bridge scenes', () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test('the chapter list shows all eleven rows on the screen, with the stories numbered in order', async ({ page }) => {
+  test('the chapter list shows all ten rows on the screen, with the stories numbered in order', async ({ page }) => {
     // Arrange: the first hunt won and 「첫 출동」 seen, 「첫 과열」 not yet (also an older save that won it before the bridges).
     await seed(page, seedSave({ seenScenes: ['prologue_world', 'ch1_intro', 'ch1_amp'], questsDone: ['q_ch1_hunt1'] }));
     const errors = await open(page, 'scene=Lobby', 960, 540);
     let s = await arrive(page, 'Lobby');
     const nodes = s.lobby!.nodes;
-    expect(chapters.ch1.nodes).toHaveLength(11);
+    expect(chapters.ch1.nodes).toHaveLength(10);
     expect(nodes.map(n => n.id)).toEqual(chapters.ch1.nodes.map(n => n.id));
     // The story numbers follow the list: the two bridges are 2화 and 3화, 무진's stories after them.
     expect(nodes.filter(n => n.type === 'scene' && n.kind === '이야기').map(n => [n.id, n.title])).toEqual([
@@ -571,7 +571,7 @@ test.describe('@flow chapter 1 with the bridge scenes', () => {
     ]);
     expect(nodes.map(n => [n.id, n.state])).toEqual([
       ['n1', 'done'], ['n10', 'done'], ['n2', 'done'], ['n11', 'open'], ['n3', 'open'], ['n7', 'locked'],
-      ['n8', 'locked'], ['n9', 'locked'], ['n4', 'open'], ['n5', 'locked'], ['n6', 'locked'],
+      ['n8', 'locked'], ['n9', 'locked'], ['n5', 'locked'], ['n6', 'locked'],
     ]);
     // 무진's story and 태호's first scene wait on 「첫 과열」.
     expect(nodes.find(n => n.id === 'n7')!.missing).toEqual(['이야기: 제1장 3화 「첫 과열」 열람']);
@@ -583,7 +583,7 @@ test.describe('@flow chapter 1 with the bridge scenes', () => {
     await page.waitForTimeout(600); // the panel has slid in
     s = await state(page);
 
-    // Assert: a row number and a title for each of the eleven nodes, in order, every one above the screen's bottom edge.
+    // Assert: a row number and a title for each of the ten nodes, in order, every one above the screen's bottom edge.
     const named = (name: string): Rect[] => s.bounds!.filter(b => b.name === name).map(b => b.rect);
     const numbers = nodes.map((_, i) => named(`text:${String(i + 1).padStart(2, '0')}`));
     numbers.forEach((r, i) => expect(r, `row ${i + 1}`).toHaveLength(1));
@@ -597,7 +597,7 @@ test.describe('@flow chapter 1 with the bridge scenes', () => {
     for (const [id, b] of Object.entries(s.lobby!.nodeActions)) expect(b.rect.y + b.rect.h, `${id} button`).toBeLessThanOrEqual(1080);
     expect(s.lobby!.nodeActions.n11).toMatchObject({ enabled: true });
     expectInsideSafe(s);
-    await page.screenshot({ path: `${EVIDENCE}/chapter-list-11-rows.png` });
+    await page.screenshot({ path: `${EVIDENCE}/chapter-list-10-rows.png` });
     expect(errors).toEqual([]);
   });
 

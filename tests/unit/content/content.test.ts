@@ -551,8 +551,10 @@ describe('base pack content', () => {
     expect(base.scenes.ch1_mujin_join).toMatchObject({ kind: 'story', char: 'mujin', onComplete: { setFlags: ['join_mujin'] } });
     // 무진 is the third to join (user, 2026-12-21): the placeholder scene no longer sets his flag.
     expect(base.scenes.join_stub.onComplete.setFlags).toEqual(['join_doyun', 'join_giseok']);
-    // The two bridge scenes (n10 「첫 출동」, n11 「첫 과열」) go in after 발령 and after the first hunt; 11 rows, all the list fits.
-    expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual(['n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n4', 'n5', 'n6']);
+    // The two bridge scenes (n10 「첫 출동」, n11 「첫 과열」) go in after 발령 and after the first hunt; the minigame
+    // row n4, which only ever said 준비 중, is gone (spec 2026-12-26-chapter-advance-design §1): 10 rows.
+    expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual(['n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n5', 'n6']);
+    expect(base.chapters.ch1.nodes.some((n) => n.type === 'minigame')).toBe(false);
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n7')!.requires).toEqual([{ kind: 'sceneSeen', id: 'ch1_firstheat' }]);
     for (const id of ['ch1_mujin', 'ch1_mujin_join']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
   });
