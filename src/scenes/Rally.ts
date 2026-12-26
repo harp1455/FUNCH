@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { CutLight } from './CutLight';
 import { faceArt, type ArtResolver } from '../ui/art';
 import { bake, BAKE, drawCover, drawFigure, pictureOf } from '../ui/bake';
 import { rgba } from '../ui/color';
@@ -93,6 +94,7 @@ export class RallyCut {
   active = false;
   private readonly stage: Phaser.GameObjects.Container;
   private readonly word: Phaser.GameObjects.Container;
+  private readonly light: CutLight;
   private readonly zone: Phaser.GameObjects.Zone;
   private readonly cast = new Map<string, Phaser.GameObjects.Image>();
   private readonly queue = new BuildQueue<string>(() => performance.now());
@@ -118,6 +120,7 @@ export class RallyCut {
       c.fillRect(260, 43, 540, 2);
     }, 1);
     this.word = scene.add.container(960, 880, [scene.add.image(0, -40, shade).setDisplaySize(v.w, 500), title, scene.add.image(0, 80, dash)]).setDepth(depth + 1).setVisible(false);
+    this.light = new CutLight(scene, theme, true);
     this.zone = scene.add.zone(v.x, v.y, v.w, v.h).setOrigin(0).setDepth(depth + 2).setInteractive();
     this.zone.input!.enabled = false;
     this.zone.on('pointerup', () => { if (this.skippable && this.canSkip()) this.end(); });
@@ -166,6 +169,8 @@ export class RallyCut {
     this.word.setVisible(true).setAlpha(0).setY(960);
     const n = uids.length, dx = Math.min(960, 1920 / n);
     this.running = [tw.add({ targets: this.stage, alpha: 1, duration: ms * 0.16, ease: m.cutin.ease })];
+    this.light.mount(this.stage);
+    this.running.push(this.light.play(ms, 1, this.theme.colors.surge));
     this.cast.forEach((img, uid) => {
       const i = uids.indexOf(uid);
       img.setVisible(i >= 0);

@@ -359,7 +359,7 @@ async function guides() {
     await h.step(30);
     await h.tap({ x: 940, y: 60, w: 40, h: 40 });
   }
-  const b = await h.until(s => s.battle?.awaiting && !s.battle.guide, 'the first turn');
+  const { battle: b } = await h.until(s => s.battle?.awaiting && !s.battle.guide, 'the first turn');
   await h.tap(b.targets.pause.rect);
   if (await h.within(s => s.battle?.pausePanel, 60)) {
     await h.step(10);
