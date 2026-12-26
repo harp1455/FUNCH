@@ -215,8 +215,18 @@ export type PartyView = {
   count: string;
   note: string;
   cta: Btn & { label: string; sub: string };
-  modal: 'upgrade' | null;
+  /** The popup up: the 강화 confirm, "새 결속 장면" (a bought 강화 opened one), or the menu. */
+  modal: 'upgrade' | 'bond' | 'menu' | null;
   confirm: Btn | null;
+  /**
+   * The shown member's next 결속 장면 (null: none left; the panel then says 다음 결속 준비 중) and the
+   * 다음 결속 row: `shown` (its title as drawn), `count` (조건 n/m, or 열림 when ready) and the stats it marks.
+   */
+  bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number; shown: string; count: string; asks: Stat[] } | null;
+  /** While the 강화 popup is up: what it says the 강화 does for his 결속 장면 (opens one, or meets a condition), else null. */
+  upgradeBond: ({ kind: 'opens'; sceneId: string; title: string; line: string } | { kind: 'meets'; sceneId: string; title: string; condition: string; line: string }) | null;
+  /** "새 결속 장면" after a 강화 that opened one: the scene, 지금 보기 (bond-play) and 나중에 (bond-later). */
+  bondCall: { sceneId: string; title: string; play: Btn; later: Btn } | null;
   targets: { back: Rect; menu: Btn; wallet: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
   art: { slots: (string | null)[]; chips: Record<string, string | null> };
@@ -356,6 +366,13 @@ export type ResultView = {
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */
   story: string | null;
+  /** The unlock card's 지금 보기 (plays the first unlocked scene), or null when there is no card. */
+  unlockPlay: Btn | null;
+  /**
+   * 다음 결속 (won runs): the member the run took furthest toward his next 결속 장면, its ratio before
+   * and after (0..1) and its conditions met of all; null when nobody's went forward or the board has no room.
+   */
+  bond: { char: string; sceneId: string; title: string; before: number; after: number; met: number; total: number } | null;
 };
 
 /** A row button of the event hub: what it says, whether it can be pressed, and whether it is lit (a reward to claim, a node to play next). */

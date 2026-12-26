@@ -208,10 +208,13 @@ test('@loop a fresh save plays one turn of the loop: name, stories, hunt, bond s
   expect(p.stats[IJUN_ATK.stat!]).toMatchObject({ value: atLevel2(IJUN, IJUN_ATK.stat!), level: 0, cost: ATK_UP.costBase });
   await tap(page, p.stats[IJUN_ATK.stat!].buy!.rect);
   await expect.poll(async () => (await state(page)).party!.confirm?.enabled).toBe(true);
+  // The popup says the 강화 meets the scene's attack condition; the affection still keeps it shut.
+  expect((await state(page)).party!.upgradeBond).toMatchObject({ kind: 'meets', sceneId: IJUN_ADULT });
   await settle(page);
   await tap(page, (await state(page)).party!.confirm!.rect);
   await expect.poll(async () => (await state(page)).party!.stats[IJUN_ATK.stat!].value).toBe(atLevel2(IJUN, IJUN_ATK.stat!) + ATK_UP.perLevel);
   await expect.poll(async () => (await state(page)).party!.modal).toBeNull();
+  expect((await state(page)).party!.bondCall).toBeNull(); // it opened nothing: no "새 결속 장면"
   const wallet = purse - ATK_UP.costBase;
   expect((await state(page)).progress!.currency).toBe(wallet);
   await tap(page, (await state(page)).party!.targets.back);

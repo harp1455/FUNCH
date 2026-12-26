@@ -16,8 +16,12 @@
 //             피로도 the run left on him ("피로 64 (+36)", blood "과열" once it reached overheatAt; spec
 //             2026-12-21-lobby-care-overheat §2) and what the new level taught him; LearnCall then
 //             says so across the screen for the first of them, ② what the battles counted up (with
-//             room for it), ③ currency, ④ the unlock card when the rewards just unlocked a scene (NEW +
-//             "새 장면 해금 — 카이 · 1단계"); no unlock step for a lost run.
+//             room for it), ③ currency, ④ 다음 결속 (won runs, 통합 할 일 5): the member whose next
+//             결속 장면 the run took furthest (core/bondChange.ts bondRise; not one the unlock card
+//             names): its title, a bar filling from where he was to where he is, "조건 n/m" and his
+//             first unmet condition; dropped like the tally when the rows leave no room, ⑤ the unlock
+//             card when the rewards just unlocked a scene (NEW, "새 결속 장면이 열렸어요" and the title,
+//             "외 n개" for more) with 지금 보기, which plays the first of them; no unlock step for a lost run.
 //   buttons   다시 토벌 (Secondary: the same run again with the saved party) and 로비로 (Primary).
 //             When nobody in the saved party can go (every one overheated) the secondary is
 //             편성으로 (the party screen for this run) while another member can, else 케어로 (the
@@ -27,10 +31,11 @@
 //             A season hunt whose events are all past their open days (core/events.ts seasonShut, at
 //             ctx.clock.now()) cannot be started again: 다시 토벌 stays off with a note saying so.
 //   rhythm    bannerSlash → exp rows (stagger + countUp) → LearnCall → medals and currency countUp →
-//             unlock card rewardReveal → the buttons wake. A tap after skipGuard jumps to the end
-//             of the part playing.
+//             다음 결속 (panelIn, its bar countUp) → unlock card rewardReveal → the buttons wake. A
+//             tap after skipGuard jumps to the end of the part playing.
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
+import { bondRise, type BondRise } from '../core/bondChange';
 import { fatigueOf, isOverheated, sortieParty } from '../core/care';
 import { seasonShut } from '../core/events';
 import { galleryVisible } from '../core/eventViews';
@@ -80,6 +85,10 @@ const EXP_ROWS = { min: 92, max: 160 } as const;
 const TALLY_H = 96;
 const COIN_H = 76;
 const UNLOCK_H = 112;
+/** The unlock card's 지금 보기 (secondary), on the card's right end: its width and its inset from the card's edge. */
+const UNLOCK_PLAY = { w: 220, inset: 12 } as const;
+/** The 다음 결속 block (won runs): its height, the middles of its head line and its condition line, the bar's top and height. */
+const BOND = { h: 92, headY: 16, barY: 38, barH: 8, lineY: 72 } as const;
 /** The overheat note's line at the board's foot. */
 const HOT_NOTE_H = 36;
 const NEW_TAG = { w: 88, h: 34 } as const;
@@ -109,7 +118,12 @@ type Rewards = {
   retry: RetryWay;
   /** The event hub the run was started from (the primary goes back there), else null for the lobby. */
   back: EventReturn | null;
+  /** Won runs: the member the run took furthest toward his next 결속 장면 (bondRise), else null. */
+  bond: BondRise | null;
 };
+
+/** The 다음 결속 block: its container, and `show(r)` draws its bar at ratio r. */
+type BondBlock = { box: Phaser.GameObjects.Container; show: (ratio: number) => void; from: number; to: number };
 
 /** A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in. */
 type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained: number) => void };
@@ -135,6 +149,10 @@ export class ResultScene extends Phaser.Scene {
   private startedAt = 0;
   private cta!: Button;
   private retry!: Button;
+  /** The unlock card's 지금 보기, when there is a card. */
+  private unlockPlay: Button | null = null;
+  /** The 다음 결속 block's member and scene when the board has room for it, else null. */
+  private bondShown: BondRise | null = null;
   /** Each reveal step's end state, applied by a skip, and the reveal's own tweens and timer. */
   private finals: (() => void)[] = [];
   private revealTweens: Phaser.Tweens.Tween[] = [];
@@ -155,6 +173,8 @@ export class ResultScene extends Phaser.Scene {
     this.wakeTimer = null;
     this.after = null;
     this.calling = false;
+    this.unlockPlay = null;
+    this.bondShown = null;
     this.input.enabled = true;
     centerCamera(this);
     const rewards = this.settle(ctx);
@@ -180,7 +200,11 @@ export class ResultScene extends Phaser.Scene {
 
     // The reward board.
     const members = rewards.party.length, unlocks = rewards.won && rewards.unlocked.length > 0, room = BOARD.bottom - BOARD.y - BOARD.head - BOARD.foot;
-    const fixed = COIN_H + (unlocks ? UNLOCK_H + BOARD.gap : 0) + (rewards.retry.note ? HOT_NOTE_H + BOARD.gap : 0), tallyH = TALLY_H + BOARD.gap;
+    const base = COIN_H + (unlocks ? UNLOCK_H + BOARD.gap : 0) + (rewards.retry.note ? HOT_NOTE_H + BOARD.gap : 0), tallyH = TALLY_H + BOARD.gap;
+    // 다음 결속 goes before the tally; either is left out when the exp rows would grow too thin for it.
+    const bondH = BOND.h + BOARD.gap, bond = rewards.bond && (room - base - bondH) / members >= EXP_ROWS.min ? rewards.bond : null;
+    this.bondShown = bond;
+    const fixed = base + (bond ? bondH : 0);
     const tally = rewards.tally && (room - fixed - tallyH) / members >= EXP_ROWS.min ? rewards.tally : null;
     const rowH = Math.min(EXP_ROWS.max, Math.floor((room - fixed - (tally ? tallyH : 0)) / members));
     const boardH = BOARD.head + members * rowH + (tally ? tallyH : 0) + fixed + BOARD.foot;
@@ -207,6 +231,13 @@ export class ResultScene extends Phaser.Scene {
     coinRow.add([coinLabel, coin, coinNum]);
     board.add(coinRow);
 
+    let bondBlock: BondBlock | null = null;
+    if (bond) {
+      bondBlock = this.makeBond(bond, { x: c.x, y, w: c.w, h: BOND.h });
+      board.add(bondBlock.box);
+      y += bondH;
+    }
+
     let unlock: Phaser.GameObjects.Container | null = null;
     if (unlocks) {
       unlock = this.add.container(BOARD.x + c.x, board.y + y);
@@ -215,10 +246,16 @@ export class ResultScene extends Phaser.Scene {
       ug.fillStyle(hexToInt(col.gold)).fillRect(0, 0, c.w, UNLOCK_H);
       ug.fillStyle(hexToInt(col.bg)).fillRect(t.shape.edge, t.shape.edge, c.w - 2 * t.shape.edge, UNLOCK_H - 2 * t.shape.edge);
       const tag = addNewTag(this, t, { x: sp[5], y: sp[5], w: NEW_TAG.w, h: NEW_TAG.h });
+      const head = addText(this, t, 'caption', '새 결속 장면이 열렸어요', col.gold).setOrigin(0, 0.5).setPosition(sp[5] + NEW_TAG.w + sp[4], sp[5] + NEW_TAG.h / 2);
       const more = rewards.unlocked.length > 1 ? ` 외 ${rewards.unlocked.length - 1}개` : '';
-      const text = addText(this, t, 'labelSmall', `새 장면 해금 — ${rewards.unlocked[0].title}${more}`, col.text)
-        .setOrigin(0, 0.5).setPosition(sp[5], UNLOCK_H - sp[5] - t.text.labelSmall.size / 2);
-      unlock.add([ug, tag, text]);
+      const playH = t.sizes.secondaryH, playX = c.w - UNLOCK_PLAY.inset - UNLOCK_PLAY.w;
+      const text = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(sp[5], UNLOCK_H - sp[5] - t.text.labelSmall.size / 2);
+      fitText(text, `${rewards.unlocked[0].title}${more}`, { w: playX - sp[5] - sp[4], h: t.text.labelSmall.size * 1.4 });
+      // 지금 보기 plays the first scene the card names (off until the reveal has played).
+      this.unlockPlay = new Button(this, playX, (UNLOCK_H - playH) / 2, {
+        label: '지금 보기', variant: 'secondary', width: UNLOCK_PLAY.w, height: playH, disabled: true, theme: t, onTap: () => this.playUnlocked(),
+      }).setName('unlock-play');
+      unlock.add([ug, tag, head, text, this.unlockPlay]);
     }
 
     const ctaR = slots(t).cta, sec = slots(t).ctaSecondary;
@@ -230,7 +267,7 @@ export class ResultScene extends Phaser.Scene {
       onTap: () => this.onward(),
     }).setName('cta');
 
-    this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, unlock });
+    this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, bond: bondBlock, unlock });
     this.startedAt = this.time.now;
     this.input.on('pointerdown', () => {
       if (!this.revealed && this.time.now - this.startedAt >= t.motion.skipGuard.ms) this.skip();
@@ -263,6 +300,8 @@ export class ResultScene extends Phaser.Scene {
     const next = ctx.pack.runs[rs.runId]?.next?.scene;
     // A scene that stands in for content this boot does not have is not offered (standIn.ts).
     const story = rs.status === 'won' && next && playable(ctx.pack, next) && !after.seenScenes.includes(next) ? next : null;
+    // 다음 결속: who the run took furthest, past the scenes the unlock card names already.
+    const bond = rs.status === 'won' ? bondRise(ctx.pack, before, after, rs.party, ctx.clock.now(), new Set(unlocked.map(e => e.id))) : null;
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story,
@@ -273,6 +312,7 @@ export class ResultScene extends Phaser.Scene {
       tally: rs.tally ?? null, dealt: { ...dealt },
       retry: this.retryWay(ctx, after, rs.runId),
       back: session.back ?? null,
+      bond,
     };
   }
 
@@ -325,6 +365,37 @@ export class ResultScene extends Phaser.Scene {
     };
     show(0);
     return { row, value: w.exp[id] ?? 0, show };
+  }
+
+  /**
+   * The 다음 결속 block in `r` (board coordinates): "다음 결속" and the scene's title, "조건 n/m" on
+   * the right, the bar, and the first condition still unmet. `show(ratio)` redraws the bar: gold up
+   * to where he was before the run, verdigris from there to `ratio`.
+   */
+  private makeBond(b: BondRise, r: Rect): BondBlock {
+    const t = this.theme, col = t.colors, sp = t.space, box = this.add.container(0, 0), g = this.add.graphics();
+    const head = addText(this, t, 'caption', '다음 결속', col.textDim).setOrigin(0, 0.5).setPosition(r.x, r.y + BOND.headY);
+    const count = addText(this, t, 'caption', `조건 ${b.met}/${b.total}`, col.gold).setOrigin(1, 0.5).setPosition(r.x + r.w, r.y + BOND.headY);
+    const titleX = head.x + head.width + sp[4];
+    const title = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(titleX, r.y + BOND.headY);
+    fitText(title, b.title, { w: count.x - count.width - sp[4] - titleX, h: t.text.labelSmall.size * 1.4 });
+    const parts: Phaser.GameObjects.GameObject[] = [g, head, title, count];
+    if (b.next) {
+      const line = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(r.x, r.y + BOND.lineY);
+      fitText(line, b.next, { w: r.w, h: t.text.caption.size * t.text.caption.lineHeight });
+      parts.push(line);
+    }
+    box.add(parts);
+    // Where he was in gold, what the run added after it in verdigris (the colour of gains on this board).
+    const bar = { x: r.x, y: r.y + BOND.barY, w: r.w, h: BOND.barH };
+    const show = (ratio: number): void => {
+      g.clear();
+      drawBar(g, t, bar, ratio, col.accent2);
+      const was = Math.round(bar.w * Math.min(ratio, b.before));
+      if (was > 0) g.fillStyle(hexToInt(col.gold)).fillRoundedRect(bar.x, bar.y, was, bar.h, Math.min(was / 2, bar.h / 3));
+    };
+    show(b.before);
+    return { box, show, from: b.before, to: b.after };
   }
 
   /** What the run's battles counted up: rounds, 협공, breaks and blocks, a cell each. */
@@ -404,7 +475,7 @@ export class ResultScene extends Phaser.Scene {
    */
   private reveal(o: {
     banner: Phaser.GameObjects.Text; slash: Phaser.GameObjects.Graphics; board: Panel; expRows: ExpRow[]; medals: Phaser.GameObjects.Container[];
-    coinRow: Phaser.GameObjects.Container; coinNum: Phaser.GameObjects.Text; unlock: Phaser.GameObjects.Container | null;
+    coinRow: Phaser.GameObjects.Container; coinNum: Phaser.GameObjects.Text; bond: BondBlock | null; unlock: Phaser.GameObjects.Container | null;
   }): void {
     const t = this.theme, mo = t.motion, sp = t.space;
     let at = 0;
@@ -421,7 +492,7 @@ export class ResultScene extends Phaser.Scene {
       this.finals.push(() => show(value));
     };
     // What the second part shows waits unseen.
-    const late: Phaser.GameObjects.Container[] = [...o.medals, o.coinRow, ...(o.unlock ? [o.unlock] : [])];
+    const late: Phaser.GameObjects.Container[] = [...o.medals, o.coinRow, ...(o.bond ? [o.bond.box] : []), ...(o.unlock ? [o.unlock] : [])];
     late.forEach(x => x.setAlpha(0));
     const bx = o.banner.x;
     step([o.banner, o.slash], () => { o.banner.setAlpha(0).setX(bx - sp[8]); o.slash.setAlpha(0); }, { alpha: 1 }, mo.bannerSlash,
@@ -446,6 +517,15 @@ export class ResultScene extends Phaser.Scene {
       step([o.coinRow], () => o.coinRow.setAlpha(0), { alpha: 1 }, mo.panelIn, () => o.coinRow.setAlpha(1));
       count(this.rewards.currency, n => o.coinNum.setText(`+${formatNumber(n)}`));
       at += mo.countUp.ms;
+      if (o.bond) {
+        // 다음 결속 comes in, and its bar fills from where he was to where the run took him.
+        const b = o.bond, fill = { r: b.from };
+        step([b.box], () => { b.box.setAlpha(0); b.show(b.from); }, { alpha: 1 }, mo.panelIn, () => { b.box.setAlpha(1); b.show(b.to); });
+        this.revealTweens.push(this.tweens.add({
+          targets: fill, r: b.to, duration: mo.countUp.ms, ease: mo.countUp.ease, delay: at + mo.panelIn.ms, onUpdate: () => b.show(fill.r),
+        }));
+        at += mo.panelIn.ms + mo.countUp.ms;
+      }
       if (o.unlock) {
         const u = o.unlock;
         step([u], () => u.setAlpha(0).setScale(t.shape.pressScale), { alpha: 1, scale: 1 }, mo.rewardReveal, () => u.setAlpha(1).setScale(1));
@@ -501,7 +581,21 @@ export class ResultScene extends Phaser.Scene {
     this.ready = true;
     this.cta.setDisabled(false);
     this.retry.setDisabled(this.rewards.retry.to === null);
+    this.unlockPlay?.setDisabled(!this.unlockPlayable());
     this.publish();
+  }
+
+  /** True when the unlock card's first scene can be played (a stand-in never is; standIn.ts). */
+  private unlockPlayable(): boolean {
+    const first = this.rewards.unlocked[0];
+    return first !== undefined && playable(getCtx(this).pack, first.id);
+  }
+
+  /** 지금 보기 on the unlock card: plays its first scene, which goes back to the lobby (or the event hub) at its end. */
+  private playUnlocked(): void {
+    const first = this.rewards.unlocked[0], back = this.rewards.back;
+    if (!this.revealed || !first || !this.unlockPlayable()) return;
+    this.go('Story', { sceneId: first.id, from: back ? 'Event' : 'Lobby', ...carry(back) });
   }
 
   /**
@@ -563,6 +657,11 @@ export class ResultScene extends Phaser.Scene {
       story: this.rewards.story,
       forfeit: r.forfeit,
       retry: { ...btn(this.retry), label: r.retry.label, to: r.retry.to, note: r.retry.note },
+      unlockPlay: this.unlockPlay ? btn(this.unlockPlay) : null,
+      bond: this.bondShown ? {
+        char: this.bondShown.char, sceneId: this.bondShown.sceneId, title: this.bondShown.title,
+        before: this.bondShown.before, after: this.bondShown.after, met: this.bondShown.met, total: this.bondShown.total,
+      } : null,
     });
     publishState(this, 'bounds', uiBounds(this));
   }
