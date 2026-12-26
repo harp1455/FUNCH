@@ -120,6 +120,8 @@ GPT·Gemini는 **그림에는 쓰지 않는다.** 이유는 두 가지다.
 
 | 그림 키 | 대본의 말 | 지금 나오는 장면 |
 |---|---|---|
+| `bg_jjimjilbang` | 찜질방, 불가마, 사우나, 한증막 (모든 시간) | `ch1_sauna`, `ch1_sauna_after` (그림 없음, 그린 무대가 나온다) |
+| `bg_ballpark_night` | 야구장, 구장, 관중석, 더그아웃, 마운드 + 저녁·밤·새벽·자정·심야·야간 | `ch1_ballpark`, `ch1_finale` 첫 장면 (그림 없음, 그린 무대가 나온다) |
 | `bg_hallway_day` | 복도 | `ch1_intro` |
 | `bg_boxing_gym_night` | 훈련실·체육관 문이나 입구, 복싱 | `ch1_overheat` 끝 (보류 중) |
 | `bg_highrise_gym_night` | 훈련실 | `ch1_overheat` (보류 중) |
