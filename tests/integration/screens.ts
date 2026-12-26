@@ -187,7 +187,7 @@ export type StoryView = {
   sceneId: string;
   /** The scene's name at the top left (labels.ts sceneTitle). */
   heading: string;
-  kind: 'story' | 'adult';
+  kind: 'story' | 'adult' | 'episode';
   /** Why the scene only stands in for content this boot does not have (it records nothing), or null. */
   standIn: 'missing' | 'unloaded' | null;
   /** The member the scene calms when it ends (과열 진정), or null. */
@@ -408,8 +408,11 @@ export type ResultView = {
   unlocked: string[];
   /** Each member's picture in the party art (null: the placeholder bust). */
   art: Record<string, string | null>;
-  /** 이야기 계속 (story), 이벤트로 (a hunt started from the event hub) or 로비로. */
-  cta: Btn & { label: string };
+  /**
+   * 이야기 계속 (story), 이벤트 보기 (토벌 뒤 이벤트), 이벤트로 (a hunt started from the event hub) or
+   * 로비로; `sub`, the event's title after the label when it fits the button (null otherwise).
+   */
+  cta: Btn & { label: string; sub?: string | null };
   /** 다시 토벌, or 편성으로 / 케어로 when nobody in the saved party can go; the board's overheat note. */
   /** The secondary: where it goes (null: off, a season hunt whose event is over), and the note at the board's foot. */
   retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
@@ -419,6 +422,13 @@ export type ResultView = {
   fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null for the lobby. */
   story: string | null;
+  /**
+   * 토벌 뒤 이벤트 (spec 2026-12-26-hunt-episodes-fixed-sortie §4): the 이벤트 장면 the CTA plays
+   * (core huntEpisode) when there is no `story`, its kind of event and its title; null when none.
+   */
+  episode?: { id: string; type: 'story' | 'place' | 'attack'; title: string } | null;
+  /** The event's line over the button row as shown (its kind, then its title, maybe cut with "…") when the title does not fit the CTA; else null. */
+  episodeNote?: string | null;
   /** The unlock card's 지금 보기 (plays the first unlocked scene), or null when there is no card or the run's story goes on (이야기 계속). */
   unlockPlay: Btn | null;
   /**
