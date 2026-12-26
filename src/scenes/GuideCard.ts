@@ -1,15 +1,16 @@
 // The battle guide card (spec docs/superpowers/specs/2026-12-26-battle-teaching-design.md §1): the
 // fight holds, the screen darkens but for the places the guide points at (each lit, with a pulsing
 // gold edge), and a card says the rule: the guide's name, the companion who says it (his face, his
-// name and his line) and the rule in one line. A tap anywhere closes it (after skipGuard, so the tap
-// that was already on its way does not); '안내 끄기' on the card turns every guide off.
-// Built once, hidden, with the battle; show() only lays out text and redraws two Graphics.
+// name and his line) and the rule in one line. A tap anywhere closes it, and '안내 끄기' on the card
+// turns every guide off (either only after skipGuard, so the tap that was already on its way does not).
+// Built once, hidden, with the battle (prepare() bakes the faces ahead); show() only lays out text
+// and redraws two Graphics. The card stays inside SAFE (0..1920) on any screen; only the scrim bleeds.
 import * as Phaser from 'phaser';
 import { bake, BAKE, drawCover, drawFigure, pictureOf } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { faceArt, type ArtResolver } from '../ui/art';
-import { viewArea, type Rect } from '../ui/layout';
+import { SAFE, viewArea, type Rect } from '../ui/layout';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { around } from './battleLayout';
@@ -114,8 +115,9 @@ export class GuideCard {
     this.more.setY(rowY + offH / 2);
     this.frame.clear().fillStyle(hexToInt(col.panel), 0.97).fillRoundedRect(0, 0, CARD.w, h, t.radius)
       .lineStyle(t.shape.edge, hexToInt(col.accent2), 0.7).strokeRoundedRect(0, 0, CARD.w, h, t.radius);
-    // Where it stands: at the top, on the side away from what it points at.
-    const sides = [v.x + CARD.margin, v.x + v.w - CARD.margin - CARD.w];
+    // Where it stands: at the top, on the side away from what it points at, inside SAFE (text and
+    // buttons stay in 0..1920 on a 20:9 phone too: docs/handoff/07-gpt-ui.md §5.1).
+    const sides = [SAFE.x + CARD.margin, SAFE.x + SAFE.w - CARD.margin - CARD.w];
     const clear = (x: number): boolean => !holes.some(r => r.x < x + CARD.w && x < r.x + r.w && r.y < CARD.top + h && CARD.top < r.y + r.h);
     const x = sides.find(clear) ?? sides[0];
     this.rect = { x, y: CARD.top, w: CARD.w, h };
@@ -128,6 +130,14 @@ export class GuideCard {
     tw.add({ targets: this.edges, alpha: { from: 1, to: 0.35 }, duration: m.panelIn.ms * 2, ease: 'Sine.easeInOut', yoyo: true, repeat: -1 });
   }
 
+  /**
+   * Bakes the faces of characters `ids` for the card now, so show() makes no texture on the frame a
+   * turn band leaves (07-gpt-ui §5.4). Faces baked before are kept.
+   */
+  prepare(ids: readonly string[]): void {
+    for (const id of ids) this.faceTexture(id);
+  }
+
   /** Takes it away at once (the battle is leaving, or it was closed). */
   hide(): void {
     this.closing = this.turnOff = null;
@@ -138,17 +148,22 @@ export class GuideCard {
     for (const o of [this.box, this.scrim, this.edges]) o.setVisible(false);
   }
 
+  /** The card came up within skipGuard: a tap now was already on its way, and is not for it. */
+  private early(): boolean {
+    return this.scene.time.now - this.openedAt < this.theme.motion.skipGuard.ms;
+  }
+
   /** A tap anywhere: closes it, unless it came within skipGuard of its showing. */
   private tapped(): void {
-    if (!this.closing || this.scene.time.now - this.openedAt < this.theme.motion.skipGuard.ms) return;
+    if (!this.closing || this.early()) return;
     const done = this.closing;
     this.hide();
     done();
   }
 
-  /** 안내 끄기: every guide off, then closed. */
+  /** 안내 끄기: every guide off, then closed (not within skipGuard of its showing, as tapped()). */
   private offTapped(): void {
-    if (!this.closing) return;
+    if (!this.closing || this.early()) return;
     const off = this.turnOff, done = this.closing;
     this.hide();
     off?.();

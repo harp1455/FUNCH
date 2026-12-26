@@ -68,19 +68,19 @@ import {
   act, canRally, canUltimate, canUse, comingUp, gathering, intentOf, isDown, previewHit, rally, startBattle, ultimateOf, unitOf, type BattleState, type Block, type Unit,
 } from '../core/battle';
 import { autoAct, autoMove, bestTarget, enemyTarget } from '../core/battleAuto';
-import { GUIDES, allyMoment, dueGuide, guideOf, guidePool, type GuideId } from '../core/battleGuide';
+import { GUIDES, GUIDE_POOLS, allyMoment, dueGuide, guideOf, guidePool, type GuideId } from '../core/battleGuide';
 import { damageBySource, intentView, popupsOf, splitHits, wordsOf, type IntentView, type WordView } from '../core/battleView';
 import { battleFatigue } from '../core/care';
 import { battleTally } from '../core/grade';
 import { learnText, levelOf } from '../core/growth';
 import { castOf } from '../core/content';
 import { characterName } from '../core/labels';
-import { pickLine } from '../core/lines';
+import { linePool, pickLine } from '../core/lines';
 import { perksOf } from '../core/perks';
 import { alliesFor, foughtBattle, hpAfterBattle, onBattleEnd, restBetween, ultAfterBattle } from '../core/run';
 import type { Settings } from '../core/settings';
 import { personalizeLine } from '../core/text';
-import type { SkillDef } from '../core/types';
+import type { ContentPack, SkillDef } from '../core/types';
 import { loadSeenGuides, type SeenGuides } from '../platform/guidesSeen';
 import { battleArt, faceArt, textureResolver } from '../ui/art';
 import { pictureOf } from '../ui/bake';
@@ -156,6 +156,16 @@ function seenGuides(scene: Phaser.Scene): Promise<SeenGuides> {
 /** Guides are on unless the checks turned them off (window.__funchGuide false: src/hook.ts). */
 const guidesOn = (): boolean => typeof window === 'undefined' || window.__funchGuide !== false;
 
+/** The characters who say a line in a guide pool (their faces go on the guide card), by id. */
+function guideSpeakers(pack: ContentPack): string[] {
+  const cast = castOf(pack), ids = new Set<string>();
+  for (const pool of GUIDE_POOLS) for (const l of linePool(pack, pool)) {
+    const id = l.speaker ? cast[l.speaker] : undefined;
+    if (id && pack.characters[id]) ids.add(id);
+  }
+  return [...ids];
+}
+
 /** The battle screen. */
 export class BattleScene extends Phaser.Scene {
   private theme!: Theme;
@@ -223,6 +233,13 @@ export class BattleScene extends Phaser.Scene {
   private guide: GuideId | null = null;
   /** The guides this device has seen; null until read, and while the checks keep guides off. */
   private seen: SeenGuides | null = null;
+  /** The turn a guide last opened on (its actor and the log's length then): one guide a turn. */
+  private taughtAt = '';
+  /** 안내 끄기 was pressed in this battle: what is left of the guidance (the 막기 practice) is off too. */
+  private guidesOff = false;
+  /** AUTO's note while it shows; a guide card that comes up over it takes it down and shows it again after. */
+  private autoNote: Phaser.GameObjects.Container | null = null;
+  private autoNoteHeld = false;
   /** The gap before an automatic action (a timer on the tween clock), while it runs. */
   private gapTimer: Phaser.Tweens.Tween | null = null;
   /** The turn band has just started to leave: the next action follows at once, with no gap. */
@@ -266,6 +283,10 @@ export class BattleScene extends Phaser.Scene {
     this.modal = null;
     this.guide = null;
     this.seen = null;
+    this.taughtAt = '';
+    this.guidesOff = false;
+    this.autoNote = null;
+    this.autoNoteHeld = false;
     this.gapTimer = null;
     this.figures = new Map();
     this.allies = new Map();
@@ -347,7 +368,11 @@ export class BattleScene extends Phaser.Scene {
     this.makeCutIns();
     this.makeVeil();
     this.guideCard = new GuideCard(this, t, textureResolver(this.textures), DEPTH.guide);
-    if (guidesOn()) void seenGuides(this).then(seen => { this.seen = seen; });
+    if (guidesOn()) void seenGuides(this).then(seen => {
+      this.seen = seen;
+      if (this.leaving || GUIDES.every(g => seen.ids().includes(g.id))) return;
+      this.guideCard.prepare(guideSpeakers(ctx.pack));
+    });
     this.takePlaces(this.nextPlaces());
     this.refresh();
     if (this.broken) return;
@@ -818,14 +843,15 @@ export class BattleScene extends Phaser.Scene {
 
   /**
    * The first big attack on this device opens the 막기 guide over the allies it will hit, and its
-   * ring is the practice (unless 막기 판정 is 자동, which needs no practice); any other goes to its ring.
+   * ring is the practice (unless 막기 판정 is 자동, which needs no practice, or the card's 안내 끄기
+   * was pressed); any other goes to its ring.
    */
   private meetBigAttack(actor: Unit): void {
     const ctx = getCtx(this);
     if (!this.seen || this.seen.ids().includes('block')) return this.blockThen(actor, false);
     const practice = ctx.settings.block !== 'auto';
     const targets = intentOf(this.state, actor.uid, ctx.pack).targets.filter(uid => this.figures.has(uid));
-    this.showGuide('block', targets.map(uid => cardFrame(this.figures.get(uid)!.slot)), () => this.blockThen(actor, practice));
+    this.showGuide('block', targets.map(uid => cardFrame(this.figures.get(uid)!.slot)), () => this.blockThen(actor, practice && !this.guidesOff));
   }
 
   /**
@@ -1221,7 +1247,10 @@ export class BattleScene extends Phaser.Scene {
   private setAuto(on: boolean): void {
     this.session = { ...this.session, auto: on };
     setRun(this, { ...(getRun(this) ?? this.session), auto: on });
-    if (on && this.seen && !this.seen.ids().includes('auto')) this.noteAuto();
+    if (on && this.seen && !this.seen.ids().includes('auto')) {
+      this.seen.add('auto');
+      this.noteAuto();
+    }
     if (on) {
       this.awaiting = false;
       this.arm(null);
@@ -1276,13 +1305,19 @@ export class BattleScene extends Phaser.Scene {
   /**
    * As ally `actor`'s turn opens: the first guide whose moment it is that this device has not seen
    * (core battleGuide dueGuide) opens over the battle, which goes on when it closes. True if one did.
+   * One a turn: the turn a card closed on does not open the next due one (that waits for a later
+   * turn). 전원 협공 and the ultimate are taught on the player's own turn only, where their buttons
+   * are his to press (under AUTO the 협공 button is not up, and AUTO presses both itself).
    */
   private teach(actor: Unit): boolean {
     if (!this.seen || this.guide) return false;
-    const ctx = getCtx(this), s = this.state;
-    const m = allyMoment(s, this.index, ctx.pack, { rally: canRally(s), ult: canUltimate(s, actor.uid, ctx.pack, ctx.tuning) });
+    const ctx = getCtx(this), s = this.state, at = `${actor.uid}@${s.log.length}`;
+    if (this.taughtAt === at) return false;
+    const own = this.awaiting;
+    const m = allyMoment(s, this.index, ctx.pack, { rally: own && canRally(s), ult: own && canUltimate(s, actor.uid, ctx.pack, ctx.tuning) });
     const id = dueGuide(m, this.seen.ids());
     if (!id) return false;
+    this.taughtAt = at;
     this.showGuide(id, this.guideFocus(id, actor), () => {
       this.refresh();
       this.next();
@@ -1329,23 +1364,39 @@ export class BattleScene extends Phaser.Scene {
     const speaker = who && ctx.pack.characters[who] ? { id: who, name: characterName(ctx.pack, who) } : null;
     const line = raw ? personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle }).text : '';
     this.guide = id;
+    // AUTO's note would stand over the card: it goes, and comes back when the card closes.
+    if (this.autoNote?.active) {
+      this.autoNote.destroy();
+      this.autoNote = null;
+      this.autoNoteHeld = true;
+    }
     this.guideCard.show({ title: def.title, speaker, line, rule: def.rule, focus }, () => {
       this.guide = null;
       if (this.leaving) return;
+      if (this.autoNoteHeld) {
+        this.autoNoteHeld = false;
+        this.noteAuto();
+      }
       after();
       this.publish();
-    }, () => this.seen?.add(...GUIDES.map(g => g.id)));
+    }, () => {
+      this.guidesOff = true;
+      this.seen?.add(...GUIDES.map(g => g.id));
+    });
     this.publish();
   }
 
-  /** AUTO's first use on this device: a note (it holds nothing) that 막기 is still the player's. */
+  /**
+   * AUTO's first use on this device (setAuto marks it seen): a note (it holds nothing) that 막기 is
+   * still the player's. A guide card that comes up while it shows takes it down and shows it again
+   * when it closes (showGuide).
+   */
   private noteAuto(): void {
     const ctx = getCtx(this), def = guideOf('auto'), raw = pickLine(ctx.pack, guidePool('auto'), Math.random);
-    this.seen?.add('auto');
     const who = raw?.speaker ? castOf(ctx.pack)[raw.speaker] : undefined;
     const said = raw ? personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle }).text : '';
     const lines = [...(said ? [{ text: who && ctx.pack.characters[who] ? `${characterName(ctx.pack, who)} · ${said}` : said }] : []), { text: def.rule }];
-    showToast(this, this.theme, lines, ctx.tuning.guideToastMs);
+    this.autoNote = showToast(this, this.theme, lines, ctx.tuning.guideToastMs);
   }
 
   private showAugments(): void {
