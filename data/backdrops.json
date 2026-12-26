@@ -1,8 +1,8 @@
 {
-  "about": "Which picture stands behind a story page (src/ui/storyArt.ts). A script says its place in words ([배경: 숙소 공용실, 밤 11시]), cut at its commas and full stops; the first part a row's `place` fits is the place, the rest are details of it. Of the rows that fit that part, the first whose `time` (when it has one) is anywhere in the words and whose picture is installed gives the background. Both are regular expressions. A row without `time` is the place at any hour, so the timed row of a place comes before it, and rooms come before what can be seen from them or holds them. Words no row knows keep the drawn places (src/ui/stagePaint.ts).",
+  "about": "Which picture stands behind a story page (src/ui/storyArt.ts). A script says its place in words ([배경: 숙소 공용실, 밤 11시]), cut at its commas and full stops; the first part a row's `place` fits is the place, the rest are details of it. Of the rows that fit that part, the first whose `time` (when it has one) is anywhere in the words and whose picture is installed gives the background. Both are regular expressions. A row without `time` is the place at any hour, so the timed row of a place comes before it, and rooms come before what can be seen from them or holds them. The jjimjilbang and the ballpark come first of all: one picture of each stands for every room of it, so '사우나 복도' is the jjimjilbang, not the dorm's hallway (bg_hallway_day). A `place` that starts with ^(?!…) leaves out the words in the brackets: the ballpark's keeps 축구장, 농구장 and the other grounds and halls that end in 구장 off its picture. Words no row knows keep the drawn places (src/ui/stagePaint.ts).",
   "rows": [
     { "key": "bg_jjimjilbang", "place": "찜질방|불가마|사우나|한증막" },
-    { "key": "bg_ballpark_night", "place": "야구장|구장|관중석|더그아웃|마운드", "time": "저녁|밤|새벽|자정|심야|야간" },
+    { "key": "bg_ballpark_night", "place": "^(?!.*[축농배족탁당피정]구장).*(야구장|구장|관중석|더그아웃|마운드)", "time": "저녁|밤|새벽|자정|심야|야간" },
     { "key": "bg_hallway_day", "place": "복도" },
     { "key": "bg_boxing_gym_night", "place": "(훈련실|체육관) (문|입구)|복싱|권투" },
     { "key": "bg_highrise_gym_night", "place": "훈련실" },

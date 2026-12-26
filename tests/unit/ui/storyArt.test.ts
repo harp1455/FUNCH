@@ -43,7 +43,7 @@ describe('backdropArt', () => {
       '야구장 관중석, 밤': 'bg_ballpark_night',
       '야구장 마운드, 새벽': 'bg_ballpark_night',
       '지부장실, 낮': 'bg_records_room_day',
-      '지부 건물 옥상, 밤': null,
+      '숙소 공용실, 밤. 창밖으로 도시 야경': 'bg_penthouse_night',
     };
     for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
     // …and no script of the folder names a place this list has not judged
@@ -96,6 +96,20 @@ describe('backdropArt', () => {
     expect(backdropArt('야구장 관중석, 낮', all)).toBeNull();
     expect(backdropArt('찜질방 입구, 낮', without('bg_jjimjilbang'))).toBeNull();
     expect(backdropArt('야구장 관중석, 밤', without('bg_ballpark_night'))).toBeNull();
+  });
+
+  it('keeps the ballpark picture off the other grounds and halls that end in 구장', () => {
+    const want: Record<string, string | null> = {
+      '문 닫은 구장 앞, 밤': 'bg_ballpark_night',
+      '축구장, 밤': null,
+      '축구장 관중석, 밤': null,
+      '농구장, 밤': null,
+      '배구장, 밤': null,
+      '족구장, 밤': null,
+      '동네 당구장, 밤': null,
+      '탁구장, 저녁': null,
+    };
+    for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
   });
 
   it('takes a picture the script names itself, whatever the table says', () => {
