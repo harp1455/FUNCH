@@ -2,7 +2,7 @@
 // on a 1024 viewBox, or a 1024 x 1024 PNG or WebP). The headers are built here byte by byte, so
 // the test reads no picture file (docs/handoff/10-app-icon.md §3).
 import { describe, expect, it } from 'vitest';
-import { LAYER_SIDE, layerProblem, layerType, rasterSize } from '../../../tools/icon/layerFile.mjs';
+import { LAYER_SIDE, hasAlpha, layerProblem, layerType, rasterSize } from '../../../tools/icon/layerFile.mjs';
 
 const bytes = (...parts: (number[] | string)[]): Uint8Array =>
   Uint8Array.from(parts.flatMap(p => (typeof p === 'string' ? [...p].map(c => c.charCodeAt(0)) : p)));
@@ -11,16 +11,20 @@ const u24 = (n: number): number[] => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255
 const u16 = (n: number): number[] => [n & 255, (n >>> 8) & 255];
 const pad = (n: number): number[] => new Array(n).fill(0);
 
-/** The first bytes of a PNG of w x h: signature, IHDR length and name, width, height, the rest. */
-const png = (w: number, h: number): Uint8Array =>
-  bytes([0x89], 'PNG', [0x0d, 0x0a, 0x1a, 0x0a], u32be(13), 'IHDR', u32be(w), u32be(h), [8, 6, 0, 0, 0], pad(8));
+/**
+ * The first bytes of a PNG of w x h: signature, IHDR (width, height, bit depth, colour type 6 =
+ * RGBA unless given, and its CRC), then any further chunks given as [name, data length].
+ */
+const png = (w: number, h: number, colour = 6, chunks: [string, number][] = []): Uint8Array =>
+  bytes([0x89], 'PNG', [0x0d, 0x0a, 0x1a, 0x0a], u32be(13), 'IHDR', u32be(w), u32be(h), [8, colour, 0, 0, 0], pad(4),
+    ...chunks.flatMap(([name, len]): (number[] | string)[] => [u32be(len), name, pad(len), pad(4)]));
 /** RIFF....WEBP and the first chunk's name and size. */
 const riff = (chunk: string): (number[] | string)[] => ['RIFF', u32be(0), 'WEBP', chunk, pad(4)];
-/** An extended WebP (lossy with alpha is written this way): flags, then width-1 and height-1 in 24 bits. */
-const webpX = (w: number, h: number): Uint8Array => bytes(...riff('VP8X'), [0x10, 0, 0, 0], u24(w - 1), u24(h - 1), pad(4));
-/** A lossless WebP: the 0x2f signature, then 14 bits of width-1 and 14 of height-1. */
-const webpL = (w: number, h: number): Uint8Array => {
-  const bits = (w - 1) | ((h - 1) << 14);
+/** An extended WebP (lossy with alpha is written this way): flags (0x10 = alpha), then width-1 and height-1 in 24 bits. */
+const webpX = (w: number, h: number, flags = 0x10): Uint8Array => bytes(...riff('VP8X'), [flags, 0, 0, 0], u24(w - 1), u24(h - 1), pad(4));
+/** A lossless WebP: the 0x2f signature, then 14 bits of width-1, 14 of height-1 and the alpha-is-used bit. */
+const webpL = (w: number, h: number, alpha = true): Uint8Array => {
+  const bits = ((w - 1) | ((h - 1) << 14) | ((alpha ? 1 : 0) << 28)) >>> 0;
   return bytes(...riff('VP8L'), [0x2f], [bits & 255, (bits >>> 8) & 255, (bits >>> 16) & 255, (bits >>> 24) & 255], pad(8));
 };
 /** A lossy WebP without alpha: the frame tag, the 9d 01 2a start code, then 14-bit width and height. */
@@ -44,6 +48,20 @@ describe('icon layer files', () => {
     expect(rasterSize(png(1, 1).subarray(0, 20))).toBeNull();
   });
 
+  it('tells whether a picture can hold see-through pixels', () => {
+    expect(hasAlpha(png(1024, 1024, 6))).toBe(true);            // RGBA
+    expect(hasAlpha(png(1024, 1024, 4))).toBe(true);            // grey + alpha
+    expect(hasAlpha(png(1024, 1024, 2))).toBe(false);           // RGB
+    expect(hasAlpha(png(1024, 1024, 2, [['PLTE', 3], ['tRNS', 1], ['IDAT', 2]]))).toBe(true);
+    expect(hasAlpha(png(1024, 1024, 2, [['IDAT', 2], ['tRNS', 1]]))).toBe(false);   // too late to count
+    expect(hasAlpha(webpX(1024, 1024, 0x10))).toBe(true);
+    expect(hasAlpha(webpX(1024, 1024, 0x00))).toBe(false);
+    expect(hasAlpha(webpL(1024, 1024, true))).toBe(true);
+    expect(hasAlpha(webpL(1024, 1024, false))).toBe(false);
+    expect(hasAlpha(webpLossy(1024, 1024))).toBe(false);        // plain lossy WebP has no alpha
+    expect(hasAlpha(bytes('GIF89a', pad(30)))).toBeNull();
+  });
+
   it('knows a layer\'s type from its extension, and refuses other files', () => {
     expect(layerType('background.svg')).toBe('image/svg+xml');
     expect(layerType('foreground.PNG')).toBe('image/png');
@@ -64,5 +82,12 @@ describe('icon layer files', () => {
     expect(layerProblem('foreground.png', webpX(1024, 1024))).toMatch(/not a PNG/);
     expect(layerProblem('foreground.webp', png(1024, 1024))).toMatch(/not a WebP/);
     expect(layerProblem('foreground.gif', png(1024, 1024))).toMatch(/\.svg, \.png or \.webp/);
+    // A layer drawn over another, or whose shape is its alpha, must be able to hold see-through pixels.
+    expect(layerProblem('foreground.png', png(1024, 1024, 2), { alpha: true })).toMatch(/see-through/);
+    expect(layerProblem('foreground.webp', webpLossy(1024, 1024), { alpha: true })).toMatch(/see-through/);
+    expect(layerProblem('monochrome.webp', webpL(1024, 1024, false), { alpha: true })).toMatch(/see-through/);
+    expect(layerProblem('foreground.webp', webpX(1024, 1024), { alpha: true })).toBeNull();
+    expect(layerProblem('background.png', png(1024, 1024, 2))).toBeNull();
+    expect(layerProblem('layer.svg', svg('0 0 1024 1024'), { alpha: true })).toBeNull();
   });
 });

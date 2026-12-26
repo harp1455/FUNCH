@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DENSITIES, ICON_OUTPUTS, LAYERS, outputPath, pixels } from '../../../tools/icon/outputs.mjs';
+import { ALPHA_LAYERS, DENSITIES, ICON_OUTPUTS, LAYERS, outputPath, pixels } from '../../../tools/icon/outputs.mjs';
 import { layerProblem } from '../../../tools/icon/layerFile.mjs';
 
 const root = resolve(__dirname, '../../..');
@@ -86,8 +86,9 @@ describe('Android resources', () => {
 
   it('draws them from the layer files in tools/icon/src, each a 1024 x 1024 layer', () => {
     expect(Object.keys(LAYERS).sort()).toEqual(['background', 'foreground', 'monochrome']);
-    const problems = (Object.values(LAYERS) as string[])
-      .map(file => layerProblem(file, readFileSync(resolve(root, 'tools/icon/src', file))))
+    expect(ALPHA_LAYERS).toEqual(['foreground', 'monochrome']);
+    const problems = (Object.entries(LAYERS) as [string, string][])
+      .map(([name, file]) => layerProblem(file, readFileSync(resolve(root, 'tools/icon/src', file)), { alpha: ALPHA_LAYERS.includes(name) }))
       .filter(Boolean);
     expect(problems).toEqual([]);
     // Every layer file is drawn somewhere, and nothing names a layer that is not in the table.

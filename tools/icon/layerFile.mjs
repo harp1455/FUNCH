@@ -4,7 +4,8 @@
 //
 // A layer is 1024 x 1024: an SVG drawn on viewBox="0 0 1024 1024", or a PNG or WebP picture of
 // exactly 1024 x 1024 pixels (a drawn character, which an SVG cannot hold; see
-// docs/handoff/10-app-icon.md §3).
+// docs/handoff/10-app-icon.md §3). The foreground and monochrome layers must be able to hold
+// see-through pixels (outputs.mjs ALPHA_LAYERS).
 
 /** The side of every layer, in SVG units or pixels. */
 export const LAYER_SIDE = 1024;
@@ -55,11 +56,46 @@ export function rasterSize(bytes) {
 }
 
 /**
+ * Whether a PNG or WebP file can have see-through pixels, from its header: a PNG with an alpha
+ * colour type (4 or 6) or a tRNS chunk before its image data; a WebP whose VP8X header sets the
+ * alpha flag, or a lossless one whose header says alpha is used. A plain lossy WebP ('VP8 ') has
+ * none. Null when the bytes are neither format. It says what the file can hold, not whether any
+ * pixel is actually see-through.
+ * @param {Uint8Array} bytes the whole file
+ * @example hasAlpha(readFileSync('tools/icon/src/foreground.webp')) // true
+ */
+export function hasAlpha(bytes) {
+  const b = bytes, size = rasterSize(b);
+  if (!size) return null;
+  const ascii = (at, n) => String.fromCharCode(...b.subarray(at, at + n));
+  if (size.kind === 'png') {
+    if (b[25] === 4 || b[25] === 6) return true;
+    // Chunks: 4-byte length, 4-byte name, data, 4-byte CRC. tRNS comes before the first IDAT.
+    for (let at = 8; at + 8 <= b.length;) {
+      const len = ((b[at] << 24) >>> 0) + (b[at + 1] << 16) + (b[at + 2] << 8) + b[at + 3], name = ascii(at + 4, 4);
+      if (name === 'tRNS') return true;
+      if (name === 'IDAT' || name === 'IEND') return false;
+      at += 12 + len;
+    }
+    return false;
+  }
+  const chunk = ascii(12, 4);
+  if (chunk === 'VP8X') return (b[20] & 0x10) !== 0;
+  if (chunk === 'VP8L') return ((b[24] >>> 4) & 1) === 1;   // bit 28 of the 32 header bits after 0x2f
+  return false;
+}
+
+/**
  * Why `bytes` (the file `file`) cannot be a layer, or null when it can: an SVG drawn on
- * viewBox="0 0 1024 1024", or a 1024 x 1024 PNG or WebP.
+ * viewBox="0 0 1024 1024", or a 1024 x 1024 PNG or WebP. With `alpha`, a picture must also be able
+ * to hold see-through pixels (a layer drawn over another, or one whose shape is its alpha); an SVG
+ * is see-through wherever it draws nothing.
+ * @param {string} file the file's name (its extension says what it must be)
+ * @param {Uint8Array} bytes the whole file
+ * @param {{ alpha?: boolean }} [need]
  * @example layerProblem('background.svg', readFileSync('tools/icon/src/background.svg')) // null
  */
-export function layerProblem(file, bytes) {
+export function layerProblem(file, bytes, need = {}) {
   let type;
   try { type = layerType(file); } catch (e) { return e.message; }
   if (type === TYPES.svg) {
@@ -69,6 +105,7 @@ export function layerProblem(file, bytes) {
   }
   const size = rasterSize(bytes), kind = type === TYPES.png ? 'png' : 'webp';
   if (size?.kind !== kind) return `${file}: not a ${kind === 'png' ? 'PNG' : 'WebP'} picture this tool can read`;
-  return size.w === LAYER_SIDE && size.h === LAYER_SIDE
-    ? null : `${file}: a picture layer is ${LAYER_SIDE} x ${LAYER_SIDE} pixels, not ${size.w} x ${size.h}`;
+  if (size.w !== LAYER_SIDE || size.h !== LAYER_SIDE) return `${file}: a picture layer is ${LAYER_SIDE} x ${LAYER_SIDE} pixels, not ${size.w} x ${size.h}`;
+  if (need.alpha && !hasAlpha(bytes)) return `${file}: this layer needs a see-through background (save it with alpha)`;
+  return null;
 }

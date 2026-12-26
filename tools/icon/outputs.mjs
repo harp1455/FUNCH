@@ -14,6 +14,13 @@ export const LAYERS = {
   monochrome: 'monochrome.webp',
 };
 
+/**
+ * The layers that must be see-through outside their shape: the foreground is drawn over the
+ * background, and the themed icon uses only the monochrome layer's alpha. A picture file for one of
+ * them must carry alpha (tools/icon/layerFile.mjs layerProblem).
+ */
+export const ALPHA_LAYERS = ['foreground', 'monochrome'];
+
 /** Android's screen densities: the folder suffix and how many pixels one dp is. */
 export const DENSITIES = [
   { name: 'mdpi', scale: 1 },
