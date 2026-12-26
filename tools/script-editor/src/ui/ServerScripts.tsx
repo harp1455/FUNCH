@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
+import { frameSlots } from '../core/docs';
+import { parse } from '../core/parse';
 import type { Settings } from '../core/settings';
 import { serverApi, type PublishRun, type RemoteScript, type ServerConn } from '../server/client';
 import { lastAsked, noteAsked, noteRun, publishing } from '../server/publishWatch';
@@ -91,6 +93,9 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
     return () => clearInterval(t);
   }, [waiting, api]);
 
+  // lines still to write (✎) in each doc on this device; a script not downloaded has none to show
+  const frames = useMemo(() => new Map(docs.map(d => [d.id, frameSlots(parse(d.md)).length])), [docs]);
+  const left = (r: SyncRow) => (r.docId ? frames.get(r.docId) ?? 0 : 0);
   const rows = remote ? syncRows(remote, docs, links) : [];
   const toUpload = rows.filter(r => r.docId && (r.state === 'edited' || r.state === 'both'));
 
@@ -201,7 +206,7 @@ export function ServerScripts({ store, conn, settings, docs, links, onChanged }:
             <li key={r.name}>
               <button class="doc-row" data-name={r.name} data-state={r.state} disabled={busy === r.name} onClick={() => void open(r.name, r.docId, r.state)}>
                 <span class="doc-name">{r.title || r.name}</span>
-                <span class="doc-meta"><code>{r.name}</code></span>
+                <span class="doc-meta"><code>{r.name}</code>{left(r) > 0 && <span class="frames" data-frames={left(r)}>✎ {left(r)}줄 남음</span>}</span>
                 <span class={`sync s-${r.state}`}>{busy === r.name ? (removing ? '지우는 중…' : '받는 중…') : STATE[r.state]}</span>
               </button>
               {r.remote && <button class="ib" aria-label={`${r.title || r.name} 서버에서 지우기`} disabled={!!busy} onClick={() => setAsking(r)}><Icon name="trash" /></button>}

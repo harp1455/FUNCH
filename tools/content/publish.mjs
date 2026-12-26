@@ -12,9 +12,12 @@
 // the unit tests run too (tests/unit/content/seasonGuide.test.ts holds the 09 guide's §9 to them).
 // The workflow (.github/workflows/content.yml) uploads <out dir>. Its log is public: it prints
 // counts and content ids, never file contents or names: checkUpload prints only the lines its checks
-// write, never an engine's error message (JSON.parse's quotes the file). Exit 1 when pack.json is
-// not JSON, a season file or a script md cannot be read, the pack would not boot, or a season
-// event has a problem.
+// write, never an engine's error message (JSON.parse's quotes the file). After the release line it
+// lists the md scripts that still have frame (✎) lines to write (src/core/publishCheck.ts
+// frameMarksLog: a script id and its line numbers each, then the totals; nothing when there are
+// none), a notice that never stops the release and, like the rest, never prints a line's text.
+// Exit 1 when pack.json is not JSON, a season file or a script md cannot be read, the pack would
+// not boot, or a season event has a problem.
 import { register } from 'node:module';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -23,7 +26,7 @@ register('../balance/core-loader.mjs', import.meta.url);
 const core = (p) => import(new URL(`../../src/core/${p}.ts`, import.meta.url).href);
 const { buildRelease } = await core('distribution');
 const { loadBasePack } = await core('content');
-const { checkUpload } = await core('publishCheck');
+const { checkUpload, frameMarksLog } = await core('publishCheck');
 
 const [uploadDir, outDir, version] = process.argv.slice(2);
 if (!uploadDir || !outDir || !/^\d+\.\d+\.\d+$/.test(version ?? '')) {
@@ -53,7 +56,7 @@ if (!check.ok) {
   console.error(check.log.join('\n'));
   process.exit(1);
 }
-const { upload, seasons, scripts, pack: installed } = check;
+const { upload, seasons, scripts, frames, pack: installed } = check;
 const release = await buildRelease({ packId: meta.contentPackId, version, minAppVersion: meta.appVersion, upload });
 for (const f of release.files) {
   const p = join(outDir, ...f.path.split('/'));
@@ -65,3 +68,5 @@ const pictures = release.files.filter((f) => f.path.startsWith('art/')).length;
 const bytes = release.files.reduce((n, f) => n + f.data.length, 0);
 const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts + seasons > 0 ? 'made for the season files and scripts' : '(empty)';
 console.log(`release ${version}: ${pictures} pictures, ${seasons} season files, ${scripts} scripts from md, pack.json ${packFrom}, ${Object.keys(installed.events ?? {}).length} season events, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, and names that are not pictures)`);
+// Script ids and line numbers only, never a line's text: frames still to write, not a failure.
+for (const line of frameMarksLog(frames)) console.log(line);

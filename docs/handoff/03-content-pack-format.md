@@ -185,7 +185,7 @@
 }
 ```
 
-장면을 장(chapter)의 흐름에 넣으려면 `chapters.<id>.nodes`에 `{ "id": "n7", "type": "scene", "ref": "ch1_spar", "requires": [] }`를 추가한다. 수위 없는 장면이면 Claude에게 맡겨도 된다.
+장면을 장(chapter)의 흐름에 넣으려면 `chapters.<id>.nodes`에 `{ "id": "n12", "type": "scene", "ref": "ch1_spar", "requires": [] }`를 추가한다(노드 `id`는 그 장에서 겹치지 않게). 로비의 장 목록은 한 화면에 11줄까지만 들어가고 `ch1`은 이미 11줄이라, 노드를 더하려면 새 장을 만들거나 다른 노드를 뺀다. 검사(7절)는 노드 수를 보지 않는다. 수위 없는 장면이면 Claude에게 맡겨도 된다.
 
 ## 6. 성인 팩 = `pack.json`
 
@@ -261,7 +261,7 @@
 | 캐릭터 | `base`의 6개 능력치가 모두 숫자(`hp`는 0보다 크고 나머지는 0 이상. `"100"`처럼 따옴표 친 글자는 안 됨). `skills`의 스킬이 있어야 한다. 복장 `id`는 글이고, 복장 `requires`의 조건이 5절 조건 규칙에 맞아야 한다 `learns`(레벨이나 강화로 배우는 스킬 `{ "skill", "level" 또는 "trained" }`)의 스킬이 있어야 하고 이미 가진 스킬이면 안 된다. 시작 스킬과 합쳐 4개까지. `traits`(특성)는 목록이고, 항목마다 `id`·`name`·`text`가 비어 있지 않은 글이어야 한다(빠지면 편성 화면이 열리지 않는다). `perks`는 아래 증강과 같은 규칙, `resist`는 속성 이름에 줄어드는 비율 |
 | 스킬 | `kind`에 맞는 `target`만: `damage`는 `enemy`·`allEnemies`, `heal`·`guard`는 `ally`·`self`. `power`는 0 이상 숫자, `cooldown`은 0 이상 정수 선택 필드: `type`은 `strike`·`rush`·`grip`, `element`는 `fire`·`metal`·`claw`, `heat`는 정수(양수는 모으고 음수는 쓴다), `breaks`·`hits`·`counter`·`drain`은 0 이상 숫자 |
 | 적 | `base`는 캐릭터와 같은 규칙. `pattern`이 비어 있지 않고, 그 스킬이 있어야 한다 선택 필드: `weak`은 공격 유형 목록, `posture`는 0 이상 정수, `rage.at`은 0과 1 사이, `rage.pattern`은 비어 있지 않고 그 스킬이 있어야 한다 |
-| 토벌 | `battles`가 1판 이상, 판마다 적이 1~3마리이고(화면에 나란히 설 수 있는 수) 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자. `completesQuest`는 글 선택 필드 `stage`(장소 그림 `gym`·`redevelopment`·`dorm`), `openingPick`(첫 판 전에 증강 고르기), `par`(속전속결 메달의 라운드 수)는 검사하지 않는다. 모르는 장소는 재개발 구역으로 보인다 |
+| 토벌 | `battles`가 1판 이상, 판마다 적이 1~3마리이고(화면에 나란히 설 수 있는 수) 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자. `completesQuest`는 글. `next.scene`(이긴 뒤 결과 화면의 「이야기 계속」이 여는 장면, 처음 한 번)은 있는 장면이어야 하고, `intro.scene`(파티 화면의 출격이 토벌보다 먼저 한 번 트는 장면, 끝나면 토벌이 시작되고 나가면 파티 화면으로 돌아감)은 있는 이야기(`story`) 장면이어야 한다 선택 필드 `stage`(장소 그림 `gym`·`redevelopment`·`dorm`), `openingPick`(첫 판 전에 증강 고르기), `par`(속전속결 메달의 라운드 수)는 검사하지 않는다. 모르는 장소는 재개발 구역으로 보인다 |
 | 강화(upgrades) | `stat`은 6개 능력치(`hp` `atk` `def` `spd` `crit` `reflect`) 중 하나. `perLevel`은 숫자, `costBase`·`costGrowth`는 0 이상 숫자, `maxLevel`은 0 이상 정수 |
 | 증강 | `mods`는 6개 능력치 이름에 숫자 값. `mods`와 `perks`를 합쳐 3개까지(카드의 효과 줄 수). `tags`는 글 목록, `rarity`는 `common`·`rare`·`epic` `perks`(규칙 변화)는 `src/core/perks.ts`의 `PERK_KEYS`에 있는 이름에 숫자 값 |
 | 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `onComplete.statBonus.mods`는 6개 능력치 이름에 숫자 값, `onComplete.affection.delta`는 숫자(`"2"`처럼 따옴표 친 글자는 안 됨: 저장에 들어가 다음 실행에서 저장을 못 읽게 된다). `onComplete.setFlags`는 글 목록(`[1]`처럼 숫자면 같은 이유로 안 됨). `requires`가 조건 규칙에 맞아야 한다 |

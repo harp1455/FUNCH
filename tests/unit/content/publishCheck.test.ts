@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadBasePack } from '../../../src/core/content';
 import { emptyPack, type UploadFile } from '../../../src/core/distribution';
-import { PUBLIC_MALFORMED, PUBLISH_PROBLEMS_SHOWN, UNEXPECTED_TEXT, checkUpload } from '../../../src/core/publishCheck';
+import { PUBLIC_MALFORMED, PUBLISH_PROBLEMS_SHOWN, UNEXPECTED_TEXT, checkUpload, frameMarksLine, frameMarksLog } from '../../../src/core/publishCheck';
 import type { ContentPack } from '../../../src/core/types';
 import { loadSeasonPack } from '../fixtures/season';
 
@@ -26,7 +26,28 @@ describe('checkUpload', () => {
     const check = checkUpload(loadBasePack, [], OPTS);
 
     // Assert
-    expect(check).toMatchObject({ ok: true, upload: [], seasons: 0, scripts: 0, pack: { id: 'adult', version: '1.0.9' } });
+    expect(check).toMatchObject({ ok: true, upload: [], seasons: 0, scripts: 0, frames: [], pack: { id: 'adult', version: '1.0.9' } });
+  });
+
+  it('passes a frame (✎ lines still to write) and tells its lines by script id and number, never their text', () => {
+    // Arrange: a frame under a scene id of its own, its secret-looking file name and text kept out of the log.
+    const frame = ['# 틀 「밤」', '', '- 스크립트 ID: `taeho_frame_1`', '- 상태: 틀', '', '---', '',
+      '[메모: ✎ 그림 주문]', '✎1 비밀 지문 자리.', '**태호:** ✎2 비밀 대사 자리.', '[장면 끝]', ''].join('\n');
+
+    // Act
+    const check = checkUpload(loadBasePack, [file('scripts/secret-name.md', frame)], OPTS);
+
+    // Assert
+    expect(check.ok).toBe(true);
+    if (!check.ok) return;
+    expect(check.scripts).toBe(1);
+    expect(check.frames).toEqual([{ id: 'taeho_frame_1', lines: [9, 10] }]);
+    const log = frameMarksLog(check.frames);
+    expect(log).toEqual([
+      'frames: taeho_frame_1 has 2 ✎ lines (9, 10)',
+      'frames: 2 ✎ lines to write in 1 script (a notice, not a failure: they show on phones as they are)',
+    ]);
+    expect(log.join('\n')).not.toMatch(/secret|비밀|그림/);
   });
 
   it('passes a good season file, read into pack.json', () => {
@@ -144,5 +165,37 @@ describe('checkUpload', () => {
 
     // Assert
     expect(check).toEqual({ ok: false, log: [`the uploaded scripts could not be read: ${UNEXPECTED_TEXT('TypeError')}`] });
+  });
+});
+
+describe('frameMarksLine and frameMarksLog', () => {
+  it('lists every line number of a script with few ✎ lines, in the singular for one', () => {
+    // Act / Assert
+    expect(frameMarksLine({ id: 'taeho_adult_1', lines: [12, 14, 16] })).toBe('frames: taeho_adult_1 has 3 ✎ lines (12, 14, 16)');
+    expect(frameMarksLine({ id: 'x', lines: [9] })).toBe('frames: x has 1 ✎ line (9)');
+  });
+
+  it('shows at most PUBLISH_PROBLEMS_SHOWN line numbers, then how many more', () => {
+    // Arrange: three more ✎ lines than the log shows
+    const lines = Array.from({ length: PUBLISH_PROBLEMS_SHOWN + 3 }, (_, i) => 10 + 2 * i);
+
+    // Act
+    const line = frameMarksLine({ id: 'taeho_adult_1', lines });
+
+    // Assert
+    expect(line).toBe(`frames: taeho_adult_1 has ${lines.length} ✎ lines (${lines.slice(0, PUBLISH_PROBLEMS_SHOWN).join(', ')}, +3 more)`);
+  });
+
+  it('prints one line per script with ✎ lines and the totals, and nothing when there are none', () => {
+    // Act
+    const log = frameMarksLog([{ id: 'a', lines: [7] }, { id: 'b', lines: [9, 11] }]);
+
+    // Assert
+    expect(log).toEqual([
+      'frames: a has 1 ✎ line (7)',
+      'frames: b has 2 ✎ lines (9, 11)',
+      'frames: 3 ✎ lines to write in 2 scripts (a notice, not a failure: they show on phones as they are)',
+    ]);
+    expect(frameMarksLog([])).toEqual([]);
   });
 });

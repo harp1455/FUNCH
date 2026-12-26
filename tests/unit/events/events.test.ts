@@ -506,6 +506,24 @@ describe('seasonContent and seasonShut', () => {
     expect([...season.runs.keys()]).toEqual(['winter_hunt']);
   });
 
+  it('follows a hunt\'s intro story, and leaves a chapter hunt\'s intro regular', () => {
+    // Arrange: the season hunt plays a story of its own before it (RunDef.intro); the chapter hunt
+    // plays the chapter's 발령 (the pack's only other story) that no chapter node names by itself.
+    const pack = seasonGame();
+    pack.scenes.winter_intro = { id: 'winter_intro', kind: 'story', requires: [], script: 'ch1_intro', onComplete: {} };
+    pack.runs.winter_hunt.intro = { scene: 'winter_intro' };
+    pack.scenes.hunt_intro = { id: 'hunt_intro', kind: 'story', requires: [], script: 'ch1_intro', onComplete: {} };
+    pack.runs.ch1_hunt1.intro = { scene: 'hunt_intro' };
+    pack.events!.winter.nodes.push({ id: 'n5', type: 'run', ref: 'ch1_hunt1', requires: [] });
+
+    // Act
+    const season = seasonContent(pack);
+
+    // Assert
+    expect(season.scenes.get('winter_intro')).toEqual(['winter']);
+    expect(season.scenes.has('hunt_intro')).toBe(false);
+  });
+
   it('shuts the season\'s scenes and hunt outside the open days, and opens them with a rerun', () => {
     // Arrange
     const pack = withChains();

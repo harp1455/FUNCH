@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { lineCount, newDocMarkdown } from '../core/docs';
+import { frameSlots, lineCount, newDocMarkdown } from '../core/docs';
 import { parse } from '../core/parse';
 import type { Settings } from '../core/settings';
 import type { ServerConn } from '../server/client';
@@ -13,7 +13,8 @@ import { Icon } from './icons';
 import { ServerScripts } from './ServerScripts';
 import { Confirm, Sheet, toast } from './Sheet';
 
-type Meta = DocMeta & { lines: number; scriptId: string | null };
+/** A listed doc: `frames` = its lines still to write (✎). */
+type Meta = DocMeta & { lines: number; frames: number; scriptId: string | null };
 
 /** A fresh id for a stored doc. */
 export function docId(): string {
@@ -52,7 +53,7 @@ export function Library({ store, conn, settings, onRestored }: { store: Store; c
     setDocs(stored.map(d => {
       const p = parse(d.md);
       const { md: _md, ...m } = d;
-      return { ...m, lines: lineCount(p), scriptId: p.scripts[0]?.scriptId ?? null };
+      return { ...m, lines: lineCount(p), frames: frameSlots(p).length, scriptId: p.scripts[0]?.scriptId ?? null };
     }));
     setFull(stored);
     setLinks(await allLinks(store, conn?.url));
@@ -119,7 +120,7 @@ export function Library({ store, conn, settings, onRestored }: { store: Store; c
             <li key={d.id}>
               <a href={`#/doc/${d.id}`}>
                 <span class="doc-name">{d.name || '제목 없음'}</span>
-                <span class="doc-meta">{d.scriptId && <code>{d.scriptId}</code>}<span>{d.lines}줄</span></span>
+                <span class="doc-meta">{d.scriptId && <code>{d.scriptId}</code>}<span>{d.lines}줄</span>{d.frames > 0 && <span class="frames" data-frames={d.frames}>✎ {d.frames}줄 남음</span>}</span>
                 <span class="doc-when">{when(d.updatedAt)}</span>
               </a>
             </li>

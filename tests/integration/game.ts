@@ -52,6 +52,9 @@ export type BaseState = {
 export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBonuses' | 'fatigue' | 'careLeft'>> & {
   affection?: Record<string, number>;
   sceneBonuses?: Record<string, Record<string, number>>;
+  /** Exp by character (its level, core/growth.ts) and 강화 levels by character and stat. */
+  exp?: Record<string, number>;
+  upgradeLevels?: Record<string, Record<string, number>>;
   /** 피로도 by character and the care chances left (v4 fields; the 3→4 migration keeps them). */
   fatigue?: Record<string, number>;
   careLeft?: number;

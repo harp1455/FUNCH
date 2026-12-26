@@ -1,14 +1,56 @@
+import { evaluate } from './conditions';
 import { completeScene, type Progress } from './progress';
-import type { ContentPack, SceneDef, ScriptLine } from './types';
+import { playable } from './standIn';
+import { effectiveStats } from './stats';
+import type { ContentPack, SceneDef, ScriptLine, StatBlock } from './types';
 
 export type { ScriptLine };
 
+/** Where a scene goes on after its end (SceneDef `next`). */
+export type SceneChain = { scene: string } | { run: string };
+
 /**
  * Where the first play of `def` goes on: its `next`, or null on a replay or when it has none.
- * `replay` is decided before the scene is marked seen.
+ * `replay` is decided before the scene is marked seen. The story screen asks chainTarget, which
+ * also checks that a scene it leads to may open.
  */
-export function afterScene(def: SceneDef, replay: boolean): { scene: string } | { run: string } | null {
+export function afterScene(def: SceneDef, replay: boolean): SceneChain | null {
   return replay ? null : def.next ?? null;
+}
+
+/** The stats of a character the pack does not have: a `stat` condition on him is never met. */
+const NO_STATS: StatBlock = { hp: 0, atk: 0, def: 0, spd: 0, crit: 0, reflect: 0 };
+
+/**
+ * Where a scene that has just ended goes on: afterScene's chain, once its target may open. A run
+ * (its party screen) always may. A scene may when it is playable (standIn.ts), its `requires` are
+ * met by `after` — the progress with the ended scene recorded (finishStory), or the same progress
+ * when nothing changed — judged with each character's effective stats in that same progress, and,
+ * an adult scene, `after` has not seen it yet. Null on a replay, for a scene without `next`, or
+ * when the target may not open (the story screen then goes back where it came from).
+ * @example const chain = chainTarget(ctx.pack, next, this.def, this.replay); // after commitProgress(this, next)
+ */
+export function chainTarget(pack: ContentPack, after: Progress, def: SceneDef, replay: boolean): SceneChain | null {
+  const chain = afterScene(def, replay);
+  if (!chain || 'run' in chain) return chain;
+  const target = Object.hasOwn(pack.scenes, chain.scene) ? pack.scenes[chain.scene] : undefined;
+  if (!target || !playable(pack, target.id)) return null;
+  if (target.kind === 'adult' && after.seenScenes.includes(target.id)) return null;
+  const stats = (char: string): StatBlock => (Object.hasOwn(pack.characters, char) ? effectiveStats(char, after, pack) : NO_STATS);
+  return evaluate(target.requires, after, stats).ok ? chain : null;
+}
+
+/**
+ * The story scene the party screen's 출격 for `runId` plays before the run (RunDef `intro`): its
+ * id while it is a story scene of the pack, playable (standIn.ts) and not in `seenScenes`; null
+ * for a run without one, an unknown run or scene, a stand-in, or an intro already seen. Ask it with
+ * the progress that holds the party about to go out.
+ * @example const intro = runIntro(ctx.pack, next, runId); if (intro) wipeTo(this, theme, 'Story', { sceneId: intro, run: runId });
+ */
+export function runIntro(pack: ContentPack, p: Progress, runId: string): string | null {
+  const id = Object.hasOwn(pack.runs, runId) ? pack.runs[runId].intro?.scene : undefined;
+  if (id === undefined || !Object.hasOwn(pack.scenes, id) || pack.scenes[id].kind !== 'story') return null;
+  return playable(pack, id) && !p.seenScenes.includes(id) ? id : null;
 }
 
 /** True while the opening scene has not been seen: the title then opens it instead of the lobby. */

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fromChip } from '../core/count';
-import { convert, setHeader, setHeading, speakersIn, textOf } from '../core/docs';
+import { convert, frameSlots, nextFrame, setHeader, setHeading, speakersIn, textOf } from '../core/docs';
 import { parseEffects } from '../core/game';
 import type { Choice, Item, ItemKind, ScriptDoc } from '../core/model';
 import * as ops from '../core/ops';
@@ -48,6 +48,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const saver = useRef<Saver | null>(null);
   const editingRef = useRef<string | null>(null);
   const anchor = useRef<string | null>(null);
+  /** The row or option (`o:` key) last opened or selected: where the ✎N button goes on from once nothing is open. */
+  const lastKey = useRef<string | null>(null);
   const live = useRef('');
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const alive = useRef(true);
@@ -60,7 +62,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const [sending, setSending] = useState(false);
   useEffect(() => { if (conn) void getLink(store, id, conn.url).then(l => setLinkState(l ?? null)); }, [conn, id]);
 
-  const setEdit = (v: string | null) => { editingRef.current = v; setEditing(v); if (v && !v.startsWith('o:')) anchor.current = v; };
+  const setEdit = (v: string | null) => { editingRef.current = v; setEditing(v); if (v) lastKey.current = v; if (v && !v.startsWith('o:')) anchor.current = v; };
 
   // load, and keep a version of what was there when the doc was opened
   useEffect(() => {
@@ -243,7 +245,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // the line being typed is saved too, shortly after each keystroke (review E-08)
     typed: () => { clearTimeout(draftTimer.current); draftTimer.current = setTimeout(() => void saveNow(), SAVE_MS); },
     tap: it => { if (selected) { setSelected(selected === it.id ? null : it.id); return; } flushEdit(); setEdit(it.id); },
-    hold: it => { flushEdit(); setEdit(null); setSelected(it.id); anchor.current = it.id; },
+    hold: it => { flushEdit(); setEdit(null); setSelected(it.id); anchor.current = it.id; lastKey.current = it.id; },
     tagTap: it => { flushEdit(); setSheet(it.kind === 'direction' ? { t: 'tag', itemId: it.id } : { t: 'speaker', itemId: it.id }); },
     commit, commitOption,
     editOption: optionId => { flushEdit(); setEdit(`o:${optionId}`); },
@@ -262,9 +264,19 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   /** Shows a row the game check pointed at: its script tab, selected, scrolled into the middle. */
   const jump = (at: Owner) => {
     flushEdit(); setEdit(null); setSheet(null);
-    setSi(at.scriptIdx); setSelected(at.itemId); anchor.current = at.itemId;
+    setSi(at.scriptIdx); setSelected(at.itemId); anchor.current = at.itemId; lastKey.current = at.itemId;
     requestAnimationFrame(() => document.querySelector(`[data-id="${at.itemId}"]`)?.scrollIntoView({ block: 'center' }));
   };
+  /** Opens the next line still to write (✎) after the one being edited or selected, wrapping to the first. */
+  const toFrame = () => {
+    const to = nextFrame(docRef.current!, editingRef.current ?? selected ?? lastKey.current);
+    flushEdit();
+    if (!to) return;
+    setSelected(null); setSi(to.scriptIdx); setEdit(to.key);
+    const at = to.key.startsWith('o:') ? `[data-option="${to.key.slice(2)}"]` : `[data-id="${to.key}"]`;
+    requestAnimationFrame(() => document.querySelector(at)?.scrollIntoView({ block: 'center' }));
+  };
+  const frames = frameSlots(doc).length;
   const sel = selected ? ops.find(doc, selected) : null;
   const selItem = sel ? sel.list[sel.index] : null;
 
@@ -295,7 +307,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         try {
           await api.publish();
           noteAsked();
-          toast('서버에 올리고 게임 반영을 시작했습니다');
+          const left = frameSlots(docRef.current!).length;
+          toast(`서버에 올리고 게임 반영을 시작했습니다${left ? ` · ✎ ${left}줄 남음` : ''}`);
         } catch {
           toast('서버에 올렸지만 게임 반영을 시작하지 못했습니다. 목록에서 다시 반영하세요');
         }
@@ -341,6 +354,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       <div class="bar">
         <button class="ib" aria-label="내 대본으로" onClick={() => { flushEdit(); void saveNow().then(() => go('#/')); }}><Icon name="back" /></button>
         <button class="title-btn" onClick={() => { flushEdit(); setSheet({ t: 'info' }); }} aria-label="대본 정보"><h1>{doc.title || stored.name || '제목 없음'}</h1></button>
+        {frames > 0 && <button class="ib frames" aria-label={`다음 쓸 줄로 (✎ ${frames}줄 남음)`} onMouseDown={e => e.preventDefault()} onClick={toFrame}>✎{frames}</button>}
         <button class="ib" aria-label="되돌리기" disabled={!undo.current.length} onMouseDown={e => e.preventDefault()} onClick={() => {
           flushEdit();
           const prev = undo.current.pop();

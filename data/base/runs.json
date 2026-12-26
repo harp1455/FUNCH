@@ -22,7 +22,13 @@
       "exp": 60,
       "currency": 100
     },
-    "completesQuest": "q_ch1_hunt1"
+    "completesQuest": "q_ch1_hunt1",
+    "intro": {
+      "scene": "ch1_amp"
+    },
+    "next": {
+      "scene": "ch1_firstheat"
+    }
   },
   "ch1_mujin": {
     "id": "ch1_mujin",

@@ -174,6 +174,13 @@ export type RunDef = {
    * the scene after beating 폭주한 무진, where he joins). Absent: the result screen goes back to the lobby.
    */
   next?: { scene: string };
+  /**
+   * The story scene the party screen's 출격 plays first, before the run's opening pick, while that
+   * scene is unseen and playable (story.ts runIntro; e.g. the first hunt's 「첫 출동」, which tells of
+   * 증폭 and 증강). Its end goes on into the run; leaving it goes back to the party screen. It never
+   * plays on 다시 토벌 from the result screen. Absent: 출격 starts the run at once.
+   */
+  intro?: { scene: string };
 };
 
 /** A story or adult scene; `script` is a key of `ContentPack.scripts`. */
@@ -208,7 +215,11 @@ export type SceneDef = {
  */
 export type StandIn = 'missing' | 'unloaded';
 
-/** A chapter: an ordered node list, plus what unlocks the next chapter. */
+/**
+ * A chapter: an ordered node list, plus what unlocks the next chapter. The lobby's chapter list
+ * (scenes/ChapterList.ts) shrinks its rows to fit the screen, down to 11 rows at most; a longer
+ * chapter would run off it.
+ */
 export type ChapterDef = {
   id: string;
   title: string;

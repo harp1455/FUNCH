@@ -29,7 +29,7 @@ import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
 import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
 import { playable } from '../core/standIn';
 import type { EventDef } from '../core/types';
-import { galleryEntries, galleryHasNew, nextAffectionGoal } from '../core/gallery';
+import { galleryEntries, galleryHasNew, nextAffectionGoal, onRoster } from '../core/gallery';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, runSummary } from '../core/labels';
@@ -521,7 +521,8 @@ export class LobbyScene extends Phaser.Scene {
     this.paintGoal(ctx);
 
     // Tiles.
-    const entries = galleryVisible(galleryEntries(ctx.pack, p, statsOf(ctx)), ctx.pack, p, ctx.clock.now());
+    // As the gallery lists them: a member still to join has no cards yet (gallery.ts onRoster).
+    const entries = onRoster(galleryVisible(galleryEntries(ctx.pack, p, statsOf(ctx)), ctx.pack, p, ctx.clock.now()), p);
     const fresh = entries.filter(e => e.state === 'new').length, unlocked = entries.filter(e => e.state !== 'locked').length;
     const partyReady = isImplemented('Party');
     this.tiles.party.setCaption(!partyReady ? '준비 중' : this.canGrow(ctx) ? '강화 가능' : `${p.party.length} / ${ctx.tuning.partyMax} 편성`).setDisabled(!partyReady);

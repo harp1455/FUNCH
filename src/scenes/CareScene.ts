@@ -273,10 +273,12 @@ export class CareScene extends Phaser.Scene {
     s.state.setText(hot ? '과열' : f >= max * TIRED ? '피곤함' : '양호').setColor(hot ? col.danger : f >= max * TIRED ? col.accent : col.accent2);
     const have = p.affection[id] ?? 0, goal = nextAffectionGoal(ctx.pack, p, id, ctx.clock.now());
     s.affection.setText(String(have));
-    s.affectionGoal.setText(goal === null ? '' : `다음 장면 ${goal}`);
+    // The next affection one of his scenes asks for (gallery.ts nextAffectionGoal): not always his next
+    // scene, since a stage may ask none (태호 1단계 opens on 「첫 과열」), so it reads 목표, not 다음 장면.
+    s.affectionGoal.setText(goal === null ? '' : `목표 ${goal}`);
     s.fatigue.setText(`${f} / ${max}`).setColor(hot ? col.danger : col.text);
     // Both bars start after the wider number (64 / 100) and end at the panel's right edge; the
-    // affection bar stops short of "다음 장면 n" (the next 결속 장면 of his).
+    // affection bar stops short of "목표 n" (the next affection a scene of his asks for).
     const bx = s.fatigue.x + BAR_X, right = s.affectionGoal.x;
     const goalW = goal === null ? 0 : s.affectionGoal.width + sp[4];
     s.bars.clear();

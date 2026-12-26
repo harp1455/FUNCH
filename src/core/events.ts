@@ -14,7 +14,7 @@ import { conditionChecker } from './packCheck';
 import type { Progress } from './progress';
 import { standInCondition } from './standIn';
 import { isStoryPicture } from './storyPictures';
-import type { Condition, ContentPack, EventDef, EventNode, EventReward, StatBlock } from './types';
+import type { Condition, ContentPack, EventDef, EventNode, EventReward, RunDef, StatBlock } from './types';
 
 /** Days after an event closes in which its rewards can still be claimed (the 'grace' phase). */
 export const EVENT_GRACE_DAYS = 7;
@@ -337,21 +337,28 @@ const nodeRefs = (nodes: readonly { type: string; ref: string }[]): ContentRef[]
 
 /**
  * Every scene and run of `pack` reached from `starts`, they included, by following each scene's
- * `next` (a scene or a run) and each run's `next` (a scene). Ids the pack does not have are left
- * out; a loop of links ends where it began.
+ * `next` (a scene or a run), each run's `next` (a scene) and each run's `intro` (a scene). Ids the
+ * pack does not have are left out; a loop of links ends where it began.
  */
 function reachable(pack: ContentPack, starts: readonly ContentRef[]): { scene: Set<string>; run: Set<string> } {
   const out = { scene: new Set<string>(), run: new Set<string>() };
   const todo = [...starts];
+  const follow = (link: unknown): void => {
+    if (typeof link !== 'object' || link === null) return;
+    if ('scene' in link && typeof link.scene === 'string') todo.push({ type: 'scene', id: link.scene });
+    else if ('run' in link && typeof link.run === 'string') todo.push({ type: 'run', id: link.run });
+  };
   for (let r = todo.pop(); r !== undefined; r = todo.pop()) {
     if (out[r.type].has(r.id)) continue;
     const def = r.type === 'scene' ? (Object.hasOwn(pack.scenes, r.id) ? pack.scenes[r.id] : undefined) : (Object.hasOwn(pack.runs, r.id) ? pack.runs[r.id] : undefined);
     if (!def) continue;
     out[r.type].add(r.id);
-    const next: unknown = def.next;
-    if (typeof next !== 'object' || next === null) continue;
-    if ('scene' in next && typeof next.scene === 'string') todo.push({ type: 'scene', id: next.scene });
-    else if ('run' in next && typeof next.run === 'string') todo.push({ type: 'run', id: next.run });
+    follow(def.next);
+    // A run's intro plays before it (story.ts runIntro), a scene only.
+    if (r.type === 'run') {
+      const intro: unknown = (def as RunDef).intro;
+      if (typeof intro === 'object' && intro !== null && 'scene' in intro) follow({ scene: intro.scene });
+    }
   }
   return out;
 }
@@ -367,8 +374,8 @@ export type SeasonContent = {
 
 /**
  * The scenes and runs only season events lead to: those an event's scene and run nodes name, and
- * every scene and run they chain on to (SceneDef.next, RunDef.next), less any a chapter leads to
- * the same way (a regular scene an event features stays regular). Each comes with the ids of the
+ * every scene and run they chain on to (SceneDef.next, RunDef.next, RunDef.intro), less any a
+ * chapter leads to the same way (a regular scene an event features stays regular). Each comes with the ids of the
  * events that lead to it, so it is open while one of them is (a rerun opens its original's).
  * @example seasonContent(pack).scenes.get('minho_adult_1') // ['winter']
  */

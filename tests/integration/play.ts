@@ -1,7 +1,8 @@
 // Drivers that play a screen through for the Playwright specs, in real time (polling
-// window.game.state, tapping world rects; helpers in game.ts): the story screen line by line and
-// through its choices (story.spec.ts, loop.spec.ts), and a hunt from the lobby's 출격 to its result
-// — AUTO battles at 2x, the first augment card of every pick (run.spec.ts, loop.spec.ts).
+// window.game.state, tapping world rects; helpers in game.ts): the story screen line by line,
+// through its choices or out from its menu (story.spec.ts, loop.spec.ts, bridges.spec.ts), and a
+// hunt from the lobby's 출격 to its result — AUTO battles at 2x, the first augment card of every
+// pick (run.spec.ts, loop.spec.ts).
 import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -151,7 +152,12 @@ export async function takeFirst(page: Page): Promise<void> {
   await leave(page, 'Augment');
 }
 
-/** From the lobby: 출격 → the party screen (sortie) → 출격 → the hunt's first screen (its opening pick, else the hub). */
+/**
+ * From the lobby: 출격 → the party screen (sortie) → 출격 → the hunt's first screen: its intro story
+ * while the save has not seen it (RunDef `intro`: seed it seen to skip it), else its opening pick,
+ * else the hub.
+ * @example await seed(page, seedSave({ seenScenes: ['ch1_intro', 'ch1_amp'] })); // ... then depart(page) opens on the pick
+ */
 export async function depart(page: Page): Promise<Screens> {
   let s = await arrive(page, 'Lobby');
   await tap(page, s.lobby!.buttons.sortie.rect);
@@ -243,6 +249,14 @@ export async function careAction(page: Page, id: string): Promise<Screens> {
     return false;
   }, { timeout: 10_000, intervals: [300] }).toBe(true);
   return state(page);
+}
+
+/** Leaves the story that is up from its menu (이야기 나가기, which records nothing) and waits until the screen is not Story. */
+export async function quitStory(page: Page): Promise<void> {
+  await tap(page, (await story(page)).targets.menu.rect);
+  await expect.poll(async () => (await state(page)).story?.gameMenu?.action?.enabled).toBe(true);
+  await tap(page, (await state(page)).story!.gameMenu!.action.rect);
+  await leave(page, 'Story');
 }
 
 /** Skips the story that is up to its last page (skip stops there), then taps past the end. */

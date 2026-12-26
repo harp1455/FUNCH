@@ -138,6 +138,35 @@ test('does not write over a version uploaded from another device; 서버 것 받
   expect(versions).toContain('이 기기의 고침.');
 });
 
+test.describe('frames', () => {
+  // the server list shot is one a person looks at: a whole number of device pixels per CSS pixel
+  test.use({ deviceScaleFactor: 2 });
+
+  test('a frame with ✎ lines left shows the count in the server list and still goes up with 수정 완료', async ({ page }) => {
+    const server = new FakeServer();
+    server.seed('frame_test.md', fixture('frame'));
+    await server.attach(page);
+    await connect(page);
+
+    // a script not downloaded has no count to show
+    await expect(row(page, 'frame_test.md')).toHaveAttribute('data-state', 'new');
+    await expect(row(page, 'frame_test.md').locator('.frames')).toHaveCount(0);
+    await row(page, 'frame_test.md').click();
+    await page.getByRole('button', { name: /^다음 쓸 줄로/ }).click();
+    await page.keyboard.type('무진의 손끝에 눈이 간다.');
+    await page.locator('.bar h1').click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^수정 완료/ }).click();
+    await expect(page.locator('.toast').filter({ hasText: '서버에 올리고 게임 반영을 시작했습니다 · ✎ 4줄 남음' })).toBeVisible();
+    expect(server.files.get('frame_test.md')!.md).toContain('\n무진의 손끝에 눈이 간다.\n');
+    expect(server.publishes).toBe(1);
+
+    await page.getByRole('button', { name: '내 대본으로' }).click();
+    await expect(row(page, 'frame_test.md').locator('.frames')).toHaveText('✎ 4줄 남음');
+    await page.screenshot({ path: `${EVIDENCE}frame-server-list.png` });
+  });
+});
+
 test('모두 올리기 uploads every temporary save and publishes once', async ({ page }) => {
   const server = new FakeServer();
   server.seed('ch1_intro.md', fixture('ch1-01'));
