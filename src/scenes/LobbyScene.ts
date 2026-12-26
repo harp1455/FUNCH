@@ -3,10 +3,13 @@
 // the member picked in the team row, scenes/lobbyChar.ts) stands large on the left (his reference
 // standing when it is loaded, cut by the screen's bottom edge; else the drawn stand-in, labelled); a tap
 // on him brings a line of his (greet_<char>, heat_<char> while overheated) in a speech panel. Under
-// him the name band: name, 호감도 with the bar to the next scene's threshold, 피로도 with its bar
-// and a blood 과열 tag when he is overheated. The right column holds the chapter goal card, four
-// menu tiles (편성 / 회상 / 이야기 / 케어), the team row (each member's face, 피로도 and 과열; a tap
-// features him) and the fixed primary 출격 (off when every member is overheated); the top band
+// him the name band: name, level and a blood 과열 tag when he is overheated; 결속 with the bar to his
+// next 결속 장면 over all its conditions (core/bond.ts nextBond: 조건 met/total, 지금 볼 수 있어요, or
+// 다음 결속 준비 중) and the first condition it still waits on; then 호감도 and 피로도 with its bar.
+// The right column holds the chapter goal card, four menu tiles (편성 / 회상 / 이야기 / 케어), the
+// team row (each member's face, 피로도 and 과열; a tap features him and keeps him as the 대표 동료,
+// Settings.lobbyRep, who then stands here and greets on the next launches too, critique 66; his
+// chip wears a 대표 tag) and the fixed primary 출격 (off when every member is overheated); the top band
 // holds the player plate, the wallet and the menu plate (GameMenu, with 타이틀로). 케어 opens the
 // care room (CareScene) on the featured member; its caption counts the care chances, or the
 // overheated. 이야기 (and the goal card) opens the chapter's node list. Eye path (Z): face → name
@@ -29,7 +32,8 @@ import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
 import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
 import { playable } from '../core/standIn';
 import type { EventDef } from '../core/types';
-import { galleryEntries, galleryHasNew, nextAffectionGoal, onRoster } from '../core/gallery';
+import { galleryEntries, galleryHasNew, onRoster } from '../core/gallery';
+import { nextBond, statsFor, type BondGoal } from '../core/bond';
 import { fatigueOf, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, runSummary } from '../core/labels';
@@ -57,7 +61,7 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { ChapterList, type NodeAction } from './ChapterList';
 import { ContentPopup } from './contentPopup';
 import { announceEventWhenSafe, offerAppUpdateWhenSafe, watchContentWhenSafe } from './contentWatch';
-import { getCtx, statsOf, type GameCtx } from './ctx';
+import { commitSettings, getCtx, statsOf, type GameCtx } from './ctx';
 import { addEventCard, addPill, phaseColor, pillWidth } from './eventLook';
 import { EventNoticePopup } from './eventNoticePopup';
 import { GameMenu } from './GameMenu';
@@ -76,7 +80,10 @@ const PLAYER_PLATE = { x: 72, y: 16, ...NAME_PLATE } as const;
 const NAME_BAND = { y: 792, right: 780, h: 248 } as const;
 const EMBER_BAR = { x: 72, y: 792, w: 120, h: 6 } as const;
 const NAMEPLATE = { x: 72, y: 816 } as const;
-const AFFECTION_BAR_W = 260;
+/** The 결속 bar's width; the 피로도 bar ends under its right end. */
+const BOND_BAR_W = 380;
+/** The 대표 tag on the kept member's face, at its top-left corner (a short tag takes the caption size). */
+const REP_TAG = { w: 60, h: 26 } as const;
 /** The 과열 tag beside the name. */
 const HEAT_TAG = { w: 96, h: 38 } as const;
 const GOAL_CARD = { x: 1256, y: 674, w: 592, h: 206 } as const;
@@ -104,6 +111,10 @@ const EVENT_DOT = { r: 9, inset: 6 } as const;
 /** Draws for the lobby's lines: not a game rule, so Math.random is fine here. */
 const talkRng = (): number => Math.random();
 
+/** The words beside the 결속 bar: how many conditions are met, that it can be seen now, or that none is left. */
+const bondWords = (goal: BondGoal | null): string =>
+  goal === null ? '다음 결속 준비 중' : goal.ready ? '지금 볼 수 있어요' : `조건 ${goal.met}/${goal.total}`;
+
 type TileKey = 'party' | 'gallery' | 'story' | 'care';
 
 /** The lobby. */
@@ -123,8 +134,15 @@ export class LobbyScene extends Phaser.Scene {
   /** The 회상 tile's counts as last set: scenes unlocked and not seen, and all it counts (published for the checks). */
   private galleryCount = { fresh: 0, total: 0 };
   private newTag!: Phaser.GameObjects.Container;
-  private affection!: { value: Phaser.GameObjects.Text; goal: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics };
-  private fatigue!: { value: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics; tag: Phaser.GameObjects.Container };
+  private affection!: { value: Phaser.GameObjects.Text };
+  /**
+   * The 결속 row: its bar (from x, centred on y), the words beside it, and the line under it that
+   * names the first condition still unmet (fitted into hintRoom).
+   */
+  private bond!: { bar: Phaser.GameObjects.Graphics; x: number; y: number; words: Phaser.GameObjects.Text; hint: Phaser.GameObjects.Text; hintRoom: { w: number; h: number } };
+  /** The featured member's next 결속 장면 as last painted (null: none left), for the checks. */
+  private bondGoal: BondGoal | null = null;
+  private fatigue!: { value: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics; barX: number; barW: number; tag: Phaser.GameObjects.Container };
   /**
    * Writes the featured member's name and level and moves the 과열 tag to their end. A field, not a scene event:
    * the scene keeps its emitter from visit to visit, so an earlier visit's listener would write to
@@ -182,8 +200,9 @@ export class LobbyScene extends Phaser.Scene {
     this.teamChips = new Map();
     this.talkText = '';
     this.talkTimer = null;
+    this.bondGoal = null;
     this.input.enabled = true;
-    this.featured = lobbyChar(this.registry, ctx.progress, ctx.pack);
+    this.featured = lobbyChar(this.registry, ctx.progress, ctx.pack, ctx.settings.lobbyRep);
     centerCamera(this);
     // A content release found meanwhile is fetched or asked about here once nothing is open
     // (ctx.content), a newer APK build is offered (ctx.appUpdate), then an event that opened is announced.
@@ -262,7 +281,12 @@ export class LobbyScene extends Phaser.Scene {
 
   // --- drawing -------------------------------------------------------------------------------
 
-  /** The name band (bleeds to the view's left edge), the ember bar, the name and the affection row. */
+  /**
+   * The name band (bleeds to the view's left edge), the ember bar, the name and level, and three
+   * rows under them: 결속 (the bar to his next 결속 장면 and its words), the condition it still
+   * waits on, then 호감도 and 피로도 side by side. Bars and values share one column right of the
+   * widest label; the 피로도 bar ends under the 결속 bar's end.
+   */
   private drawNameBand(ctx: GameCtx): void {
     const t = this.theme, col = t.colors, sp = t.space;
     const band = this.add.graphics();
@@ -281,18 +305,31 @@ export class LobbyScene extends Phaser.Scene {
     ]), true);
     const name = addText(this, t, 'heading', characterName(ctx.pack, this.featured), col.text).setPosition(NAMEPLATE.x, NAMEPLATE.y);
     const level = addText(this, t, 'numberStat', '', col.gold).setOrigin(0, 1).setPosition(0, name.y + name.height - sp[2]);
-    const rowY = name.y + name.height + sp[4] + t.text.numberStat.size / 2;
-    const label = addText(this, t, 'caption', '호감도', col.gold).setOrigin(0, 0.5).setPosition(NAMEPLATE.x, rowY);
-    const value = addText(this, t, 'numberStat', '0', col.text).setOrigin(0, 0.5).setPosition(label.x + label.width + sp[4], rowY);
-    const bar = this.add.graphics();
-    const goal = addText(this, t, 'numberSmall', '', col.textDim).setOrigin(0, 0.5);
-    this.affection = { value, goal, bar };
-    const fy = rowY + t.text.numberStat.size + sp[4];
-    const flabel = addText(this, t, 'caption', '피로도', col.textDim).setOrigin(0, 0.5).setPosition(NAMEPLATE.x, fy);
-    const fvalue = addText(this, t, 'numberStat', '0', col.text).setOrigin(0, 0.5).setPosition(flabel.x + flabel.width + sp[4], fy);
-    const fbar = this.add.graphics();
+    const half = t.text.numberStat.size / 2;
+    const label = (text: string, color: string): Phaser.GameObjects.Text => addText(this, t, 'caption', text, color).setOrigin(0, 0.5);
+    // 결속: the label, the bar (refresh) and its words.
+    const bondY = name.y + name.height + sp[4] + half;
+    const bondLabel = label('결속', col.gold).setPosition(NAMEPLATE.x, bondY);
+    const affLabel = label('호감도', col.gold), fatLabel = label('피로도', col.textDim);
+    const colX = NAMEPLATE.x + Math.max(bondLabel.width, affLabel.width) + sp[4];
+    const words = addText(this, t, 'caption', '', col.text).setOrigin(0, 0.5).setPosition(colX + BOND_BAR_W + sp[4], bondY);
+    // The condition it waits on, one line under the bar.
+    const hint = addText(this, t, 'caption', '가', col.textDim).setPosition(colX, bondY + half + sp[1]);
+    const hintRoom = { w: NAME_BAND.right - colX, h: hint.height };
+    hint.setText('');
+    this.bond = { bar: this.add.graphics(), x: colX, y: bondY, words, hint, hintRoom };
+    // 호감도 and 피로도 on one row; each value keeps room for three digits.
+    const statY = hint.y + hintRoom.h + sp[3] + half;
+    affLabel.setPosition(NAMEPLATE.x, statY);
+    const value = addText(this, t, 'numberStat', '100', col.text).setOrigin(0, 0.5).setPosition(colX, statY);
+    const digits = value.width;
+    value.setText('0');
+    this.affection = { value };
+    fatLabel.setPosition(colX + digits + sp[6], statY);
+    const fvalue = addText(this, t, 'numberStat', '0', col.text).setOrigin(0, 0.5).setPosition(fatLabel.x + fatLabel.width + sp[4], statY);
+    const fbarX = fvalue.x + digits + sp[4];
     const tag = addStateTag(this, t, { x: 0, y: name.y + (name.height - HEAT_TAG.h) / 2, w: HEAT_TAG.w, h: HEAT_TAG.h }, '과열', col.danger);
-    this.fatigue = { value: fvalue, bar: fbar, tag };
+    this.fatigue = { value: fvalue, bar: this.add.graphics(), barX: fbarX, barW: colX + BOND_BAR_W - fbarX, tag };
     // the name, the level and the tag change with the featured member (feature())
     this.setName = (id) => {
       const { pack, progress, tuning } = getCtx(this);
@@ -488,23 +525,27 @@ export class LobbyScene extends Phaser.Scene {
     return r ? { node: r.node, sub: `토벌 ${r.n}/${r.of}` } : null;
   }
 
-  /** Re-reads progress into every readout: affection, goal card, tile captions, NEW tag, wallet. */
+  /** Re-reads progress into every readout: 결속, affection, 피로도, goal card, tile captions, NEW tag, team row, wallet. */
   private refresh(): void {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, p = ctx.progress;
-    // Affection: the value, and the bar toward the next threshold a scene asks for.
-    const have = p.affection[this.featured] ?? 0, target = nextAffectionGoal(ctx.pack, p, this.featured, ctx.clock.now());
-    const a = this.affection;
-    a.value.setText(String(have));
-    const barX = a.value.x + Math.max(a.value.width, t.text.numberStat.size) + sp[4];
-    const barH = sp[2], barY = a.value.y - barH / 2;
-    a.bar.clear();
-    drawBar(a.bar, t, { x: barX, y: barY, w: AFFECTION_BAR_W, h: barH }, target === null ? 1 : have / target, col.gold);
-    a.goal.setText(target === null ? '' : `${have} / ${target}`).setPosition(barX + AFFECTION_BAR_W + sp[4], a.value.y);
+    // 결속 (critique 9, 새4): the bar to his next 결속 장면 over every condition it asks (not affection
+    // alone), how many are met or 지금 볼 수 있어요, and the first one still unmet; an empty bar and
+    // 다음 결속 준비 중 when he has none left.
+    const goal = this.bondGoal = nextBond(ctx.pack, p, statsFor(ctx.pack, p), this.featured, ctx.clock.now());
+    const b = this.bond, barH = sp[2];
+    b.bar.clear();
+    drawBar(b.bar, t, { x: b.x, y: b.y - barH / 2, w: BOND_BAR_W, h: barH }, goal?.ratio ?? 0, col.gold);
+    b.words.setText(bondWords(goal)).setColor(goal === null ? col.textDim : goal.ready ? col.gold : col.text);
+    const waits = goal && !goal.ready ? goal.conditions.find(c => !c.met) : undefined;
+    if (waits) fitText(b.hint, formatCondition(waits), b.hintRoom, 0.8);
+    else b.hint.setText('').setScale(1);
+    // 호감도: the value.
+    this.affection.value.setText(String(p.affection[this.featured] ?? 0));
     // 피로도: the value and its bar toward overheatAt; blood and the 과열 tag when overheated.
     const f = this.fatigue, fat = fatigueOf(p, this.featured), max = ctx.tuning.overheatAt, hot = isOverheated(p, this.featured, ctx.tuning);
     f.value.setText(String(fat)).setColor(hot ? col.danger : col.text);
     f.bar.clear();
-    drawBar(f.bar, t, { x: barX, y: f.value.y - barH / 2, w: AFFECTION_BAR_W, h: barH }, fat / max, hot ? col.danger : col.accent);
+    drawBar(f.bar, t, { x: f.barX, y: f.value.y - barH / 2, w: f.barW, h: barH }, fat / max, hot ? col.danger : col.accent);
     f.tag.setVisible(hot);
 
     // Goal card: what comes next, and one diamond per scene/run node (done filled, next outlined in gold).
@@ -675,13 +716,25 @@ export class LobbyScene extends Phaser.Scene {
         chip.content.add(this.add.graphics().fillStyle(hexToInt(col.danger), 0.22).fillRect(well.x, well.y, well.w, well.h));
         chip.content.add(addStateTag(this, t, { x: well.x, y: well.y + well.h - 26, w: well.w, h: 26 }, '과열', col.danger));
       }
+      // The kept 대표 동료 (Settings.lobbyRep): a gold 대표 tag over the face's top-left corner.
+      if (id === ctx.settings.lobbyRep) chip.content.add(addStateTag(this, t, { x: well.x, y: well.y, ...REP_TAG }, '대표', col.gold));
     }
   }
 
-  /** A team chip tap: that member stands in the lobby for this launch. */
+  /**
+   * A team chip tap: that member stands in the lobby and is kept as the 대표 동료 (Settings.lobbyRep,
+   * critique 66), who stands here and greets on the next launches too. A tap on the one standing
+   * keeps him without bringing him in again.
+   */
   private feature(id: string): void {
-    if (!this.ready || this.busy() || id === this.featured) return;
-    const ctx = getCtx(this), t = this.theme;
+    if (!this.ready || this.busy()) return;
+    if (getCtx(this).settings.lobbyRep !== id) commitSettings(this, { ...getCtx(this).settings, lobbyRep: id });
+    if (id === this.featured) {
+      this.paintTeam(getCtx(this));
+      this.publish();
+      return;
+    }
+    const t = this.theme;
     this.featured = id;
     this.registry.set(LOBBY_CHAR_KEY, id);
     this.setName(id);
@@ -819,6 +872,13 @@ export class LobbyScene extends Phaser.Scene {
       ready: this.ready && !this.leaving,
       featured: {
         id: this.featured, name: characterName(ctx.pack, this.featured), affection: ctx.progress.affection[this.featured] ?? 0, art: this.featuredArt,
+        kept: ctx.settings.lobbyRep === this.featured,
+        bond: this.bondGoal ? {
+          sceneId: this.bondGoal.sceneId, title: this.bondGoal.title, ready: this.bondGoal.ready,
+          met: this.bondGoal.met, total: this.bondGoal.total, ratio: this.bondGoal.ratio,
+        } : null,
+        bondText: this.bond.words.text,
+        bondHint: this.bond.hint.text || null,
       },
       nodes: this.nodes(ctx).map(n => ({
         id: n.id, type: n.type, ref: n.ref, kind: n.kind, title: n.title, state: n.state,
