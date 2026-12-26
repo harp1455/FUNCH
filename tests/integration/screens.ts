@@ -6,6 +6,7 @@ import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
+import type { RosterCardView } from '../../src/scenes/RosterPicker';
 import type { UpdateView } from '../../src/scenes/updatePopup';
 import type { BaseState, Btn, Rect } from './game';
 
@@ -241,8 +242,9 @@ export type PartyView = {
   max: number;
   /**
    * 고정 출격 (통합 할 일 8): the members who stand in the first slots and never leave (core party.ts
-   * fixedMembers), and headed for a run the overheated one the primary (먼저 진정) sends to the care
-   * room first (core care.ts hotFixed), else null.
+   * fixedMembers), and headed for a run the overheated one who must be calmed first (core care.ts
+   * hotFixed), else null: the primary (먼저 진정) sends him to the care room, or, opened from the
+   * event hub, stays 출격 and off.
    */
   fixed: string[];
   hotFixed: string | null;
@@ -279,6 +281,12 @@ export type PartyView = {
   /** The dark frames after the owned chips, in order: who is still to come, and whether a season brings him (기간 한정). */
   toCome: { id: string; limited: boolean }[];
 };
+
+/**
+ * 전체 명단 (RosterPicker) while it is open, null once it has closed: the cards of the page it
+ * shows, with the words after each member's role (['편성 중'], ['고정'], ['고정', '과열'], ...).
+ */
+export type RosterView = { cards: RosterCardView[] };
 
 /** The run hub between battles (Task 14b). */
 export type RunView = {
@@ -504,6 +512,7 @@ export type Screens = BaseState & {
   gallery?: GalleryView;
   story?: StoryView;
   party?: PartyView;
+  roster?: RosterView | null;
   run?: RunView;
   battle?: BattleView;
   augment?: AugmentView;

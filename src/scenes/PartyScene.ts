@@ -1,4 +1,4 @@
-import { openRoster, roleOf, rosterOpen } from './RosterPicker';
+import { FIXED_LABEL, openRoster, roleOf, rosterOpen } from './RosterPicker';
 // Party — 편성 (docs/ui/ui-direction.md §3.6, R13, R26; spec 2026-12-22-battle-break §9), over the
 // place the hunt is in. Eye path: the party row on top (the team now) → the owned row under it (who
 // could swap in) → the detail panel → the primary button.
@@ -13,7 +13,8 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             members (core party.ts fixedMembers: the run's own, else its chapter's; editing only,
 //             the lobby's chapter's) stand in the first slots (withFixed) and never leave: a tap on
 //             one's chip keeps him and the note says "<이름은/는> 고정 출격이라 뺄 수 없어요". An
-//             overheated fixed member stays in his slot too. Season hunts fix no one.
+//             overheated fixed member stays in his slot too. A hunt no chapter lists fixes no one
+//             unless its own RunDef has fixed.
 //   owned     one 136x144 chip per roster character, his face over his name, his level in the
 //             corner (drag scrolls when the row overflows); a dark frame for each character who has
 //             not joined yet (core/eventViews.ts charactersToCome): no face, no name, except one a
@@ -35,7 +36,8 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             Bought, a 강화 that opened one (bondsOpened) asks "새 결속 장면" once LearnCall has
 //             gone: 지금 보기 plays it (the story comes back here), 나중에 closes.
 //   summary   total 전투력 (core combatPower, weights from config), "편성 n / partyMax", the attack
-//             types the party covers and a note line: why 편성 완료 is off, or that the party is full.
+//             types the party covers and a note line: why 편성 완료 is off, that the party is full,
+//             that a 고정 출격 member cannot leave, or which fixed member must be calmed first (먼저 진정).
 //   primary   the draft party is saved as progress.party only here, never with 0 members
 //             (disabled, and the note says why). Opened from the lobby's 출격 the screen carries
 //             { runId }: then the primary reads 출격 and saves and starts the Run scene with
@@ -47,6 +49,9 @@ import { openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             is overheated (core care.ts hotFixed) it reads 먼저 진정, the note line says "<이름이/가>
 //             과열이라 진정해야 출격할 수 있어요", and the tap saves the draft and opens the care room on
 //             him (Care { char }), where 과열 진정 is; the hunt itself would not start (beginRun).
+//             Opened from the event hub (a season hunt whose RunDef fixes him) it stays 출격 but off,
+//             with that note: the care room leads back only to the lobby and the way back to the hub
+//             would be lost, so the player goes back to the hub himself.
 //   address   ?scene=Party&run=<id> (a test or dev address) opens the screen headed for that run, on
 //             its first start only.
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
@@ -109,8 +114,6 @@ const BACK = { x: 72, y: 16 } as const;
 const SHUT_LABEL = '기간 종료';
 /** The primary's label headed for a run while a 고정 출격 member is overheated: it opens his care room. */
 const CALM_LABEL = '먼저 진정';
-/** The state tag of a 고정 출격 member (slot, chip, the roster list's status). */
-const FIXED_LABEL = '고정';
 const TITLE = { x: 184, cy: 48 } as const;
 /** The party row: partyMax slots share this width, gutters of space[5] between them. */
 const SLOTS = { x: 72, y: 182, w: 1060, h: 472 } as const;
@@ -473,13 +476,14 @@ export class PartyScene extends Phaser.Scene {
 
   /**
    * The primary button: 출격 for a run once Run exists, else 편성 완료; 기간 종료 for a season hunt
-   * that closed; 먼저 진정 headed for a run while a 고정 출격 member is overheated (see the file comment).
+   * that closed; 먼저 진정 headed for a run while a 고정 출격 member is overheated, unless the event hub
+   * opened it (heldAtHub: then it stays off; see the file comment).
    */
   private makeCta(): Button {
     const t = this.theme, r = slots(t).cta;
     const sortie = this.runId !== null && isImplemented('Run');
     this.shut = this.runShut();
-    const calm = !this.shut && this.calmFirst().length > 0;
+    const calm = !this.shut && this.hub === null && this.calmFirst().length > 0;
     this.ctaLabel = this.shut ? SHUT_LABEL : calm ? CALM_LABEL : sortie ? '출격' : '편성 완료';
     this.ctaSub = this.runId !== null && !sortie && !this.shut && !calm ? '출격 준비 중' : '';
     this.cta = new Button(this, r.x, r.y, {
@@ -528,7 +532,7 @@ export class PartyScene extends Phaser.Scene {
       const d = sp[3];
       s.dot.fillStyle(hexToInt(warn ? col.danger : col.textDim)).fillCircle(NOTE.x + d / 2, NOTE.cy, d / 2);
     }
-    this.cta.setDisabled(this.shut || !isPartyValid(this.draft, this.max));
+    this.cta.setDisabled(this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub(ctx));
     this.wallet.setCurrency(ctx.progress.currency);
   }
 
@@ -538,6 +542,14 @@ export class PartyScene extends Phaser.Scene {
    */
   private calmFirst(ctx: GameCtx = getCtx(this)): string[] {
     return this.runId === null ? [] : hotFixed(ctx.progress, this.fixed, ctx.tuning);
+  }
+
+  /**
+   * True when a hot 고정 출격 member holds a hunt the event hub opened: the primary stays off, as the
+   * care room it would open leads back only to the lobby (see the file comment).
+   */
+  private heldAtHub(ctx: GameCtx = getCtx(this)): boolean {
+    return this.hub !== null && !this.shut && this.calmFirst(ctx).length > 0;
   }
 
   /** The note line for calmFirst: "<A가> 과열이라 진정해야 출격할 수 있어요" (all of them named), or '' when there is none. */
@@ -749,10 +761,11 @@ export class PartyScene extends Phaser.Scene {
   /**
    * The primary: saves the draft as progress.party, then 출격 — the run's intro story first while
    * it is unseen (RunDef `intro`), else the Run — or back to the lobby. 먼저 진정 (a 고정 출격 member
-   * overheated, calmFirst) saves it too and opens the care room on him.
+   * overheated, calmFirst) saves it too and opens the care room on him; from the event hub such a
+   * member holds the hunt and nothing happens (heldAtHub).
    */
   private complete(): void {
-    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max)) return;
+    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub()) return;
     if (this.runShut()) {
       // The season closed while the screen was up: no new hunt.
       this.shut = true;
@@ -763,7 +776,7 @@ export class PartyScene extends Phaser.Scene {
     }
     const ctx = getCtx(this), next = { ...ctx.progress, party: [...this.draft] };
     void commitProgress(this, next);
-    const calm = this.calmFirst(ctx)[0];
+    const calm = this.hub === null ? this.calmFirst(ctx)[0] : undefined;
     if (calm) { this.go('Care', { char: calm } satisfies CareData); return; }
     if (this.runId === null || !isImplemented('Run')) { this.leave(); return; }
     // The run's intro story comes first while it is unseen (story.ts runIntro); its end starts the run.
