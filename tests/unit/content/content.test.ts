@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { PACK_LIMITS, castOf, loadBasePack, mergePacks, validatePack } from '../../../src/core/content';
 import { inChapter, runTitle, sceneTitle } from '../../../src/core/labels';
 import { loadTestPack } from '../fixtures/pack';
+import { sceneHeat } from '../../../src/core/story';
+import { defaultTuning } from '../../../src/core/tuning';
 import type { Condition, ContentPack } from '../../../src/core/types';
 
 /** Builds a test pack as a modified deep copy of the fixture pack. */
@@ -267,6 +269,75 @@ describe('validatePack: numbers that reach the save', () => {
     expect(validatePack(choiceAff({ char: 'nobody', delta: 1 }))).toEqual([
       "scripts.ch1_intro.choice.affection: unknown character 'nobody'",
     ]);
+  });
+
+  it('reports a scene heat (onComplete.heat) on an unknown character, or a delta that is not a whole number', () => {
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = { char: 'ghost', delta: 10 };
+      p.scenes.kai_adult_1.onComplete.heat = { char: 'kai', delta: '1' as unknown as number };
+      p.scenes.kai_adult_2.onComplete.heat = { char: 'kai', delta: 1.5 };
+    }));
+    expect(errs).toContain("scenes.ch1_intro.onComplete.heat: unknown character 'ghost'");
+    expect(errs).toContain('scenes.kai_adult_1.onComplete.heat.delta: not a whole number');
+    expect(errs).toContain('scenes.kai_adult_2.onComplete.heat.delta: not a whole number');
+  });
+
+  it('accepts a whole heat on a story scene, and a negative one on a 결속 장면', () => {
+    expect(validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = { char: 'kai', delta: 100 };
+      p.scenes.kai_adult_1.onComplete.heat = { char: 'ren', delta: -20 };
+    }))).toEqual([]);
+  });
+
+  it('accepts onComplete.heat as a list of changes, and an empty one', () => {
+    expect(validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = [{ char: 'kai', delta: 100 }, { char: 'ren', delta: -100 }];
+      p.scenes.kai_adult_1.onComplete.heat = [];
+    }))).toEqual([]);
+  });
+
+  it('checks every change of a heat list, each under its own index', () => {
+    // Arrange: a good first change, then an unknown character, a delta that is not whole, and no object.
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = [
+        { char: 'kai', delta: 100 },
+        { char: 'ghost', delta: -100 },
+        { char: 'ren', delta: 2.5 },
+        5 as unknown as { char: string; delta: number },
+      ];
+    }));
+
+    // Assert
+    expect(errs).toEqual([
+      "scenes.ch1_intro.onComplete.heat[1]: unknown character 'ghost'",
+      'scenes.ch1_intro.onComplete.heat[2].delta: not a whole number',
+      'scenes.ch1_intro.onComplete.heat[3]: not a character and a whole number',
+    ]);
+  });
+
+  it('reports a heat or affection char that is only a key on Object.prototype, which would break the save', () => {
+    // Arrange: 'toString' is `in` every object; finishStory would write fatigue { toString: NaN },
+    // which JSON saves as null and the next launch cannot read (save.ts isRecordOf).
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = { char: 'toString', delta: 50 };
+      p.scenes.kai_adult_1.onComplete.heat = [{ char: 'kai', delta: 5 }, { char: '__proto__', delta: 5 }];
+      p.scenes.kai_adult_2.onComplete.affection = { char: 'constructor', delta: 1 };
+    }));
+
+    // Assert
+    expect(errs).toContain("scenes.ch1_intro.onComplete.heat: unknown character 'toString'");
+    expect(errs).toContain("scenes.kai_adult_1.onComplete.heat[1]: unknown character '__proto__'");
+    expect(errs).toContain("scenes.kai_adult_2.onComplete.affection: unknown character 'constructor'");
+  });
+
+  it('reports a heat char that is not text, even when its text form names a character', () => {
+    // Arrange: a list ['kai'] turns into 'kai' through String(), but the save key would not be checked text.
+    const errs = validatePack(packWith((p) => {
+      p.scenes.ch1_intro.onComplete.heat = { char: ['kai'] as unknown as string, delta: 10 };
+    }));
+
+    // Assert
+    expect(errs).toContain('scenes.ch1_intro.onComplete.heat: not a character and a whole number');
   });
 
   it('reports a scene affection delta that is not a number', () => {
@@ -653,18 +724,44 @@ describe('base pack content', () => {
     expect(validatePack(p)).toEqual(["runs.ch1_mujin.intro: scene 'taeho_adult_1' is not a story scene"]);
   });
 
+  it('validatePack flags a run whose intro raises 히트: its end goes straight into the sortie', () => {
+    // Arrange: 「첫 출동」 overheating 태호 would stop the hunt it leads into; lowering 히트 there is fine.
+    const p = loadBasePack();
+    p.scenes.ch1_amp.onComplete = { heat: [{ char: 'ijun', delta: -10 }, { char: 'taeho', delta: 100 }] };
+    const lowers = loadBasePack();
+    lowers.scenes.ch1_amp.onComplete = { heat: { char: 'taeho', delta: -10 } };
+
+    // Act / Assert
+    expect(validatePack(p)).toEqual(['runs.ch1_hunt1.intro: its scene raises 히트, which can stop the sortie it leads into']);
+    expect(validatePack(lowers)).toEqual([]);
+  });
+
   it('has the bridge scenes: 「첫 출동」 before the first hunt, 「첫 과열」 after it, chaining into 태호 1단계', () => {
     expect(base.runs.ch1_hunt1).toMatchObject({ intro: { scene: 'ch1_amp' }, next: { scene: 'ch1_firstheat' } });
     expect(base.scenes.ch1_amp).toMatchObject({ kind: 'story', script: 'ch1_amp', requires: [], onComplete: {} });
     expect(base.scenes.ch1_firstheat).toMatchObject({
-      kind: 'story', script: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }], next: { scene: 'taeho_adult_1' }, onComplete: {},
+      kind: 'story', script: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }], next: { scene: 'taeho_adult_1' },
     });
+    // 「첫 과열」 brings 태호 to 과열 on its first view (onComplete.heat, at least overheatAt), and 이준, whom
+    // 태호 releases off-screen, to 0; 태호's 1단계 then releases his
+    expect(base.scenes.ch1_firstheat.onComplete).toEqual({ heat: [{ char: 'taeho', delta: 100 }, { char: 'ijun', delta: -100 }] });
     expect(base.scenes.taeho_adult_1.requires).toEqual([{ kind: 'quest', id: 'q_ch1_hunt1' }, { kind: 'sceneSeen', id: 'ch1_firstheat' }]);
     for (const id of ['ch1_amp', 'ch1_firstheat']) expect(base.scripts[id].some((l) => l.end === true), id).toBe(true);
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n10')).toEqual({ id: 'n10', type: 'scene', ref: 'ch1_amp', requires: [{ kind: 'sceneSeen', id: 'ch1_intro' }] });
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n11')).toEqual({ id: 'n11', type: 'scene', ref: 'ch1_firstheat', requires: [{ kind: 'quest', id: 'q_ch1_hunt1' }] });
     expect(sceneTitle(base, 'ch1_amp')).toBe('제1장 2화 「첫 출동」');
     expect(sceneTitle(base, 'ch1_firstheat')).toBe('제1장 3화 「첫 과열」');
+  });
+
+  it('gives 「첫 과열」 changes as large as overheatAt, so 태호 ends at 과열 and 이준 at 0 from any 히트', () => {
+    // Arrange: the data writes the deltas as numbers, so a higher overheatAt in data/config.json would
+    // leave 태호 at 달아오름 and 이준 above 0; this pins them to the gauge's full length.
+    const heat = sceneHeat(base.scenes.ch1_firstheat);
+    const delta = (char: string): number => heat.filter((h) => h.char === char).reduce((n, h) => n + h.delta, 0);
+
+    // Act / Assert
+    expect(delta('taeho')).toBeGreaterThanOrEqual(defaultTuning.overheatAt);
+    expect(delta('ijun')).toBeLessThanOrEqual(-defaultTuning.overheatAt);
   });
 
   it('ends chapter 1 with 「불가마」, 찜질방, 「김 서린 휴게실」, 「구장의 주인」, 야구장 and 「결산」, then opens chapter 2 (spec §2)', () => {

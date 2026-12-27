@@ -1,6 +1,6 @@
 // Vitest: sizes as the player reads them, and the particle after a name (src/core/format.ts).
 import { describe, expect, it } from 'vitest';
-import { formatBytes, josa, formatProgress, percent } from '../../../src/core/format';
+import { formatBytes, josa, formatProgress, percent, signed } from '../../../src/core/format';
 
 const KB = 1024, MB = 1024 * 1024;
 
@@ -73,5 +73,15 @@ describe('josa', () => {
   it('gives the vowel form after a word that does not end in Hangul', () => {
     expect(josa('kai', '이가')).toBe('kai가');
     expect(josa('', '은는')).toBe('는');
+  });
+});
+
+describe('signed', () => {
+  it('writes a change with + from 0 up and the minus sign U+2212 below 0, as the care buttons do', () => {
+    // Act / Assert: one sign on every screen that shows the same gauge (reward panel, bond call, care room).
+    expect(signed(10)).toBe('+10');
+    expect(signed(0)).toBe('+0');
+    expect(signed(-34)).toBe('−34');
+    expect(signed(-34)).not.toContain('-');
   });
 });

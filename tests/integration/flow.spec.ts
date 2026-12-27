@@ -256,7 +256,7 @@ test('@flow care is always there for a member the chapter has no care node for',
   expect(errors).toEqual([]);
 });
 
-test('@flow once the hunt is done each care action spends a chance, moves affection and fatigue, and it persists after a reload', async ({ page }) => {
+test('@flow once the hunt is done each care action spends a chance and moves affection; talk, meal and rest leave 히트 as it was, and it persists after a reload', async ({ page }) => {
   await seed(page, seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: ['ch1_intro'], fatigue: { taeho: 40 } }));
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');
@@ -266,11 +266,16 @@ test('@flow once the hunt is done each care action spends a chance, moves affect
   s = await arrive(page, 'Care');
   const before = s.care!.members.find(m => m.id === 'taeho')!;
   expect(before).toMatchObject({ fatigue: 40, overheated: false, affection: 0 });
+  expect(s.care!.heatState).toBe('안정');
+  // the captions name the affection, and 히트 only for the action that moves it (함께 훈련)
+  expect(s.care!.actions.talk.caption).toBe(`고민을 들어 준다  ·  호감도 +${CARE.talk.affection}`);
+  expect(s.care!.actions.train.caption).toBe(`훈련을 같이 뛴다  ·  호감도 +${CARE.train.affection}  히트 +${CARE.train.fatigue}`);
   s = await careAction(page, 'talk');
   s = await careAction(page, 'meal');
   s = await careAction(page, 'rest');
   const affection = CARE.talk.affection + CARE.meal.affection + CARE.rest.affection;
-  const fatigue = Math.max(0, 40 + CARE.talk.fatigue + CARE.meal.fatigue + CARE.rest.fatigue);
+  // 히트 stays: food, rest and talk never calm it (2026-12-26 world rules)
+  const fatigue = 40;
   expect(s.care!.members.find(m => m.id === 'taeho')).toMatchObject({ affection, fatigue });
   expect(s.care!.careLeft).toBe(0);
   expect(s.care!.note).toContain('케어 기회를 다 썼습니다');

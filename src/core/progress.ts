@@ -28,8 +28,12 @@ export type Progress = {
   /** The name the player gave the protagonist; '' until the title's name entry is confirmed. */
   playerName: string;
   /**
-   * 피로도 by character, 0..tuning.overheatAt; a missing entry is 0. Battles add to it (core/care.ts
-   * battleFatigue), care takes it down; at overheatAt the character is 과열 (overheated).
+   * 히트 by character (called 피로도 before 2026-12-26; the field keeps its name), 0..tuning
+   * overheatAt; a missing entry is 0. Battles add to it (core/care.ts battleFatigue), so do 함께
+   * 훈련 and a positive onComplete.heat. Only four things lower it (world-rules §4): 과열 진정 and
+   * the first full view of his 결속 장면 or of an attack episode on him release it to 0, and a
+   * negative onComplete.heat takes its amount off on a scene's first full view (story.ts
+   * finishStory). At overheatAt the character is 과열 (overheated). Not the battle's team 열기.
    */
   fatigue: Record<string, number>;
   /** 케어 기회: care actions left until the next finished run refills them to tuning.careMax. */

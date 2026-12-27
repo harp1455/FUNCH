@@ -172,14 +172,20 @@ export type Tuning = {
   clockSaveDriftMs: number;
   clockSaveFloorMs: number;
   /**
-   * 피로도 and 과열 (spec 2026-12-21-lobby-care-overheat §2): a character is overheated at
-   * `overheatAt` 피로도 (also its cap). Each battle adds `fatigueBattle` to every ally who fought,
-   * `fatigueUlt` per ultimate it used and `fatigueKo` when it fell.
+   * 히트 and 과열 (spec 2026-12-21-lobby-care-overheat §2; the gauge is Progress.fatigue, called 히트
+   * on screen, not the battle's 열기): a character is overheated at `overheatAt` 히트 (also its cap).
+   * A 점화자 who uses his power or gets hurt gets 히트: each battle adds `fatigueBattle` to every ally
+   * who fought, `fatigueUlt` per ultimate it used and `fatigueKo` when it fell.
    */
   overheatAt: number;
   fatigueBattle: number;
   fatigueUlt: number;
   fatigueKo: number;
+  /**
+   * The care room's state word: below this share of overheatAt (0..1) he reads 안정, from it
+   * 달아오름 (and his bar turns warm), at overheatAt 과열. Display only.
+   */
+  heatWarm: number;
   /** 케어 기회: care actions a finished run refills to (a new game starts with them). */
   careMax: number;
   /** Affection calming an overheated character (과열 진정) adds, with or without a scene. */
@@ -305,7 +311,7 @@ type ConfigLike = {
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
-  overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; careMax?: Entry; overheatAffection?: Entry;
+  overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; heatWarm?: Entry; careMax?: Entry; overheatAffection?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -394,6 +400,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     fatigueBattle: (cfg.fatigueBattle ?? config.fatigueBattle).value,
     fatigueUlt: (cfg.fatigueUlt ?? config.fatigueUlt).value,
     fatigueKo: (cfg.fatigueKo ?? config.fatigueKo).value,
+    heatWarm: (cfg.heatWarm ?? config.heatWarm).value,
     careMax: (cfg.careMax ?? config.careMax).value,
     overheatAffection: (cfg.overheatAffection ?? config.overheatAffection).value,
     playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,

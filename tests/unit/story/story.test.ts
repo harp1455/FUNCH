@@ -3,13 +3,18 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scriptSources } from '../../../src/core/baseScripts';
 import { parseScriptsMd, scriptIdOf } from '../../../src/core/scriptMd';
-import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
+import { bondReward } from '../../../src/core/bondView';
+import { castOf, loadBasePack, mdScripts, validatePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
-import { newProgress } from '../../../src/core/progress';
+import { newProgress, type Progress } from '../../../src/core/progress';
 import {
-  advance, applyStory, atEnd, backlog, current, finishStory, stageAt, startStory, type StoryCursor,
+  advance, applyStory, atEnd, backlog, current, finishStory, firstViewHeat, releasedBy, sceneHeat, stageAt, startStory, type StoryCursor,
 } from '../../../src/core/story';
-import type { ContentPack, ScriptLine } from '../../../src/core/types';
+import { defaultTuning, type Tuning } from '../../../src/core/tuning';
+import type { ContentPack, EpisodeType, SceneDef, ScriptLine } from '../../../src/core/types';
+
+/** The rules' tuning, with the 과열 mark pinned. */
+const T: Tuning = { ...defaultTuning, overheatAt: 100 };
 
 /** Base pack clone with an extra synthetic script `t`. */
 function packWithScript(script: ScriptLine[]): ContentPack {
@@ -267,12 +272,269 @@ describe('finishStory', () => {
     expect(p.seenScenes).toEqual(['ch1_intro']); // input untouched
   });
 
-  it('a replay changes nothing: no second bonus, no second choice effects', () => {
-    const p = { ...newProgress(base), seenScenes: ['kai_adult_1'], sceneBonuses: { kai: { atk: 3 } } };
+  it('a replay changes nothing: no second bonus, no second choice effects, no release of 히트', () => {
+    const p = { ...newProgress(base), seenScenes: ['kai_adult_1'], sceneBonuses: { kai: { atk: 3 } }, fatigue: { kai: 100 } };
     const cur: StoryCursor = { ...startStory('kai_adult_1', base), flagsSet: ['f_pick'], affectionDelta: { kai: 2 } };
-    const out = finishStory(p, cur, base.scenes.kai_adult_1);
+    const out = finishStory(p, cur, base.scenes.kai_adult_1, T);
     expect(out).toBe(p);
     expect(out.sceneBonuses).toEqual({ kai: { atk: 3 } });
+    expect(out.fatigue.kai).toBe(100);
+  });
+});
+
+describe('finishStory and 히트 (Progress.fatigue)', () => {
+  const base = loadTestPack();
+  /** The test pack with extra scenes over it, each with a one-line script of its own id. */
+  const withScenes = (...defs: SceneDef[]): ContentPack => ({
+    ...base,
+    scenes: { ...base.scenes, ...Object.fromEntries(defs.map(d => [d.id, d])) },
+    scripts: { ...base.scripts, ...Object.fromEntries(defs.map(d => [d.script, [{ text: d.id, end: true }]])) },
+  });
+  const episode = (id: string, type: EpisodeType, char?: string): SceneDef => ({
+    id, kind: 'episode', ...(char ? { char } : {}), requires: [], script: id, onComplete: {}, episode: { type, place: 'gym' },
+  });
+  const play = (pk: ContentPack, p: Progress, id: string): Progress => finishStory(p, startStory(pk.scenes[id].script, pk), pk.scenes[id], T);
+
+  it('the first full view of a 결속 장면 releases his 히트 to 0', () => {
+    const p = { ...newProgress(base), questsDone: ['q_ch1_hunt1'], fatigue: { kai: 80, ren: 40 } };
+    const out = play(base, p, 'kai_adult_1');
+    expect(out.fatigue).toEqual({ kai: 0, ren: 40 });
+    expect(p.fatigue.kai).toBe(80); // input untouched
+    // and a second play is a replay: nothing moves
+    const again = play(base, { ...out, fatigue: { kai: 60 } }, 'kai_adult_1');
+    expect(again.fatigue.kai).toBe(60);
+  });
+
+  it('a first view at 0 히트 writes no new entry', () => {
+    const out = play(base, newProgress(base), 'kai_adult_1');
+    expect(out.fatigue).toEqual({});
+  });
+
+  it('the first full view of an attack episode releases its companion\'s 히트; place and story episodes leave it', () => {
+    const pk = withScenes(episode('ep_attack', 'attack', 'kai'), episode('ep_place', 'place', 'kai'), episode('ep_story', 'story', 'kai'), episode('ep_cast', 'place'));
+    const p = { ...newProgress(pk), fatigue: { kai: 70 } };
+    expect(play(pk, p, 'ep_attack').fatigue.kai).toBe(0);
+    expect(play(pk, p, 'ep_place').fatigue.kai).toBe(70);
+    expect(play(pk, p, 'ep_story').fatigue.kai).toBe(70);
+    expect(play(pk, p, 'ep_cast').fatigue.kai).toBe(70);
+    // a story scene of his releases nothing either
+    expect(play(pk, p, 'ch1_intro').fatigue.kai).toBe(70);
+  });
+
+  it('onComplete.heat adds to that character\'s 히트 once, kept within 0..overheatAt', () => {
+    const up: SceneDef = { id: 'heat_up', kind: 'story', char: 'ren', requires: [], script: 'heat_up', onComplete: { heat: { char: 'kai', delta: 30 } } };
+    const down: SceneDef = { id: 'heat_down', kind: 'story', requires: [], script: 'heat_down', onComplete: { heat: { char: 'kai', delta: -50 } } };
+    const pk = withScenes(up, down);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 20 } }, 'heat_up').fatigue.kai).toBe(50);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 90 } }, 'heat_up').fatigue.kai).toBe(T.overheatAt);
+    expect(play(pk, newProgress(pk), 'heat_up').fatigue.kai).toBe(30);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 20 } }, 'heat_down').fatigue.kai).toBe(0);
+    // once: a replay adds nothing
+    const once = play(pk, { ...newProgress(pk), fatigue: { kai: 20 } }, 'heat_up');
+    expect(play(pk, once, 'heat_up').fatigue.kai).toBe(50);
+  });
+
+  it('the cap is the tuning\'s overheatAt', () => {
+    const up: SceneDef = { id: 'heat_up', kind: 'story', requires: [], script: 'heat_up', onComplete: { heat: { char: 'kai', delta: 500 } } };
+    const pk = withScenes(up);
+    const out = finishStory(newProgress(pk), startStory('heat_up', pk), up, { ...T, overheatAt: 60 });
+    expect(out.fatigue.kai).toBe(60);
+  });
+
+  it('the release comes before onComplete.heat', () => {
+    const scene: SceneDef = { ...base.scenes.kai_adult_1, id: 'kai_adult_x', script: 'kai_adult_x', onComplete: { heat: { char: 'kai', delta: -10 } } };
+    const other: SceneDef = { ...base.scenes.kai_adult_1, id: 'kai_adult_y', script: 'kai_adult_y', onComplete: { heat: { char: 'ren', delta: 25 } } };
+    const pk = withScenes(scene, other);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80 } }, 'kai_adult_x').fatigue.kai).toBe(0);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80, ren: 10 } }, 'kai_adult_y').fatigue).toEqual({ kai: 0, ren: 35 });
+  });
+
+  it('a list of onComplete.heat changes applies each in order on the first view, each kept within 0..overheatAt', () => {
+    // Arrange: one raises kai to 과열 while ren is released (「첫 과열」's shape); the other clamps on the way.
+    const both: SceneDef = { id: 'heat_both', kind: 'story', requires: [], script: 'heat_both', onComplete: { heat: [{ char: 'kai', delta: 100 }, { char: 'ren', delta: -100 }] } };
+    const steps: SceneDef = { id: 'heat_steps', kind: 'story', requires: [], script: 'heat_steps', onComplete: { heat: [{ char: 'kai', delta: 90 }, { char: 'kai', delta: -30 }] } };
+    const pk = withScenes(both, steps);
+
+    // Act
+    const out = play(pk, { ...newProgress(pk), fatigue: { kai: 20, ren: 35 } }, 'heat_both');
+    const stepped = play(pk, { ...newProgress(pk), fatigue: { kai: 50 } }, 'heat_steps');
+
+    // Assert: kai at 과열, ren at 0; and 50 + 90 stops at 100 before the −30, so 70 (the sum +60 at once would stop at 100)
+    expect(out.fatigue).toEqual({ kai: T.overheatAt, ren: 0 });
+    expect(stepped.fatigue.kai).toBe(T.overheatAt - 30);
+  });
+
+  it('the release comes before every change of a list', () => {
+    const scene: SceneDef = {
+      ...base.scenes.kai_adult_1, id: 'kai_adult_z', script: 'kai_adult_z',
+      onComplete: { heat: [{ char: 'kai', delta: -10 }, { char: 'ren', delta: 25 }] },
+    };
+    const pk = withScenes(scene);
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: 80, ren: 10 } }, 'kai_adult_z').fatigue).toEqual({ kai: 0, ren: 35 });
+  });
+
+  it('a change that moves nothing writes no entry: a negative one on no 히트, a positive one at 과열', () => {
+    const scene: SceneDef = { id: 'heat_none', kind: 'story', requires: [], script: 'heat_none', onComplete: { heat: [{ char: 'ren', delta: -100 }, { char: 'kai', delta: 5 }] } };
+    const pk = withScenes(scene);
+    expect(play(pk, newProgress(pk), 'heat_none').fatigue).toEqual({ kai: 5 });
+    expect(play(pk, { ...newProgress(pk), fatigue: { kai: T.overheatAt } }, 'heat_none').fatigue).toEqual({ kai: T.overheatAt });
+  });
+
+  it('a list applies once: a replay and a stand-in change no 히트', () => {
+    // Arrange
+    const scene: SceneDef = { id: 'heat_list', kind: 'story', requires: [], script: 'heat_list', onComplete: { heat: [{ char: 'kai', delta: 100 }, { char: 'ren', delta: -100 }] } };
+    const pk = withScenes(scene, { ...scene, id: 'heat_stand', standIn: 'unloaded' });
+    const p = { ...newProgress(pk), fatigue: { kai: 20, ren: 35 } };
+
+    // Act
+    const once = play(pk, p, 'heat_list');
+    const again = play(pk, { ...once, fatigue: { kai: 10, ren: 40 } }, 'heat_list');
+    const stand = play(pk, p, 'heat_stand');
+
+    // Assert
+    expect(once.fatigue).toEqual({ kai: T.overheatAt, ren: 0 });
+    expect(again.fatigue).toEqual({ kai: 10, ren: 40 });
+    expect(stand).toBe(p);
+  });
+});
+
+// The merged data (PR 56's eight chapter 1 events, PR 55's rematch, the fixed sorties) under the
+// world rules (design/world-rules.md §4): an attack is released inside its event, a place event
+// releases nothing, a replay nothing.
+describe('the base pack\'s chapter 1 events and 히트', () => {
+  const base = loadBasePack();
+  const attacks = Object.values(base.scenes).filter(sc => sc.kind === 'episode' && sc.episode?.type === 'attack');
+  const places = Object.values(base.scenes).filter(sc => sc.kind === 'episode' && sc.episode?.type === 'place');
+  /** Some 히트 on everyone an event of chapter 1 can name, none at 0 or at 과열. */
+  const HEAT = { taeho: 40, ijun: 30, mujin: 55 };
+  const warmed = (): Progress => ({ ...newProgress(base), fatigue: { ...HEAT } });
+  const play = (p: Progress, id: string): Progress => finishStory(p, startStory(base.scenes[id].script, base), base.scenes[id], T);
+
+  it('has the four attacks of PR 56, on the companion each one is about', () => {
+    expect(Object.fromEntries(attacks.map(sc => [sc.id, sc.char]))).toEqual({
+      ch1_ep_gym_attack: 'ijun', ch1_ep_redev_attack: 'taeho', ch1_ep_sauna_attack: 'taeho', ch1_ep_ballpark_attack: 'mujin',
+    });
+    for (const sc of attacks) expect(sc.onComplete, sc.id).toEqual({});
+  });
+
+  it('each attack, seen to its end the first time, releases its companion\'s 히트 to 0 and leaves the others', () => {
+    for (const sc of attacks) {
+      // Arrange
+      const p = warmed();
+
+      // Act
+      const out = play(p, sc.id);
+
+      // Assert
+      expect(releasedBy(sc), sc.id).toBe(sc.char);
+      expect(out.fatigue, sc.id).toEqual({ ...HEAT, [sc.char!]: 0 });
+      expect(out.seenScenes, sc.id).toContain(sc.id);
+      expect(p.fatigue, sc.id).toEqual(HEAT); // input untouched
+    }
+  });
+
+  it('a place event releases nothing, whoever it is about', () => {
+    expect(places).toHaveLength(4);
+    for (const sc of places) {
+      expect(releasedBy(sc), sc.id).toBeNull();
+      expect(play(warmed(), sc.id).fatigue, sc.id).toEqual(HEAT);
+    }
+  });
+
+  it('a replay of an attack releases nothing', () => {
+    for (const sc of attacks) {
+      // Arrange: seen once, then 히트 again
+      const again = { ...play(warmed(), sc.id), fatigue: { ...HEAT } };
+
+      // Act / Assert
+      expect(play(again, sc.id), sc.id).toBe(again);
+      expect(firstViewHeat(again, sc, T), sc.id).toEqual([]);
+    }
+  });
+
+  it('the reward panel of an attack\'s first view reads "<이름> 히트 0", and none on a replay or at 0 히트', () => {
+    for (const sc of attacks) {
+      // Arrange: as StoryScene finish reads it (released while he had some, no calm)
+      const p = warmed();
+      const name = base.characters[sc.char!].name;
+
+      // Act
+      const first = bondReward(base, sc, { firstView: true, calm: null, released: (p.fatigue[sc.char!] ?? 0) > 0, heat: firstViewHeat(p, sc, T) }, null);
+      const replay = bondReward(base, sc, { firstView: false, calm: null, released: false, heat: [] }, null);
+      const cold = bondReward(base, sc, { firstView: true, calm: null, released: false, heat: firstViewHeat(newProgress(base), sc, T) }, null);
+
+      // Assert
+      expect(first?.gains, sc.id).toEqual([`${name} 히트 0`]);
+      expect(replay, sc.id).toBeNull();
+      expect(cold, sc.id).toBeNull();
+    }
+  });
+
+  it('validates, and no run intro raises 히트: the first hunt\'s 「첫 출동」, 무진\'s rematch and the fixed sorties included', () => {
+    // Arrange: every run, and what each intro scene would do to 히트
+    const intros = Object.values(base.runs).filter(r => r.intro).map(r => [r.id, sceneHeat(base.scenes[r.intro!.scene])] as const);
+
+    // Act / Assert
+    expect(validatePack(base)).toEqual([]);
+    expect(base.runs.ch1_mujin.rematch).toBe('ch1_mujin_rematch');
+    expect(base.runs.ch1_mujin_rematch).toBeDefined();
+    expect(base.chapters.ch1.fixed).toEqual(['taeho', 'ijun']);
+    expect(intros.map(([id]) => id)).toEqual(['ch1_hunt1']);
+    for (const [id, heat] of intros) expect(heat.filter(h => h.delta > 0), id).toEqual([]);
+  });
+
+  it('refuses an intro that raises 히트 on a hunt 태호 and 이준 are fixed on, lets one that only lowers it through; the rematch takes no intro', () => {
+    // Arrange: 「첫 과열」 (taeho +100) in front of 찜질방, a story that lowers 히트 in front of it, and one in front of the rematch
+    const raises = loadBasePack();
+    raises.runs.ch1_sauna = { ...raises.runs.ch1_sauna, intro: { scene: 'ch1_firstheat' } };
+    const lowers = loadBasePack();
+    lowers.scenes.ch1_sauna_after = { ...lowers.scenes.ch1_sauna_after, onComplete: { heat: { char: 'taeho', delta: -20 } } };
+    lowers.runs.ch1_sauna = { ...lowers.runs.ch1_sauna, intro: { scene: 'ch1_sauna_after' } };
+    const rematch = loadBasePack();
+    rematch.runs.ch1_mujin_rematch = { ...rematch.runs.ch1_mujin_rematch, intro: { scene: 'ch1_firstheat' } };
+
+    // Act / Assert
+    expect(validatePack(raises)).toEqual(['runs.ch1_sauna.intro: its scene raises 히트, which can stop the sortie it leads into']);
+    expect(validatePack(lowers)).toEqual([]);
+    // both rules speak: a rematch plays no intro (core/rematch.ts), and this one would raise 히트
+    expect(validatePack(rematch)).toEqual(expect.arrayContaining([
+      "runs.ch1_mujin.rematch: run 'ch1_mujin_rematch' has its own intro",
+      'runs.ch1_mujin_rematch.intro: its scene raises 히트, which can stop the sortie it leads into',
+    ]));
+  });
+});
+
+describe('sceneHeat and firstViewHeat (onComplete.heat, one change or a list)', () => {
+  const base = loadTestPack();
+  const story = (id: string, heat: SceneDef['onComplete']['heat']): SceneDef => ({ id, kind: 'story', requires: [], script: id, onComplete: heat === undefined ? {} : { heat } });
+
+  it('sceneHeat reads one change, a list, or none, in data order', () => {
+    expect(sceneHeat(story('a', { char: 'kai', delta: 10 }))).toEqual([{ char: 'kai', delta: 10 }]);
+    expect(sceneHeat(story('b', [{ char: 'kai', delta: 10 }, { char: 'ren', delta: -5 }]))).toEqual([{ char: 'kai', delta: 10 }, { char: 'ren', delta: -5 }]);
+    expect(sceneHeat(story('c', undefined))).toEqual([]);
+    expect(sceneHeat(story('d', []))).toEqual([]);
+  });
+
+  it('firstViewHeat gives the change finishStory makes, clamped, one entry per character, none where nothing moved', () => {
+    // Arrange
+    const scene = story('heat_list', [{ char: 'kai', delta: 90 }, { char: 'ren', delta: -100 }, { char: 'kai', delta: 30 }]);
+    const p = { ...newProgress(base), fatigue: { kai: 40, ren: 35 } };
+
+    // Act
+    const heat = firstViewHeat(p, scene, T);
+
+    // Assert: kai 40 → 100 (clamped) → 100, so +60; ren 35 → 0, so −35; the same as finishStory's result
+    expect(heat).toEqual([{ char: 'kai', delta: 60 }, { char: 'ren', delta: -35 }]);
+    expect(firstViewHeat({ ...p, fatigue: { kai: T.overheatAt } }, scene, T)).toEqual([]);
+  });
+
+  it('firstViewHeat counts after the release, and is empty on a replay and for a stand-in', () => {
+    const adult: SceneDef = { ...base.scenes.kai_adult_1, onComplete: { heat: [{ char: 'kai', delta: -20 }, { char: 'ren', delta: 25 }] } };
+    const p = { ...newProgress(base), fatigue: { kai: 80, ren: 10 } };
+    // kai's release is the reward panel's own row; his −20 moves nothing after it
+    expect(firstViewHeat(p, adult, T)).toEqual([{ char: 'ren', delta: 25 }]);
+    expect(firstViewHeat({ ...p, seenScenes: [adult.id] }, adult, T)).toEqual([]);
+    expect(firstViewHeat(p, { ...adult, standIn: 'missing' }, T)).toEqual([]);
   });
 });
 

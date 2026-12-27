@@ -37,7 +37,7 @@
     ],
     "script": "ch1_firstheat",
     "next": { "scene": "taeho_adult_1" },
-    "onComplete": {},
+    "onComplete": { "heat": [{ "char": "taeho", "delta": 100 }, { "char": "ijun", "delta": -100 }] },
     "char": "ijun"
   },
   "ch1_mujin": {

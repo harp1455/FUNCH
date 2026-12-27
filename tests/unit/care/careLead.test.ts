@@ -5,7 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import config from '../../../data/config.json';
 import { CARE_ACTIONS } from '../../../src/core/care';
-import { CARE_GUIDE, CARE_GUIDE_POOL, CARE_GUIDE_POOLS, careCardRule, careGuideDue, careLeadOn, careRuleLine, type CareLead, type CareRuleAction } from '../../../src/core/careLead';
+import {
+  CARE_GUIDE, CARE_GUIDE_POOL, CARE_GUIDE_POOLS, careCardRule, careGuideDue, careHelpText, careLeadOn, careRuleLine, type CareLead, type CareRuleAction,
+} from '../../../src/core/careLead';
 import { loadBasePack } from '../../../src/core/content';
 import { linePool } from '../../../src/core/lines';
 import { conditionChecker } from '../../../src/core/packCheck';
@@ -21,7 +23,7 @@ const stats = (p: Progress) => (c: string) => effectiveStats(c, p, pack);
 /** A new game that has seen `seen`. */
 const after = (...seen: string[]): Progress => ({ ...newProgress(pack, defaultTuning), seenScenes: seen });
 
-/** data/care_actions.json as it is on 2026-12-26: 상담 adds the most affection, only 함께 훈련 tires. */
+/** data/care_actions.json before the heat change (2026-12-26): 상담 adds the most affection, only 함께 훈련 tires. */
 const TODAY: CareRuleAction[] = [
   { label: '상담', affection: 4, fatigue: -5 },
   { label: '식사 챙기기', affection: 2, fatigue: -15 },
@@ -201,6 +203,55 @@ describe('careRuleLine', () => {
     for (const a of CARE_ACTIONS.filter(x => x.fatigue > 0)) expect(line).toContain(a.label);
     expect(line.endsWith(CALM)).toBe(true);
     expect(line).not.toMatch(/피로|히트|\u2014|\u00b7/);
+  });
+
+  it('reads the line of the heat change with the shipped data: every care +4, only 함께 훈련 raises 히트 (+10)', () => {
+    // Arrange: the shipped numbers this line rests on (world rules: no care lowers 히트)
+    expect(CARE_ACTIONS.map(a => [a.label, a.affection, a.fatigue])).toEqual([
+      ['상담', 4, 0], ['식사 챙기기', 4, 0], ['휴식 지시', 4, 0], ['함께 훈련', 4, 10],
+    ]);
+
+    // Act / Assert
+    expect(careRuleLine(CARE_ACTIONS)).toBe(`어떤 케어든 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. ${CALM}`);
+  });
+});
+
+describe('careHelpText', () => {
+  /** The 도움말's 케어 item's first sentence. */
+  const REFILL = '케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다.';
+
+  it('reads the help of the heat change with the shipped data/care_actions.json', () => {
+    // Act
+    const help = careHelpText(CARE_ACTIONS);
+
+    // Assert: the shipped numbers (every care +4, only 함께 훈련 raises 히트) and the refill rule (core/run.ts finishRun)
+    expect(help).toBe(`${REFILL} 상담·식사 챙기기·휴식 지시는 호감도만 올리고 히트는 그대로, 함께 훈련은 히트도 올립니다.`);
+  });
+
+  it('follows the data: the actions that raise 히트 and the ones that leave it, whatever their labels', () => {
+    // Arrange: two that raise it, none that raises it, all that raise it, and the old numbers (a negative 히트 is never applied)
+    const twoRise = CARE_ACTIONS.map(a => (a.id === 'rest' ? { ...a, fatigue: 5 } : a));
+    const noneRises = CARE_ACTIONS.map(a => ({ ...a, fatigue: 0 }));
+    const allRise = CARE_ACTIONS.map(a => ({ ...a, fatigue: 3 }));
+
+    // Act / Assert
+    expect(careHelpText(twoRise)).toBe(`${REFILL} 상담·식사 챙기기는 호감도만 올리고 히트는 그대로, 휴식 지시·함께 훈련은 히트도 올립니다.`);
+    expect(careHelpText(noneRises)).toBe(`${REFILL} 상담·식사 챙기기·휴식 지시·함께 훈련은 호감도만 올리고 히트는 그대로 둡니다.`);
+    expect(careHelpText(allRise)).toBe(`${REFILL} 상담·식사 챙기기·휴식 지시·함께 훈련은 히트도 올립니다.`);
+    expect(careHelpText(TODAY)).toBe(`${REFILL} 상담·식사 챙기기·휴식 지시는 호감도만 올리고 히트는 그대로, 함께 훈련은 히트도 올립니다.`);
+  });
+
+  it('claims no affection for a group with an action that adds none, and is only the refill with no actions', () => {
+    // Arrange
+    const coldTrain = TODAY.map(a => (a.label === '함께 훈련' ? { ...a, affection: 0 } : a));
+    const idleTalk = TODAY.map(a => (a.label === '상담' ? { ...a, affection: 0 } : a));
+    const idleOnly = [{ label: '상담', affection: 0, fatigue: 0 }];
+
+    // Act / Assert
+    expect(careHelpText(coldTrain)).toBe(`${REFILL} 상담·식사 챙기기·휴식 지시는 호감도만 올리고 히트는 그대로, 함께 훈련은 히트를 올립니다.`);
+    expect(careHelpText(idleTalk)).toBe(`${REFILL} 상담·식사 챙기기·휴식 지시는 히트를 바꾸지 않고, 함께 훈련은 히트도 올립니다.`);
+    expect(careHelpText(idleOnly)).toBe(`${REFILL} 상담은 히트를 바꾸지 않습니다.`);
+    expect(careHelpText([])).toBe(REFILL);
   });
 });
 

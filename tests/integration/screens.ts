@@ -44,6 +44,8 @@ export type TitleView = {
 export type GameMenuView = Record<string, Btn & { selected: boolean }>;
 /** Whether the help popup is up over the menu. */
 export const helpOpen = (m: GameMenuView): boolean => (m as unknown as { helpOpen: boolean }).helpOpen;
+/** Whether the open help popup's text ends inside its box (false while it is closed). */
+export const helpFits = (m: GameMenuView): boolean => (m as unknown as { helpFits: boolean }).helpFits;
 
 /** The greeting when the game opens (spec 2026-12-21-lobby-care-overheat §1): one roster member's line. */
 export type GreetView = {
@@ -61,7 +63,15 @@ export type CareView = {
   selected: string;
   art: string | null;
   careLeft: number;
-  members: { id: string; rect: Rect; fatigue: number; overheated: boolean; affection: number }[];
+  /** The selected member's state word in the status panel: 안정, 달아오름 (tuning heatWarm) or 과열; '' with none selected. */
+  heatState: string;
+  /**
+   * The theme colour of the selected member's 히트 bar and state word in the status panel: accent2
+   * (안정), accent (달아오름) or danger (과열); '' with none selected. Each member card's bar takes
+   * its member's (`members[].tone`).
+   */
+  heatTone: '' | 'accent2' | 'accent' | 'danger';
+  members: { id: string; rect: Rect; fatigue: number; overheated: boolean; affection: number; tone: 'accent2' | 'accent' | 'danger' }[];
   /** care-<id> buttons by action id; `caption` is its text and gains, or the condition it waits on. */
   actions: Record<string, Btn & { visible: boolean; caption: string }>;
   calm: Btn & { visible: boolean };
@@ -131,11 +141,16 @@ export type LobbyView = {
   chapterOpen: ChapterOpenView | null;
   /** The chapter the lobby shows (core chapterIdOf), and whether it has no node yet (준비 중). */
   chapter: { id: string; soon: boolean };
-  /** The featured member's 피로도 and 과열, the care chances left, and every team chip. */
+  /**
+   * The featured member's 히트 (save field fatigue) and 과열, the care chances left, and every team
+   * chip. `heatTone` and each chip's `tone` are the theme colours of their 히트 bars (core/care.ts
+   * heatLevel, ui/marks.ts HEAT_TONE: accent2 안정, accent 달아오름, danger 과열), as the care room's.
+   */
   fatigue: number;
   overheated: boolean;
+  heatTone: 'accent2' | 'accent' | 'danger';
   careLeft: number;
-  team: { id: string; rect: Rect; fatigue: number; overheated: boolean }[];
+  team: { id: string; rect: Rect; fatigue: number; overheated: boolean; tone: 'accent2' | 'accent' | 'danger' }[];
   /** The featured member's word while his speech bubble is up, and where a tap on him lands. */
   talk: string | null;
   /** The bubble holds the care lead's call (it stays up). */
@@ -338,8 +353,12 @@ export type PartyView = {
   bond: { sceneId: string; title: string; ready: boolean; met: number; total: number; ratio: number; shown: string; count: string; asks: Stat[] } | null;
   /** While the 강화 popup is up: what it says the 강화 does for his 결속 장면 (opens one, or meets a condition), else null. */
   upgradeBond: ({ kind: 'opens'; sceneId: string; title: string; line: string } | { kind: 'meets'; sceneId: string; title: string; condition: string; line: string }) | null;
-  /** "새 결속 장면" after a 강화 that opened one: the scene, 지금 보기 (bond-play) and 나중에 (bond-later). */
-  bondCall: { sceneId: string; title: string; play: Btn; later: Btn } | null;
+  /**
+   * "새 결속 장면" after a 강화 that opened one: the scene, the 처음 볼 때 line as drawn (`text`, after
+   * fitText) and where (null when a first view gives nothing), the popup's content rect (world),
+   * 지금 보기 (bond-play) and 나중에 (bond-later).
+   */
+  bondCall: { sceneId: string; title: string; gains: { text: string; rect: Rect } | null; content: Rect; play: Btn; later: Btn } | null;
   /** `roster`: the 전체 명단 button (it opens RosterPicker). */
   targets: { back: Rect; menu: Btn; wallet: Rect; roster: Rect; slots: Rect[]; chips: Record<string, Rect> };
   /** The picture each slot and each owned chip shows (null: the placeholder). */
@@ -505,8 +524,8 @@ export type ResultView = {
   retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
   /** A run given up before its first battle: it paid nothing. */
   forfeit: boolean;
-  /** 피로도 the run added per member, where it stands, and whether he overheated. */
-  fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
+  /** 히트 (save field fatigue) the run added per member, where it stands, whether he overheated, and his 히트 level (core/care.ts heatLevel), which colours the row. */
+  fatigue: Record<string, { gain: number; now: number; hot: boolean; level: 'calm' | 'warm' | 'over' }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null: the CTA plays `episode`, else goes back to the lobby or the event hub. */
   story: string | null;
   /**

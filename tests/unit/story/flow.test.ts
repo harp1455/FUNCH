@@ -60,6 +60,12 @@ describe('shipped first-run chain', () => {
     expect(pack.runs.ch1_hunt1.next).toEqual({ scene: 'ch1_firstheat' });
     const heat = played(pack, won, 'ch1_firstheat');
     expect(chainTarget(pack, heat, pack.scenes.ch1_firstheat, false)).toEqual({ scene: 'taeho_adult_1' });
+    // 「첫 과열」 brings 태호 to 과열 (onComplete.heat), and his 1단계, seen to its end, releases it
+    expect(heat.fatigue.taeho).toBe(defaultTuning.overheatAt);
+    expect(played(pack, heat, 'taeho_adult_1').fatigue.taeho).toBe(0);
+    // …and 이준, whom 태호 releases off-screen in it, ends at 0 from whatever the hunt left him
+    const hunted = { ...won, fatigue: { taeho: 27, ijun: 34 } };
+    expect(played(pack, hunted, 'ch1_firstheat').fatigue).toEqual({ taeho: defaultTuning.overheatAt, ijun: 0 });
     // 무진's story and its run come after; his chain into the run is unchanged
     expect(chainTarget(pack, heat, pack.scenes.ch1_mujin, false)).toEqual({ run: 'ch1_mujin' });
   });

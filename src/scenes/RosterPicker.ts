@@ -1,11 +1,12 @@
 import type * as Phaser from 'phaser';
-import { fatigueOf, isOverheated } from '../core/care';
+import { fatigueOf, heatLevel } from '../core/care';
 import type { ContentPack } from '../core/types';
 import { characterName } from '../core/labels';
 import { faceArt, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
+import { HEAT_TONE } from '../ui/marks';
 import { viewArea } from '../ui/layout';
 import { addText, fitText } from '../ui/text';
 import { TextField } from '../ui/TextField';
@@ -43,7 +44,7 @@ export function rosterOpen(scene: Phaser.Scene): boolean {
 /**
  * The searchable member list over a screen (편성, 케어, 회상); only the visible page has portrait cards.
  * A tap on a card closes it and gives the member to `pick`. With `party` each card says whether he
- * is in it; without, how tired he is. A member of `fixed` (고정 출격, core party.ts fixedMembers)
+ * is in it; without, his 히트. A member of `fixed` (고정 출격, core party.ts fixedMembers)
  * says "고정" (and "과열" after it while he is overheated); what a tap on him does is `pick`'s (the
  * party screen keeps him). While it is open, the page it shows is published as
  * window.game.state.roster ({ cards: RosterCardView[] }), and null once it closes.
@@ -116,10 +117,12 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
       });
       const name = addText(scene, t, 'cue', '', col.paper).setPosition(x + 16, y + 222);
       fitText(name, characterName(pack, id), { w: 232, h: 44 });
-      const hot = isOverheated(progress, id, tuning);
+      const level = heatLevel(progress, id, tuning), hot = level === 'over', heat = `히트 ${fatigueOf(progress, id)}`;
       const status = fixed.includes(id) ? (hot ? [FIXED_LABEL, '과열'] : [FIXED_LABEL])
-        : [party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : `피로 ${fatigueOf(progress, id)}`];
-      const tag = addText(scene, t, 'caption', '', hot ? col.danger : col.flare).setPosition(x + 16, y + 274);
+        : [party?.includes(id) ? '편성 중' : hot ? '과열' : party ? '편성 추가' : heat];
+      // A tag that shows his 히트 (or 과열) takes its level's colour, as his bar in the lobby and care room.
+      const tone = hot || status.includes(heat) ? col[HEAT_TONE[level]] : col.flare;
+      const tag = addText(scene, t, 'caption', '', tone).setPosition(x + 16, y + 274);
       fitText(tag, [roleOf(id, pack), ...status].join('   /   '), { w: 236, h: 32 });
       content.add([image, name, tag]);
       if (id === selected) content.add(scene.add.graphics().lineStyle(4, hexToInt(col.surge)).strokeRoundedRect(x, y, 268, 324, 6));

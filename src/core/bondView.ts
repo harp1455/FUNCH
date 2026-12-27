@@ -3,9 +3,13 @@
 // conditions a short block lists, the line naming the next goal, the calm's effect, and the stage
 // label a replay chip carries. Pure: no Phaser.
 import { firstViewGains, type BondGoal } from './bond';
-import { formatCondition, sceneTitle } from './labels';
+import { fatigueOf } from './care';
+import { characterName, formatCondition, sceneTitle } from './labels';
+import type { Progress } from './progress';
 import { standInCondition } from './standIn';
-import type { ContentPack, SceneDef } from './types';
+import { firstViewHeat, releasedBy } from './story';
+import type { Tuning } from './tuning';
+import type { ContentPack, HeatChange, SceneDef } from './types';
 
 /** How many unmet conditions the care room's bond block lists. */
 export const BOND_MISSING_MAX = 2;
@@ -50,19 +54,45 @@ export function nextBondLine(goal: BondGoal | null): string {
 }
 
 /**
- * What a 과열 진정 does, as one line: 피로 back to 0 and the affection it adds (tuning overheatAffection).
- * @example calmEffect(6) // '피로 0, 호감도 +6'
+ * What a 과열 진정 does, as one line: his 히트 released to 0 and the affection it adds (tuning
+ * overheatAffection).
+ * @example calmEffect(6) // '히트 0, 호감도 +6'
  */
 export function calmEffect(affection: number): string {
-  return `피로 0, 호감도 ${affection >= 0 ? '+' : ''}${affection}`;
+  return `히트 0, 호감도 ${affection >= 0 ? '+' : ''}${affection}`;
 }
 
 /**
- * The 과열 진정 choice's note: 다시 보기, 빨리 보기 and 스킵하기 all calm him the same way.
- * @example calmNote(6) // '어느 쪽을 골라도 같아요. 피로 0, 호감도 +6'
+ * The 과열 진정 choice's note: 다시 보기, 빨리 보기 and 스킵하기 all release his 히트 the same way.
+ * @example calmNote(6) // '어느 쪽을 골라도 히트를 풀어 줘요. 히트 0, 호감도 +6'
  */
 export function calmNote(affection: number): string {
-  return `어느 쪽을 골라도 같아요. ${calmEffect(affection)}`;
+  return `어느 쪽을 골라도 히트를 풀어 줘요. ${calmEffect(affection)}`;
+}
+
+/**
+ * The reward panel's row for a first view that released his 히트 without a 과열 진정 (story.ts
+ * releasedBy: a 결속 장면 or an attack episode, seen to its end while his 히트 was above 0).
+ * @example releaseLine('강태호') // '강태호 히트 0'
+ */
+export function releaseLine(name: string): string {
+  return `${name} 히트 0`;
+}
+
+/**
+ * What the 새 결속 장면 call (PartyScene, a 강화 opened `scene`) says a first view would give on save
+ * `p`, in the reward panel's order (bondReward): its first-view gains, 히트 as that view would move
+ * it (bond.ts firstViewGains, story.ts firstViewHeat), then the release of his 히트 (releaseLine)
+ * when the scene releases someone (story.ts releasedBy) who has some now. No release for a scene
+ * already seen or a stand-in, which record nothing.
+ * @example callGains(pack, { ...p, fatigue: { taeho: 40 } }, pack.scenes.taeho_adult_1, tuning) // ['강태호 공격력 +3', '강태호 히트 0']
+ */
+export function callGains(pack: ContentPack, p: Progress, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'>): string[] {
+  const gains = firstViewGains(pack, scene, firstViewHeat(p, scene, tuning));
+  const first = !p.seenScenes.includes(scene.id) && scene.standIn === undefined;
+  const who = first ? releasedBy(scene) : null;
+  if (who !== null && fatigueOf(p, who) > 0) gains.push(releaseLine(characterName(pack, who)));
+  return gains;
 }
 
 /**
@@ -77,7 +107,10 @@ export function stageLabel(scene: Pick<SceneDef, 'id' | 'stage' | 'title'>): str
 export type BondReward = {
   /** The scene's title (labels.ts sceneTitle), e.g. "강태호 · 1단계". */
   title: string;
-  /** What its first view gave (core/bond.ts firstViewGains); empty for a replay. */
+  /**
+   * What its first view gave (core/bond.ts firstViewGains), then the release of his 히트 when this
+   * view released it outside a 과열 진정 (releaseLine); empty for a replay.
+   */
   gains: string[];
   /** The calm this play saved (calmEffect), or null when it calmed no one. */
   calm: string | null;
@@ -88,18 +121,26 @@ export type BondReward = {
 /**
  * The reward panel for `scene` once it has ended, or null when none shows: only an adult scene
  * (or an episode of one companion) has one, and only when this play gave something, a first view's gains (`firstView`; a replay
- * and a stand-in give none) or a 과열 진정 (`calm`, the affection it added; null when no one was
- * calmed). `next` is his next goal on the progress this play made (core/bond.ts nextBond).
- * @example bondReward(pack, pack.scenes.taeho_adult_1, { firstView: true, calm: null }, goal)
- *          // { title: '강태호 · 1단계', gains: ['강태호 공격력 +3'], calm: null, next: '다음 결속: 강태호 · 2단계, 조건 1/4' }
+ * and a stand-in give none), a release of his 히트 on that first view (`released`, when it was above
+ * 0 and no calm counted it), or a 과열 진정 (`calm`, the affection it added; null when no one was
+ * calmed). `heat` is the 히트 its onComplete.heat actually changed on that first view, one entry
+ * per character (core/story.ts firstViewHeat on the progress the play started from, after the
+ * calm); left out, the changes as the data gives them. `next` is his next goal on the progress
+ * this play made (core/bond.ts nextBond).
+ * @example bondReward(pack, pack.scenes.taeho_adult_1, { firstView: true, calm: null, released: true }, goal)
+ *          // { title: '강태호 · 1단계', gains: ['강태호 공격력 +3', '강태호 히트 0'], calm: null, next: '다음 결속: 강태호 · 2단계, 조건 1/4' }
  */
 export function bondReward(
-  pack: ContentPack, scene: SceneDef, play: { firstView: boolean; calm: number | null }, next: BondGoal | null,
+  pack: ContentPack, scene: SceneDef,
+  play: { firstView: boolean; calm: number | null; released?: boolean; heat?: readonly HeatChange[] }, next: BondGoal | null,
 ): BondReward | null {
-  // An episode of one companion (통합 할 일 8) shows what its first view gave too: affection only,
-  // since validatePack keeps stat bonuses to the 결속 장면.
+  // An episode of one companion (통합 할 일 8) shows what its first view gave too: affection (and
+  // 히트) only, since validatePack keeps stat bonuses to the 결속 장면.
   if (scene.kind !== 'adult' && !(scene.kind === 'episode' && scene.char !== undefined)) return null;
-  const gains = play.firstView ? firstViewGains(pack, scene) : [];
+  const gains = play.firstView ? firstViewGains(pack, scene, play.heat) : [];
+  if (play.firstView && play.released === true && play.calm === null && scene.char !== undefined) {
+    gains.push(releaseLine(pack.characters[scene.char]?.name ?? scene.char));
+  }
   const calm = play.calm === null ? null : calmEffect(play.calm);
   if (gains.length === 0 && calm === null) return null;
   return { title: sceneTitle(pack, scene.id), gains, calm, next: nextBondLine(next) };

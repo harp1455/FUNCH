@@ -35,6 +35,17 @@ export function percent(done: number, total: number): number {
   return Math.min(100, Math.floor((done * 100) / total));
 }
 
+/**
+ * A change in a gauge as the player reads it: '+n' from 0 up, '−n' below 0, with the minus sign
+ * U+2212 rather than a hyphen, so the reward panel, the 새 결속 장면 call and the care buttons write
+ * the same 히트 and 호감도 change the same way.
+ * @example signed(10) // '+10'
+ * @example signed(-34) // '−34'
+ */
+export function signed(n: number): string {
+  return n >= 0 ? `+${n}` : `−${-n}`;
+}
+
 /** The particle pairs josa() picks from: the first after a final consonant, the second after a vowel. */
 export type JosaPair = '은는' | '이가' | '을를' | '과와' | '으로로';
 

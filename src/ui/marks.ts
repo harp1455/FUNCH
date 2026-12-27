@@ -5,6 +5,7 @@
 // They are flat shapes and 1-5px strokes, placeholders for the art kit's icon sheet (§7.3, Task
 // 17): when it arrives each function becomes one image, and callers stay the same.
 import type * as Phaser from 'phaser';
+import type { HeatLevel } from '../core/care';
 import { hexToInt } from './color';
 import { vecs } from './draw';
 import type { Rect } from './layout';
@@ -126,6 +127,14 @@ export function drawBar(g: Phaser.GameObjects.Graphics, theme: Theme, r: Rect, r
   const k = Math.max(0, Math.min(1, ratio));
   if (k > 0) g.fillStyle(hexToInt(color)).fillRoundedRect(r.x, r.y, Math.round(r.w * k), r.h, Math.min(r.w * k / 2, r.h / 3));
 }
+
+/**
+ * The theme colour of each 히트 level (core/care.ts heatLevel): accent2 안정, accent 달아오름,
+ * danger 과열. Every 히트 bar and state word takes it (care room, lobby, result rows, the roster's
+ * 히트 tag), so the same 히트 shows the same colour on each screen.
+ * @example drawBar(g, theme, r, f / max, theme.colors[HEAT_TONE[heatLevel(p, id, tuning)]])
+ */
+export const HEAT_TONE: Readonly<Record<HeatLevel, 'accent2' | 'accent' | 'danger'>> = { calm: 'accent2', warm: 'accent', over: 'danger' };
 
 /** The line icons of the run screens (§7.3 placeholders: square-ended strokes, one colour). */
 export type LineIcon = 'sword' | 'shield' | 'cross' | 'crown' | 'squad' | 'film' | 'book' | 'care' | 'calendar';

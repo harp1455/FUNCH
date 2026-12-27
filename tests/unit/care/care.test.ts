@@ -1,9 +1,11 @@
-// 케어, 피로도, 과열 and the line pools (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §1-§4).
+// 케어, 히트 (Progress.fatigue), 과열 and the line pools (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §1-§4).
 import { describe, expect, it } from 'vitest';
 import actions from '../../../data/care_actions.json';
 import {
-  CARE_ACTIONS, addFatigue, applyCare, battleFatigue, bondScene, calmOverheat, careLock, isOverheated, newlyOverheated, overheatedIds, sortieParty,
+  CARE_ACTIONS, HEAT_WORDS, addFatigue, applyCare, battleFatigue, bondScene, calmOverheat, careLock, heatLevel, isOverheated, newlyOverheated,
+  overheatedIds, sortieParty,
 } from '../../../src/core/care';
+import { HEAT_TONE } from '../../../src/ui/marks';
 import { linePool, pickGreeter, pickLine, poolId, wordOf } from '../../../src/core/lines';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
 import { addRunFatigue, finishRun, foughtBattle, startRun } from '../../../src/core/run';
@@ -34,6 +36,11 @@ describe('care data', () => {
     expect(CARE_ACTIONS.map(a => a.id)).toEqual(actions.actions.map(a => a.id));
     for (const a of CARE_ACTIONS) expect(a.label.length).toBeGreaterThan(0);
   });
+
+  it('no care action lowers 히트: food, rest and talk never calm it (only 함께 훈련 raises it)', () => {
+    for (const a of CARE_ACTIONS) expect(a.fatigue, a.id).toBeGreaterThanOrEqual(0);
+    expect(CARE_ACTIONS.filter(a => a.fatigue > 0).map(a => a.id)).toEqual(['train']);
+  });
 });
 
 describe('fatigue', () => {
@@ -55,7 +62,7 @@ describe('fatigue', () => {
     let rs = startRun('ch1_hunt1', ['kai', 'ren'], pack, () => 0, T);
     rs = foughtBattle(addRunFatigue(rs, { kai: 30 }), { kai: 30, ren: 12 });
     expect(rs.fatigue).toEqual({ kai: 60, ren: 12 });
-    expect(rs.fought).toBe(1); // addRunFatigue adds 피로도 only; foughtBattle also counts the battle
+    expect(rs.fought).toBe(1); // addRunFatigue adds 히트 only; foughtBattle also counts the battle
     const before = { ...fresh(), fatigue: { kai: 50 }, careLeft: 0 };
     const after = finishRun({ ...rs, status: 'won' }, before, pack, T);
     expect(after.fatigue).toEqual({ kai: 100, ren: 12 });
@@ -65,7 +72,7 @@ describe('fatigue', () => {
     expect(lost.fatigue.kai).toBe(100);
   });
 
-  it('overheated means 피로도 at overheatAt; the overheated cannot sortie', () => {
+  it('overheated means 히트 at overheatAt; the overheated cannot sortie', () => {
     const p = { ...fresh(), party: ['kai', 'ren'], fatigue: { kai: 100, ren: 99 } };
     expect(isOverheated(p, 'kai', T)).toBe(true);
     expect(isOverheated(p, 'ren', T)).toBe(false);
@@ -76,15 +83,31 @@ describe('fatigue', () => {
 });
 
 describe('care actions', () => {
-  it('spend a chance, add affection and move 피로도 within 0..overheatAt', () => {
+  it('spend a chance and add affection; talk, meal and rest leave 히트 as it was', () => {
     const p = { ...fresh(), fatigue: { kai: 10 } };
-    const rest = CARE_ACTIONS.find(a => a.fatigue < 0)!;
-    const r = applyCare(p, 'kai', rest.id, T);
-    if (!('progress' in r)) throw new Error('refused');
-    expect(r.progress.careLeft).toBe(T.careMax - 1);
-    expect(r.progress.affection.kai).toBe(rest.affection);
-    expect(r.progress.fatigue.kai).toBe(Math.max(0, 10 + rest.fatigue));
+    for (const id of ['talk', 'meal', 'rest']) {
+      const action = CARE_ACTIONS.find(a => a.id === id)!;
+      const r = applyCare(p, 'kai', id, T);
+      if (!('progress' in r)) throw new Error('refused');
+      expect(r.progress.careLeft).toBe(T.careMax - 1);
+      expect(r.progress.affection.kai).toBe(action.affection);
+      expect(r.progress.fatigue.kai, id).toBe(10);
+    }
     expect(p.careLeft).toBe(T.careMax); // input untouched
+  });
+
+  it('can never lower 히트, even with an action whose data says so', () => {
+    // Arrange: a local list (the shipped data untouched) whose talk says -30
+    const actions = CARE_ACTIONS.map(a => (a.id === 'talk' ? { ...a, fatigue: -30 } : a));
+
+    // Act
+    const r = applyCare({ ...fresh(), fatigue: { kai: 50 } }, 'kai', 'talk', T, actions);
+
+    // Assert
+    if (!('progress' in r)) throw new Error('refused');
+    expect(r.action.fatigue).toBe(-30);
+    expect(r.progress.fatigue.kai).toBe(50);
+    expect(CARE_ACTIONS.find(a => a.id === 'talk')!.fatigue).toBe(0);
   });
 
   it('a tiring action can bring on 과열', () => {
@@ -108,8 +131,49 @@ describe('care actions', () => {
   });
 });
 
+describe('heatLevel (one rule for every 히트 bar and state word)', () => {
+  /** heatWarm 0.6 of overheatAt 100: 달아오름 from 60. */
+  const W: Pick<Tuning, 'overheatAt' | 'heatWarm'> = { overheatAt: 100, heatWarm: 0.6 };
+  const at = (n: number): Progress => ({ ...fresh(), fatigue: { kai: n } });
+
+  it('is calm below heatWarm\'s share of overheatAt, warm from it, over at overheatAt', () => {
+    // Act / Assert: the boundaries (exact numbers are the point)
+    expect(heatLevel(fresh(), 'kai', W)).toBe('calm'); // no entry is 0
+    expect(heatLevel(at(20), 'kai', W)).toBe('calm');
+    expect(heatLevel(at(59), 'kai', W)).toBe('calm');
+    expect(heatLevel(at(60), 'kai', W)).toBe('warm');
+    expect(heatLevel(at(99), 'kai', W)).toBe('warm');
+    expect(heatLevel(at(100), 'kai', W)).toBe('over');
+  });
+
+  it('follows the tuning: another heatWarm or overheatAt moves the lines', () => {
+    // Act / Assert
+    expect(heatLevel(at(20), 'kai', { overheatAt: 100, heatWarm: 0.2 })).toBe('warm');
+    expect(heatLevel(at(50), 'kai', { overheatAt: 50, heatWarm: 0.6 })).toBe('over');
+    expect(heatLevel(at(29), 'kai', { overheatAt: 50, heatWarm: 0.6 })).toBe('calm');
+  });
+
+  it('is over exactly when isOverheated, with the shipped tuning', () => {
+    // Arrange
+    const hot = defaultTuning.overheatAt;
+    const warm = Math.ceil(hot * defaultTuning.heatWarm);
+
+    // Act / Assert
+    for (const n of [0, warm - 1, warm, hot - 1, hot]) {
+      expect(heatLevel(at(n), 'kai', defaultTuning) === 'over', String(n)).toBe(isOverheated(at(n), 'kai', defaultTuning));
+    }
+    expect([heatLevel(at(warm - 1), 'kai', defaultTuning), heatLevel(at(warm), 'kai', defaultTuning)]).toEqual(['calm', 'warm']);
+  });
+
+  it('names each level and gives each its own theme colour: 안정 accent2, 달아오름 accent, 과열 danger', () => {
+    // Act / Assert
+    expect(HEAT_WORDS).toEqual({ calm: '안정', warm: '달아오름', over: '과열' });
+    expect(HEAT_TONE).toEqual({ calm: 'accent2', warm: 'accent', over: 'danger' });
+  });
+});
+
 describe('과열 진정', () => {
-  it('cools to 0 and adds overheatAffection, spending no chance', () => {
+  it('releases 히트 to 0 and adds overheatAffection, spending no chance', () => {
     const p = { ...fresh(), fatigue: { kai: 100 }, careLeft: 0 };
     const q = calmOverheat(p, 'kai', T);
     expect(q.fatigue.kai).toBe(0);

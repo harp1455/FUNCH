@@ -15,6 +15,10 @@ type Requirement = { kind: string; char?: string; stat?: string; gte?: number };
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
 const scenes = read<Record<string, { kind: string; char?: string; requires: Requirement[] }>>('data/base/scenes.json');
 const characters = read<Record<string, { name: string; base: Record<string, number> }>>('data/base/characters.json');
+const config = read<Record<'overheatAt' | 'heatWarm', { value: number }>>('data/config.json');
+/** 히트 below heatWarm's share of overheatAt (안정), and at it (달아오름): core/care.ts heatLevel. */
+const CALM_HEAT = Math.floor(config.overheatAt.value * config.heatWarm.value / 3);
+const WARM_HEAT = Math.ceil(config.overheatAt.value * config.heatWarm.value);
 /** The stories a save has seen once it has watched 「첫 과열」, the first hunt's closing story (taeho_adult_1 waits on it). */
 const PAST_FIRSTHEAT = ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat'];
 /** Past the opening, so the title goes on to the greeting. */
@@ -91,9 +95,10 @@ test('@lobby the 결속 bar counts every condition of his next scene: with 1단�
   const atk = stage2.requires.find(c => c.kind === 'stat' && c.char === 'taeho')!;
   const love = stage2.requires.find(c => c.kind === 'affection' && c.char === 'taeho')!;
   // Every other condition met, and affection over what it asks: an affection-only bar would be full.
+  // Some 히트 on both: 강태호's under heatWarm's share (안정), 백이준's at it (달아오름).
   await seed(page, seedSave({
     party: ['taeho', 'ijun'], questsDone: ['q_ch1_hunt1', 'q_ch1_mujin'], seenScenes: [...PAST_FIRSTHEAT, 'taeho_adult_1'],
-    affection: { taeho: love.gte! + 10 },
+    affection: { taeho: love.gte! + 10 }, fatigue: { taeho: CALM_HEAT, ijun: WARM_HEAT },
   }));
   const errors = await open(page, 'scene=Lobby');
   const l = (await arrive(page, 'Lobby')).lobby!;
@@ -107,9 +112,21 @@ test('@lobby the 결속 bar counts every condition of his next scene: with 1단�
   // Level 1, no upgrade and no scene bonus in the save: his base 공격력.
   expect(l.featured.bondHint).toBe(`${characters.taeho.name} 공격력 ${atk.gte} 이상 (현재 ${characters.taeho.base.atk})`);
   expect(l.featured.bondHint!.length).toBeLessThanOrEqual(22); // a lock condition line (ui-direction §4.4)
+  // 히트 bars in their level's colour (core heatLevel): 안정's accent2 under heatWarm, not 달아오름's accent.
+  expect(CALM_HEAT).toBeGreaterThan(0);
+  expect(l.fatigue).toBe(CALM_HEAT);
+  expect(l.heatTone).toBe('accent2');
+  expect(l.team.map(c => [c.id, c.fatigue, c.tone])).toEqual([['taeho', CALM_HEAT, 'accent2'], ['ijun', WARM_HEAT, 'accent']]);
   await settle(page);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/lobby-bond.png` });
+
+  // The care room on him reads the same 히트 the same way: 안정 in accent2, 백이준's card in accent.
+  await tap(page, l.buttons.care.rect);
+  const c = (await arrive(page, 'Care')).care!;
+  expect(c.selected).toBe('taeho');
+  expect(c).toMatchObject({ heatState: '안정', heatTone: l.heatTone });
+  expect(c.members.map(m => [m.id, m.tone])).toEqual(l.team.map(t => [t.id, t.tone]));
   expect(errors).toEqual([]);
 });
 

@@ -83,7 +83,7 @@ describe('rematchProblems', () => {
   it('names a rematch the pack has no run for, and one that is not text', () => {
     // Act
     const unknown = rematchProblems(withRun(FIRST, { rematch: 'no_such_run' }));
-    const number = rematchProblems(withRun(FIRST, { rematch: 3 }));
+    const number = rematchProblems(withRun(FIRST, { rematch: 3 as unknown as string }));
 
     // Assert
     expect(unknown).toEqual([`runs.${FIRST}.rematch: unknown run 'no_such_run'`]);

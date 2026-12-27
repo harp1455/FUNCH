@@ -59,7 +59,8 @@ describe('tuning: lobby and name knobs', () => {
     expect(defaultTuning.overheatAffection).toBe(config.overheatAffection.value);
     expect([defaultTuning.fatigueBattle, defaultTuning.fatigueUlt, defaultTuning.fatigueKo])
       .toEqual([config.fatigueBattle.value, config.fatigueUlt.value, config.fatigueKo.value]);
-    for (const k of ['playerNameMax', 'packLoadTimeoutMs', 'overheatAt', 'fatigueBattle', 'fatigueUlt', 'fatigueKo', 'careMax', 'overheatAffection'] as const) {
+    expect(defaultTuning.heatWarm).toBe(config.heatWarm.value);
+    for (const k of ['playerNameMax', 'packLoadTimeoutMs', 'overheatAt', 'fatigueBattle', 'fatigueUlt', 'fatigueKo', 'heatWarm', 'careMax', 'overheatAffection'] as const) {
       expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
       expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
     }

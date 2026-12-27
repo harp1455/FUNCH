@@ -1,8 +1,10 @@
+import { addFatigue, fatigueOf } from './care';
 import { evaluate } from './conditions';
 import { completeScene, type Progress } from './progress';
 import { playable } from './standIn';
 import { effectiveStats } from './stats';
-import type { ContentPack, SceneDef, ScriptLine, StatBlock } from './types';
+import { defaultTuning, type Tuning } from './tuning';
+import type { ContentPack, HeatChange, SceneDef, ScriptLine, StatBlock } from './types';
 
 export type { ScriptLine };
 
@@ -227,13 +229,75 @@ export function atEnd(cur: StoryCursor, pack: ContentPack): boolean {
 }
 
 /**
- * Progress once a scene has played to the end. The first time: the choices' flags and
- * affection (applyStory), then the scene's onComplete with `seenScenes` (completeScene). A
- * replay — the scene already in `seenScenes` — changes nothing and returns `p` itself, so a
- * scene's bonus and its choices count once.
- * @example if (next === 'done') void commitProgress(this, finishStory(ctx.progress, cur, scene));
+ * Whose 히트 (Progress.fatigue) the first full view of `scene` releases to 0: the `char` of a 결속
+ * 장면 (kind adult), or of an attack episode (the heat the mutant's 염 piled on him is released
+ * inside the event); null for any other scene (a story, a place or story episode).
+ * @example releasedBy(pack.scenes.taeho_adult_1) // 'taeho'
  */
-export function finishStory(p: Progress, cur: StoryCursor, scene: SceneDef): Progress {
-  if (p.seenScenes.includes(scene.id)) return p;
-  return completeScene(applyStory(p, cur), scene);
+export function releasedBy(scene: SceneDef): string | null {
+  if (scene.char === undefined) return null;
+  if (scene.kind === 'adult') return scene.char;
+  if (scene.kind === 'episode' && scene.episode?.type === 'attack') return scene.char;
+  return null;
+}
+
+/**
+ * A scene's onComplete.heat as a list in data order: the one change, or the list of them (a pack
+ * may give either form); [] when it has none (null, which validatePack lets through, reads as none).
+ * @example sceneHeat(pack.scenes.ch1_firstheat) // [{ char: 'taeho', delta: 100 }, { char: 'ijun', delta: -100 }]
+ */
+export function sceneHeat(scene: Pick<SceneDef, 'onComplete'>): readonly HeatChange[] {
+  const h = scene.onComplete.heat;
+  return h === undefined || h === null ? [] : Array.isArray(h) ? h : [h];
+}
+
+/**
+ * `p` with the 히트 part of a first full view of `scene` (finishStory): its release (releasedBy,
+ * only when he had some, so a save gains no empty entry), then each onComplete.heat change in
+ * order, kept within 0..tuning.overheatAt. A change that moves nothing (a negative one on 0, a
+ * positive one at 과열) writes nothing, so it adds no empty entry either. Input untouched.
+ */
+function viewHeat(p: Progress, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'>): Progress {
+  const who = releasedBy(scene);
+  let out = who !== null && fatigueOf(p, who) > 0 ? { ...p, fatigue: { ...p.fatigue, [who]: 0 } } : p;
+  for (const h of sceneHeat(scene)) {
+    const next = addFatigue(out, { [h.char]: h.delta }, tuning);
+    if (fatigueOf(next, h.char) !== fatigueOf(out, h.char)) out = next;
+  }
+  return out;
+}
+
+/**
+ * What onComplete.heat does on a first full view of `scene` from progress `p`, as finishStory
+ * applies it: after the release (releasedBy), each change in order and clamped, then one entry per
+ * character (in the order the scene first names him) with the change actually made; none for a
+ * character it left where the release put him. [] where finishStory records nothing: a replay
+ * (`scene` already seen) or a stand-in. The reward panel and the 새 결속 장면 call show these
+ * (core/bond.ts firstViewGains).
+ * @example firstViewHeat({ ...p, fatigue: { ijun: 34 } }, pack.scenes.ch1_firstheat, tuning)
+ *          // [{ char: 'taeho', delta: 100 }, { char: 'ijun', delta: -34 }]
+ */
+export function firstViewHeat(p: Progress, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'> = defaultTuning): HeatChange[] {
+  if (p.seenScenes.includes(scene.id) || scene.standIn !== undefined) return [];
+  const from = viewHeat(p, { ...scene, onComplete: {} }, tuning), to = viewHeat(p, scene, tuning);
+  return [...new Set(sceneHeat(scene).map((h) => h.char))]
+    .map((char) => ({ char, delta: fatigueOf(to, char) - fatigueOf(from, char) }))
+    .filter((h) => h.delta !== 0);
+}
+
+/**
+ * Progress once a scene has played to the end. The first time: the choices' flags and
+ * affection (applyStory), then the scene's onComplete with `seenScenes` (completeScene), then
+ * 히트: a 결속 장면 or an attack episode releases its character's to 0 (releasedBy; only when he
+ * had some, so a save gains no empty entry), and after that each onComplete.heat change (one, or
+ * a list in order: sceneHeat) is added, kept within 0..tuning.overheatAt (viewHeat). A replay —
+ * the scene already in `seenScenes` — changes nothing and returns `p` itself, so a scene's bonus,
+ * its choices and its 히트 count once; so does a scene that stands in for content this boot does
+ * not have (SceneDef standIn: never recorded). (The calm 과열 진정 gives is the caller's: StoryScene
+ * applies calmOverheat before this.)
+ * @example if (next === 'done') void commitProgress(this, finishStory(ctx.progress, cur, scene, ctx.tuning));
+ */
+export function finishStory(p: Progress, cur: StoryCursor, scene: SceneDef, tuning: Pick<Tuning, 'overheatAt'> = defaultTuning): Progress {
+  if (p.seenScenes.includes(scene.id) || scene.standIn !== undefined) return p;
+  return viewHeat(completeScene(applyStory(p, cur), scene), scene, tuning);
 }

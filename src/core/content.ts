@@ -2,7 +2,7 @@ import { scriptSources } from './baseScripts';
 import { GUIDE_POOLS } from './battleGuide';
 import { CARE_GUIDE_POOLS } from './careLead';
 import { poolIds } from './lines';
-import { conditionChecker, fixedAndEpisodeProblems } from './packCheck';
+import { conditionChecker, fixedAndEpisodeProblems, heatEntries } from './packCheck';
 import { COLLECTIONS } from './packMerge';
 import { PERK_KEYS } from './perks';
 import { rematchProblems } from './rematch';
@@ -170,8 +170,10 @@ export function trappedLine(lines: readonly ScriptLine[]): number | null {
 export function validatePack(p: ContentPack): string[] {
   const errs: string[] = [];
   const unknown = (where: string, kind: string, ref: string) => errs.push(`${where}: unknown ${kind} '${ref}'`);
+  // Own keys only: `in` also finds Object.prototype keys ('toString', '__proto__'), and such an id
+  // would reach the save (fatigue { toString: NaN }) that the next launch cannot read (Review I-1).
   const need = (where: string, kind: string, ref: string, set: Record<string, unknown>) => {
-    if (!(ref in set)) unknown(where, kind, ref);
+    if (!Object.hasOwn(set, ref)) unknown(where, kind, ref);
   };
 
   // Review P-04: every id, flag and quest below is kept in the save as text; one that is not text
@@ -302,11 +304,15 @@ export function validatePack(p: ContentPack): string[] {
     }
     if (r.next) need(`runs.${r.id}.next`, 'scene', r.next.scene, p.scenes);
     // The party screen plays it as a story before the run (story.ts runIntro): an adult scene there
-    // would open past its own conditions.
+    // would open past its own conditions. Its end goes straight into the run, so a 히트 it adds could
+    // overheat a member there (a fixed one stops the run; another drops out of the party unseen).
     if (r.intro) {
       const id = r.intro.scene;
       if (!Object.hasOwn(p.scenes, id)) unknown(`runs.${r.id}.intro`, 'scene', id);
       else if (p.scenes[id].kind !== 'story') errs.push(`runs.${r.id}.intro: scene '${id}' is not a story scene`);
+      else if (heatEntries(p.scenes[id].onComplete.heat).some((h) => isObj(h) && isNum(h.delta) && h.delta > 0)) {
+        errs.push(`runs.${r.id}.intro: its scene raises 히트, which can stop the sortie it leads into`);
+      }
     }
   }
   // Review I-1: every number below is added into the save; a "2" there makes the next launch
@@ -323,7 +329,7 @@ export function validatePack(p: ContentPack): string[] {
     const w = `scenes.${s.id}`;
     need(`${w}.script`, 'script', s.script, p.scripts);
     if (s.char !== undefined) need(`${w}.char`, 'character', s.char, p.characters);
-    const { statBonus, affection } = s.onComplete;
+    const { statBonus, affection, heat } = s.onComplete;
     if (statBonus) {
       need(`${w}.onComplete.statBonus`, 'character', statBonus.char, p.characters);
       checkMods(`${w}.onComplete.statBonus.mods`, statBonus.mods);
@@ -332,6 +338,14 @@ export function validatePack(p: ContentPack): string[] {
       need(`${w}.onComplete.affection`, 'character', affection.char, p.characters);
       if (!isNum(affection.delta)) errs.push(`${w}.onComplete.affection.delta: not a number`);
     }
+    // 히트 goes into the save (Progress.fatigue) and onto the screen: a known character and a whole
+    // number, for the one change or for each of a list (onComplete.heat[1].delta).
+    heatEntries(heat).forEach((h, i) => {
+      const at = Array.isArray(heat) ? `${w}.onComplete.heat[${i}]` : `${w}.onComplete.heat`;
+      if (!isObj(h) || typeof h.char !== 'string') return void errs.push(`${at}: not a character and a whole number`);
+      need(at, 'character', h.char, p.characters);
+      if (!Number.isInteger(h.delta)) errs.push(`${at}.delta: not a whole number`);
+    });
     checkConds(`${w}.requires`, s.requires);
     if (s.next) {
       if ('scene' in s.next) need(`${w}.next`, 'scene', s.next.scene, p.scenes);

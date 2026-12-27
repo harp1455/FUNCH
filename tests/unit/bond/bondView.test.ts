@@ -2,8 +2,9 @@
 // reward panel (통합 할 일 5; src/core/bondView.ts).
 import { describe, expect, it } from 'vitest';
 import { nextBond, statsFor } from '../../../src/core/bond';
-import { BOND_TEXT, bondMissing, bondReward, calmEffect, calmNote, nextBondLine, stageLabel } from '../../../src/core/bondView';
+import { BOND_TEXT, bondMissing, bondReward, callGains, calmEffect, calmNote, nextBondLine, stageLabel } from '../../../src/core/bondView';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
+import { firstViewHeat } from '../../../src/core/story';
 import type { ContentPack } from '../../../src/core/types';
 import { loadTestPack } from '../fixtures/pack';
 
@@ -57,10 +58,11 @@ describe('nextBondLine', () => {
 });
 
 describe('calmEffect and calmNote', () => {
-  it('say the calm sets 피로 to 0 and adds the tuning\'s affection, without a middle-dot list', () => {
-    expect(calmEffect(6)).toBe('피로 0, 호감도 +6');
-    expect(calmEffect(0)).toBe('피로 0, 호감도 +0');
-    expect(calmNote(6)).toBe('어느 쪽을 골라도 같아요. 피로 0, 호감도 +6');
+  it('say the calm releases 히트 to 0 and adds the tuning\'s affection, without a middle-dot list', () => {
+    expect(calmEffect(6)).toBe('히트 0, 호감도 +6');
+    expect(calmEffect(0)).toBe('히트 0, 호감도 +0');
+    expect(calmNote(6)).toBe('어느 쪽을 골라도 히트를 풀어 줘요. 히트 0, 호감도 +6');
+    expect(calmNote(6)).not.toContain('피로');
     expect(calmNote(6)).not.toContain('·');
     expect(calmNote(6)).not.toContain('—');
   });
@@ -98,8 +100,43 @@ describe('bondReward', () => {
 
   it('shows the calm on a replay that calmed him, and nothing on a plain replay', () => {
     expect(bondReward(pack, pack.scenes.kai_adult_1, { firstView: false, calm: 6 }, goalOf(seen)))
-      .toMatchObject({ gains: [], calm: '피로 0, 호감도 +6' });
+      .toMatchObject({ gains: [], calm: '히트 0, 호감도 +6' });
     expect(bondReward(pack, pack.scenes.kai_adult_1, { firstView: false, calm: null }, goalOf(seen))).toBeNull();
+  });
+
+  it('adds a row when a first view released his 히트 outside a calm, and none on a calm or a replay', () => {
+    const scene = pack.scenes.kai_adult_1;
+    expect(bondReward(pack, scene, { firstView: true, calm: null, released: true }, goalOf(seen)))
+      .toMatchObject({ gains: ['카이 공격력 +3', '카이 히트 0'], calm: null });
+    expect(bondReward(pack, scene, { firstView: true, calm: 6, released: true }, goalOf(seen)))
+      .toMatchObject({ gains: ['카이 공격력 +3'], calm: '히트 0, 호감도 +6' });
+    expect(bondReward(pack, scene, { firstView: false, calm: null, released: true }, goalOf(seen))).toBeNull();
+    const bare = { ...scene, onComplete: {} };
+    expect(bondReward(pack, bare, { firstView: true, calm: null, released: true }, null)).toMatchObject({ gains: ['카이 히트 0'] });
+  });
+
+  it('lists an onComplete.heat among a first view\'s gains', () => {
+    const ep = { id: 'ep_kai', kind: 'episode' as const, char: 'kai', requires: [], script: 'ep_kai', onComplete: { heat: { char: 'kai', delta: 40 } } };
+    expect(bondReward(pack, ep, { firstView: true, calm: null }, null)).toMatchObject({ gains: ['카이 히트 +40'] });
+    expect(bondReward(pack, { ...ep, onComplete: { heat: { char: 'ren', delta: -20 } } }, { firstView: true, calm: null }, null))
+      .toMatchObject({ gains: ['렌 히트 −20'] });
+  });
+
+  it('shows the 히트 a heat list actually changed, one row per character, then the release row', () => {
+    // Arrange: an attack on kai whose rescue also releases ren; ren had only 15, kai's −10 moves nothing after his release.
+    const ep = {
+      id: 'ep_kai', kind: 'episode' as const, char: 'kai', requires: [], script: 'ep_kai', episode: { type: 'attack' as const },
+      onComplete: { heat: [{ char: 'kai', delta: -10 }, { char: 'ren', delta: -100 }] },
+    };
+    const p = { ...newProgress(pack), fatigue: { kai: 70, ren: 15 } };
+
+    // Act
+    const r = bondReward(pack, ep, { firstView: true, calm: null, released: true, heat: firstViewHeat(p, ep, { overheatAt: 100 }) }, null);
+    const none = bondReward(pack, ep, { firstView: true, calm: null, released: false, heat: firstViewHeat({ ...p, fatigue: {} }, ep, { overheatAt: 100 }) }, null);
+
+    // Assert
+    expect(r).toMatchObject({ gains: ['렌 히트 −15', '카이 히트 0'] });
+    expect(none).toBeNull();
   });
 
   it('shows an episode of one companion\'s first-view affection, and nothing for an episode of no one (통합 8)', () => {
@@ -122,5 +159,32 @@ describe('bondReward', () => {
     const bare = { ...pack.scenes.kai_adult_1, onComplete: {} };
     expect(bondReward(pack, bare, { firstView: true, calm: null }, null)).toBeNull();
     expect(bondReward(pack, bare, { firstView: true, calm: 6 }, null)).toMatchObject({ gains: [], next: BOND_TEXT.none });
+  });
+});
+
+describe('callGains', () => {
+  const T = { overheatAt: 100 };
+  const open = { ...newProgress(pack), questsDone: ['q_ch1_hunt1'], affection: { ...newProgress(pack).affection, kai: 10 } };
+
+  it('says what the reward panel will: the gains, then the release of his 히트 when he has some', () => {
+    // Arrange: kai at 40 히트, and the scene opened by a 강화 releases him on its first view.
+    const scene = pack.scenes.kai_adult_1;
+    const hot = { ...open, fatigue: { kai: 40 } };
+
+    // Act
+    const gains = callGains(pack, hot, scene, T);
+    const panel = bondReward(pack, scene, { firstView: true, calm: null, released: true, heat: firstViewHeat(hot, scene, T) }, null);
+
+    // Assert
+    expect(gains).toEqual(['카이 공격력 +3', '카이 히트 0']);
+    expect(gains).toEqual(panel!.gains);
+  });
+
+  it('adds no release when he has no 히트, for a scene already seen, or a stand-in', () => {
+    const scene = pack.scenes.kai_adult_1;
+    const hot = { ...open, fatigue: { kai: 40 } };
+    expect(callGains(pack, open, scene, T)).toEqual(['카이 공격력 +3']);
+    expect(callGains(pack, completeScene(hot, scene), scene, T)).toEqual(['카이 공격력 +3']);
+    expect(callGains(pack, hot, { ...scene, standIn: 'missing' }, T)).toEqual(['카이 공격력 +3']);
   });
 });

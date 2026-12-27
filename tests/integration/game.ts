@@ -55,7 +55,7 @@ export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBo
   /** Exp by character (its level, core/growth.ts) and 강화 levels by character and stat. */
   exp?: Record<string, number>;
   upgradeLevels?: Record<string, Record<string, number>>;
-  /** 피로도 by character and the care chances left (v4 fields; the 3→4 migration keeps them). */
+  /** 히트 by character (save field fatigue) and the care chances left (v4 fields; the 3→4 migration keeps them). */
   fatigue?: Record<string, number>;
   careLeft?: number;
   /** The season fields (optional in every version; the migrations keep them): claimed rewards, earned titles and the one shown. */
