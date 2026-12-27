@@ -152,7 +152,8 @@
 |---|---|---|
 | `id` | 필수 | 장면 id. **`scenes`의 키와 같게** 쓴다 |
 | `kind` | 필수 | `"story"`(이야기), `"adult"`(결속 장면) 또는 `"episode"`(토벌 뒤 이벤트 장면, `episode.type`이 `story`·`place`·`attack`) |
-| `char` | 선택 | 주인공 캐릭터 id. 갤러리 캐릭터 필터에 쓴다 |
+| `char` | 선택 | 주인공 캐릭터 id. 갤러리 캐릭터 필터에 쓴다. 결속 장면과 습격 이벤트(`episode.type` `"attack"`)는 처음 끝까지 보면 이 동료의 히트가 0이 된다(아래 "처음 끝까지 보면 히트가 풀리는 장면"). 습격 이벤트는 꼭 적는다 |
+| `episode` | 선택 (`kind` `"episode"`에만) | `{ "type": "story"·"place"·"attack", "runs"?: [토벌 id], "place"?: 장소 이름, "cast"?: [함께 출격해야 하는 동료] }`. 어느 토벌 뒤에 뜨는지 정한다(`runs`의 토벌, 또는 `stage`가 `place`인 토벌). 없으면 토벌 뒤에는 뜨지 않고 회상에만 있다. 습격은 `char`가 있어야 한다. 이벤트는 `onComplete.statBonus`를 줄 수 없고 장 노드가 될 수 없다 |
 | `stage` | 선택 | 성인 장면 단계(1 = 짧고 가벼운, 2 = 더 길고 강한, 사양서 §8) |
 | `requires` | 필수 | 해금 조건 목록. **모두** 충족해야 열린다. 없으면 `[]` |
 | `script` | 필수 | `scripts`의 대본 키 |
@@ -202,7 +203,7 @@
 - `delta`는 정수다. 양수는 히트를 올리고(과열 한도에 닿으면 과열이 된다), 음수는 내린다(다른 점화자가 풀어 준 것).
 - 장면을 **처음 끝까지 봤을 때 한 번만** 적힌 순서대로 하나씩 더한다. 하나 더할 때마다 0과 과열 한도 사이에서 멈춘다. 그래서 과열 한도가 100일 때 50에서 `+90`, `-30`을 차례로 더하면 100에서 한 번 멈춘 뒤 70이 된다.
 - 다시 보기(회상, 과열 진정의 다시 보기·빨리 보기), 대체 장면(콘텐츠를 받아야 열리는 장면), 중간에 나가기는 히트를 바꾸지 않는다.
-- 결속 장면과 동료 한 명의 이벤트 장면이 끝난 뒤 뜨는 보상 판은 실제로 바뀐 만큼만 동료마다 한 줄씩 보여 준다(예: `백이준 히트 -34`). 편성 화면에서 강화로 장면이 열릴 때 뜨는 「새 결속 장면」 창은 같은 것을 한 줄에 이어 보여 준다. 둘 다 그 장면이 풀어 주는 동료의 히트가 0보다 크면 `강태호 히트 0` 같은 해소 줄도 붙인다. 이미 0인 동료를 내리거나 과열인 동료를 올리면 아무것도 바뀌지 않으므로 줄이 없다. 이야기 장면에는 보상 판이 없다.
+- 결속 장면과 동료 한 명의 이벤트 장면이 끝난 뒤 뜨는 보상 판은 실제로 바뀐 만큼만 동료마다 한 줄씩 보여 준다(예: `백이준 히트 −34`, 빼기는 케어 버튼처럼 빼기 기호 `−`로 적는다). 편성 화면에서 강화로 장면이 열릴 때 뜨는 「새 결속 장면」 창은 같은 것을 한 줄에 이어 보여 준다. 둘 다 그 장면이 풀어 주는 동료의 히트가 0보다 크면 `강태호 히트 0` 같은 해소 줄도 붙인다. 이미 0인 동료를 내리거나 과열인 동료를 올리면 아무것도 바뀌지 않으므로 줄이 없다. 이야기 장면에는 보상 판이 없다.
 - 예: 「첫 과열」(`ch1_firstheat`)은 위의 목록을 쓴다. 태호가 이준을 화면 밖에서 풀어 주므로 이준은 0이 되고, 태호는 자기 열을 풀지 못한 채 과열로 남는다. 이어지는 「강태호 · 1단계」를 처음 끝까지 보면 태호의 히트가 0이 된다.
 
 **처음 끝까지 보면 히트가 풀리는 장면**
@@ -289,11 +290,11 @@
 | 캐릭터 | `base`의 6개 능력치가 모두 숫자(`hp`는 0보다 크고 나머지는 0 이상. `"100"`처럼 따옴표 친 글자는 안 됨). `skills`의 스킬이 있어야 한다. 복장 `id`는 글이고, 복장 `requires`의 조건이 5절 조건 규칙에 맞아야 한다 `learns`(레벨이나 강화로 배우는 스킬 `{ "skill", "level" 또는 "trained" }`)의 스킬이 있어야 하고 이미 가진 스킬이면 안 된다. 시작 스킬과 합쳐 4개까지. `traits`(특성)는 목록이고, 항목마다 `id`·`name`·`text`가 비어 있지 않은 글이어야 한다(빠지면 편성 화면이 열리지 않는다). `perks`는 아래 증강과 같은 규칙, `resist`는 속성 이름에 줄어드는 비율 |
 | 스킬 | `kind`에 맞는 `target`만: `damage`는 `enemy`·`allEnemies`, `heal`·`guard`는 `ally`·`self`. `power`는 0 이상 숫자, `cooldown`은 0 이상 정수 선택 필드: `type`은 `strike`·`rush`·`grip`, `element`는 `fire`·`metal`·`claw`, `heat`는 정수(양수는 모으고 음수는 쓴다), `breaks`·`hits`·`counter`·`drain`은 0 이상 숫자 |
 | 적 | `base`는 캐릭터와 같은 규칙. `pattern`이 비어 있지 않고, 그 스킬이 있어야 한다 선택 필드: `weak`은 공격 유형 목록, `posture`는 0 이상 정수, `rage.at`은 0과 1 사이, `rage.pattern`은 비어 있지 않고 그 스킬이 있어야 한다 |
-| 토벌 | `battles`가 1판 이상, 판마다 적이 1~3마리이고(화면에 나란히 설 수 있는 수) 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자. `completesQuest`는 글. `next.scene`(이긴 뒤 결과 화면의 「이야기 계속」이 여는 장면, 처음 한 번)은 있는 장면이어야 하고, `intro.scene`(파티 화면의 출격이 토벌보다 먼저 한 번 트는 장면, 끝나면 토벌이 시작되고 나가면 파티 화면으로 돌아감)은 있는 이야기(`story`) 장면이어야 하고, 그 장면의 `onComplete.heat`는 히트를 올리면 안 된다(끝나자마자 출격하므로, 동료가 과열되면 토벌이 시작되지 않거나 그 동료가 말없이 빠진다). 선택 필드 `stage`(장소 그림 `gym`·`redevelopment`·`dorm`), `openingPick`(첫 판 전에 증강 고르기), `par`(속전속결 메달의 라운드 수)는 검사하지 않는다. 모르는 장소는 재개발 구역으로 보인다 |
+| 토벌 | `battles`가 1판 이상, 판마다 적이 1~3마리이고(화면에 나란히 설 수 있는 수) 그 적이 있어야 한다. `augmentChoices`는 0~3 정수(0이면 증강 고르기를 건너뜀). `rewards.exp`·`rewards.currency`는 0 이상 숫자. `completesQuest`는 글. `next.scene`(이긴 뒤 결과 화면의 「이야기 계속」이 여는 장면, 처음 한 번)은 있는 장면이어야 하고, `intro.scene`(파티 화면의 출격이 토벌보다 먼저 한 번 트는 장면, 끝나면 토벌이 시작되고 나가면 파티 화면으로 돌아감)은 있는 이야기(`story`) 장면이어야 하고, 그 장면의 `onComplete.heat`는 히트를 올리면 안 된다(끝나자마자 출격하므로, 동료가 과열되면 토벌이 시작되지 않거나 그 동료가 말없이 빠진다). `fixed`(고정 출격 동료)는 아래 장(chapter) 줄과 같은 규칙이다. 선택 필드 `stage`(장소 그림 `gym`·`redevelopment`·`dorm`), `openingPick`(첫 판 전에 증강 고르기), `par`(속전속결 메달의 라운드 수)는 검사하지 않는다. 모르는 장소는 재개발 구역으로 보인다 |
 | 강화(upgrades) | `stat`은 6개 능력치(`hp` `atk` `def` `spd` `crit` `reflect`) 중 하나. `perLevel`은 숫자, `costBase`·`costGrowth`는 0 이상 숫자, `maxLevel`은 0 이상 정수 |
 | 증강 | `mods`는 6개 능력치 이름에 숫자 값. `mods`와 `perks`를 합쳐 3개까지(카드의 효과 줄 수). `tags`는 글 목록, `rarity`는 `common`·`rare`·`epic` `perks`(규칙 변화)는 `src/core/perks.ts`의 `PERK_KEYS`에 있는 이름에 숫자 값 |
-| 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `onComplete.statBonus.mods`는 6개 능력치 이름에 숫자 값, `onComplete.affection.delta`는 숫자(`"2"`처럼 따옴표 친 글자는 안 됨: 저장에 들어가 다음 실행에서 저장을 못 읽게 된다). `onComplete.setFlags`는 글 목록(`[1]`처럼 숫자면 같은 이유로 안 됨). `onComplete.heat`는 객체 하나 또는 목록이고, 항목마다 캐릭터가 있어야 하고 `delta`는 정수(목록이면 오류 자리에 번호가 붙는다: `onComplete.heat[1].delta`). 결속 장면과 습격 이벤트는 처음 볼 때 자기 `char`의 히트를 풀어 주므로, `onComplete.heat`의 어느 항목도 그 `char`에 양수를 더하면 안 된다. `requires`가 조건 규칙에 맞아야 한다 |
-| 장(chapter) | 노드 `ref`: `scene`은 장면, `run`은 토벌, `interact`는 캐릭터가 있어야 한다(`minigame`은 검사하지 않음). 그 밖의 `type`은 안 된다. 노드 `requires`와 `nextRequires`가 조건 규칙에 맞아야 한다 |
+| 장면 | `script`의 대본이 `scripts`에 있어야 한다. `char`, `onComplete.statBonus.char`, `onComplete.affection.char`의 캐릭터가 있어야 한다. `onComplete.statBonus.mods`는 6개 능력치 이름에 숫자 값, `onComplete.affection.delta`는 숫자(`"2"`처럼 따옴표 친 글자는 안 됨: 저장에 들어가 다음 실행에서 저장을 못 읽게 된다). `onComplete.setFlags`는 글 목록(`[1]`처럼 숫자면 같은 이유로 안 됨). `onComplete.heat`는 객체 하나 또는 목록이고, 항목마다 캐릭터가 있어야 하고 `delta`는 정수(목록이면 오류 자리에 번호가 붙는다: `onComplete.heat[1].delta`). 결속 장면과 습격 이벤트는 처음 볼 때 자기 `char`의 히트를 풀어 주므로, `onComplete.heat`의 어느 항목도 그 `char`에 양수를 더하면 안 된다. `requires`가 조건 규칙에 맞아야 한다. `episode`는 `kind` `"episode"`인 장면만 가질 수 있고 객체여야 한다. `episode.type`은 `story`·`place`·`attack` 중 하나, `runs`는 있는 토벌 목록, `place`는 비어 있지 않은 글, `cast`는 있는 캐릭터 목록이고 같은 동료가 두 번 나오면 안 된다. 습격(`attack`)은 `char`가 있어야 한다. 이벤트 장면은 `onComplete.statBonus`를 줄 수 없다(능력치는 결속 장면만 올린다) |
+| 장(chapter) | 노드 `ref`: `scene`은 장면, `run`은 토벌, `interact`는 캐릭터가 있어야 한다(`minigame`은 검사하지 않음). 그 밖의 `type`은 안 된다. 이벤트 장면(`kind` `"episode"`)은 노드가 될 수 없다(토벌 뒤와 회상에서만 본다). 노드 `requires`와 `nextRequires`가 조건 규칙에 맞아야 한다. `fixed`(고정 출격 동료)는 있는 캐릭터 목록이고 3명까지, 같은 동료가 두 번 나오면 안 된다 |
 | 대본 | 1줄 이상. 줄마다 `text`는 글, `speaker`·`direction`은 글, `bg`·`cg`는 글 또는 `null`, `end`는 true/false, `portrait`는 자리(`left` `center` `right`)가 있는 캐릭터 목록. 한 줄의 선택지는 3개까지, 선택지마다 `text`는 글, `set`은 깃발 목록, `affection`은 캐릭터와 숫자 `delta`. 선택지 `goto`와 줄 `goto`가 정수이고 0 이상, 대본 줄 수 미만이어야 한다. 선택지 `affection.char`의 캐릭터가 있어야 한다. 0번 줄에서 닿는 모든 줄이 끝에 닿을 수 있어야 한다(빠져나갈 길 없는 반복은 오류) |
 
 오류 문장은 이런 모양이다:

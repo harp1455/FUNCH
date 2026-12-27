@@ -60,6 +60,25 @@ export function isOverheated(p: Progress, char: string, tuning: Pick<Tuning, 'ov
   return fatigueOf(p, char) >= tuning.overheatAt;
 }
 
+/**
+ * Where a character's 히트 stands, for every screen that draws it as a bar or a state word (care
+ * room, lobby, result rows, the roster): `over` at tuning.overheatAt (과열, isOverheated), `warm`
+ * from tuning.heatWarm's share of it (달아오름), else `calm` (안정). The screens map it to a theme
+ * colour (ui/marks.ts HEAT_TONE) and to a word (HEAT_WORDS), so the same 히트 reads the same on each.
+ * @example heatLevel({ ...p, fatigue: { taeho: 20 } }, 'taeho', { overheatAt: 100, heatWarm: 0.6 }) // 'calm'
+ * @example heatLevel({ ...p, fatigue: { taeho: 60 } }, 'taeho', { overheatAt: 100, heatWarm: 0.6 }) // 'warm'
+ */
+export function heatLevel(p: Progress, char: string, tuning: Pick<Tuning, 'overheatAt' | 'heatWarm'>): HeatLevel {
+  if (isOverheated(p, char, tuning)) return 'over';
+  return fatigueOf(p, char) >= tuning.overheatAt * tuning.heatWarm ? 'warm' : 'calm';
+}
+
+/** A character's 히트 level (heatLevel): 안정, 달아오름 or 과열. */
+export type HeatLevel = 'calm' | 'warm' | 'over';
+
+/** The state word of each 히트 level, as the care room's status panel says it. */
+export const HEAT_WORDS: Readonly<Record<HeatLevel, string>> = { calm: '안정', warm: '달아오름', over: '과열' };
+
 /** Roster characters the pack knows who are overheated, in roster order. */
 export function overheatedIds(p: Progress, pack: ContentPack, tuning: Pick<Tuning, 'overheatAt'>): string[] {
   return p.roster.filter((c) => c in pack.characters && isOverheated(p, c, tuning));
@@ -107,13 +126,14 @@ export type CareRefusal = 'unknown' | 'overheated' | 'noChance';
  * One care action on `char`: spends a 케어 기회, adds the action's affection and raises his 히트 by
  * the action's `fatigue` (함께 훈련; up to overheatAt, so it can bring on 과열). It never lowers 히트,
  * whatever the data says: talk, food and rest do not calm it. Refused for an unknown action,
- * an overheated character (he needs 과열 진정) or no care chance left. Input untouched.
+ * an overheated character (he needs 과열 진정) or no care chance left. Input untouched. `actions`
+ * is the list the action is looked up in (default CARE_ACTIONS; a test passes its own).
  * @example const r = applyCare(p, 'taeho', 'talk', tuning); if ('progress' in r) void commitProgress(this, r.progress);
  */
 export function applyCare(
-  p: Progress, char: string, actionId: string, tuning: Pick<Tuning, 'overheatAt'>,
+  p: Progress, char: string, actionId: string, tuning: Pick<Tuning, 'overheatAt'>, actions: readonly CareAction[] = CARE_ACTIONS,
 ): { progress: Progress; action: CareAction } | { error: CareRefusal } {
-  const action = CARE_ACTIONS.find((a) => a.id === actionId);
+  const action = actions.find((a) => a.id === actionId);
   if (!action) return { error: 'unknown' };
   if (isOverheated(p, char, tuning)) return { error: 'overheated' };
   if (p.careLeft < 1) return { error: 'noChance' };

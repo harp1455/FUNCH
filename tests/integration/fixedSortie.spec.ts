@@ -196,8 +196,14 @@ test('@fixedSortie a hunt with its own list fixes it when its chapter fixes no o
 });
 
 test('@fixedSortie a hunt no chapter lists, with no list of its own, fixes no one', async ({ page }) => {
-  const errors = await openParty(page, episodePack({ fixed: FIXED }), { party: ['ijun'] }, HUNT.lose);
+  const errors = await openParty(page, episodePack({ fixed: FIXED }), { party: ['ijun'], fatigue: { taeho: OVERHEAT } }, HUNT.lose);
   expect(await party(page)).toMatchObject({ runId: HUNT.lose, fixed: [], hotFixed: null, slots: slotsOf(['ijun']) });
+  // Not fixed and overheated, 태호 stays out on a tap; the note names him with his particle (강태호는, not 은(는)).
+  await tap(page, (await party(page)).targets.chips.taeho);
+  await expect.poll(async () => (await party(page)).note).toBe(`${name('taeho')}는 과열 상태입니다 · 케어에서 진정시키세요`);
+  expect((await party(page)).slots).toEqual(slotsOf(['ijun']));
+  expectInsideSafe(await state(page));
+  await page.screenshot({ path: `${EVIDENCE}/party-hot-note.png` });
   expect(errors).toEqual([]);
 });
 

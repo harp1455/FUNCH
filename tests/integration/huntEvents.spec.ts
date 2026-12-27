@@ -11,7 +11,8 @@
 // overheated whole keeps 다시 토벌 (이준 goes), its note naming 태호; a won hunt whose quest swaps it
 // for its rematch (core/rematch.ts huntRunId) starts the rematch on 다시 토벌, and its 케어로 asks for
 // the rematch's fixed companion. The hunts and events are a test-only pack (episodePack.ts): nothing
-// of it is in data/.
+// of it is in data/; one check plays chapter 1's own attack on 이준 (data/base) from the story screen,
+// whose first full view releases his 히트 to 0 and leaves 태호's (design/world-rules.md §4).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -27,6 +28,7 @@ const SHOTS = '.scratch/hunt-events';
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'overheatAt' | 'fatigueBattle' | 'levelExpBase' | 'levelExpStep', Tunable>;
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { name: string }>;
 const scenes = JSON.parse(readFileSync(resolve('data/base/scenes.json'), 'utf8')) as Record<string, {
+  kind: string; char?: string; episode?: { type: string };
   requires: { kind: string; id?: string; char?: string; stat?: string; gte?: number }[];
 }>;
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
@@ -191,6 +193,26 @@ test('@huntEvents once 태호\'s first 결속 장면 is seen, a lost hunt offers
   s = await arrive(page, 'Lobby');
   expect(s.progress!.seenScenes).toContain(EP.attack);
   expect(s.progress!.fatigue[TAEHO]).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('@huntEvents the base pack\'s attack on 이준 at the gym, seen to its end, releases his 히트 and leaves 태호\'s (world rules §4)', async ({ page }) => {
+  // Arrange: chapter 1's own attack (data/base, PR 56: ch1_ep_gym_attack, on 이준, 태호 there too), both with some 히트.
+  const ATTACK = 'ch1_ep_gym_attack', heat = { [IJUN]: 30, [TAEHO]: 40 };
+  expect(scenes[ATTACK]).toMatchObject({ kind: 'episode', char: IJUN, episode: { type: 'attack' } });
+  await seed(page, seedSave({ party: [TAEHO, IJUN], seenScenes: ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat'], questsDone: ['q_ch1_hunt1'], fatigue: heat }));
+  const errors = await open(page, `scene=Story&script=${ATTACK}`);
+  let s = await arrive(page, 'Story');
+  expect(s.story).toMatchObject({ sceneId: ATTACK, kind: 'episode', replay: false });
+
+  // Act: to its end.
+  for (let i = 0; i < 8 && !(await state(page)).story?.done; i++) await next(page);
+
+  // Assert: the reward panel names the release; 이준 is at 0, 태호 keeps his.
+  await expect.poll(async () => (await state(page)).story?.reward?.gains ?? null, { timeout: 10_000 }).toEqual([`${characters[IJUN].name} 히트 0`]);
+  s = await arrive(page, 'Lobby');
+  expect(s.progress!.seenScenes).toContain(ATTACK);
+  expect(s.progress!.fatigue).toMatchObject({ [IJUN]: 0, [TAEHO]: heat[TAEHO] });
   expect(errors).toEqual([]);
 });
 

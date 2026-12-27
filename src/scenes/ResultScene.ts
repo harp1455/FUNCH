@@ -65,7 +65,7 @@
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
 import { bondRise, type BondRise } from '../core/bondChange';
-import { fatigueOf, hotFixed, isOverheated, sortieParty } from '../core/care';
+import { fatigueOf, heatLevel, hotFixed, isOverheated, sortieParty, type HeatLevel } from '../core/care';
 import { EPISODE_TYPE_NAMES, huntEpisode } from '../core/episodes';
 import { seasonShut } from '../core/events';
 import { galleryVisible } from '../core/eventViews';
@@ -89,7 +89,7 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, slots, type Rect } from '../ui/layout';
-import { addNewTag, drawBar, drawDiamond } from '../ui/marks';
+import { HEAT_TONE, addNewTag, drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints, type Pt } from '../ui/shapes';
 import { addEmbers, addVeiledStage } from '../ui/stage';
@@ -152,8 +152,11 @@ const VEIL = 0.46;
 /** What the run paid, read off the progress before and after. */
 type Rewards = {
   won: boolean; runId: string; exp: Record<string, number>; currency: number; unlocked: { id: string; title: string }[]; party: string[]; mvp: string;
-  /** Per member: the 히트 the run added, where it stands now, and whether he is overheated. */
-  fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
+  /**
+   * Per member: the 히트 the run added, where it stands now, whether he is overheated, and his 히트
+   * level (core/care.ts heatLevel), which colours the row as the lobby and care room colour his bar.
+   */
+  fatigue: Record<string, { gain: number; now: number; hot: boolean; level: HeatLevel }>;
   /** The run's `next` story scene when the run was won and that scene is unseen: the CTA plays it. */
   story: string | null;
   /**
@@ -422,6 +425,7 @@ export class ResultScene extends Phaser.Scene {
     const mvp = rs.party.reduce((best, id) => ((dealt[id] ?? 0) > (dealt[best] ?? 0) ? id : best), rs.party[0]);
     const fatigue = Object.fromEntries(rs.party.map(id => [id, {
       gain: fatigueOf(after, id) - fatigueOf(before, id), now: fatigueOf(after, id), hot: isOverheated(after, id, ctx.tuning),
+      level: heatLevel(after, id, ctx.tuning),
     }]));
     const next = ctx.pack.runs[rs.runId]?.next?.scene;
     // A scene that stands in for content this boot does not have is not offered (standIn.ts).
@@ -494,7 +498,7 @@ export class ResultScene extends Phaser.Scene {
     const num = addText(this, t, 'numberStat', '+0 EXP', col.accent2).setOrigin(1, 0.5).setPosition(right, top);
     const g = this.add.graphics();
     const tired = w.fatigue[id], text = tired ? (tired.hot ? `과열 · 히트 ${tired.now} (+${tired.gain})` : `히트 ${tired.now} (+${tired.gain})`) : '';
-    const fatigue = addText(this, t, 'caption', text, tired?.hot ? col.danger : col.textDim).setOrigin(1, 0.5).setPosition(right, low);
+    const fatigue = addText(this, t, 'caption', text, tired ? col[HEAT_TONE[tired.level]] : col.textDim).setOrigin(1, 0.5).setPosition(right, low);
     const names = (w.learned[id] ?? []).map(l => l.name).join(' · ');
     const learned = addText(this, t, 'caption', '', col.gold).setOrigin(0, 0.5).setPosition(x, low).setAlpha(0);
     if (names) fitText(learned, `배움 · ${names}`, { w: barW - fatigue.width - sp[4], h: 34 });

@@ -20,7 +20,9 @@ const scenes = read<Record<string, {
   kind: string; char?: string; requires: { kind: string; char?: string; stat?: string; gte?: number }[];
   onComplete: { statBonus?: { char: string; mods: Record<string, number> } };
 }>>('data/base/scenes.json');
-const characters = read<Record<string, { base: Record<string, number> }>>('data/base/characters.json');
+const characters = read<Record<string, { name: string; base: Record<string, number> }>>('data/base/characters.json');
+/** The care room's note for an overheated member (CareScene refresh): his name with its topic particle (core/format.ts josa). */
+const hotNote = (topic: string): string => `${topic} 과열 상태입니다. 진정시키기 전에는 출격할 수 없습니다.\n과열 진정은 케어 기회를 쓰지 않습니다.`;
 const upgrades = read<{ stat: string; perLevel: number }[]>('data/base/upgrades.json');
 const OVERHEAT = config.overheatAt.value;
 /** The affection a 과열 진정 adds. */
@@ -141,6 +143,9 @@ test('@care with everyone overheated the lobby still leads to the next story; �
   expect(s.lobby!.buttons.sortie).toMatchObject({ label: '이야기', enabled: true, step: story });
   expect(s.lobby!.buttons.care.caption).toBe('과열 2명 · 진정 필요');
   expect(s.lobby!.team.map(c => [c.id, c.overheated])).toEqual([['taeho', true], ['ijun', true]]);
+  // the name band's bar and both chips' bars are in danger, as in the care room (core heatLevel)
+  expect(s.lobby!.heatTone).toBe('danger');
+  expect(s.lobby!.team.map(c => c.tone)).toEqual(['danger', 'danger']);
   await settle(page);
   await page.screenshot({ path: `${EVIDENCE}/care-lobby-overheated.png` });
 
@@ -153,6 +158,8 @@ test('@care with everyone overheated the lobby still leads to the next story; �
   // the status panel's 히트 bar is in danger, as his member card's is
   expect(s.care!.heatTone).toBe('danger');
   expect(s.care!.members.find(m => m.id === 'taeho')!.tone).toBe('danger');
+  // the note names him with the particle his name takes (강태호는), not a literal 은(는)
+  expect(s.care!.note).toBe(hotNote(`${characters.taeho.name}는`));
   await settle(page);
   await page.screenshot({ path: `${EVIDENCE}/care-overheated.png` });
   // taeho_adult_1 still waits on 「첫 과열」: no scene is played, his calm line shows instead.
@@ -216,6 +223,8 @@ test('@care 과열 진정 saves with the scene\'s end: leaving it midway leaves 
   let s = await arrive(page, 'Care');
   await tap(page, s.care!.members.find(m => m.id === IJUN)!.rect);
   await expect.poll(async () => (await state(page)).care!.selected).toBe(IJUN);
+  // his name ends in a final consonant: 백이준은
+  expect((await state(page)).care!.note).toBe(hotNote(`${characters[IJUN].name}은`));
 
   // Act: calm him, then leave the scene from the menu before its end.
   await tap(page, (await state(page)).care!.calm.rect);

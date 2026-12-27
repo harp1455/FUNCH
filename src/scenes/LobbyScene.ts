@@ -5,7 +5,8 @@
 // on him brings a line of his (greet_<char>, heat_<char> while overheated) in a speech panel. Under
 // him the name band: name, level and a blood 과열 tag when he is overheated; 결속 with the bar to his
 // next 결속 장면 over all its conditions (core/bond.ts nextBond: 조건 met/total, 지금 볼 수 있어요, or
-// 다음 결속 준비 중) and the first condition it still waits on; then 호감도 and 히트 with its bar.
+// 다음 결속 준비 중) and the first condition it still waits on; then 호감도 and 히트 with its bar (in
+// his level's colour as in the care room: core/care.ts heatLevel, ui/marks.ts HEAT_TONE).
 // The right column holds the chapter goal card, four menu tiles (편성 / 회상 / 이야기 / 케어), the
 // team row (each member's face, 히트 and 과열; a tap features him and keeps him as the 대표 동료,
 // Settings.lobbyRep, who then stands here and greets on the next launches too, critique 66; his
@@ -52,7 +53,7 @@ import { playable } from '../core/standIn';
 import type { EventDef, ScriptLine } from '../core/types';
 import { galleryEntries, galleryHasNew, onRoster } from '../core/gallery';
 import { nextBond, statsFor, type BondGoal } from '../core/bond';
-import { fatigueOf, hotFixed, isOverheated, overheatedIds } from '../core/care';
+import { fatigueOf, heatLevel, hotFixed, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
 import { linePool, wordOf } from '../core/lines';
@@ -70,7 +71,7 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, pipRow, slots, viewArea, type Rect } from '../ui/layout';
-import { addNewTag, addStateTag, drawBar, drawDiamond, drawDot, type LineIcon } from '../ui/marks';
+import { HEAT_TONE, addNewTag, addStateTag, drawBar, drawDiamond, drawDot, type LineIcon } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
@@ -698,11 +699,12 @@ export class LobbyScene extends Phaser.Scene {
     else b.hint.setText('').setScale(1);
     // 호감도: the value.
     this.affection.value.setText(String(p.affection[this.featured] ?? 0));
-    // 히트 (Progress.fatigue): the value and its bar toward overheatAt; blood and the 과열 tag when overheated.
-    const f = this.fatigue, fat = fatigueOf(p, this.featured), max = ctx.tuning.overheatAt, hot = isOverheated(p, this.featured, ctx.tuning);
+    // 히트 (Progress.fatigue): the value and its bar toward overheatAt, the bar in his level's colour
+    // as in the care room (core heatLevel, ui HEAT_TONE); blood and the 과열 tag when overheated.
+    const f = this.fatigue, fat = fatigueOf(p, this.featured), max = ctx.tuning.overheatAt, level = heatLevel(p, this.featured, ctx.tuning), hot = level === 'over';
     f.value.setText(String(fat)).setColor(hot ? col.danger : col.text);
     f.bar.clear();
-    drawBar(f.bar, t, { x: f.barX, y: f.value.y - barH / 2, w: f.barW, h: barH }, fat / max, hot ? col.danger : col.accent);
+    drawBar(f.bar, t, { x: f.barX, y: f.value.y - barH / 2, w: f.barW, h: barH }, fat / max, col[HEAT_TONE[level]]);
     f.tag.setVisible(hot);
 
     // Goal card: what comes next, and one diamond per main-path node (done filled, next outlined in gold).
@@ -920,13 +922,13 @@ export class LobbyScene extends Phaser.Scene {
     return panel;
   }
 
-  /** Each chip: the face (gold edge on the featured), the name, a 히트 bar, and 과열 in blood. */
+  /** Each chip: the face (gold edge on the featured), the name, a 히트 bar in his level's colour (core heatLevel), and 과열 in blood. */
   private paintTeam(ctx: GameCtx): void {
     const t = this.theme, col = t.colors, sp = t.space, p = ctx.progress, max = ctx.tuning.overheatAt;
     const art = textureResolver(this.textures);
     for (const [id, chip] of this.teamChips) {
       chip.content.removeAll(true);
-      const hot = isOverheated(p, id, ctx.tuning), fat = fatigueOf(p, id);
+      const level = heatLevel(p, id, ctx.tuning), hot = level === 'over', fat = fatigueOf(p, id);
       const well = { x: (TEAM.chipW - TEAM.face) / 2, y: 0, w: TEAM.face, h: TEAM.face };
       const g = this.add.graphics();
       g.fillStyle(hexToInt(id === this.featured ? col.gold : col.panelEdge)).fillRect(well.x - 2, well.y - 2, well.w + 4, well.h + 4);
@@ -938,7 +940,7 @@ export class LobbyScene extends Phaser.Scene {
       const name = addText(this, t, 'caption', characterName(ctx.pack, id), id === this.featured ? col.text : col.textDim)
         .setOrigin(0.5, 0).setPosition(TEAM.chipW / 2, well.h + sp[2]);
       const bar = this.add.graphics();
-      drawBar(bar, t, { x: well.x, y: name.y + name.height + sp[2], w: well.w, h: sp[1] + 2 }, fat / max, hot ? col.danger : col.accent);
+      drawBar(bar, t, { x: well.x, y: name.y + name.height + sp[2], w: well.w, h: sp[1] + 2 }, fat / max, col[HEAT_TONE[level]]);
       chip.content.add([name, bar]);
       // His level in the face's lower corner.
       if (!hot) {
@@ -1181,8 +1183,11 @@ export class LobbyScene extends Phaser.Scene {
       wallet: this.wallet.bounds(),
       fatigue: fatigueOf(ctx.progress, this.featured),
       overheated: isOverheated(ctx.progress, this.featured, ctx.tuning),
+      heatTone: HEAT_TONE[heatLevel(ctx.progress, this.featured, ctx.tuning)],
       careLeft: ctx.progress.careLeft,
-      team: [...this.teamChips].map(([id, c]) => ({ id, rect: c.rect, fatigue: fatigueOf(ctx.progress, id), overheated: isOverheated(ctx.progress, id, ctx.tuning) })),
+      team: [...this.teamChips].map(([id, c]) => ({
+        id, rect: c.rect, fatigue: fatigueOf(ctx.progress, id), overheated: isOverheated(ctx.progress, id, ctx.tuning), tone: HEAT_TONE[heatLevel(ctx.progress, id, ctx.tuning)],
+      })),
       talk: this.talkText || null,
       talkHeld: this.talkText !== '' && this.talkHeld,
       // The speech panel shows now (it hides while something is open over the lobby, syncTalk).

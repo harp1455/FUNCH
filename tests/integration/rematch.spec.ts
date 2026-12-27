@@ -94,11 +94,12 @@ test('@lobby @rematch with nothing else open, the lobby\'s replay of 재개발 �
   // has not got; a condition the pack can name, or the merge would not validate), so 재개발 구역 is
   // the chapter's last hunt won and nothing on the main path is open: the primary replays it.
   const sauna = chapters.ch1.nodes.find(n => n.type === 'scene' && (scenes[n.ref] as { next?: { run?: string } }).next?.run === 'ch1_sauna')!.ref;
-  await seedPack(page, {
+  const pack: { version: string } & Record<string, unknown> = {
     id: 'test_rematch', version: '0.1.9',
     characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [], scripts: {},
     scenes: { [sauna]: { ...scenes[sauna], requires: [{ kind: 'quest', id: runs.ch1_ballpark.completesQuest! }] } },
-  });
+  };
+  await seedPack(page, pack);
   await seed(page, joined());
   const errors = await open(page, 'scene=Lobby');
   let s = await arrive(page, 'Lobby');

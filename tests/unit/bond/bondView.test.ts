@@ -119,7 +119,7 @@ describe('bondReward', () => {
     const ep = { id: 'ep_kai', kind: 'episode' as const, char: 'kai', requires: [], script: 'ep_kai', onComplete: { heat: { char: 'kai', delta: 40 } } };
     expect(bondReward(pack, ep, { firstView: true, calm: null }, null)).toMatchObject({ gains: ['카이 히트 +40'] });
     expect(bondReward(pack, { ...ep, onComplete: { heat: { char: 'ren', delta: -20 } } }, { firstView: true, calm: null }, null))
-      .toMatchObject({ gains: ['렌 히트 -20'] });
+      .toMatchObject({ gains: ['렌 히트 −20'] });
   });
 
   it('shows the 히트 a heat list actually changed, one row per character, then the release row', () => {
@@ -135,7 +135,7 @@ describe('bondReward', () => {
     const none = bondReward(pack, ep, { firstView: true, calm: null, released: false, heat: firstViewHeat({ ...p, fatigue: {} }, ep, { overheatAt: 100 }) }, null);
 
     // Assert
-    expect(r).toMatchObject({ gains: ['렌 히트 -15', '카이 히트 0'] });
+    expect(r).toMatchObject({ gains: ['렌 히트 −15', '카이 히트 0'] });
     expect(none).toBeNull();
   });
 

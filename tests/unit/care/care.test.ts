@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import actions from '../../../data/care_actions.json';
 import {
-  CARE_ACTIONS, addFatigue, applyCare, battleFatigue, bondScene, calmOverheat, careLock, isOverheated, newlyOverheated, overheatedIds, sortieParty,
+  CARE_ACTIONS, HEAT_WORDS, addFatigue, applyCare, battleFatigue, bondScene, calmOverheat, careLock, heatLevel, isOverheated, newlyOverheated,
+  overheatedIds, sortieParty,
 } from '../../../src/core/care';
+import { HEAT_TONE } from '../../../src/ui/marks';
 import { linePool, pickGreeter, pickLine, poolId, wordOf } from '../../../src/core/lines';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
 import { addRunFatigue, finishRun, foughtBattle, startRun } from '../../../src/core/run';
@@ -95,16 +97,17 @@ describe('care actions', () => {
   });
 
   it('can never lower 히트, even with an action whose data says so', () => {
-    const talk = CARE_ACTIONS.find(a => a.id === 'talk')!;
-    const was = talk.fatigue;
-    try {
-      (talk as { fatigue: number }).fatigue = -30;
-      const r = applyCare({ ...fresh(), fatigue: { kai: 50 } }, 'kai', 'talk', T);
-      if (!('progress' in r)) throw new Error('refused');
-      expect(r.progress.fatigue.kai).toBe(50);
-    } finally {
-      (talk as { fatigue: number }).fatigue = was;
-    }
+    // Arrange: a local list (the shipped data untouched) whose talk says -30
+    const actions = CARE_ACTIONS.map(a => (a.id === 'talk' ? { ...a, fatigue: -30 } : a));
+
+    // Act
+    const r = applyCare({ ...fresh(), fatigue: { kai: 50 } }, 'kai', 'talk', T, actions);
+
+    // Assert
+    if (!('progress' in r)) throw new Error('refused');
+    expect(r.action.fatigue).toBe(-30);
+    expect(r.progress.fatigue.kai).toBe(50);
+    expect(CARE_ACTIONS.find(a => a.id === 'talk')!.fatigue).toBe(0);
   });
 
   it('a tiring action can bring on 과열', () => {
@@ -125,6 +128,47 @@ describe('care actions', () => {
     const done = { ...p, questsDone: ['q_ch1_hunt1'] };
     expect(careLock(pack, done, stats(done), 'kai')).toBeNull();
     expect(careLock(pack, p, stats(p), 'ren')).toBeNull(); // no care node: always open
+  });
+});
+
+describe('heatLevel (one rule for every 히트 bar and state word)', () => {
+  /** heatWarm 0.6 of overheatAt 100: 달아오름 from 60. */
+  const W: Pick<Tuning, 'overheatAt' | 'heatWarm'> = { overheatAt: 100, heatWarm: 0.6 };
+  const at = (n: number): Progress => ({ ...fresh(), fatigue: { kai: n } });
+
+  it('is calm below heatWarm\'s share of overheatAt, warm from it, over at overheatAt', () => {
+    // Act / Assert: the boundaries (exact numbers are the point)
+    expect(heatLevel(fresh(), 'kai', W)).toBe('calm'); // no entry is 0
+    expect(heatLevel(at(20), 'kai', W)).toBe('calm');
+    expect(heatLevel(at(59), 'kai', W)).toBe('calm');
+    expect(heatLevel(at(60), 'kai', W)).toBe('warm');
+    expect(heatLevel(at(99), 'kai', W)).toBe('warm');
+    expect(heatLevel(at(100), 'kai', W)).toBe('over');
+  });
+
+  it('follows the tuning: another heatWarm or overheatAt moves the lines', () => {
+    // Act / Assert
+    expect(heatLevel(at(20), 'kai', { overheatAt: 100, heatWarm: 0.2 })).toBe('warm');
+    expect(heatLevel(at(50), 'kai', { overheatAt: 50, heatWarm: 0.6 })).toBe('over');
+    expect(heatLevel(at(29), 'kai', { overheatAt: 50, heatWarm: 0.6 })).toBe('calm');
+  });
+
+  it('is over exactly when isOverheated, with the shipped tuning', () => {
+    // Arrange
+    const hot = defaultTuning.overheatAt;
+    const warm = Math.ceil(hot * defaultTuning.heatWarm);
+
+    // Act / Assert
+    for (const n of [0, warm - 1, warm, hot - 1, hot]) {
+      expect(heatLevel(at(n), 'kai', defaultTuning) === 'over', String(n)).toBe(isOverheated(at(n), 'kai', defaultTuning));
+    }
+    expect([heatLevel(at(warm - 1), 'kai', defaultTuning), heatLevel(at(warm), 'kai', defaultTuning)]).toEqual(['calm', 'warm']);
+  });
+
+  it('names each level and gives each its own theme colour: 안정 accent2, 달아오름 accent, 과열 danger', () => {
+    // Act / Assert
+    expect(HEAT_WORDS).toEqual({ calm: '안정', warm: '달아오름', over: '과열' });
+    expect(HEAT_TONE).toEqual({ calm: 'accent2', warm: 'accent', over: 'danger' });
   });
 });
 

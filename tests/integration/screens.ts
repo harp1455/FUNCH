@@ -141,11 +141,16 @@ export type LobbyView = {
   chapterOpen: ChapterOpenView | null;
   /** The chapter the lobby shows (core chapterIdOf), and whether it has no node yet (준비 중). */
   chapter: { id: string; soon: boolean };
-  /** The featured member's 히트 (save field fatigue) and 과열, the care chances left, and every team chip. */
+  /**
+   * The featured member's 히트 (save field fatigue) and 과열, the care chances left, and every team
+   * chip. `heatTone` and each chip's `tone` are the theme colours of their 히트 bars (core/care.ts
+   * heatLevel, ui/marks.ts HEAT_TONE: accent2 안정, accent 달아오름, danger 과열), as the care room's.
+   */
   fatigue: number;
   overheated: boolean;
+  heatTone: 'accent2' | 'accent' | 'danger';
   careLeft: number;
-  team: { id: string; rect: Rect; fatigue: number; overheated: boolean }[];
+  team: { id: string; rect: Rect; fatigue: number; overheated: boolean; tone: 'accent2' | 'accent' | 'danger' }[];
   /** The featured member's word while his speech bubble is up, and where a tap on him lands. */
   talk: string | null;
   /** The bubble holds the care lead's call (it stays up). */
@@ -519,8 +524,8 @@ export type ResultView = {
   retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
   /** A run given up before its first battle: it paid nothing. */
   forfeit: boolean;
-  /** 히트 (save field fatigue) the run added per member, where it stands, and whether he overheated. */
-  fatigue: Record<string, { gain: number; now: number; hot: boolean }>;
+  /** 히트 (save field fatigue) the run added per member, where it stands, whether he overheated, and his 히트 level (core/care.ts heatLevel), which colours the row. */
+  fatigue: Record<string, { gain: number; now: number; hot: boolean; level: 'calm' | 'warm' | 'over' }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null: the CTA plays `episode`, else goes back to the lobby or the event hub. */
   story: string | null;
   /**

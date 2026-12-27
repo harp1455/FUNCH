@@ -7,6 +7,7 @@ import { evaluate } from './conditions';
 import { galleryVisible } from './eventViews';
 import { seasonShut } from './events';
 import { galleryEntries, newlyUnlocked, onRoster, type GalleryEntry } from './gallery';
+import { signed } from './format';
 import { describeCondition, modsLine, sceneTitle, type ConditionView } from './labels';
 import type { Progress } from './progress';
 import { standInCondition } from './standIn';
@@ -133,17 +134,16 @@ export function replayable(pack: ContentPack, p: Progress, char: string): SceneD
  * character's changes as the data gives them, summed. (The release of his 히트 a 결속 장면 gives
  * depends on the save, so the reward panel adds it: bondView.ts bondReward.)
  * @example firstViewGains(pack, pack.scenes.taeho_adult_1) // ['강태호 공격력 +3']
- * @example firstViewGains(pack, scene, firstViewHeat(progress, scene, tuning)) // [..., '백이준 히트 -34']
+ * @example firstViewGains(pack, scene, firstViewHeat(progress, scene, tuning)) // [..., '백이준 히트 −34']
  */
 export function firstViewGains(pack: ContentPack, scene: SceneDef, heat: readonly HeatChange[] = dataHeat(scene)): string[] {
   const out: string[] = [];
   const name = (id: string): string => pack.characters[id]?.name ?? id;
-  const sign = (n: number): string => `${n > 0 ? '+' : ''}${n}`;
   const bonus = scene.onComplete.statBonus;
   if (bonus && Object.keys(bonus.mods).length > 0) out.push(`${name(bonus.char)} ${modsLine({ mods: bonus.mods })}`);
   const aff = scene.onComplete.affection;
-  if (aff && aff.delta !== 0) out.push(`${name(aff.char)} 호감도 ${sign(aff.delta)}`);
-  for (const h of heat) if (h.delta !== 0) out.push(`${name(h.char)} 히트 ${sign(h.delta)}`);
+  if (aff && aff.delta !== 0) out.push(`${name(aff.char)} 호감도 ${signed(aff.delta)}`);
+  for (const h of heat) if (h.delta !== 0) out.push(`${name(h.char)} 히트 ${signed(h.delta)}`);
   return out;
 }
 

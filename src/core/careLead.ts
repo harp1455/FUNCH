@@ -72,10 +72,11 @@ const NAMES_CALM = /과열\s진정/;
  * true when their numbers change, and names no gauge): the action that adds the most affection is
  * the way to get closest (every one of a tie, joined; "어떤 케어든" when every action adds the same;
  * none when no action adds any), the actions whose `fatigue` is above 0 make the heat rise, and an
- * overheated companion is calmed with 과열 진정. With the data/care_actions.json of 2026-12-26 it
- * reads "상담으로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.";
- * with the heat change (every action affection 4, only training above 0) it reads
- * "어떤 케어든 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.".
+ * overheated companion is calmed with 과열 진정. With the shipped data/care_actions.json (the heat
+ * change: every action affection 4, only training above 0) it reads
+ * "어떤 케어든 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.";
+ * with the numbers before it (상담 the most affection) it read
+ * "상담으로 가장 가까워지고, 함께 훈련은 가까워지는 만큼 열이 오른다. 과열되면 「과열 진정」으로 풀어 준다.".
  * A rising action that adds no affection only "열이 오른다"; when every closest one makes the heat
  * rise itself they "가장 가까워지지만 열이 오른다"; with none rising, the closest "가장 가까워진다";
  * with no actions (or none that adds affection or makes the heat rise), only the calm sentence is left.
@@ -97,6 +98,34 @@ export function careCardRule(actions: readonly CareRuleAction[], opts: { overhea
   const calmSaid = NAMES_CALM.test(opts.said);
   if (opts.overheated) return calmSaid ? '' : CALM_SENTENCE;
   return calmSaid ? actionsSentence(actions) : careRuleLine(actions);
+}
+
+/** The 도움말's 케어 item's first sentence: when the care chances come back (core/run.ts finishRun refills none for a hunt given up before its first battle). */
+const REFILL_SENTENCE = '케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다.';
+
+/**
+ * The 도움말's 케어 item (scenes/GameMenu.ts HELP_TEXT), from the care actions as the data has them,
+ * so it stays true when their numbers change (heat-world spec §9 leaves 함께 훈련's effect open):
+ * when the care chances refill, then the actions that leave 히트 as it is (`fatigue` 0 or below:
+ * applyCare never lowers it) and the ones that raise it (`fatigue` above 0), each group named with
+ * a middle dot. With the shipped data/care_actions.json it reads
+ * "케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다. 상담·식사 챙기기·휴식 지시는 호감도만 올리고 히트는 그대로, 함께 훈련은 히트도 올립니다.".
+ * A group with an action that adds no affection says only what happens to 히트 ("히트를 바꾸지 않고",
+ * "히트를 올립니다"); with every action in one group the sentence ends there; with no actions only
+ * the refill sentence is left.
+ * @example careHelpText(CARE_ACTIONS)
+ */
+export function careHelpText(actions: readonly CareRuleAction[]): string {
+  const still = actions.filter((a) => a.fatigue <= 0), rising = actions.filter((a) => a.fatigue > 0);
+  const names = (group: readonly CareRuleAction[]): string => withTopic(group.map((a) => a.label).join('·'));
+  const stillFond = still.every((a) => a.affection > 0), last = rising.length === 0;
+  const stillSays = stillFond ? (last ? '호감도만 올리고 히트는 그대로 둡니다' : '호감도만 올리고 히트는 그대로')
+    : (last ? '히트를 바꾸지 않습니다' : '히트를 바꾸지 않고');
+  const parts = [
+    ...(still.length > 0 ? [`${names(still)} ${stillSays}`] : []),
+    ...(rising.length > 0 ? [`${names(rising)} ${rising.every((a) => a.affection > 0) ? '히트도 올립니다' : '히트를 올립니다'}`] : []),
+  ];
+  return parts.length === 0 ? REFILL_SENTENCE : `${REFILL_SENTENCE} ${parts.join(', ')}.`;
 }
 
 /** "A", "A와 B", "A, B와 C": names joined as one, for a particle to follow the last. */

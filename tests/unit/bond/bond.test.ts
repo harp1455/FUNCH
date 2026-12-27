@@ -157,8 +157,8 @@ describe('firstViewGains', () => {
     const T = { overheatAt: 100 };
 
     // Act / Assert: with no save, as the data gives it; with one, what finishStory would change (clamped).
-    expect(firstViewGains(pack, s)).toEqual(['카이 히트 +80', '렌 히트 -100']);
-    expect(firstViewGains(pack, s, firstViewHeat(p, s, T))).toEqual(['카이 히트 +30', '렌 히트 -34']);
+    expect(firstViewGains(pack, s)).toEqual(['카이 히트 +80', '렌 히트 −100']);
+    expect(firstViewGains(pack, s, firstViewHeat(p, s, T))).toEqual(['카이 히트 +30', '렌 히트 −34']);
     // no row for a character nothing moved, and none at all on a replay
     expect(firstViewGains(pack, s, firstViewHeat({ ...p, fatigue: { kai: 50 } }, s, T))).toEqual(['카이 히트 +30']);
     expect(firstViewGains(pack, s, firstViewHeat({ ...p, seenScenes: [s.id] }, s, T))).toEqual([]);

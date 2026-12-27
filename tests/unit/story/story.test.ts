@@ -3,11 +3,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scriptSources } from '../../../src/core/baseScripts';
 import { parseScriptsMd, scriptIdOf } from '../../../src/core/scriptMd';
-import { castOf, loadBasePack, mdScripts } from '../../../src/core/content';
+import { bondReward } from '../../../src/core/bondView';
+import { castOf, loadBasePack, mdScripts, validatePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import {
-  advance, applyStory, atEnd, backlog, current, finishStory, firstViewHeat, sceneHeat, stageAt, startStory, type StoryCursor,
+  advance, applyStory, atEnd, backlog, current, finishStory, firstViewHeat, releasedBy, sceneHeat, stageAt, startStory, type StoryCursor,
 } from '../../../src/core/story';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { ContentPack, EpisodeType, SceneDef, ScriptLine } from '../../../src/core/types';
@@ -394,6 +395,112 @@ describe('finishStory and 히트 (Progress.fatigue)', () => {
     expect(once.fatigue).toEqual({ kai: T.overheatAt, ren: 0 });
     expect(again.fatigue).toEqual({ kai: 10, ren: 40 });
     expect(stand).toBe(p);
+  });
+});
+
+// The merged data (PR 56's eight chapter 1 events, PR 55's rematch, the fixed sorties) under the
+// world rules (design/world-rules.md §4): an attack is released inside its event, a place event
+// releases nothing, a replay nothing.
+describe('the base pack\'s chapter 1 events and 히트', () => {
+  const base = loadBasePack();
+  const attacks = Object.values(base.scenes).filter(sc => sc.kind === 'episode' && sc.episode?.type === 'attack');
+  const places = Object.values(base.scenes).filter(sc => sc.kind === 'episode' && sc.episode?.type === 'place');
+  /** Some 히트 on everyone an event of chapter 1 can name, none at 0 or at 과열. */
+  const HEAT = { taeho: 40, ijun: 30, mujin: 55 };
+  const warmed = (): Progress => ({ ...newProgress(base), fatigue: { ...HEAT } });
+  const play = (p: Progress, id: string): Progress => finishStory(p, startStory(base.scenes[id].script, base), base.scenes[id], T);
+
+  it('has the four attacks of PR 56, on the companion each one is about', () => {
+    expect(Object.fromEntries(attacks.map(sc => [sc.id, sc.char]))).toEqual({
+      ch1_ep_gym_attack: 'ijun', ch1_ep_redev_attack: 'taeho', ch1_ep_sauna_attack: 'taeho', ch1_ep_ballpark_attack: 'mujin',
+    });
+    for (const sc of attacks) expect(sc.onComplete, sc.id).toEqual({});
+  });
+
+  it('each attack, seen to its end the first time, releases its companion\'s 히트 to 0 and leaves the others', () => {
+    for (const sc of attacks) {
+      // Arrange
+      const p = warmed();
+
+      // Act
+      const out = play(p, sc.id);
+
+      // Assert
+      expect(releasedBy(sc), sc.id).toBe(sc.char);
+      expect(out.fatigue, sc.id).toEqual({ ...HEAT, [sc.char!]: 0 });
+      expect(out.seenScenes, sc.id).toContain(sc.id);
+      expect(p.fatigue, sc.id).toEqual(HEAT); // input untouched
+    }
+  });
+
+  it('a place event releases nothing, whoever it is about', () => {
+    expect(places).toHaveLength(4);
+    for (const sc of places) {
+      expect(releasedBy(sc), sc.id).toBeNull();
+      expect(play(warmed(), sc.id).fatigue, sc.id).toEqual(HEAT);
+    }
+  });
+
+  it('a replay of an attack releases nothing', () => {
+    for (const sc of attacks) {
+      // Arrange: seen once, then 히트 again
+      const again = { ...play(warmed(), sc.id), fatigue: { ...HEAT } };
+
+      // Act / Assert
+      expect(play(again, sc.id), sc.id).toBe(again);
+      expect(firstViewHeat(again, sc, T), sc.id).toEqual([]);
+    }
+  });
+
+  it('the reward panel of an attack\'s first view reads "<이름> 히트 0", and none on a replay or at 0 히트', () => {
+    for (const sc of attacks) {
+      // Arrange: as StoryScene finish reads it (released while he had some, no calm)
+      const p = warmed();
+      const name = base.characters[sc.char!].name;
+
+      // Act
+      const first = bondReward(base, sc, { firstView: true, calm: null, released: (p.fatigue[sc.char!] ?? 0) > 0, heat: firstViewHeat(p, sc, T) }, null);
+      const replay = bondReward(base, sc, { firstView: false, calm: null, released: false, heat: [] }, null);
+      const cold = bondReward(base, sc, { firstView: true, calm: null, released: false, heat: firstViewHeat(newProgress(base), sc, T) }, null);
+
+      // Assert
+      expect(first?.gains, sc.id).toEqual([`${name} 히트 0`]);
+      expect(replay, sc.id).toBeNull();
+      expect(cold, sc.id).toBeNull();
+    }
+  });
+
+  it('validates, and no run intro raises 히트: the first hunt\'s 「첫 출동」, 무진\'s rematch and the fixed sorties included', () => {
+    // Arrange: every run, and what each intro scene would do to 히트
+    const intros = Object.values(base.runs).filter(r => r.intro).map(r => [r.id, sceneHeat(base.scenes[r.intro!.scene])] as const);
+
+    // Act / Assert
+    expect(validatePack(base)).toEqual([]);
+    expect(base.runs.ch1_mujin.rematch).toBe('ch1_mujin_rematch');
+    expect(base.runs.ch1_mujin_rematch).toBeDefined();
+    expect(base.chapters.ch1.fixed).toEqual(['taeho', 'ijun']);
+    expect(intros.map(([id]) => id)).toEqual(['ch1_hunt1']);
+    for (const [id, heat] of intros) expect(heat.filter(h => h.delta > 0), id).toEqual([]);
+  });
+
+  it('refuses an intro that raises 히트 on a hunt 태호 and 이준 are fixed on, lets one that only lowers it through; the rematch takes no intro', () => {
+    // Arrange: 「첫 과열」 (taeho +100) in front of 찜질방, a story that lowers 히트 in front of it, and one in front of the rematch
+    const raises = loadBasePack();
+    raises.runs.ch1_sauna = { ...raises.runs.ch1_sauna, intro: { scene: 'ch1_firstheat' } };
+    const lowers = loadBasePack();
+    lowers.scenes.ch1_sauna_after = { ...lowers.scenes.ch1_sauna_after, onComplete: { heat: { char: 'taeho', delta: -20 } } };
+    lowers.runs.ch1_sauna = { ...lowers.runs.ch1_sauna, intro: { scene: 'ch1_sauna_after' } };
+    const rematch = loadBasePack();
+    rematch.runs.ch1_mujin_rematch = { ...rematch.runs.ch1_mujin_rematch, intro: { scene: 'ch1_firstheat' } };
+
+    // Act / Assert
+    expect(validatePack(raises)).toEqual(['runs.ch1_sauna.intro: its scene raises 히트, which can stop the sortie it leads into']);
+    expect(validatePack(lowers)).toEqual([]);
+    // both rules speak: a rematch plays no intro (core/rematch.ts), and this one would raise 히트
+    expect(validatePack(rematch)).toEqual(expect.arrayContaining([
+      "runs.ch1_mujin.rematch: run 'ch1_mujin_rematch' has its own intro",
+      'runs.ch1_mujin_rematch.intro: its scene raises 히트, which can stop the sortie it leads into',
+    ]));
   });
 });
 

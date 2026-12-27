@@ -170,8 +170,10 @@ export function trappedLine(lines: readonly ScriptLine[]): number | null {
 export function validatePack(p: ContentPack): string[] {
   const errs: string[] = [];
   const unknown = (where: string, kind: string, ref: string) => errs.push(`${where}: unknown ${kind} '${ref}'`);
+  // Own keys only: `in` also finds Object.prototype keys ('toString', '__proto__'), and such an id
+  // would reach the save (fatigue { toString: NaN }) that the next launch cannot read (Review I-1).
   const need = (where: string, kind: string, ref: string, set: Record<string, unknown>) => {
-    if (!(ref in set)) unknown(where, kind, ref);
+    if (!Object.hasOwn(set, ref)) unknown(where, kind, ref);
   };
 
   // Review P-04: every id, flag and quest below is kept in the save as text; one that is not text
@@ -340,8 +342,8 @@ export function validatePack(p: ContentPack): string[] {
     // number, for the one change or for each of a list (onComplete.heat[1].delta).
     heatEntries(heat).forEach((h, i) => {
       const at = Array.isArray(heat) ? `${w}.onComplete.heat[${i}]` : `${w}.onComplete.heat`;
-      if (!isObj(h)) return void errs.push(`${at}: not a character and a whole number`);
-      need(at, 'character', String(h.char), p.characters);
+      if (!isObj(h) || typeof h.char !== 'string') return void errs.push(`${at}: not a character and a whole number`);
+      need(at, 'character', h.char, p.characters);
       if (!Number.isInteger(h.delta)) errs.push(`${at}.delta: not a whole number`);
     });
     checkConds(`${w}.requires`, s.requires);

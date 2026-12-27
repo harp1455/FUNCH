@@ -646,7 +646,7 @@ export class PartyScene extends Phaser.Scene {
     if (this.leaving || this.modal || this.gameMenu) return;
     if (!this.draft.includes(id) && this.hot(id)) {
       this.selected = id;
-      this.note = `${characterName(getCtx(this).pack, id)}은(는) 과열 상태입니다 · 케어에서 진정시키세요`;
+      this.note = `${josa(characterName(getCtx(this).pack, id), '은는')} 과열 상태입니다 · 케어에서 진정시키세요`;
       this.refresh();
       this.publish();
       return;

@@ -26,7 +26,7 @@ import type { Rect } from './game';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<
   'partyMax' | 'loseExpRatio' | 'dangerHoldMs' | 'battleFastScale' | 'careMax' | 'overheatAt' | 'levelExpBase' | 'levelExpStep'
-  | 'levelGrowth' | 'levelGrowthMin', { value: number }>;
+  | 'levelGrowth' | 'levelGrowthMin' | 'heatWarm', { value: number }>;
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, {
   battles: string[][]; augmentChoices: number; openingPick?: boolean; rewards: { exp: number; currency: number }; completesQuest?: string;
   intro?: { scene: string }; next?: { scene: string };
@@ -544,7 +544,7 @@ async function openAtkUpgrade(page: Page): Promise<NonNullable<State['party']>> 
 
 test('@party a 강화 that opens a bond scene says so, then asks 지금 보기 with what it gives and releases, which plays it and comes back to the party screen', async ({ page }) => {
   test.setTimeout(120_000);
-  // 이준 is warm (히트 40, under 달아오름): the scene releases him, so the call names that too.
+  // 이준 carries some 히트 (40, 안정): the scene releases him, so the call names that too.
   const opened = await partyOnIjun(page, IJUN_AFFECTION, 40), errors = opened.errors;
   let p = opened.p;
   const title = `${characters[IJUN].name} · 1단계`;
@@ -863,6 +863,9 @@ test.describe('@run the result\'s secondary button when the overheat keeps membe
     const s = await loseWith(page, { party: [a, b], fatigue: { [a]: 90 } });
     expect(s.result!.fatigue[a].hot).toBe(true);
     expect(s.result!.fatigue[b].hot).toBe(false);
+    // each row takes his 히트 level's colour, as his bar in the lobby and the care room (core heatLevel)
+    expect(s.result!.fatigue[a].level).toBe('over');
+    expect(s.result!.fatigue[b].level).toBe(s.result!.fatigue[b].now >= HOT * config.heatWarm.value ? 'warm' : 'calm');
     expect(s.result!.retry).toMatchObject({ label: '다시 토벌', to: 'Run', enabled: true, note: `${characters[a].name} 과열 — 다음 토벌에서 빠집니다` });
     await page.screenshot({ path: `${EVIDENCE}/result-retry-part-hot.png` });
     await tap(page, s.result!.retry.rect);
