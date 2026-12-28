@@ -332,7 +332,7 @@ export class BootScene extends Phaser.Scene {
     const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
-      playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
+      playerTitle, appVersion, recovered, saveLocked: locked, saveTrouble: () => (locked ? 'locked' : saveFailing ? 'failing' : null), seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
       resetData: async () => {
         const ok = await resetDeviceData(store, () => save.seal(), warn);
         if (ok) window.location.reload();

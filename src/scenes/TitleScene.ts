@@ -220,7 +220,9 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
    */
   onBack(): boolean {
     if (!this.ready || this.leaving || this.diagOpen || this.modal || this.updatePopup || this.contentPopup || this.quit || !canExit()) return true;
-    this.quit = new QuitPopup(this, this.theme, () => exitApp(), () => { this.quit = null; this.publish(); });
+    this.quit = new QuitPopup(this, this.theme, getCtx(this).saveTrouble(), () => exitApp(), () => { this.quit = null; this.publish(); });
+    // Again once it has come to rest: its buttons' rects are final then.
+    this.quit.modal.once(Modal.OPENED, () => this.publish());
     this.publish();
     return true;
   }

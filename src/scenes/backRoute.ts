@@ -13,6 +13,9 @@
 // greeting) does nothing. While Boot alone is up (the 19+ question, the download and failure cards)
 // or the game has not booted yet, the back button sends the app to the back where the game can, as
 // Android 12 and later did before the game took the button (a download on Boot's card goes on).
+// While a finger or a mouse button is down on the game the back button does nothing at all: a popup it
+// closed, or a pause it ended, would leave that press to be let go over whatever was under it, and the
+// release would land there as a tap (an augment taken, a skill used) that the player never made.
 import type * as Phaser from 'phaser';
 import { canExit, toBackground } from '../platform/backButton';
 import { Button } from '../ui/Button';
@@ -83,11 +86,17 @@ export function reachable(scene: Phaser.Scene, button: Button): boolean {
   return false;
 }
 
+/** True while any pointer (a finger, the mouse button) is down on the game. */
+function pressed(game: Phaser.Game): boolean {
+  return game.isBooted && game.input.pointers.some((p) => p.isDown);
+}
+
 /**
  * Does what the back button does on the screen on top (see the file's head).
  * @example watchBack(() => routeBack(game));
  */
 export function routeBack(game: Phaser.Game): void {
+  if (pressed(game)) return;
   const active = game.isBooted ? game.scene.getScenes(true) : [];
   if (!game.isBooted || (active.length > 0 && active.every((s) => s.scene.key === 'Boot'))) {
     if (canExit()) toBackground();

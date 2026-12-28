@@ -1,9 +1,10 @@
 // Vitest: the Android back button (src/platform/backButton.ts; 통합 할 일 10, spec
 // 2026-12-28-phone-continuity-design §6). Escape stands for it in a browser, once a press (a held key
-// repeats nothing); inside the shell @capacitor/app's `backButton` reaches the game, and stopping takes
-// the listener away, also when it stops before the listener is in place. The game can quit or go to the
-// back only in the shell or where a check put window.__funchExit. Capacitor is replaced by stand-ins,
-// and window by a bare EventTarget.
+// repeats nothing); inside the shell @capacitor/app's `backButton` reaches the game and Escape is left
+// to Android (which turns it into the back button), and stopping takes the listener away, also when it
+// stops before the listener is in place. The game can quit or go to the back only in the shell (each by
+// its own call) or where a check put window.__funchExit. Capacitor is replaced by stand-ins, and window
+// by a bare EventTarget.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The stand-in shell: whether the game runs in it, its back listener, and what it was asked. */
@@ -84,6 +85,21 @@ describe('watchBack', () => {
     expect(shell.removed).toBe(1);
   });
 
+  it('leaves Escape alone inside the shell, where Android brings it as the back button', async () => {
+    // Arrange
+    shell.native = true;
+    const onBack = vi.fn();
+    const stop = watchBack(onBack);
+    await Promise.resolve();
+
+    // Act
+    key('Escape');
+    stop();
+
+    // Assert
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
   it('takes the shell\'s listener away when it stopped before the listener was in place', async () => {
     // Arrange
     shell.native = true;
@@ -105,14 +121,18 @@ describe('canExit, exitApp and toBackground', () => {
     expect(canExit()).toBe(false);
   });
 
-  it('quits, or goes to the back without quitting, through the shell inside it', async () => {
+  it('quits with App.exitApp, and goes to the back with App.minimizeApp, inside the shell', async () => {
+    // Arrange
     shell.native = true;
+
+    // Act + Assert
     expect(canExit()).toBe(true);
     exitApp();
+    await Promise.resolve();
+    expect([shell.exits, shell.minimized]).toEqual([1, 0]);
     toBackground();
     await Promise.resolve();
-    expect(shell.exits).toBe(1);
-    expect(shell.minimized).toBe(1);
+    expect([shell.exits, shell.minimized]).toEqual([1, 1]);
   });
 
   it('tells a check\'s window.__funchExit which it was where one is set, not the shell', () => {

@@ -4,7 +4,8 @@
 // goes on, a story closes its log or shows its hidden window, the lobby and the title ask
 // 「게임을 끝낼까요?」 where the game can quit (window.__funchExit stands for that here), and a screen
 // with a 뒤로 plate goes back where a tap could reach the plate. The run hub, the augment pick and the
-// left-run card do nothing; while Boot's cards are up it sends the app to the back where it can.
+// left-run card do nothing; while Boot's cards are up it sends the app to the back where it can. While a
+// finger (the mouse button here) is down it does nothing, so letting go is never a tap it uncovered.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { EVIDENCE, arrive as arriveAt, bootCard, bootView, build, expectInsideSafe, freePartyPack, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap } from './game';
@@ -52,7 +53,7 @@ test('@back the lobby asks 게임을 끝낼까요?: back again or 취소 closes 
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
   await settle(page);
   let s = await state(page);
-  expect(s.lobby!.quit).toMatchObject({ go: { enabled: true }, cancel: { enabled: true } });
+  expect(s.lobby!.quit).toMatchObject({ line: '진행은 저장돼 있어요. 다음에 켜면 이어서 할 수 있어요.', go: { enabled: true }, cancel: { enabled: true } });
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/lobby-quit-card.png` });
 
@@ -72,6 +73,29 @@ test('@back the lobby asks 게임을 끝낼까요?: back again or 취소 closes 
   await settle(page);
   await tap(page, (await state(page)).lobby!.quit!.go.rect);
   await expect.poll(() => left(page)).toEqual(['quit']);
+  expect(errors).toEqual([]);
+});
+
+test('@back the quit card says what quitting loses when this launch does not save (G-01)', async ({ page }) => {
+  // Arrange: the stored save cannot be read, so this launch never writes (ctx.saveLocked).
+  await seed(page, seedSave({ seenScenes: PAST_OPENING, party: ['taeho', 'ijun'] }));
+  await page.addInitScript(() => {
+    const real = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (this: Storage, key: string) {
+      if (key === 'funch.save') throw new DOMException('test: storage refused', 'QuotaExceededError');
+      return real.call(this, key);
+    };
+  });
+  await canQuit(page);
+  const errors = await open(page, 'scene=Lobby');
+  await arrive(page, 'Lobby');
+
+  // Act
+  await back(page);
+  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
+
+  // Assert
+  expect((await state(page)).lobby!.quit!.line).toBe('이번 실행은 저장하지 않고 있어요. 지금 끝내면 이번에 한 진행은 사라져요.');
   expect(errors).toEqual([]);
 });
 
@@ -182,6 +206,7 @@ test('@back the care room stays while an answer is up over it', async ({ page })
   await page.waitForTimeout(600);
   const after = await state(page);
   expect(after.scene).toBe('Care');
+  expect(after.care!.ready).toBe(true); // not leaving (the wipe to the lobby takes a while)
   expect(after.care!.answer).not.toBeNull();
   expect(errors).toEqual([]);
 });
@@ -283,8 +308,9 @@ test('@back a held key repeats nothing: the battle stays paused', async ({ page 
   expect(errors).toEqual([]);
 });
 
-test('@back going on from the pause ends a hold on 토벌 포기: the battle is not given up', async ({ page }) => {
-  // Arrange: paused, with 토벌 포기 held down.
+test('@back does nothing while a finger is down on the pause panel: letting go uses no skill on the foe under it', async ({ page }) => {
+  // Arrange: paused on the player's turn (a skill armed), the mouse button down on the panel's 자동,
+  // which lies over the first foe.
   await seed(page, seedSave({ seenScenes: PAST_OPENING }));
   const errors = await open(page, 'scene=Battle&seed=1');
   await arrive(page, 'Battle');
@@ -292,23 +318,48 @@ test('@back going on from the pause ends a hold on 토벌 포기: the battle is 
   await back(page);
   await expect.poll(async () => (await battle(page)).paused).toBe(true);
   await settle(page);
-  const at = await pagePoint(page, (await battle(page)).pausePanel!.forfeit.rect);
+  const before = (await battle(page)).units.map(u => u.hp);
+  const at = await pagePoint(page, (await battle(page)).pausePanel!['block-auto'].rect);
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-  await page.waitForTimeout(150);
 
-  // Act: back goes on while the finger stays down well past the hold (config dangerHoldMs, in game
-  // time, which runs slower than the clock on a loaded machine).
+  // Act
   await back(page);
-  await expect.poll(async () => (await battle(page)).paused).toBe(false);
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(300);
+  const held = await battle(page);
   await page.mouse.up();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(600);
 
   // Assert
-  const s = await state(page);
-  expect(s.scene).toBe('Battle');
-  expect(s.battle!.paused).toBe(false);
+  expect(held.paused).toBe(true);
+  const after = await battle(page);
+  expect(after.paused).toBe(true);
+  expect(after.units.map(u => u.hp)).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test('@back does nothing while a finger is down on a popup: letting go over the lobby opens nothing under it', async ({ page }) => {
+  // Arrange: the menu open, the mouse button down on its dim over the goal card.
+  await seed(page, seedSave({ seenScenes: PAST_OPENING, party: ['taeho', 'ijun'] }));
+  const errors = await open(page, 'scene=Lobby');
+  const s = await arrive(page, 'Lobby');
+  await tap(page, s.lobby!.buttons.menu.rect);
+  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('menu');
+  await settle(page);
+  const at = await pagePoint(page, { x: 1780, y: 767, w: 20, h: 20 });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+
+  // Act
+  await back(page);
+  const held = await lobbyModalAfter(page, 400);
+  await page.mouse.up();
+
+  // Assert: the menu stays, and only the next back (no finger down) closes it.
+  expect(held).toBe('menu');
+  expect(await lobbyModalAfter(page)).toBe('menu');
+  await back(page);
+  expect(await lobbyModalAfter(page)).toBeNull();
   expect(errors).toEqual([]);
 });
 

@@ -1,24 +1,26 @@
 // The Android back button (critique 11, 통합 할 일 10; spec 2026-12-28-phone-continuity-design §6).
 // Inside the Capacitor shell @capacitor/app's `backButton` reaches the game, and the app no longer
-// closes by itself on it; in a browser (the PC and web build) Escape stands for it. Quitting, or
+// closes by itself on it; in a browser (the PC and web build) Escape stands for it. Inside the shell
+// the page leaves Escape alone: Android turns an Escape the page did not take into the back button
+// (a keyboard on a tablet or a Chromebook), so watching it there too would go back twice. Quitting, or
 // sending the app to the back as Android 12 and later do by themselves at the first screen, is only
 // possible in the shell (App.exitApp, App.minimizeApp), or where a check put window.__funchExit.
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 
 /**
- * Calls `onBack` on the Android back button (native) and on Escape (a held key repeats nothing).
- * Returns the way to stop.
+ * Calls `onBack` on the Android back button inside the shell, and on Escape in a browser (a held key
+ * repeats nothing). Returns the way to stop.
  * @example const stop = watchBack(() => routeBack(game));
  */
 export function watchBack(onBack: () => void): () => void {
   const key = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && !e.repeat) onBack();
   };
-  window.addEventListener('keydown', key);
   let handle: { remove: () => Promise<void> } | null = null;
   let stopped = false;
-  if (Capacitor.isNativePlatform()) {
+  if (!Capacitor.isNativePlatform()) window.addEventListener('keydown', key);
+  else {
     void App.addListener('backButton', () => onBack()).then((h) => {
       if (stopped) void h.remove();
       else handle = h;
