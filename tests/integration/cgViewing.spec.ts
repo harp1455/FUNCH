@@ -164,12 +164,21 @@ test('@cg the skip question does not open while the backlog or the menu is on it
   expect(s.skipAsk).toBeNull();
   expect(s.asksSkip).toBe(true);
 
-  // The same with the menu's 닫기.
+  // The same with the menu's 닫기. 스킵 is tapped on its top strip: its middle lies under the menu's
+  // 닫기, which would take that tap itself and leave 스킵 untouched.
   await tap(page, s.targets.menu.rect);
   await expect.poll(async () => (await story(page)).gameMenu).not.toBeNull();
   await settle(page);
   s = await story(page);
-  await tapsAtOnce(page, [s.gameMenu!.close.rect, s.targets.skip]);
+  const shut = s.gameMenu!.close.rect, skip = s.targets.skip;
+  const strip = { ...skip, h: shut.y - skip.y };
+  expect(strip.h).toBeGreaterThanOrEqual(16);
+  const mid = { x: strip.x + strip.w / 2, y: strip.y + strip.h / 2 };
+  for (const b of Object.values(s.gameMenu!)) {
+    const r = (b as { rect?: { x: number; y: number; w: number; h: number } }).rect;
+    if (r) expect(mid.x >= r.x && mid.x < r.x + r.w && mid.y >= r.y && mid.y < r.y + r.h).toBe(false);
+  }
+  await tapsAtOnce(page, [shut, strip]);
   await page.waitForTimeout(600);
   s = await story(page);
   expect(s.gameMenu).toBeNull();
@@ -180,6 +189,24 @@ test('@cg the skip question does not open while the backlog or the menu is on it
   await tap(page, s.targets.skip);
   await expect.poll(async () => (await story(page)).skipAsk).not.toBeNull();
   expect((await story(page)).paused).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('@cg on a seen scene 스킵 tapped while the backlog is on its way out still turns skip on', async ({ page }) => {
+  // Arrange: a seen scene asks nothing, so 스킵 works there as it always did.
+  const errors = await begin(page, { seen: true, pack: ASK_PACK, id: ASK });
+  let s = await complete(page);
+  await tap(page, s.targets.log);
+  await expect.poll(async () => (await story(page)).backlog.open).toBe(true);
+  await settle(page);
+
+  // Act: 닫기 and 스킵 at once.
+  s = await story(page);
+  await tapsAtOnce(page, [s.backlog.close, s.targets.skip]);
+
+  // Assert: skip ran once the backlog was gone, on to the choice (without it the window would wait on line 0).
+  await expect.poll(async () => (await story(page)).waitingChoice, { timeout: 15_000 }).toBe(true);
+  expect((await story(page))).toMatchObject({ line: 2, skipAsk: null });
   expect(errors).toEqual([]);
 });
 
@@ -238,8 +265,16 @@ test('@cg CG 감상 on lowers the window for a new CG until a tap, and the line 
   await expect.poll(async () => (await story(page)).stage.cg).toBe('cg_test_view_a');
   let s = await story(page);
   expect(s).toMatchObject({ line: 1, lowered: true, hidden: true, complete: false });
-  await page.waitForTimeout(600);
-  expect((await story(page)).complete).toBe(false); // nothing typed while it is down
+  // Without auto it stays down past cgViewMs (only auto brings it back by itself), nothing typed.
+  // Game time, not wall time: the window counts the deltas of the scene's update, so this does too.
+  await page.evaluate(() => {
+    const w = window as unknown as { __cgWait: number };
+    w.__cgWait = 0;
+    window.__phaserGame!.scene.getScene('Story').events.on('update', (_t: number, d: number) => { w.__cgWait += d; });
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __cgWait: number }).__cgWait), { timeout: 30_000 })
+    .toBeGreaterThan(config.cgViewMs.value + 500);
+  expect((await story(page))).toMatchObject({ lowered: true, complete: false });
   await settle(page);
   expect((await state(page)).bounds ?? []).toEqual([]); // no window, no controls: the picture alone
   await page.screenshot({ path: `${EVIDENCE}/story-cg-view-lowered.png` });

@@ -503,9 +503,12 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
    * the question; a seen scene, a stand-in (plays like a replay) or a play already asked skips at once.
    */
   private askSkip(go: () => void): void {
-    // Not while the menu or the backlog is still up or on its way out (their close unpauses the window).
-    if (this.finished || !this.ready || this.skipAsk || this.gameMenu || this.log.visible) return;
+    // Nothing to ask: skip goes on at once, as the control did before the question (also under the
+    // menu or backlog on its way out, whose close unpauses the window as before).
     if (this.replay || this.skipAsked) { go(); return; }
+    // The question: not while the menu or the backlog is still up or on its way out (their close
+    // would unpause the window under it).
+    if (this.finished || !this.ready || this.skipAsk || this.gameMenu || this.log.visible) return;
     this.box.setPaused(true);
     this.skipAsk = new SkipAsk(this, this.theme, {
       onSkip: () => { this.skipAsked = true; go(); },
@@ -665,7 +668,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       complete: st.complete, waitingChoice: st.waitingChoice, nextMark: st.nextMark,
       auto: st.auto, skip: st.skip, hidden: st.hidden, lowered: st.lowered, paused: st.paused,
       skipAsk: this.skipAsk ? this.skipAsk.view() : null,
-      asksSkip: !this.finished && !this.replay && !this.skipAsked && !st.skip && !st.waitingChoice && !this.gameMenu && !this.log.visible,
+      asksSkip: this.ready && !this.finished && !this.replay && !this.skipAsked && !st.skip && !st.waitingChoice && !this.gameMenu && !this.log.visible,
       choices: this.choiceButtons.length > 0 ? this.shown!.choice!.map((c, i) => ({ text: c.text, rect: rest(i) })) : null,
       choicesReady: this.choicesReady && !this.picking,
       backlog: { open: this.log.isOpen, visible: this.log.visible, lines: this.log.lineCount, close: this.log.closeBounds() },
