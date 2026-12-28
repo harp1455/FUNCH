@@ -8,6 +8,8 @@
 // (Settings.lobbyRep, a lobby team chip tap) greets instead of the drawn one when he is on the
 // roster with a greeting line (lobbyChar.ts repGreeter); the draw still happens first, so the
 // line comes from the same place in the stream either way.
+// Once a launch means once: a launch that has greeted (GREETED_KEY in the game registry, which a
+// reload empties) goes from the title straight on to the lobby (critique 52).
 import * as Phaser from 'phaser';
 import { characterName } from '../core/labels';
 import { pickGreeter, wordOf } from '../core/lines';
@@ -24,6 +26,9 @@ import { getCtx } from './ctx';
 import { publishState } from './hookState';
 import { LOBBY_CHAR_KEY, repGreeter } from './lobbyChar';
 import { uiBounds } from './uiBounds';
+
+/** The game registry key set once this launch has shown its greeting. */
+export const GREETED_KEY = 'greeted';
 
 /** Mixed into the launch's seed for the greeting's own random stream. */
 const GREET_SALT = 0x6a09e667;
@@ -48,6 +53,10 @@ export class GreetScene extends Phaser.Scene {
     this.complete = false;
     this.input.enabled = true;
     centerCamera(this);
+    if (this.registry.get(GREETED_KEY) === true) {
+      this.scene.start('Lobby');
+      return;
+    }
     const rng = makeRng((ctx.seed ^ GREET_SALT) >>> 0);
     const drawn = pickGreeter(ctx.pack, ctx.progress, rng);
     const char = drawn === null ? null : repGreeter(ctx.pack, ctx.progress, ctx.settings.lobbyRep) ?? drawn;
@@ -58,6 +67,7 @@ export class GreetScene extends Phaser.Scene {
     }
     this.char = char;
     this.registry.set(LOBBY_CHAR_KEY, char);
+    this.registry.set(GREETED_KEY, true);
     this.line = personalizeLine(raw, { name: ctx.progress.playerName, title: ctx.playerTitle });
 
     const stage = new StoryStage(this, t, textureResolver(this.textures));

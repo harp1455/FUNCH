@@ -343,6 +343,7 @@ export class BattleScene extends Phaser.Scene {
       this.events.off('preupdate', frameStart);
       this.events.off('postupdate', frameEnd);
     });
+    this.watchAway();
     this.backdrop = addStage(this, this.place).texture.key;
     const vStage = viewArea(this), night = hexToInt(t.colors.ink);
     this.add.graphics().fillGradientStyle(night, night, night, night, 0.87, 0.87, 0, 0).fillRect(vStage.x, 0, vStage.w, 230).setDepth(-1.5);
@@ -1261,6 +1262,7 @@ export class BattleScene extends Phaser.Scene {
   private setFast(on: boolean): void {
     this.session = { ...this.session, fast: on };
     setRun(this, { ...(getRun(this) ?? this.session), fast: on });
+    this.remember({ battleFast: on });
     this.refresh();
     this.publish();
   }
@@ -1268,6 +1270,7 @@ export class BattleScene extends Phaser.Scene {
   private setAuto(on: boolean): void {
     this.session = { ...this.session, auto: on };
     setRun(this, { ...(getRun(this) ?? this.session), auto: on });
+    this.remember({ battleAuto: on });
     if (on && this.seen && !this.seen.ids().includes('auto')) {
       this.seen.add('auto');
       this.noteAuto();
@@ -1279,6 +1282,26 @@ export class BattleScene extends Phaser.Scene {
     this.refresh();
     this.next();
     this.publish();
+  }
+
+  /** Keeps AUTO or 2× in the settings for the next launch's hunts (critique 42); a value already stored is not written again. */
+  private remember(change: Pick<Settings, 'battleAuto'> | Pick<Settings, 'battleFast'>): void {
+    const ctx = getCtx(this), next = { ...ctx.settings, ...change };
+    if (next.battleAuto !== ctx.settings.battleAuto || next.battleFast !== ctx.settings.battleFast) commitSettings(this, next);
+  }
+
+  /**
+   * The app went to the back (a call, the home key): the battle pauses, so it does not go on by
+   * itself the moment the player comes back (critique 50). Capacitor's `pause` comes too.
+   */
+  private watchAway(): void {
+    const away = (e: Event): void => { if ((e.type === 'pause' || document.visibilityState === 'hidden') && !this.paused) this.setPaused(true); };
+    document.addEventListener('visibilitychange', away);
+    document.addEventListener('pause', away);
+    this.events.once('shutdown', () => {
+      document.removeEventListener('visibilitychange', away);
+      document.removeEventListener('pause', away);
+    });
   }
 
   private setPaused(on: boolean): void {

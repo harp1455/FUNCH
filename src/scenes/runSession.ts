@@ -9,7 +9,8 @@ import type { LossCause } from '../core/battleGuide';
 import { hotFixed, sortieParty } from '../core/care';
 import { chapterNodes, sortieRun } from '../core/chapter';
 import { fixedMembers } from '../core/party';
-import { pickAugment, startRun, type RunState } from '../core/run';
+import { foughtBefore, pickAugment, startRun, type RunState } from '../core/run';
+import { battleStart } from '../core/settings';
 import { params } from '../hook';
 import { getCtx, statsOf, type GameCtx } from './ctx';
 import type { EventReturn } from './eventRoute';
@@ -77,7 +78,10 @@ export function beginRun(scene: Phaser.Scene, runId: string, back: EventReturn |
     console.warn(`run: cannot start '${runId}': ${(e as Error).message}`);
     return null;
   }
-  const session: RunSession = { rs, auto: prev?.auto ?? false, fast: prev?.fast ?? false, dealt: {}, ...(back ? { back } : {}) };
+  // AUTO and 2× as the last run of this launch left them, else as the settings remember them from
+  // the save's second hunt on (critique 42).
+  const start = battleStart(ctx.settings, prev ?? null, foughtBefore(ctx.progress, ctx.pack));
+  const session: RunSession = { rs, ...start, dealt: {}, ...(back ? { back } : {}) };
   setRun(scene, session);
   return session;
 }

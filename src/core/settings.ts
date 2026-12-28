@@ -1,7 +1,8 @@
 // The player's settings (메뉴 › 설정, spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §4):
 // how fast story text types out, how long auto waits, how 막기 is judged and whether 회상 shows a
 // locked 결속 장면's blurred picture and teaser (통합 할 일 5), and who stands in the lobby (the 대표
-// 동료 a team chip picks, critique 66). Kept under their own key beside the save, so
+// 동료 a team chip picks, critique 66), and the battle's AUTO and 2× as last left (critique 42, 통합
+// 할 일 10: applied from a save's second hunt, battleStart). Kept under their own key beside the save, so
 // a new game or a broken save never loses them; anything unreadable falls back to the defaults.
 // Pure: no Phaser.
 import type { Tuning } from './tuning';
@@ -29,6 +30,10 @@ export type Settings = {
    * until the player picks one. Kept per device: a new game keeps it while he is on its roster.
    */
   lobbyRep?: string;
+  /** AUTO as the player last left it in battle; absent until he first presses it (battleStart). */
+  battleAuto?: boolean;
+  /** 2× as the player last left it in battle; absent until he first presses 1× or 2× (battleStart). */
+  battleFast?: boolean;
 };
 
 /** Storage key of the settings (the same store as the save). */
@@ -82,10 +87,23 @@ export function parseSettings(text: string | null): Settings {
       lockedPreview: isPreview(v?.lockedPreview) ? v.lockedPreview : DEFAULT_SETTINGS.lockedPreview,
     };
     if (isRep(v?.lobbyRep)) out.lobbyRep = v.lobbyRep;
+    if (typeof v?.battleAuto === 'boolean') out.battleAuto = v.battleAuto;
+    if (typeof v?.battleFast === 'boolean') out.battleFast = v.battleFast;
     return out;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
+}
+
+/**
+ * How a hunt's battles start, AUTO and 2×: the session's own while one launch goes on (`carried`,
+ * the last run's), else the ones `s` remembers, but never on a save's first hunt (critique 42: it
+ * opens manual at 1× so the first battles teach; settings outlive 데이터 초기화, the save does not).
+ * @example battleStart(ctx.settings, prev, foughtBefore(ctx.progress, ctx.pack)) // { auto: true, fast: false }
+ */
+export function battleStart(s: Pick<Settings, 'battleAuto' | 'battleFast'>, carried: { auto: boolean; fast: boolean } | null, fought: boolean): { auto: boolean; fast: boolean } {
+  if (carried) return { auto: carried.auto, fast: carried.fast };
+  return fought ? { auto: s.battleAuto ?? false, fast: s.battleFast ?? false } : { auto: false, fast: false };
 }
 
 /**
