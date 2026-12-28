@@ -6,6 +6,7 @@ import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { ChapterOpenView } from '../../src/scenes/chapterOpenPopup';
 import type { QuitView } from '../../src/scenes/quitPopup';
+import type { SkipAskView } from '../../src/scenes/skipPopup';
 import type { ResumeView } from '../../src/scenes/resumePopup';
 import type { ChapterListView } from '../../src/scenes/ChapterList';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
@@ -298,6 +299,12 @@ export type StoryView = {
   auto: boolean;
   skip: boolean;
   hidden: boolean;
+  /** The window is down over a new CG (CG 감상, DialogueBox lower); hidden is true then too. */
+  lowered: boolean;
+  /** The skip question on a scene not seen yet (src/scenes/skipPopup.ts), while it is open. */
+  skipAsk: SkipAskView | null;
+  /** A tap on the window's 스킵 now would open the skip question (a scene not seen yet, not asked this play, not at a choice). */
+  asksSkip: boolean;
   paused: boolean;
   choices: { text: string; rect: Rect }[] | null;
   choicesReady: boolean;

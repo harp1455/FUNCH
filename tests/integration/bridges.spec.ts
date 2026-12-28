@@ -14,7 +14,7 @@ import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, bootCard, expectInsideSafe, hold, open, seed, seedSave, state as stateOf, tap, tapCard } from './game';
 import { mdScript } from './mdScripts';
 import {
-  advanceTo, anyReady, choicesUp, complete, depart, leave, next, playToResult, quitStory, settle, skipToEnd, takeFirst, type HuntDef,
+  advanceTo, anyReady, choicesUp, complete, depart, leave, next, playToResult, quitStory, settle, skipOn, skipToEnd, takeFirst, type HuntDef,
 } from './play';
 import type { Screen, Screens } from './screens';
 
@@ -150,7 +150,7 @@ test('@story the first win of the hunt goes on into 「첫 과열」, and its en
   const lines = mdScript(FIRSTHEAT);
   const at = lines.findIndex(l => l.choice);
   const pick = lines[at].choice![0];
-  await tap(page, st.targets.skip); // skip stops at the choice
+  await skipOn(page); // skip stops at the choice
   await expect.poll(async () => (await state(page)).story!.waitingChoice, { timeout: 30_000 }).toBe(true);
   st = await choicesUp(page);
   expect(st.line).toBe(at);
@@ -207,7 +207,7 @@ test('@story on a boot that only stands in for 강태호 · 1단계, 「첫 과�
 
   // Act: play it through, taking the first option.
   for (;;) {
-    await tap(page, (await state(page)).story!.targets.skip);
+    await skipOn(page);
     await expect.poll(async () => {
       const v = (await state(page)).story!;
       return v.waitingChoice || v.line === mdScript(FIRSTHEAT).length - 1;

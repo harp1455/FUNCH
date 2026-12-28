@@ -15,6 +15,9 @@
 // and skip stand still and taps are ignored until setPaused(false).
 // setSheer(true) while a CG is up: the window's night thins from dialogueAlpha to cgVeilAlpha so the
 // picture shows through; the name and the lines carry a shadow, so they read on it either way.
+// lower() (CG 감상, spec 2026-12-28-cg-viewing-design §2): hidden as 숨김 hides it, the line waiting untyped, until
+// a tap brings it back, or under auto by itself after tuning cgViewMs.
+// confirmSkip (spec 2026-12-28-cg-viewing-design §1): the 스킵 control asks the screen before skip goes on.
 // Large type (tuning largeDialogue, 메뉴 › 설정 대사 글자 크기 크게; critique 31, 통합 할 일 10): the lines
 // take `dialogueLarge` (40/1.6) and the text block, name plate and frame rise by theme sizes
 // dialogueLargeLift, so a long line still fits above the next mark; setTuning switches it on an open
@@ -50,6 +53,11 @@ export type DialogueBoxOptions = {
   tuning?: Tuning;
   /** False: no 로그 / 오토 / 스킵 / 숨김 row (a single line, e.g. the greeting or a care reaction). Default true. */
   controls?: boolean;
+  /**
+   * Asked when the 스킵 control would turn skip on (not when it turns it off, nor by setSkip): skip
+   * goes on only once `go` is called. Absent, it goes on at once.
+   */
+  confirmSkip?: (go: () => void) => void;
 };
 
 /** The next mark's dimmest point in its blink (motion `blink` is the round trip). */
@@ -68,6 +76,8 @@ export type DialogueBoxState = {
   auto: boolean;
   skip: boolean;
   hidden: boolean;
+  /** True while lower() keeps the window down over a new CG (CG 감상); hidden is true then too. */
+  lowered: boolean;
   paused: boolean;
   /** How opaque the window's night is now: theme dialogueAlpha, or cgVeilAlpha while sheer. */
   veil: number;
@@ -123,7 +133,11 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   private autoOn = false;
   private skipOn = false;
   private hiddenOn = false;
+  /** Hidden by lower() (CG 감상): under auto it comes back by itself after cgViewMs. */
+  private loweredOn = false;
+  private lowerWaited = 0;
   private pausedOn = false;
+  private readonly confirmSkip?: (go: () => void) => void;
   /** 0: the usual window; 1: the sheer one over a CG (tweened between). */
   private readonly sheer = { v: 0 };
 
@@ -137,6 +151,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     this.onNext = opts.onNext;
     this.onBacklog = opts.onBacklog;
     this.onChoices = opts.onChoices;
+    this.confirmSkip = opts.confirmSkip;
     const s = this.slot, col = theme.colors, sp = theme.space;
 
     // The window takes taps over the frame and the name plate band above it.
@@ -178,7 +193,11 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     this.controls = {
       log: ghost(0, L.log, () => this.onBacklog?.()),
       auto: ghost(1, L.auto, () => this.setAuto(!this.autoOn)),
-      skip: ghost(2, L.skip, () => this.setSkip(!this.skipOn)),
+      skip: ghost(2, L.skip, () => {
+        // At a choice skip cannot start (setSkip), so there is nothing to ask about.
+        if (this.skipOn || !this.confirmSkip || this.waitingChoice) this.setSkip(!this.skipOn);
+        else this.confirmSkip(() => this.setSkip(true));
+      }),
       hide: ghost(3, L.hide, () => this.setHidden(true)),
     };
 
@@ -218,6 +237,9 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   /** True while the box and its controls are hidden. */
   get hidden(): boolean { return this.hiddenOn; }
 
+  /** True while lower() keeps the box down over a new CG (it is hidden then too). */
+  get lowered(): boolean { return this.loweredOn; }
+
   /** True while setPaused(true) holds the box. */
   get paused(): boolean { return this.pausedOn; }
 
@@ -240,6 +262,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
       auto: this.autoOn,
       skip: this.skipOn,
       hidden: this.hiddenOn,
+      lowered: this.loweredOn,
       paused: this.pausedOn,
       veil: this.veil,
       large: this.large,
@@ -330,9 +353,22 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     return this;
   }
 
+  /**
+   * Lowers the window over a new CG (CG 감상): hidden as by 숨김, the line not typing, until a tap brings
+   * it back, or under auto by itself after tuning cgViewMs.
+   * @example if (newCg && tuning.cgView && !box.skip) box.lower();
+   */
+  lower(): this {
+    this.setHidden(true);
+    this.loweredOn = true;
+    this.lowerWaited = 0;
+    return this;
+  }
+
   /** Hides the window and controls (CG viewing); any tap shows them again. */
   setHidden(on: boolean): this {
     this.hiddenOn = on;
+    this.loweredOn = false;
     for (const o of [this.frame, this.lineText, ...Object.values(this.controls)]) o.setVisible(!on);
     this.plate.setVisible(!on && !!this.current?.speaker);
     this.mark.setVisible(!on && this.isComplete && !this.waitingChoice);
@@ -362,6 +398,11 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   // --- internals -----------------------------------------------------------------------------
 
   private tick(_time: number, delta: number): void {
+    if (this.loweredOn && this.autoOn && !this.pausedOn) {
+      this.lowerWaited += delta;
+      if (this.lowerWaited >= this.tuning.cgViewMs) this.setHidden(false);
+      return;
+    }
     if (!this.current || this.hiddenOn || this.pausedOn) return;
     if (!this.isComplete) {
       this.elapsed += delta;

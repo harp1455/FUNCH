@@ -108,6 +108,13 @@ export type Tuning = {
   autoWaitPerCharMs: number;
   /** Skip mode: ms each line stays on screen while fast-forwarding. */
   skipIntervalMs: number;
+  /** CG 감상 under auto: ms the window stays lowered over a new CG before it comes back by itself. */
+  cgViewMs: number;
+  /**
+   * CG 감상 (메뉴 › 설정, settings.ts applySettings; spec 2026-12-28-cg-viewing-design §2): the story lowers
+   * its window when a new CG comes in. Not from config: false until the settings turn it on.
+   */
+  cgView: boolean;
   /**
    * The dialogue window in its large type (메뉴 › 설정 대사 글자 크기 크게, settings.ts applySettings;
    * theme text dialogueLarge, the window lifted by theme sizes dialogueLargeLift). Not from config:
@@ -313,7 +320,7 @@ type ConfigLike = {
   brokenTurns?: Entry; blockGood?: Entry; blockPerfect?: Entry; blockBreaks?: Entry; blockHeat?: Entry;
   blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry; blockPracticeSlow?: Entry; blockPracticeRetries?: Entry; guideToastMs?: Entry; lossHelpAt?: Entry;
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; levelGrowthMin?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
-  textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry;
+  textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry; cgViewMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
@@ -383,6 +390,8 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     autoWaitBaseMs: (cfg.autoWaitBaseMs ?? config.autoWaitBaseMs).value,
     autoWaitPerCharMs: (cfg.autoWaitPerCharMs ?? config.autoWaitPerCharMs).value,
     skipIntervalMs: (cfg.skipIntervalMs ?? config.skipIntervalMs).value,
+    cgViewMs: (cfg.cgViewMs ?? config.cgViewMs).value,
+    cgView: false,
     largeDialogue: false,
     dangerHoldMs: (cfg.dangerHoldMs ?? config.dangerHoldMs).value,
     fontLoadTimeoutMs: (cfg.fontLoadTimeoutMs ?? config.fontLoadTimeoutMs).value,
