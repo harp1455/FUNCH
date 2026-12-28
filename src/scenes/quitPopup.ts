@@ -67,15 +67,20 @@ export class QuitPopup {
     const h = 2 * sp[6] + Math.round(t.text.subheading.size * t.text.subheading.lineHeight) + sp[5] + textH + sp[6] + t.sizes.buttonH;
     this.modal = new Modal(scene, { x: RECT.x, y: Math.round((SAFE.h - h) / 2), w: RECT.w, h }, { title: QUIT_TITLE, closeLabel: '취소', theme: t, onClose: opts.onClose });
     this.modal.once(Modal.OPENED, () => opts.onChange());
+    // Not once the card is closing: its exit can end, and destroy the text, inside the very scene
+    // 'update' pass that still calls this (an emit walks the listeners it began with).
     const follow = (): void => {
+      if (this.modal.closing || !text.scene) return;
       const now = opts.trouble();
       if (now === this.trouble) return;
       this.trouble = now;
       text.setText(drawn(lineFor(now)));
       opts.onChange();
     };
+    const stop = (): void => { scene.events.off('update', follow); };
     scene.events.on('update', follow);
-    this.modal.once('destroy', () => scene.events.off('update', follow));
+    this.modal.once('closing', stop);
+    this.modal.once('destroy', stop);
     const c = this.modal.contentRect();
     text.setPosition(c.x, c.y);
     this.go = new Button(scene, c.x + c.w - GO_W, c.y + c.h - t.sizes.buttonH, {
