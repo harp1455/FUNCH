@@ -34,7 +34,7 @@ const LABEL_W = 260;
 /** The right column: its tiles' size (도움말, the screen's action, 데이터 초기화). */
 const TILE = { w: 320, h: 96 } as const;
 /** The 데이터 초기화 popup, centred on the safe area over the menu. */
-const RESET = { x: 400, y: 290, w: 1120, h: 500 } as const;
+const RESET = { x: 400, y: 310, w: 1120, h: 460 } as const;
 /** Its Danger button (held to confirm). */
 const RESET_GO = { w: 360, h: 96 } as const;
 
@@ -42,8 +42,8 @@ const RESET_GO = { w: 360, h: 96 } as const;
 const RESET_TEXT = {
   title: '데이터 초기화',
   body: '지금까지의 진행을 모두 지우고 처음부터 다시 시작합니다. 되돌릴 수 없어요.',
-  gone: '지워지는 것: 이야기와 토벌 진행, 동료 합류, 호감도, 강화, 결속 장면, 재화와 칭호, 이름, 이 기기에서 본 전투 안내와 이벤트 알림',
-  kept: '남는 것: 설정, 성인 확인, 받아 둔 콘텐츠',
+  gone: '지워지는 것: 이야기와 토벌 진행, 동료 합류, 호감도, 강화, 결속 장면, 재화와 칭호, 이름, 이 기기에서 본 안내와 이벤트 알림',
+  kept: '남는 것: 설정(대표 동료 포함), 성인 확인, 받아 둔 콘텐츠',
   hint: '길게 눌러 초기화',
   working: '초기화하는 중…',
   failed: '초기화하지 못했어요. 잠시 뒤 다시 해 주세요.',

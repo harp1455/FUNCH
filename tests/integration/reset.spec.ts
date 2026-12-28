@@ -91,3 +91,35 @@ test('@reset holding 초기화 wipes the save and the guides, keeps the settings
   expect(after['funch.save'] === null || JSON.parse(after['funch.save']).playerName === '').toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('@reset a wipe that fails says so in the popup, keeps the save and lets 취소 close it', async ({ page }) => {
+  // Arrange: the device cannot take 'funch.lines' away (the third key; the save goes last).
+  const errors = await played(page);
+  const save = (await stored(page))['funch.save'];
+  await page.evaluate(() => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (this: Storage, key: string): void {
+      if (key === 'funch.lines') throw new Error('remove refused (test)');
+      remove.call(this, key);
+    };
+  });
+  const m = await openReset(page);
+
+  // Act
+  await hold(page, m.resetGo.rect, () => expect.poll(async () => (await state<View>(page)).lobby!.gameMenu!.resetFailed, { timeout: 15_000 }).toBe(true));
+
+  // Assert: still the same game, the popup open with both buttons taking taps again, and the save as it was.
+  let v = (await state<View>(page)).lobby!.gameMenu!;
+  expect(v).toMatchObject({ resetOpen: true, resetting: false, resetFailed: true });
+  expect(v.resetGo.enabled).toBe(true);
+  expect(v.resetCancel.enabled).toBe(true);
+  expect((await stored(page))['funch.save']).toBe(save);
+  expect((await state(page)).progress!.playerName).toBe('한결');
+  await page.screenshot({ path: `${EVIDENCE}/reset-failed.png` });
+  await tap(page, v.resetCancel.rect);
+  await expect.poll(async () => (await state<View>(page)).lobby!.gameMenu?.resetOpen).toBe(false);
+  v = (await state<View>(page)).lobby!.gameMenu!;
+  expect(v.resetFailed).toBe(false);
+  // The warning the failed wipe logs is the only console output it leaves.
+  expect(errors).toEqual([]);
+});

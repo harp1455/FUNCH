@@ -334,8 +334,9 @@ export class BootScene extends Phaser.Scene {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
       playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
       resetData: async () => {
-        const ok = await resetDeviceData(store, () => save.flush(), warn);
+        const ok = await resetDeviceData(store, () => save.seal(), warn);
         if (ok) window.location.reload();
+        else save.unseal();
         return ok;
       },
     };

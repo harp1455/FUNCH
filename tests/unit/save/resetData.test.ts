@@ -1,6 +1,7 @@
 // Vitest: 메뉴 › 데이터 초기화 (src/platform/resetData.ts): what a reset takes off the device, what
-// it leaves, that it waits for the save writes under way, and that a failed or impossible wipe
-// leaves the save where it was.
+// it leaves, that it stops the game's saving first (the saver's seal, src/core/save.ts), so no
+// write under way, queued or retried puts the old progress back, and that a failed or impossible
+// wipe leaves the save where it was and lets the game save again (unseal).
 import { describe, expect, it } from 'vitest';
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress } from '../../../src/core/progress';
@@ -21,13 +22,15 @@ const KEEP = [SETTINGS_KEY, 'funch.adult', 'funch.serverScripts', 'funch.clock',
  * `setMs` delays each write (a write still under way when the reset starts); `noRemove` leaves
  * remove out (a store that cannot take keys away).
  */
-function memoryStore(initial: Record<string, string>, opts: { failOn?: string; setMs?: number; noRemove?: boolean } = {}): KeyValueStore & { data: Map<string, string>; log: string[] } {
+function memoryStore(initial: Record<string, string>, opts: { failOn?: string; setMs?: number; noRemove?: boolean; failSets?: number } = {}): KeyValueStore & { data: Map<string, string>; log: string[] } {
+  let failSets = opts.failSets ?? 0;
   const data = new Map(Object.entries(initial));
   const log: string[] = [];
   const store: KeyValueStore & { data: Map<string, string>; log: string[] } = {
     data, log,
     async get(k) { return data.get(k) ?? null; },
     async set(k, v) {
+      if (failSets > 0) { failSets--; throw new Error('quota'); }
       if (opts.setMs) await new Promise((r) => setTimeout(r, opts.setMs));
       log.push(`set ${k}`);
       data.set(k, v);
@@ -56,7 +59,7 @@ function played(): Record<string, string> {
 }
 
 describe('resetDeviceData', () => {
-  it('takes away the save and the records kept beside it, and leaves settings, the 19+ answer and content', async () => {
+  it('takes away the save and the records kept beside it, and leaves settings, the 19+ answer and the content and clock keys', async () => {
     // Arrange
     const store = memoryStore(played());
 
@@ -103,7 +106,7 @@ describe('resetDeviceData', () => {
     void save({ ...newProgress(pack), playerName: '한결', currency: 900 });
 
     // Act
-    const ok = await resetDeviceData(store, () => save.flush());
+    const ok = await resetDeviceData(store, () => save.seal());
     await new Promise((r) => setTimeout(r, 40)); // anything still queued has landed by now
 
     // Assert
@@ -139,5 +142,64 @@ describe('resetDeviceData', () => {
     expect(ok).toBe(false);
     expect(Object.fromEntries(store.data)).toEqual(before);
     expect(warnings).toHaveLength(1);
+  });
+});
+
+describe('the saver\'s seal (what the reset stops saving with)', () => {
+  /** A progress the saver writes (it must load back). */
+  const later = (currency: number) => ({ ...newProgress(pack), playerName: '한결', currency });
+
+  it('keeps a retry that comes due after the wipe from writing the old progress back', async () => {
+    // Arrange: the first write fails (a full store), so a retry is waiting.
+    const store = memoryStore(played(), { failSets: 1 });
+    const due: (() => void)[] = [];
+    const save = createSaver(store, () => {}, { schedule: (fn) => { due.push(fn); } });
+    await save(later(900));
+    expect(due).toHaveLength(1);
+
+    // Act: the reset, then the retry comes due.
+    const ok = await resetDeviceData(store, () => save.seal());
+    due.forEach((fn) => fn());
+    await save.flush();
+
+    // Assert
+    expect(ok).toBe(true);
+    expect(store.data.has(SAVE_KEY)).toBe(false);
+  });
+
+  it('keeps a save asked for after the seal, or queued behind a write under way, from the store', async () => {
+    // Arrange
+    const store = memoryStore({}, { setMs: 10 });
+    const save = createSaver(store, () => {});
+    const first = save(later(1));
+    const queued = save(later(2));
+    await new Promise((r) => setTimeout(r, 0)); // the first write has started, the second waits behind it
+
+    // Act
+    const sealed = save.seal();
+    const after = save(later(3));
+    await sealed;
+
+    // Assert: the write under way finished before the seal resolved; nothing after it was written.
+    expect(await first).toBe(true);
+    expect(await queued).toBe(false);
+    expect(await after).toBe(false);
+    expect(JSON.parse(store.data.get(SAVE_KEY)!).currency).toBe(1);
+  });
+
+  it('writes the newest progress again on unseal when a write was kept back', async () => {
+    // Arrange
+    const store = memoryStore({});
+    const save = createSaver(store, () => {});
+    await save.seal();
+    await save(later(5));
+    expect(store.data.has(SAVE_KEY)).toBe(false);
+
+    // Act: the reset failed, so the game saves again.
+    save.unseal();
+    await save.flush();
+
+    // Assert
+    expect(JSON.parse(store.data.get(SAVE_KEY)!).currency).toBe(5);
   });
 });

@@ -134,8 +134,19 @@ export async function writeSave(store: KeyValueStore, p: Progress): Promise<void
 
 /** A save function for the scenes: `save(p)` resolves true once written, false when the write failed. */
 export type Saver = ((p: Progress) => Promise<boolean>) & {
-  /** Resolves once every write asked for so far (retries included) has finished. */
+  /**
+   * Resolves once every write asked for so far has finished. A retry that is not due yet (writes
+   * failing, G-02) is not waited for: `seal` is what stops it.
+   */
   flush(): Promise<void>;
+  /**
+   * Stops all writing (메뉴 › 데이터 초기화, src/platform/resetData.ts): a write queued but not
+   * started, a later save and a pending retry all leave the store alone and resolve false. Resolves
+   * once a write already under way has finished, so nothing this saver does can land after it.
+   */
+  seal(): Promise<void>;
+  /** Undoes `seal` (a reset that failed): the newest progress is written again if a write was kept back or writes were failing. */
+  unseal(): void;
 };
 
 /** What `createSaver` reports and how it retries (all optional). */
@@ -173,9 +184,16 @@ export function createSaver(
   let warned = false;
   let failing = false;
   let retrying = false;
+  let sealed = false;
+  // A write seal() kept from the store: unseal() writes the newest progress again.
+  let dropped = false;
   let latest = '';
   const write = (text: string): Promise<boolean> => {
     const run = queue.then(async () => {
+      if (sealed) {
+        dropped = true;
+        return false;
+      }
       try {
         if (!loadsBack(text)) throw new Error('this progress would not load back (a value of the wrong type); the last good save is kept');
         await store.set(SAVE_KEY, text);
@@ -197,7 +215,7 @@ export function createSaver(
           retrying = true;
           schedule(() => {
             retrying = false;
-            if (failing) void write(latest);
+            if (failing && !sealed) void write(latest);
           }, retryMs);
         }
         return false;
@@ -207,7 +225,19 @@ export function createSaver(
     return run;
   };
   const save = (p: Progress): Promise<boolean> => write((latest = serialize(p)));
-  return Object.assign(save, { flush: () => queue.then(() => undefined) });
+  const flush = (): Promise<void> => queue.then(() => undefined);
+  return Object.assign(save, {
+    flush,
+    seal: () => { sealed = true; return flush(); },
+    unseal: () => {
+      if (!sealed) return;
+      sealed = false;
+      if (failing || dropped) {
+        dropped = false;
+        void write(latest);
+      }
+    },
+  });
 }
 
 /**
@@ -216,7 +246,7 @@ export function createSaver(
  * @example const save = locked ? lockedSaver() : createSaver(store);
  */
 export function lockedSaver(): Saver {
-  return Object.assign(async (_p: Progress) => false, { flush: async () => undefined });
+  return Object.assign(async (_p: Progress) => false, { flush: async () => undefined, seal: async () => undefined, unseal: () => {} });
 }
 
 /** What `loadSave` found. */
