@@ -4,10 +4,10 @@
 // goes on, a story closes its log or shows its hidden window, the lobby and the title ask
 // 「게임을 끝낼까요?」 where the game can quit (window.__funchExit stands for that here), and a screen
 // with a 뒤로 plate goes back where a tap could reach the plate. The run hub, the augment pick and the
-// left-run card do nothing; while Boot's cards are up it quits where the game can.
+// left-run card do nothing; while Boot's cards are up it sends the app to the back where it can.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { EVIDENCE, arrive as arriveAt, bootCard, bootView, build, expectInsideSafe, freePartyPack, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, bootCard, bootView, build, expectInsideSafe, freePartyPack, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap } from './game';
 import { battle, complete, next, settle, story, takeFirst } from './play';
 import type { Screen, Screens } from './screens';
 
@@ -20,17 +20,17 @@ const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens
 /** The back button, as a browser gets it. */
 const back = (page: Page): Promise<void> => page.keyboard.press('Escape');
 
-/** Lets the game quit (backButton.ts canExit): quitting counts up window.__funchExited instead. */
+/** Lets the game quit or go to the back (backButton.ts canExit): each is noted in window.__funchLeft instead. */
 async function canQuit(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const w = window as unknown as { __funchExited: number };
-    w.__funchExited = 0;
-    window.__funchExit = () => { w.__funchExited += 1; };
+    const w = window as unknown as { __funchLeft: string[] };
+    w.__funchLeft = [];
+    window.__funchExit = how => { w.__funchLeft.push(how); };
   });
 }
 
-/** How many times the game quit (canQuit). */
-const exited = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { __funchExited: number }).__funchExited);
+/** How the game left so far (canQuit): 'quit' (App.exitApp) or 'background' (App.minimizeApp), in order. */
+const left = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __funchLeft: string[] }).__funchLeft);
 
 /** The lobby's popup, after `ms` for a popup that would open to have opened. */
 async function lobbyModalAfter(page: Page, ms = 600): Promise<string | null | undefined> {
@@ -64,14 +64,14 @@ test('@back the lobby asks 게임을 끝낼까요?: back again or 취소 closes 
   await settle(page);
   await tap(page, (await state(page)).lobby!.quit!.cancel.rect);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBeNull();
-  expect(await exited(page)).toBe(0);
+  expect(await left(page)).toEqual([]);
 
   // 끝내기 quits.
   await back(page);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
   await settle(page);
   await tap(page, (await state(page)).lobby!.quit!.go.rect);
-  await expect.poll(() => exited(page)).toBe(1);
+  await expect.poll(() => left(page)).toEqual(['quit']);
   expect(errors).toEqual([]);
 });
 
@@ -88,7 +88,7 @@ test('@back an open popup closes first: the lobby menu closes, and only the next
   expect(await lobbyModalAfter(page)).toBeNull();
   await back(page);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
-  expect(await exited(page)).toBe(0);
+  expect(await left(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -120,7 +120,7 @@ test('@back the title asks 게임을 끝낼까요? too, and 취소 closes it', a
   await settle(page);
   await tap(page, (await state(page)).title!.quit!.cancel.rect);
   await expect.poll(async () => (await state(page)).title?.modal).toBeNull();
-  expect(await exited(page)).toBe(0);
+  expect(await left(page)).toEqual([]);
   expect((await state(page)).scene).toBe('Title');
   expect(errors).toEqual([]);
 });
@@ -154,7 +154,7 @@ test('@back the 전체 명단 list on 편성 closes on back, as its 닫기 does,
   expect(errors).toEqual([]);
 });
 
-test('@back on the 19+ question in Boot the back button quits where the game can, and does nothing in a browser', async ({ page }) => {
+test('@back on the 19+ question in Boot the back button sends the app to the back where it can, and does nothing in a browser', async ({ page }) => {
   const errors = await open(page, '', 1920, 1080, { adult: false });
   await bootCard(page, 'adult', 'ask');
   await back(page);
@@ -165,7 +165,7 @@ test('@back on the 19+ question in Boot the back button quits where the game can
   await page.goto(build());
   await bootCard(page, 'adult', 'ask');
   await back(page);
-  await expect.poll(() => exited(page)).toBe(1);
+  await expect.poll(() => left(page)).toEqual(['background']); // not quit: a download there goes on
   expect(errors).toEqual([]);
 });
 
@@ -264,7 +264,7 @@ test('@back the augment pick, the run hub and the left-run card do nothing on ba
   await settle(page);
   await back(page);
   expect(await lobbyModalAfter(page)).toBe('resume');
-  expect(await exited(page)).toBe(0);
+  expect(await left(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -280,5 +280,69 @@ test('@back a held key repeats nothing: the battle stays paused', async ({ page 
   await expect.poll(async () => (await battle(page)).paused).toBe(true);
   await page.waitForTimeout(400);
   expect((await battle(page)).paused).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('@back going on from the pause ends a hold on 토벌 포기: the battle is not given up', async ({ page }) => {
+  // Arrange: paused, with 토벌 포기 held down.
+  await seed(page, seedSave({ seenScenes: PAST_OPENING }));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+  await expect.poll(async () => (await battle(page)).awaiting, { timeout: 15_000 }).toBe(true);
+  await back(page);
+  await expect.poll(async () => (await battle(page)).paused).toBe(true);
+  await settle(page);
+  const at = await pagePoint(page, (await battle(page)).pausePanel!.forfeit.rect);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+
+  // Act: back goes on while the finger stays down well past the hold (config dangerHoldMs, in game
+  // time, which runs slower than the clock on a loaded machine).
+  await back(page);
+  await expect.poll(async () => (await battle(page)).paused).toBe(false);
+  await page.waitForTimeout(3000);
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+
+  // Assert
+  const s = await state(page);
+  expect(s.scene).toBe('Battle');
+  expect(s.battle!.paused).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+/** A one-picture story whose pictures the test holds back (tests/integration/storyArt.spec.ts). */
+const WAIT_ID = 'test_story_wait';
+const TINY = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAGCAIAAABrW6giAAAAFElEQVR4nGM8EaDBAANMDEiAHA4AYcIBTILgGfkAAAAASUVORK5CYII=', 'base64');
+const WAIT_PACK = {
+  id: 'adult', version: '1.0.3',
+  characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
+  scenes: { [WAIT_ID]: { id: WAIT_ID, kind: 'story', requires: [], script: WAIT_ID, onComplete: {} } },
+  scripts: { [WAIT_ID]: [{ text: '[그림 대기 시험 0]', bg: '지부 1층 사무실, 아침', cg: 'cg_test_wait' }, { text: '[그림 대기 시험 끝]', end: true }] },
+};
+
+test('@back a story still waiting for its pictures takes the back button quietly, then shows', async ({ page }) => {
+  // Arrange: the story's pictures are held back.
+  await seedPack(page, WAIT_PACK, { 'bg_office_day.png': { data: TINY }, 'cg_test_wait.png': { data: TINY } });
+  await seed(page, seedSave());
+  const errors = await open(page, 'scene=Lobby&seed=1');
+  await arrive(page, 'Lobby');
+  await page.evaluate(() => {
+    const w = window as unknown as { __artRelease?: () => void };
+    const held = new Promise<void>(done => { w.__artRelease = done; });
+    window.__funchArtDelay = () => held;
+  });
+  await page.evaluate(id => { window.__phaserGame!.scene.getScenes(true)[0].scene.start('Story', { sceneId: id }); }, WAIT_ID);
+  await expect.poll(async () => (await state(page)).story?.loading).toBe(true);
+
+  // Act
+  await back(page);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => (window as unknown as { __artRelease: () => void }).__artRelease());
+
+  // Assert: no error, and the story comes up on its first line.
+  const s = (await arrive(page, 'Story')).story!;
+  expect(s).toMatchObject({ sceneId: WAIT_ID, line: 0 });
   expect(errors).toEqual([]);
 });

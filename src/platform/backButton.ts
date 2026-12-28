@@ -1,7 +1,8 @@
 // The Android back button (critique 11, 통합 할 일 10; spec 2026-12-28-phone-continuity-design §6).
 // Inside the Capacitor shell @capacitor/app's `backButton` reaches the game, and the app no longer
-// closes by itself on it; in a browser (the PC and web build) Escape stands for it. Quitting is only
-// possible in the shell (App.exitApp), or where a check put window.__funchExit.
+// closes by itself on it; in a browser (the PC and web build) Escape stands for it. Quitting, or
+// sending the app to the back as Android 12 and later do by themselves at the first screen, is only
+// possible in the shell (App.exitApp, App.minimizeApp), or where a check put window.__funchExit.
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 
@@ -30,16 +31,29 @@ export function watchBack(onBack: () => void): () => void {
   };
 }
 
-/** True when the game can quit itself: inside the Capacitor shell, or with a check's window.__funchExit. */
+/** True when the game can quit or go to the back itself: inside the Capacitor shell, or with a check's window.__funchExit. */
 export function canExit(): boolean {
   return typeof window.__funchExit === 'function' || Capacitor.isNativePlatform();
 }
 
-/** Quits the game (canExit first): a check's window.__funchExit, else Capacitor's App.exitApp. */
+/** Quits the game (canExit first; the quit card's 끝내기): a check's window.__funchExit('quit'), else Capacitor's App.exitApp. */
 export function exitApp(): void {
   if (typeof window.__funchExit === 'function') {
-    window.__funchExit();
+    window.__funchExit('quit');
     return;
   }
   void App.exitApp().catch((e: unknown) => console.warn('back: the app could not quit', e));
+}
+
+/**
+ * Sends the app to the back without ending it (canExit first), as Android 12 and later do on the back
+ * button at an app's first screen: Boot's cards (a download goes on). A check's
+ * window.__funchExit('background'), else Capacitor's App.minimizeApp.
+ */
+export function toBackground(): void {
+  if (typeof window.__funchExit === 'function') {
+    window.__funchExit('background');
+    return;
+  }
+  void App.minimizeApp().catch((e: unknown) => console.warn('back: the app could not go to the back', e));
 }

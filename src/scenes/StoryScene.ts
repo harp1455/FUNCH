@@ -501,6 +501,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
    * window back; otherwise nothing (a story is left at its end or by the menu's 이야기 나가기).
    */
   onBack(): boolean {
+    if (!this.ready) return true; // still waiting for its pictures: nothing is up yet
     if (this.log.isOpen) this.log.close();
     else if (this.box.hidden) {
       this.box.setHidden(false);

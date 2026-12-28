@@ -11,9 +11,10 @@
 //      only where a tap could reach it (reachable): under a care answer's dim or a guide card it is not.
 // Anything else (the run hub, whose way out is the held 토벌 포기, the augment pick, the result, the
 // greeting) does nothing. While Boot alone is up (the 19+ question, the download and failure cards)
-// or the game has not booted yet, the back button quits where the game can, as it did before.
+// or the game has not booted yet, the back button sends the app to the back where the game can, as
+// Android 12 and later did before the game took the button (a download on Boot's card goes on).
 import type * as Phaser from 'phaser';
-import { canExit, exitApp } from '../platform/backButton';
+import { canExit, toBackground } from '../platform/backButton';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 
@@ -89,7 +90,7 @@ export function reachable(scene: Phaser.Scene, button: Button): boolean {
 export function routeBack(game: Phaser.Game): void {
   const active = game.isBooted ? game.scene.getScenes(true) : [];
   if (!game.isBooted || (active.length > 0 && active.every((s) => s.scene.key === 'Boot'))) {
-    if (canExit()) exitApp();
+    if (canExit()) toBackground();
     return;
   }
   const scene = topScene(game);

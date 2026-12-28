@@ -340,6 +340,16 @@ export class Button extends Phaser.GameObjects.Container {
     if (fire) this.onTap();
   }
 
+  /**
+   * Ends a press without firing, as a finger sliding off would: for a screen that hides the button
+   * under a held finger (the battle's pause panel going away on the back button, backRoute.ts), so a
+   * held danger button does not go on filling unseen.
+   * @example this.forfeitButton.cancel();
+   */
+  cancel(): void {
+    this.cancelPress();
+  }
+
   /** Ends a press without firing: the body springs back and a danger fill drains away. */
   private cancelPress(): void {
     if (!this.pressed) return;

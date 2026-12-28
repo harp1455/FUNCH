@@ -1,9 +1,9 @@
 // Vitest: the Android back button (src/platform/backButton.ts; 통합 할 일 10, spec
 // 2026-12-28-phone-continuity-design §6). Escape stands for it in a browser, once a press (a held key
 // repeats nothing); inside the shell @capacitor/app's `backButton` reaches the game, and stopping takes
-// the listener away, also when it stops before the listener is in place. The game can quit only in the
-// shell or where a check put window.__funchExit. Capacitor is replaced by stand-ins, and window by a
-// bare EventTarget.
+// the listener away, also when it stops before the listener is in place. The game can quit or go to the
+// back only in the shell or where a check put window.__funchExit. Capacitor is replaced by stand-ins,
+// and window by a bare EventTarget.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The stand-in shell: whether the game runs in it, its back listener, and what it was asked. */
@@ -12,6 +12,7 @@ const shell = {
   listener: null as (() => void) | null,
   removed: 0,
   exits: 0,
+  minimized: 0,
   /** Holds addListener's answer until release() (a listener not yet in place). */
   hold: false,
   release: (): void => {},
@@ -28,10 +29,11 @@ vi.mock('@capacitor/app', () => ({
       return new Promise((done) => { shell.release = () => done(handle); });
     },
     exitApp: async () => { shell.exits += 1; },
+    minimizeApp: async () => { shell.minimized += 1; },
   },
 }));
 
-const { canExit, exitApp, watchBack } = await import('../../../src/platform/backButton');
+const { canExit, exitApp, toBackground, watchBack } = await import('../../../src/platform/backButton');
 
 /** A key going down on the window, as a browser sends it. */
 function key(k: string, repeat = false): void {
@@ -40,7 +42,7 @@ function key(k: string, repeat = false): void {
 
 beforeEach(() => {
   vi.stubGlobal('window', new EventTarget());
-  Object.assign(shell, { native: false, listener: null, removed: 0, exits: 0, hold: false });
+  Object.assign(shell, { native: false, listener: null, removed: 0, exits: 0, minimized: 0, hold: false });
 });
 
 afterEach(() => {
@@ -98,31 +100,35 @@ describe('watchBack', () => {
   });
 });
 
-describe('canExit and exitApp', () => {
+describe('canExit, exitApp and toBackground', () => {
   it('cannot quit in a browser', () => {
     expect(canExit()).toBe(false);
   });
 
-  it('quits through the shell inside it', async () => {
+  it('quits, or goes to the back without quitting, through the shell inside it', async () => {
     shell.native = true;
     expect(canExit()).toBe(true);
     exitApp();
+    toBackground();
     await Promise.resolve();
     expect(shell.exits).toBe(1);
+    expect(shell.minimized).toBe(1);
   });
 
-  it('quits through a check\'s window.__funchExit where one is set, not through the shell', () => {
+  it('tells a check\'s window.__funchExit which it was where one is set, not the shell', () => {
     // Arrange
     const seam = vi.fn();
-    (window as unknown as { __funchExit: () => void }).__funchExit = seam;
+    (window as unknown as { __funchExit: (how: string) => void }).__funchExit = seam;
 
     // Act
     const can = canExit();
     exitApp();
+    toBackground();
 
     // Assert
     expect(can).toBe(true);
-    expect(seam).toHaveBeenCalledTimes(1);
+    expect(seam.mock.calls).toEqual([['quit'], ['background']]);
     expect(shell.exits).toBe(0);
+    expect(shell.minimized).toBe(0);
   });
 });
