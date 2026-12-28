@@ -223,6 +223,17 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
 }
 
 /**
+ * True when save `p` has settled a hunt that fought: one won (its quest is done) or lost after a
+ * battle (it has a record). A new game, or one whose only hunts were given up before a battle,
+ * has not: its next hunt is its first (settings.ts battleStart opens it manual at 1×).
+ * @example foughtBefore(newProgress(pack), pack) // false
+ */
+export function foughtBefore(p: Progress, pack: ContentPack): boolean {
+  if (Object.keys(p.hunts ?? {}).length > 0) return true;
+  return Object.values(pack.runs).some((r) => r.completesQuest !== undefined && p.questsDone.includes(r.completesQuest));
+}
+
+/**
  * Battle-ready allies: party members still alive (carried hp > 0, or no entry),
  * in party order, with stats including run mods and their carried gauge (`ult`,
  * 0 when none) and what each has learned (growth.ts battleKit). Augment hp mods raise max hp but do

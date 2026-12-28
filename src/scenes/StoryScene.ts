@@ -299,6 +299,16 @@ export class StoryScene extends Phaser.Scene {
       onBacklog: () => this.openBacklog(),
       onChoices: choices => this.showChoices(choices),
     }).setDepth(DEPTH.box);
+    // The app went to the back: auto stops, so lines do not run on unread when the player comes back (critique 50).
+    const away = (e: Event): void => {
+      if ((e.type === 'pause' || document.visibilityState === 'hidden') && this.box.auto) { this.box.setAuto(false); this.publish(); }
+    };
+    document.addEventListener('visibilitychange', away);
+    document.addEventListener('pause', away);
+    this.events.once('shutdown', () => {
+      document.removeEventListener('visibilitychange', away);
+      document.removeEventListener('pause', away);
+    });
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {
       label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),

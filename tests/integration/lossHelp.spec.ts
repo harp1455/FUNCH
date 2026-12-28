@@ -161,7 +161,8 @@ test('@result the second loss of a hunt in a row offers 넉넉하게, whose butt
   expectInsideSafe(s);
   expectNoOverlap(s);
   await page.screenshot({ path: `${EVIDENCE}/result-lose-streak.png` });
-  expect(await storedBlock(page)).toBeUndefined();
+  // Not changed yet: still the default (the settings may be stored by now, as AUTO is remembered).
+  expect(await storedBlock(page) ?? 'tap').toBe('tap');
   await tap(page, help.rect);
   await expect.poll(() => storedBlock(page)).toBe('easy');
   await expect.poll(async () => (await state(page)).result!.help).toMatchObject({ done: true, button: { label: '넉넉하게로 바꿨다', enabled: false } });
