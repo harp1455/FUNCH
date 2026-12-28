@@ -26,6 +26,8 @@ import { defaultTuning } from './core/tuning';
 import { SAFE, computeViewArea } from './ui/layout';
 import { loadFonts } from './ui/fonts';
 import { lockLandscape } from './platform/orientation';
+import { watchBack } from './platform/backButton';
+import { routeBack } from './scenes/backRoute';
 import { paceLoop } from './platform/framePace';
 import { meterStep, startMeter } from './platform/frameMeter';
 import { DIAG_REGISTRY_KEY, readDiag, type DiagRun, type DiagSettings } from './platform/diag';
@@ -118,6 +120,9 @@ function start(): void {
       hold(code: string, on: boolean) { if (on) down.add(code); else down.delete(code); },
       step(n = 1) { for (let i = 0; i < n; i++) { phaserTime += STEP * 1000; game.step(phaserTime, STEP * 1000); } },
     });
+    // The Android back button, and Escape in a browser: the screen on top answers it (backRoute.ts).
+    // From here on the app no longer closes by itself on it; before it (the boot mark) it still does.
+    watchBack(() => routeBack(game));
   }));
 
   // A headless browser on a time budget runs timers but almost no animation frames, so a

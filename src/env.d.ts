@@ -45,6 +45,12 @@ declare global {
      * @example window.__funchArtDelay = () => new Promise(done => setTimeout(done, 1500));
      */
     __funchArtDelay?: (keys: readonly string[]) => Promise<void>;
+    /**
+     * Test seam: the app can quit (src/platform/backButton.ts canExit) and quitting calls this instead
+     * of Capacitor's App.exitApp, so a browser check sees the lobby's and the title's 「게임을 끝낼까요?」
+     * card and what 끝내기 does. Set with page.addInitScript. Never set by the game.
+     */
+    __funchExit?: () => void;
   }
 }
 

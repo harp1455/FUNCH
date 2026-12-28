@@ -123,6 +123,7 @@ import { EVERY_GUIDE, guidesOn, seenGuides } from './seenGuides';
 import { SkillBoard, type SkillCellView } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
+import type { BackHandler } from './backRoute';
 import { AllyFigure, FoeFigure, type UnitFigure } from './UnitFigure';
 
 // §3.8 layout (world px); the field's slots and the bottom HUD are in battleLayout.ts.
@@ -155,7 +156,7 @@ function guideSpeakers(pack: ContentPack): string[] {
 }
 
 /** The battle screen. */
-export class BattleScene extends Phaser.Scene {
+export class BattleScene extends Phaser.Scene implements BackHandler {
   private theme!: Theme;
   private session!: RunSession;
   private state!: BattleState;
@@ -1302,6 +1303,15 @@ export class BattleScene extends Phaser.Scene {
       document.removeEventListener('visibilitychange', away);
       document.removeEventListener('pause', away);
     });
+  }
+
+  /**
+   * The back button with no popup open (backRoute.ts): what the 일시정지 plate does, pausing or going
+   * on (nothing once the battle has ended, under a guide card or while it is leaving).
+   */
+  onBack(): boolean {
+    if (!this.leaving) this.setPaused(!this.paused);
+    return true;
   }
 
   private setPaused(on: boolean): void {

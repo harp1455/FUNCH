@@ -68,6 +68,7 @@ import { publishState } from './hookState';
 import { freshPoolLine } from './lineRecall';
 import { EVERY_GUIDE, guidesOn, seenGuides, seenGuidesNow } from './seenGuides';
 import { uiBounds } from './uiBounds';
+import type { BackHandler } from './backRoute';
 
 /** What starts the care room: the member to select first (the lobby's featured one). */
 export type CareData = { char?: string };
@@ -109,7 +110,7 @@ function actionLine(a: CareAction): string {
 type Card = { panel: Panel; content: Phaser.GameObjects.Container; id: string };
 
 /** The care room. */
-export class CareScene extends Phaser.Scene {
+export class CareScene extends Phaser.Scene implements BackHandler {
   private theme!: Theme;
   private ready = false;
   private leaving = false;
@@ -416,6 +417,15 @@ export class CareScene extends Phaser.Scene {
     // The flash sits over the block, in world px (it shines through the answer's dim).
     s.flash.clear().fillStyle(hexToInt(col.accent2), t.shape.bondFlashAlpha)
       .fillRoundedRect(STATUS.x + sp[4], STATUS.y + ROWS.rule + sp[1], STATUS.w - 2 * sp[4], STATUS.h - ROWS.rule - sp[4], t.radius);
+  }
+
+  /**
+   * The back button with no popup open (backRoute.ts): the 뒤로 plate, but not while an answer or a
+   * guide card is up over the room (a tap could not reach the plate then either).
+   */
+  onBack(): boolean {
+    if (!this.blocked()) this.back.activate();
+    return true;
   }
 
   private blocked(): boolean {

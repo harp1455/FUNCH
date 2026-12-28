@@ -87,8 +87,11 @@ import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { CHAPTER_SOON, ChapterList, type NodeAction } from './ChapterList';
 import { ChapterOpenPopup } from './chapterOpenPopup';
+import { QuitPopup } from './quitPopup';
 import { ResumePopup } from './resumePopup';
 import { leftRun, restoreRun, type RunSession } from './runSession';
+import type { BackHandler } from './backRoute';
+import { canExit, exitApp } from '../platform/backButton';
 import { ContentPopup } from './contentPopup';
 import { announceEventWhenSafe, offerAppUpdateWhenSafe, watchContentWhenSafe } from './contentWatch';
 import { CHAPTER_OPENED_KEY, commitSettings, getCtx, statsOf, type ChapterOpened, type GameCtx } from './ctx';
@@ -163,7 +166,7 @@ type TileKey = 'party' | 'gallery' | 'story' | 'care';
 type MainAction = { step: NextStep; label: string; sub: string; enabled: boolean; go: (() => void) | null };
 
 /** The lobby. */
-export class LobbyScene extends Phaser.Scene {
+export class LobbyScene extends Phaser.Scene implements BackHandler {
   private theme!: Theme;
   private ready = false;
   private leaving = false;
@@ -235,6 +238,8 @@ export class LobbyScene extends Phaser.Scene {
   private opened: ChapterOpenPopup | null = null;
   /** The left-run card, while it is open. */
   private resume: ResumePopup | null = null;
+  /** The quit card (the back button with nothing open), while it is open. */
+  private quit: QuitPopup | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
   /** The content popup, while it is open. */
@@ -264,6 +269,7 @@ export class LobbyScene extends Phaser.Scene {
     this.list = null;
     this.opened = null;
     this.resume = null;
+    this.quit = null;
     this.updatePopup = null;
     this.contentPopup = null;
     this.notice = null;
@@ -1092,6 +1098,17 @@ export class LobbyScene extends Phaser.Scene {
    * progress (runSession.ts leftRun). Called as the lobby becomes ready and once the chapter-open card
    * has closed, before the content, update and event popups take their turn (they wait while it is open).
    */
+  /**
+   * The back button with no popup open (backRoute.ts): the lobby is the first screen, so it asks
+   * 「게임을 끝낼까요?」 where the game can quit itself (in a browser it does nothing).
+   */
+  onBack(): boolean {
+    if (!this.ready || this.busy() || !canExit()) return true;
+    this.quit = new QuitPopup(this, this.theme, () => exitApp(), () => { this.quit = null; this.publish(); });
+    this.publish();
+    return true;
+  }
+
   private openResume(): void {
     if (this.busy() || !this.ready) return;
     const left = leftRun(this);
@@ -1125,7 +1142,7 @@ export class LobbyScene extends Phaser.Scene {
 
   /** True while something is open over the lobby: a list, a card or a popup, the menu, the title picker. */
   private covered(): boolean {
-    return this.list !== null || this.opened !== null || this.resume !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+    return this.list !== null || this.opened !== null || this.resume !== null || this.quit !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
   }
 
   /**
@@ -1237,9 +1254,10 @@ export class LobbyScene extends Phaser.Scene {
       talkTarget: this.tapRects()[0],
       talkTargets: this.tapRects(),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
-      modal: this.opened ? 'chapterOpen' : this.resume ? 'resume' : this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
+      modal: this.opened ? 'chapterOpen' : this.resume ? 'resume' : this.quit ? 'quit' : this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
       chapterOpen: this.opened?.view() ?? null,
       resume: this.resume?.view() ?? null,
+      quit: this.quit?.view() ?? null,
       update: this.updatePopup?.view() ?? null,
       content: this.contentPopup?.view() ?? null,
       events: {

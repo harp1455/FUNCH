@@ -185,6 +185,18 @@ export class Button extends Phaser.GameObjects.Container {
   /** True when drawn as selected (secondary: gold edge; ghost: lit label). */
   get selected(): boolean { return this.isSelected; }
 
+  /**
+   * Does what a tap does, for the Android back button pressing a screen's 뒤로 plate
+   * (src/scenes/backRoute.ts). Nothing while disabled or hidden, and never for a danger button, which
+   * only a hold confirms. Returns whether it acted.
+   * @example if (backPlate.activate()) return;
+   */
+  activate(): boolean {
+    if (this.isDisabled || !this.visible || this.variant === 'danger') return false;
+    this.onTap();
+    return true;
+  }
+
   /** Turns taps off (grey, 42% opacity, same shape) or back on. */
   setDisabled(on: boolean): this {
     this.isDisabled = on;
