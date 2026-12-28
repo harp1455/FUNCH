@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce } from './game';
 import { complete, next, settle, story } from './play';
 import type { Screens } from './screens';
 
@@ -46,12 +46,45 @@ const PICK_PACK = {
   ] },
 };
 
-/** Seeds the test pack and a save (`seen`: the test scene counts as seen), with CG 감상 as `cgView`. */
-async function begin(page: Page, opts: { seen?: boolean; cgView?: 'on' | 'off' } = {}): Promise<string[]> {
-  await seedPack(page, PACK, ART);
-  await seed(page, seedSave({ seenScenes: opts.seen ? [ID] : [] }));
+/** A test-only story for the skip question: two lines, a choice, then two more. */
+const ASK = 'test_cg_view_ask';
+const ASK_PACK = {
+  ...PACK, id: 'test_cg_view_ask',
+  scenes: { [ASK]: { id: ASK, kind: 'story', requires: [], script: ASK, onComplete: {} } },
+  scripts: { [ASK]: [
+    { text: '[스킵 시험 0]', bg: '지부 1층 사무실, 아침' },
+    { text: '[스킵 시험 1]' },
+    { text: '[스킵 시험 선택]', choice: [{ text: '[고르기]', goto: 3 }] },
+    { text: '[스킵 시험 3]' },
+    { text: '[스킵 시험 끝]' },
+  ] },
+};
+
+/** A test-only story whose choice page brings a new CG, then more CGs after it. */
+const RUN = 'test_cg_view_run';
+const RUN_PACK = {
+  ...PACK, id: 'test_cg_view_run',
+  scenes: { [RUN]: { id: RUN, kind: 'story', requires: [], script: RUN, onComplete: {} } },
+  scripts: { [RUN]: [
+    { text: '[CG 스킵 시험 0]', bg: '지부 1층 사무실, 아침' },
+    { text: '[CG 스킵 시험 1]', cg: 'cg_test_view_a' },
+    { text: '[CG 스킵 시험 선택]', cg: 'cg_test_view_b', choice: [{ text: '[고르기]', goto: 3 }] },
+    { text: '[CG 스킵 시험 3]', cg: '' },
+    { text: '[CG 스킵 시험 4]', cg: 'cg_test_view_a' },
+    { text: '[CG 스킵 시험 끝]' },
+  ] },
+};
+
+/**
+ * Seeds a test pack (default the CG one) and a save (`seen`: its scene counts as seen), with CG 감상
+ * as `cgView`, and opens its scene.
+ */
+async function begin(page: Page, opts: { seen?: boolean; cgView?: 'on' | 'off'; pack?: typeof PACK; id?: string } = {}): Promise<string[]> {
+  const id = opts.id ?? ID;
+  await seedPack(page, opts.pack ?? PACK, ART);
+  await seed(page, seedSave({ seenScenes: opts.seen ? [id] : [] }));
   if (opts.cgView) await page.evaluate(v => localStorage.setItem('funch.settings', JSON.stringify({ cgView: v })), opts.cgView);
-  const errors = await open(page, `scene=Story&script=${ID}`);
+  const errors = await open(page, `scene=Story&script=${id}`);
   await arrive(page, 'Story');
   return errors;
 }
@@ -60,7 +93,7 @@ test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
 
 test('@cg 스킵 on a scene not seen yet asks once: 계속 보기 keeps reading, 스킵 skips, and the play does not ask again', async ({ page }) => {
   // Arrange
-  const errors = await begin(page);
+  const errors = await begin(page, { pack: ASK_PACK, id: ASK });
   let s = await complete(page);
   expect(s).toMatchObject({ replay: false, asksSkip: true });
 
@@ -86,17 +119,67 @@ test('@cg 스킵 on a scene not seen yet asks once: 계속 보기 keeps reading,
   await expect.poll(async () => (await story(page)).skipAsk).toBeNull();
   expect((await story(page)).skip).toBe(false);
 
-  // 스킵: skip goes on; off and on again, it is not asked twice.
+  // 스킵: skip goes on and stops at the choice.
   await tap(page, (await story(page)).targets.skip);
   await expect.poll(async () => (await story(page)).skipAsk).not.toBeNull();
   await settle(page);
   await tap(page, (await story(page)).skipAsk!.go.rect);
-  await expect.poll(async () => (await story(page)).skip).toBe(true);
+  await expect.poll(async () => (await story(page)).skipAsk).toBeNull();
+  await expect.poll(async () => (await story(page)).waitingChoice).toBe(true);
+  expect((await story(page)).line).toBe(2);
+
+  // After the pick, 스킵 again in the same play goes on at once: no question, on to the last page.
+  await expect.poll(async () => (await story(page)).choicesReady).toBe(true);
+  await tap(page, (await story(page)).choices![0].rect);
+  await expect.poll(async () => (await story(page)).line).toBe(3);
+  expect((await story(page)).asksSkip).toBe(false);
   await tap(page, (await story(page)).targets.skip);
-  await expect.poll(async () => (await story(page)).skip).toBe(false);
-  await tap(page, (await story(page)).targets.skip);
-  await expect.poll(async () => (await story(page)).skip).toBe(true);
-  expect((await story(page)).skipAsk).toBeNull();
+  const asked: boolean[] = [];
+  await expect.poll(async () => {
+    const now = await story(page);
+    asked.push(now.skipAsk !== null);
+    return now.line === ASK_PACK.scripts[ASK].length - 1 && !now.skip;
+  }, { timeout: 15_000, intervals: [50] }).toBe(true);
+  expect(asked.every(v => !v)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('@cg the skip question does not open while the backlog or the menu is on its way out, so the window never runs on under it', async ({ page }) => {
+  // Arrange
+  const errors = await begin(page, { pack: ASK_PACK, id: ASK });
+  let s = await complete(page);
+  await tap(page, s.targets.log);
+  await expect.poll(async () => (await story(page)).backlog.open).toBe(true);
+  await settle(page);
+
+  // Act: 닫기 and 스킵 at once, so 스킵 lands while the backlog is still closing.
+  s = await story(page);
+  await tapsAtOnce(page, [s.backlog.close, s.targets.skip]);
+  await page.waitForTimeout(600);
+
+  // Assert: no question was left over a running window; once it is gone 스킵 asks as usual.
+  s = await story(page);
+  expect(s.backlog.visible).toBe(false);
+  expect(s.skipAsk === null || s.paused).toBe(true);
+  expect(s.skipAsk).toBeNull();
+  expect(s.asksSkip).toBe(true);
+
+  // The same with the menu's 닫기.
+  await tap(page, s.targets.menu.rect);
+  await expect.poll(async () => (await story(page)).gameMenu).not.toBeNull();
+  await settle(page);
+  s = await story(page);
+  await tapsAtOnce(page, [s.gameMenu!.close.rect, s.targets.skip]);
+  await page.waitForTimeout(600);
+  s = await story(page);
+  expect(s.gameMenu).toBeNull();
+  expect(s.skipAsk === null || s.paused).toBe(true);
+  expect(s.skipAsk).toBeNull();
+
+  // Nothing is in the way now: 스킵 asks, the window paused under the question.
+  await tap(page, s.targets.skip);
+  await expect.poll(async () => (await story(page)).skipAsk).not.toBeNull();
+  expect((await story(page)).paused).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -190,20 +273,33 @@ test('@cg CG 감상 on under auto: the window comes back by itself after a short
   expect(errors).toEqual([]);
 });
 
-test('@cg CG 감상 on does not lower the window while skipping', async ({ page }) => {
+test('@cg CG 감상 on does not lower the window while skipping, nor on the choice page skip stops at', async ({ page }) => {
   // Arrange: a seen scene, so 스킵 does not ask.
-  const errors = await begin(page, { seen: true, cgView: 'on' });
+  const errors = await begin(page, { seen: true, cgView: 'on', pack: RUN_PACK, id: RUN });
   const s = await complete(page);
 
-  // Act
+  // Act: skip from the first page; it stops at the choice, whose page brings a new CG.
   await tap(page, s.targets.skip);
-
-  // Assert: skip runs past both CGs to the last line and the window never went down.
   const lowered: boolean[] = [];
   await expect.poll(async () => {
     const now = await story(page);
     lowered.push(now.lowered);
-    return now.line === PACK.scripts[ID].length - 1 && !now.skip;
+    return now.waitingChoice;
+  }, { timeout: 15_000, intervals: [50] }).toBe(true);
+
+  // Assert: the choice page stays up with its window, and the window never went down on the way.
+  const at = await story(page);
+  expect(at).toMatchObject({ line: 2, lowered: false, hidden: false, stage: { cg: 'cg_test_view_b' } });
+
+  // After the pick, skip runs on past the next CG to the last page, the window still up.
+  await expect.poll(async () => (await story(page)).choicesReady).toBe(true);
+  await tap(page, (await story(page)).choices![0].rect);
+  await expect.poll(async () => (await story(page)).line).toBe(3);
+  await tap(page, (await story(page)).targets.skip);
+  await expect.poll(async () => {
+    const now = await story(page);
+    lowered.push(now.lowered);
+    return now.line === RUN_PACK.scripts[RUN].length - 1 && !now.skip;
   }, { timeout: 15_000, intervals: [50] }).toBe(true);
   expect(lowered.every(v => !v)).toBe(true);
   expect(errors).toEqual([]);

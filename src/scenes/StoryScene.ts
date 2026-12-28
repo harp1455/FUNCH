@@ -340,7 +340,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.scale.on('resize', dim);
     this.events.once('shutdown', () => this.scale.off('resize', dim));
     this.log = new Backlog(this, t).setDepth(DEPTH.backlog);
-    this.log.onClose = () => { this.box.setPaused(false); this.publish(); };
+    // The skip question can still be up (it opened as the backlog closed): the window stays paused under it.
+    this.log.onClose = () => { if (!this.skipAsk) this.box.setPaused(false); this.publish(); };
 
     // The first page's stage is up under the wipe; its text starts once the screen is uncovered.
     this.stage.set(this.stageView(), false);
@@ -368,10 +369,12 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.stage.set(this.stageView(), !this.box.skip);
     this.box.setSheer(this.stage.view!.cg !== null, !this.box.skip);
     this.namePlace();
+    // Read before show(): a choice page stops skip inside show(), and a page skip reached stays up.
+    const skipping = this.box.skip;
     this.box.show(this.shown);
     // CG 감상: a new CG first, whole, with the window down (not while skipping).
     const cg = this.stage.view!.cg;
-    if (cg !== null && cg !== this.lastCg && getCtx(this).tuning.cgView && !this.box.skip) this.box.lower();
+    if (cg !== null && cg !== this.lastCg && getCtx(this).tuning.cgView && !skipping) this.box.lower();
     this.lastCg = cg;
     // Skip never carries the player out of a scene: it stops on the last page.
     if (this.box.skip && atEnd(this.cur, pack)) this.box.setSkip(false);
@@ -490,7 +493,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       action: { label: '이야기 나가기', run: () => this.quit() },
       onSettings: () => this.box.setTuning(getCtx(this).tuning),
       onChange: () => this.publish(),
-      onClose: () => { this.gameMenu = null; if (!this.finished) this.box.setPaused(false); this.publish(); },
+      onClose: () => { this.gameMenu = null; if (!this.finished && !this.skipAsk) this.box.setPaused(false); this.publish(); },
     });
     this.publish();
   }
@@ -500,7 +503,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
    * the question; a seen scene, a stand-in (plays like a replay) or a play already asked skips at once.
    */
   private askSkip(go: () => void): void {
-    if (this.finished || !this.ready || this.skipAsk) return;
+    // Not while the menu or the backlog is still up or on its way out (their close unpauses the window).
+    if (this.finished || !this.ready || this.skipAsk || this.gameMenu || this.log.visible) return;
     if (this.replay || this.skipAsked) { go(); return; }
     this.box.setPaused(true);
     this.skipAsk = new SkipAsk(this, this.theme, {
@@ -661,7 +665,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       complete: st.complete, waitingChoice: st.waitingChoice, nextMark: st.nextMark,
       auto: st.auto, skip: st.skip, hidden: st.hidden, lowered: st.lowered, paused: st.paused,
       skipAsk: this.skipAsk ? this.skipAsk.view() : null,
-      asksSkip: !this.finished && !this.replay && !this.skipAsked && !st.skip && !st.waitingChoice,
+      asksSkip: !this.finished && !this.replay && !this.skipAsked && !st.skip && !st.waitingChoice && !this.gameMenu && !this.log.visible,
       choices: this.choiceButtons.length > 0 ? this.shown!.choice!.map((c, i) => ({ text: c.text, rect: rest(i) })) : null,
       choicesReady: this.choicesReady && !this.picking,
       backlog: { open: this.log.isOpen, visible: this.log.visible, lines: this.log.lineCount, close: this.log.closeBounds() },
