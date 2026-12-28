@@ -23,7 +23,10 @@
 // spec 2026-12-26-chapter-advance-design §4) says so on the goal card and the 이야기 caption, and the
 // primary replays the last hunt won of the nearest earlier chapter. When a commit has just moved the
 // player on to the next chapter (ctx.ts CHAPTER_OPENED_KEY), the lobby opens on a chapter-open card,
-// once, before anything else may open (chapterOpenPopup.ts).
+// once, before anything else may open (chapterOpenPopup.ts). When the save keeps a hunt that was left
+// when the app closed (runSession.ts leftRun, 통합 할 일 10), the lobby opens on the left-run card
+// (resumePopup.ts) after it: 이어 하기 restores the run and goes to the run hub, which sends it on to
+// where it stands; 그만두기 ends it lost and goes to the result.
 // The care lead (spec 2026-12-26-chapter-advance-design §5, core/careLead.ts): while config
 // careLead's companion and condition hold (태호, after 「첫 과열」), this device has not seen the care
 // guide and guides are on (seenGuides.ts), he stands here as the 대표 for now (the kept 대표 동료
@@ -55,6 +58,7 @@ import { galleryEntries, galleryHasNew, onRoster } from '../core/gallery';
 import { nextBond, statsFor, type BondGoal } from '../core/bond';
 import { fatigueOf, heatLevel, hotFixed, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
+import { abandonRun } from '../core/run';
 import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
 import { linePool, wordOf } from '../core/lines';
 import { fixedMembers, runFoes } from '../core/party';
@@ -83,6 +87,8 @@ import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { CHAPTER_SOON, ChapterList, type NodeAction } from './ChapterList';
 import { ChapterOpenPopup } from './chapterOpenPopup';
+import { ResumePopup } from './resumePopup';
+import { leftRun, restoreRun, type RunSession } from './runSession';
 import { ContentPopup } from './contentPopup';
 import { announceEventWhenSafe, offerAppUpdateWhenSafe, watchContentWhenSafe } from './contentWatch';
 import { CHAPTER_OPENED_KEY, commitSettings, getCtx, statsOf, type ChapterOpened, type GameCtx } from './ctx';
@@ -227,6 +233,8 @@ export class LobbyScene extends Phaser.Scene {
   private list: ChapterList | null = null;
   /** The chapter-open card (a commit moved the player on to the next chapter), while it is open. */
   private opened: ChapterOpenPopup | null = null;
+  /** The left-run card, while it is open. */
+  private resume: ResumePopup | null = null;
   /** The app update popup, while it is open. */
   private updatePopup: UpdatePopup | null = null;
   /** The content popup, while it is open. */
@@ -255,6 +263,7 @@ export class LobbyScene extends Phaser.Scene {
     this.leaving = false;
     this.list = null;
     this.opened = null;
+    this.resume = null;
     this.updatePopup = null;
     this.contentPopup = null;
     this.notice = null;
@@ -347,7 +356,7 @@ export class LobbyScene extends Phaser.Scene {
       c.setAlpha(0).setY(sp[5]);
       this.tweens.add({
         targets: c, alpha: 1, y: 0, duration: m.panelIn.ms, ease: m.panelIn.ease, delay: (i + 1) * m.stagger.ms,
-        onComplete: i === column.length - 1 ? () => { this.ready = true; this.openChapterCard(); this.sayLead(); this.publish(); } : undefined,
+        onComplete: i === column.length - 1 ? () => { this.ready = true; this.openChapterCard(); this.openResume(); this.sayLead(); this.publish(); } : undefined,
       });
     });
     wipeIn(this, t);
@@ -1071,10 +1080,42 @@ export class LobbyScene extends Phaser.Scene {
     const soon = chapterNodes(ctx.pack, ctx.progress, statsOf(ctx), move.to).length === 0;
     const card = this.opened = new ChapterOpenPopup(this, this.theme, move.to, chapterNumber(ctx.pack, move.to), ch.title, soon, () => {
       if (this.opened === card) this.opened = null;
+      this.openResume();
       this.publish();
     });
     // Where 확인 is, once the card has come to rest after its entrance.
     card.modal.once(Modal.OPENED, () => this.publish());
+  }
+
+  /**
+   * Opens the left-run card when the save keeps a hunt left when the app closed and no run is in
+   * progress (runSession.ts leftRun). Called as the lobby becomes ready and once the chapter-open card
+   * has closed, before the content, update and event popups take their turn (they wait while it is open).
+   */
+  private openResume(): void {
+    if (this.busy() || !this.ready) return;
+    const left = leftRun(this);
+    if (!left) return;
+    const ctx = getCtx(this);
+    const card = this.resume = new ResumePopup(this, this.theme, ctx.tuning, ctx.pack, left.rs,
+      () => this.goOn(left), () => this.giveUpLeft(left), () => {
+        if (this.resume === card) this.resume = null;
+        this.publish();
+      });
+    // Where the buttons are, once the card has come to rest after its entrance.
+    card.modal.once(Modal.OPENED, () => this.publish());
+  }
+
+  /** 이어 하기: the left run is the run in progress again; the run hub sends it on to where it stands. */
+  private goOn(left: RunSession): void {
+    restoreRun(this, left);
+    this.go('Run');
+  }
+
+  /** 그만두기 (after the hold): the left run ends lost (core abandonRun) and the result settles it. */
+  private giveUpLeft(left: RunSession): void {
+    restoreRun(this, { ...left, rs: abandonRun(left.rs) });
+    this.go('Result');
   }
 
   /** True while the lobby is leaving or something is open over it (covered). */
@@ -1084,7 +1125,7 @@ export class LobbyScene extends Phaser.Scene {
 
   /** True while something is open over the lobby: a list, a card or a popup, the menu, the title picker. */
   private covered(): boolean {
-    return this.list !== null || this.opened !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+    return this.list !== null || this.opened !== null || this.resume !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
   }
 
   /**
@@ -1097,7 +1138,7 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   /** Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here). */
-  private go(key: 'Party' | 'Story' | 'Gallery' | 'Care' | 'Title' | 'Event', data?: object): void {
+  private go(key: 'Party' | 'Story' | 'Gallery' | 'Care' | 'Title' | 'Event' | 'Run' | 'Result', data?: object): void {
     if (this.leaving || !isImplemented(key)) return;
     this.leaving = true;
     this.list?.modal.close();
@@ -1196,8 +1237,9 @@ export class LobbyScene extends Phaser.Scene {
       talkTarget: this.tapRects()[0],
       talkTargets: this.tapRects(),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
-      modal: this.opened ? 'chapterOpen' : this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
+      modal: this.opened ? 'chapterOpen' : this.resume ? 'resume' : this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
       chapterOpen: this.opened?.view() ?? null,
+      resume: this.resume?.view() ?? null,
       update: this.updatePopup?.view() ?? null,
       content: this.contentPopup?.view() ?? null,
       events: {

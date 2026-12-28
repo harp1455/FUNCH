@@ -418,8 +418,9 @@ export class ResultScene extends Phaser.Scene {
     // What the gallery will show (a season scene it leaves out now is not announced).
     const shown = (p: Progress) => galleryVisible(galleryEntries(ctx.pack, p, stats(p)), ctx.pack, p, ctx.clock.now());
     const unlocked = newlyUnlocked(shown(before), shown(after));
-    setRun(this, null);
+    // One write pays the run and takes it out of the save (finishRun); ending the session after it writes nothing.
     void commitProgress(this, after);
+    setRun(this, null);
     const exp = Object.fromEntries(rs.party.map(id => [id, (after.exp[id] ?? 0) - (before.exp[id] ?? 0)]));
     const dealt = session.dealt;
     const mvp = rs.party.reduce((best, id) => ((dealt[id] ?? 0) > (dealt[best] ?? 0) ? id : best), rs.party[0]);

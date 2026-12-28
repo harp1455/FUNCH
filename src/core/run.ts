@@ -6,8 +6,9 @@ import { addFatigue } from './care';
 import { addTally, currencyWithMedals, type RunTally } from './grade';
 import { battleKit, type BattleKit } from './growth';
 import { perksOf } from './perks';
+import { withRun } from './runSave';
 
-/** State of one hunt run in progress. Plain JSON-serialisable data; not part of `Progress`. */
+/** State of one hunt run in progress. Plain JSON-serialisable data, kept in the save as `Progress.run` (core/runSave.ts) until finishRun. */
 export type RunState = {
   runId: string;
   /** Index of the current battle in the run's `battles`. */
@@ -173,6 +174,17 @@ export function onBattleEnd(
 }
 
 /**
+ * The run given up where it stands (the lobby's 그만두기 for a run left when the app closed,
+ * scenes/resumePopup.ts): a run between battles or at its augment pick ends 'lost' (no offer left),
+ * as 토벌 포기 does; a finished run is returned as it is. finishRun then pays it as a loss, or nothing
+ * before its first battle.
+ * @example const rs = abandonRun(saved.rs);
+ */
+export function abandonRun(rs: RunState): RunState {
+  return rs.status === 'won' || rs.status === 'lost' ? rs : { ...rs, offer: [], status: 'lost' };
+}
+
+/**
  * The run with its party rested for the next battle (spec §7): each member gets `restRatio` of his
  * max hp back (more with the `rest` perk of the run or of anyone in the party), and one who fell
  * stands up with `reviveRatio` of it. A finished run is returned as it is.
@@ -200,12 +212,14 @@ export function restBetween(rs: RunState, p: Progress, pack: ContentPack, tuning
  * before it fought a battle (`fought` 0) pays and refills nothing, so 포기 → 다시 토벌
  * cannot farm exp or care chances (review 2026-12-22, 전투 전 포기 보상). The hunt's record
  * (progress.ts HuntRecord) counts the loss (`lost` + 1); a win sets an existing `lost` back to 0.
+ * The run the save kept (Progress.run, core/runSave.ts) is taken out, also for a run that pays nothing.
  * @throws Error unless status is 'won' or 'lost'.
  */
 export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: Tuning = defaultTuning): Progress {
   if (rs.status !== 'won' && rs.status !== 'lost') throw new Error(`run not finished: ${rs.status}`);
   const { rewards, completesQuest } = pack.runs[rs.runId];
-  const out = structuredClone(p);
+  // The run is settled here, so the save stops keeping it (core/runSave.ts): in the same write as its pay.
+  const out = structuredClone(withRun(p, null));
   const won = rs.status === 'won';
   if (!won && (rs.fought ?? 0) === 0) return out;
   // The hunt's record (HuntRecord.lost): a loss adds one, a win sets it back to 0. A save with no

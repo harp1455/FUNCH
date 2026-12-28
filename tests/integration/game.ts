@@ -39,6 +39,8 @@ export type ProgressSummary = {
   affection: Record<string, number>; questsDone: string[]; seenScenes: string[];
   flags: string[]; sceneBonuses: Record<string, Record<string, number>>;
   roster: string[]; fatigue: Record<string, number>; careLeft: number;
+  /** The hunt in progress the save keeps (core/runSave.ts savedRun), or null. */
+  run: { runId: string; index: number; status: string } | null;
 };
 /** What every scene's window.game.state carries; each spec adds its scenes' summaries. */
 export type BaseState = {
@@ -49,7 +51,7 @@ export type BaseState = {
 };
 
 /** The save fields a test may override (progress as saved, not the summary). */
-export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBonuses' | 'fatigue' | 'careLeft'>> & {
+export type SaveOverrides = Partial<Omit<ProgressSummary, 'affection' | 'sceneBonuses' | 'fatigue' | 'careLeft' | 'run'>> & {
   affection?: Record<string, number>;
   sceneBonuses?: Record<string, Record<string, number>>;
   /** Exp by character (its level, core/growth.ts) and 강화 levels by character and stat. */

@@ -5,6 +5,7 @@ import type { BondRewardView } from '../../src/scenes/bondReward';
 import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { ChapterOpenView } from '../../src/scenes/chapterOpenPopup';
+import type { ResumeView } from '../../src/scenes/resumePopup';
 import type { ChapterListView } from '../../src/scenes/ChapterList';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
@@ -136,9 +137,11 @@ export type LobbyView = {
     label?: string; step?: LobbyStep | null; subRect?: Rect | null; chevronsX?: number | null; dot?: boolean;
   }>;
   wallet: Rect;
-  modal: 'chapterOpen' | 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
+  modal: 'chapterOpen' | 'resume' | 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
   /** The chapter-open card while it is open (src/scenes/chapterOpenPopup.ts ChapterOpenView): once after a commit moved the chapter on. */
   chapterOpen: ChapterOpenView | null;
+  /** The left-run card while it is open (src/scenes/resumePopup.ts ResumeView): the save keeps a hunt left when the app closed. */
+  resume: ResumeView | null;
   /** The chapter the lobby shows (core chapterIdOf), and whether it has no node yet (준비 중). */
   chapter: { id: string; soon: boolean };
   /**

@@ -9,6 +9,7 @@ import type { ContentApply } from '../core/contentApply';
 import type { AppOffers } from '../core/updateWatch';
 import { advanceChapter } from '../core/chapter';
 import { withJoined, type Progress } from '../core/progress';
+import { savedRun, withRun, type SavedRun } from '../core/runSave';
 import type { KeyValueStore } from '../core/save';
 import { SETTINGS_KEY, applySettings, type Settings } from '../core/settings';
 import { effectiveStats } from '../core/stats';
@@ -116,6 +117,8 @@ export type ProgressSummary = {
   fatigue: Record<string, number>;
   careLeft: number;
   sceneBonuses: Progress['sceneBonuses'];
+  /** The hunt in progress the save keeps (core/runSave.ts savedRun): its run id, battle index and status; null for none. */
+  run: { runId: string; index: number; status: string } | null;
 };
 
 /**
@@ -161,6 +164,20 @@ export function commitProgress(scene: Phaser.Scene, next: Progress): Promise<boo
 }
 
 /**
+ * Keeps the run in progress in the save (core/runSave.ts withRun), or takes it out (null), and writes
+ * it; nothing else in progress changes (no roster or chapter step, unlike commitProgress). Taking out
+ * a run the save does not keep writes nothing. Resolves as commitProgress does.
+ * @example void commitRun(this, { rs, auto: false, fast: false, dealt: {} });
+ */
+export function commitRun(scene: Phaser.Scene, run: SavedRun | null): Promise<boolean> {
+  const ctx = getCtx(scene);
+  if (run === null && ctx.progress.run === undefined) return Promise.resolve(true);
+  const progress = withRun(ctx.progress, run);
+  scene.registry.set(CTX_KEY, { ...ctx, progress });
+  return ctx.save(progress);
+}
+
+/**
  * Makes `next` the player's settings: the context's tuning follows at once (screens built after this
  * read it; an open dialogue window takes it through DialogueBox.setTuning) and the settings are
  * stored. A failed write is only warned: the settings still hold for this launch.
@@ -201,5 +218,6 @@ export function progressSummary(registry: Phaser.Data.DataManager): ProgressSumm
     affection: { ...p.affection }, questsDone: [...p.questsDone], seenScenes: [...p.seenScenes],
     flags: [...p.flags], sceneBonuses: structuredClone(p.sceneBonuses),
     roster: [...p.roster], fatigue: { ...p.fatigue }, careLeft: p.careLeft,
+    run: ((r) => (r ? { runId: r.rs.runId, index: r.rs.index, status: r.rs.status } : null))(savedRun(p, ctx.pack, ctx.tuning)),
   };
 }

@@ -66,6 +66,14 @@ export type Progress = {
    * 2026-12-26-battle-teaching §5). finishRun keeps it.
    */
   hunts?: Record<string, HuntRecord>;
+  /**
+   * The hunt in progress (core/runSave.ts SavedRun), kept at every boundary between the run screens
+   * so a run left when the app closed goes on at the next launch (통합 할 일 10). Read only through
+   * runSave.ts savedRun, which leaves out a run the pack cannot play: the save's own check does not
+   * look at it, so a broken one never makes the save unreadable. Optional; absent means none (no save
+   * version change: an older build ignores it). finishRun takes it out.
+   */
+  run?: unknown;
 };
 
 /**
