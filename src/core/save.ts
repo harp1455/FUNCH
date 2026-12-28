@@ -6,6 +6,11 @@ import { joinedIds, newProgress, PROGRESS_VERSION, withJoined, type Progress } f
 export interface KeyValueStore {
   get(key: string): Promise<string | null>;
   set(key: string, v: string): Promise<void>;
+  /**
+   * Takes `key` away, so a later `get` answers null (메뉴 › 데이터 초기화, src/platform/resetData.ts).
+   * Optional: only the reset calls it, and a store without it cannot be reset.
+   */
+  remove?(key: string): Promise<void>;
 }
 
 /** Current save schema version (same value as `PROGRESS_VERSION`). */

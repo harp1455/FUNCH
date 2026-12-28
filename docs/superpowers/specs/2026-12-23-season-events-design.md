@@ -180,7 +180,7 @@ type EventReward = { id: string; text: string; requires: Condition[]; currency?:
 
 - 이벤트가 열려 있고 이 기기에서 아직 알리지 않았으면 로비에서 한 번 창을 띄운다(`eventToAnnounce`: 마감이 가장 빠른, 알리지 않은 열린 이벤트). 그림 카드, 단계와 남은 시간, 제목, 한 줄 글, 기간, 닫기 / 보러 가기(그 이벤트의 허브).
 - 띄우는 때(`contentWatch.ts announceEventWhenSafe`): 로비가 준비됐고 다른 창이 없고, 적용할 새 배포본도 기다리는 앱 업데이트도 없고, 콘텐츠 안내(`#content-note`)가 떠 있지 않고, 첫 이야기(오프닝)를 아직 볼 차례가 아닐 때. 새 배포본 적용과 앱 업데이트가 먼저다.
-- 알린 id는 `funch.events.seen`에 두고 띄우는 순간 더한다. 저장과 따로라 새 게임에서도 다시 띄우지 않는다.
+- 알린 id는 `funch.events.seen`에 두고 띄우는 순간 더한다. 저장과 따로라 새 게임에서도 다시 띄우지 않는다. 메뉴의 데이터 초기화(2026-12-28)만 이 목록까지 지운다.
 - 스크린샷: `events-notice.png`.
 
 ## 3. 콘텐츠 배포와 검사

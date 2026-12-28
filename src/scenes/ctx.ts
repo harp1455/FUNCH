@@ -91,6 +91,13 @@ export type GameCtx = {
    * @example eventPhase(ev, ctx.clock.now())
    */
   clock: ServerClock;
+  /**
+   * 메뉴 › 데이터 초기화: wipes the save and the records kept beside it (src/platform/resetData.ts
+   * RESET_KEYS; settings, the 19+ answer and fetched content stay) once the pending save writes are
+   * done, then reloads the page, so the game starts again from Boot as a new game. Resolves false
+   * (never rejects) when it could not, and then nothing reloads and the game goes on as it was.
+   */
+  resetData: () => Promise<boolean>;
 };
 
 /** A summary of progress for window.game.state (plain data, copied). */
