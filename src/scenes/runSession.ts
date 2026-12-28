@@ -2,17 +2,20 @@
 // game registry under 'run': the core RunState, the battle toggles the player set (AUTO and 2×
 // carry from battle to battle, and into the next run), and the damage each member has dealt so
 // far (the result screen stands the one who dealt the most in the middle), and why a lost run's
-// last battle was lost (the result's tip). The rules stay in core/run.ts; this only keeps what they return between screens. Not saved: a run that is left
-// (the app closed mid-run) is simply gone, like the augments it held (spec §6).
+// last battle was lost (the result's tip). The rules stay in core/run.ts; this only keeps what they
+// return between screens. Every change is also kept in the save (setRun → ctx.ts commitRun, core/
+// runSave.ts; 통합 할 일 10): a run left when the app closed is offered again in the lobby
+// (resumePopup.ts) and restored by restoreRun, in front of the battle it was in.
 import type * as Phaser from 'phaser';
 import type { LossCause } from '../core/battleGuide';
 import { hotFixed, sortieParty } from '../core/care';
 import { chapterNodes, sortieRun } from '../core/chapter';
 import { fixedMembers } from '../core/party';
 import { foughtBefore, pickAugment, startRun, type RunState } from '../core/run';
+import { savedRun, type SavedRun } from '../core/runSave';
 import { battleStart } from '../core/settings';
 import { params } from '../hook';
-import { getCtx, statsOf, type GameCtx } from './ctx';
+import { commitRun, getCtx, statsOf, type GameCtx } from './ctx';
 import type { EventReturn } from './eventRoute';
 
 /** The registry key of the current RunSession. */
@@ -35,7 +38,7 @@ export type RunSession = {
   /**
    * Why the run's last battle was lost (spec 2026-12-26-battle-teaching §5), set by the battle that
    * ends the run lost: the result's tip reads it. Absent for a run that ended any other way (won,
-   * given up from the run hub, the battle rules failing). Like the rest of the session, never saved.
+   * given up from the run hub, the battle rules failing).
    */
   loss?: RunLoss;
 };
@@ -48,9 +51,40 @@ export function getRun(scene: Phaser.Scene): RunSession | null {
   return (scene.registry.get(RUN_KEY) as RunSession | undefined) ?? null;
 }
 
-/** Stores the run in progress (null ends it). */
+/**
+ * Stores the run in progress (null ends it) and keeps it in the save (ctx.ts commitRun): every
+ * boundary between the run screens calls this, so the save always holds the run as it stands.
+ * Ending it writes nothing when the save no longer keeps it (the result's settle: finishRun took it
+ * out in the write that paid the run).
+ */
 export function setRun(scene: Phaser.Scene, session: RunSession | null): void {
   scene.registry.set(RUN_KEY, session);
+  void commitRun(scene, session ? toSaved(session) : null);
+}
+
+/** What the save keeps of a session (core/runSave.ts SavedRun). */
+function toSaved(s: RunSession): SavedRun {
+  return { rs: s.rs, auto: s.auto, fast: s.fast, dealt: s.dealt, ...(s.back ? { back: s.back } : {}), ...(s.loss ? { loss: s.loss } : {}) };
+}
+
+/**
+ * The run the save keeps (core/runSave.ts savedRun), when no run is in progress this launch: the one
+ * the lobby offers to go on with (resumePopup.ts). Null when a run is in progress or the save keeps
+ * none this pack can play.
+ * @example const left = leftRun(this); if (left) this.openResume(left);
+ */
+export function leftRun(scene: Phaser.Scene): RunSession | null {
+  if (getRun(scene)) return null;
+  const ctx = getCtx(scene), saved = savedRun(ctx.progress, ctx.pack, ctx.tuning);
+  return saved ? { ...saved } : null;
+}
+
+/**
+ * Makes `session` (leftRun's) the run in progress again; the run hub (RunScene, started without
+ * data) then sends it on to where it stands: the hub for a battle, the augment pick, or the result.
+ */
+export function restoreRun(scene: Phaser.Scene, session: RunSession): void {
+  setRun(scene, session);
 }
 
 /**
