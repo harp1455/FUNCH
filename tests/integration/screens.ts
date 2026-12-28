@@ -250,7 +250,7 @@ export type GalleryView = {
    * by its id ('all', a member who has joined, or 'events' for the 이벤트 tab). `eventsHead`: the
    * 이벤트 header row over the tab's episode cards on screen now, or null when the tab has none.
    */
-  targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect>; eventsHead: Rect | null };
+  targets: { back: Rect; album: Btn; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect>; eventsHead: Rect | null };
   unlocked: number;
   total: number;
   /** How far the grid is scrolled down, and how far it can be. */
@@ -621,12 +621,35 @@ export type EventView = {
 };
 
 /** window.game.state with every screen's summary (each present while its scene is up). */
+/** 기억 앨범 (src/scenes/AlbumScene.ts, spec 2026-12-28-cg-viewing-design §3). */
+export type AlbumView = {
+  ready: boolean;
+  /** Every CG of the album, in order (core/album.ts AlbumEntry). */
+  entries: { key: string; sceneId: string; title: string; nth: number; of: number }[];
+  page: number;
+  pages: number;
+  /** The page's cards by CG key: where each is, and what its picture area shows. */
+  cards: Record<string, { rect: Rect; face: 'copy' | 'missing' | 'loading' }>;
+  /** True while small copies are still to paint. */
+  painting: boolean;
+  /** The whole CGs that are textures now. */
+  whole: string[];
+  viewer: {
+    at: number; key: string | null; shown: boolean; picture: Rect | null; note: string | null; chrome: boolean;
+    title: string; counter: string; close: Btn; prev: Btn; next: Btn;
+  } | null;
+  targets: { back: Rect; menu: Btn; prev: Btn | null; next: Btn | null };
+  modal: 'menu' | null;
+  gameMenu: GameMenuView | null;
+};
+
 export type Screens = BaseState & {
   title?: TitleView;
   greet?: GreetView;
   lobby?: LobbyView;
   care?: CareView;
   gallery?: GalleryView;
+  album?: AlbumView;
   story?: StoryView;
   party?: PartyView;
   roster?: RosterView | null;
@@ -638,4 +661,4 @@ export type Screens = BaseState & {
 };
 
 /** A screen's scene key. */
-export type Screen = 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Gallery' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result' | 'Event';
+export type Screen = 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Gallery' | 'Album' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result' | 'Event';
