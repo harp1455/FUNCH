@@ -1,6 +1,7 @@
 // The battle guides shown on this device (spec 2026-12-26-battle-teaching §1), kept in the key-value
 // store under GUIDES_SEEN_KEY, apart from the save: a new game or a recovered save does not teach
-// the first battles again, and the save format is untouched. Read once a launch; a failed read or
+// the first battles again (메뉴 › 데이터 초기화 takes the key away too: src/platform/resetData.ts),
+// and the save format is untouched. Read once a launch; a failed read or
 // write is only warned about (a guide may then show again next launch, never twice in one). After a
 // failed read, a write first reads the store again and keeps what it holds, and writes nothing when
 // that read fails too, so ids stored on an earlier launch are never written over.

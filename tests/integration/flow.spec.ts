@@ -466,6 +466,10 @@ async function previewOff(page: Page): Promise<void> {
   await expect.poll(async () => (await state(page)).gallery!.modal).toBe('menu');
   await settle(page);
   const m = (await state(page)).gallery!.gameMenu!;
+  // The gallery's menu has no screen action: 데이터 초기화 takes its slot, right under 도움말.
+  expect(m.action).toBeUndefined();
+  expect(m.reset.rect.x).toBe(m.help.rect.x);
+  expect(m.reset.rect.y).toBeGreaterThan(m.help.rect.y + m.help.rect.h);
   expect(m['lockedPreview-on'].selected).toBe(true);
   expect(m['lockedPreview-off'].selected).toBe(false);
   await tap(page, m['lockedPreview-off'].rect);

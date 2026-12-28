@@ -1,12 +1,16 @@
 // The top band's 메뉴 plate (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §4): a
 // popup with the player's settings (글자 속도, 자동 진행, 막기 판정, 잠긴 장면 예고 — stored at once,
 // commitSettings), 도움말 (how 열기, 히트, 과열, 케어 and 결속 장면 work), the build's versions, and one
-// screen action the caller gives (the lobby's 타이틀로, the story's 이야기 나가기). Every screen with
-// the plate opens the same popup; it swallows taps under it like any Modal.
+// screen action the caller gives (the lobby's 타이틀로, the story's 이야기 나가기), and 데이터 초기화.
+// Every screen with the plate opens the same popup; it swallows taps under it like any Modal.
 // Layout (통합 할 일 5): the popup fills the help's rect. The settings rows (ROWS, a plain list that
 // later rows are appended to) run down the left column in a RowPager, which pages them a row at a
-// time once they outgrow it; the 도움말 and action tiles stand at the top of the right column and
-// the versions at its foot.
+// time once they outgrow it; the 도움말, action and 데이터 초기화 tiles stand at the top of the right
+// column and the versions at its foot.
+// 데이터 초기화 (the user's ask, 2026-12-28: a way to start over while testing) opens a popup that
+// says what goes and what stays, and wipes only once its Danger button is held for config
+// dangerHoldMs: then the game reloads and starts again as a new game (GameCtx.resetData,
+// src/platform/resetData.ts). If the wipe fails, the popup says so and the game goes on as it was.
 import * as Phaser from 'phaser';
 import { CARE_ACTIONS } from '../core/care';
 import { careHelpText } from '../core/careLead';
@@ -27,8 +31,23 @@ const BOX = HELP;
 const STEP = { w: 216, h: 88, gap: 14 } as const;
 /** The width of a row's label, left of its steps. */
 const LABEL_W = 260;
-/** The right column: its tiles' size (도움말, the screen's action). */
+/** The right column: its tiles' size (도움말, the screen's action, 데이터 초기화). */
 const TILE = { w: 320, h: 96 } as const;
+/** The 데이터 초기화 popup, centred on the safe area over the menu. */
+const RESET = { x: 400, y: 310, w: 1120, h: 460 } as const;
+/** Its Danger button (held to confirm). */
+const RESET_GO = { w: 360, h: 96 } as const;
+
+/** What the 데이터 초기화 popup says: what a reset does, what it takes away and what it leaves. */
+const RESET_TEXT = {
+  title: '데이터 초기화',
+  body: '지금까지의 진행을 모두 지우고 처음부터 다시 시작합니다. 되돌릴 수 없어요.',
+  gone: '지워지는 것: 이야기와 토벌 진행, 동료 합류, 호감도, 강화, 결속 장면, 재화와 칭호, 이름, 이 기기에서 본 안내와 이벤트 알림',
+  kept: '남는 것: 설정(대표 동료 포함), 성인 확인, 받아 둔 콘텐츠',
+  hint: '길게 눌러 초기화',
+  working: '초기화하는 중…',
+  failed: '초기화하지 못했어요. 잠시 뒤 다시 해 주세요.',
+} as const;
 
 /** The help text: one heading and its lines per system. */
 const HELP_TEXT: readonly { head: string; body: string }[] = [
@@ -76,6 +95,12 @@ export class GameMenu {
   private help: Modal | null = null;
   /** Whether the open help's text ends inside its content rect (published for the checks). */
   private helpFits = false;
+  /** The 데이터 초기화 popup while it is up. */
+  private reset: { modal: Modal; go: Button; status: Phaser.GameObjects.Text; fits: boolean } | null = null;
+  /** True from the completed hold until the wipe has failed (a wipe that works reloads the page). */
+  private resetting = false;
+  /** True once a wipe failed, until the popup closes. */
+  private resetFailed = false;
   /** The settings rows down the left column, paged a row at a time once they outgrow it. */
   private readonly pager: RowPager;
 
@@ -93,7 +118,7 @@ export class GameMenu {
     const area = { x: c.x, y: top, w: side - sp[7] - c.x, h: c.y + c.h - top };
     this.pager = new RowPager(scene, panel, area, STEP.h + sp[4], {
       theme: t, count: () => ROWS.length, render: (i, y) => this.row(i, y),
-      blocked: () => this.help !== null || this.modal.closing, onScroll: () => this.opts.onChange?.(),
+      blocked: () => this.help !== null || this.reset !== null || this.modal.closing, onScroll: () => this.opts.onChange?.(),
     }, { x: BOX.x + area.x, y: BOX.y + area.y });
 
     // A rule between the columns; 도움말 and the screen's action at the top of the right one.
@@ -102,12 +127,17 @@ export class GameMenu {
     const help = new Button(scene, side, top, { label: '도움말', variant: 'secondary', width: TILE.w, height: TILE.h, caption: '전투 · 히트 · 케어', theme: t, onTap: () => this.openHelp() }).setName('help');
     panel.add(help);
     this.buttons.set('help', help);
+    let tileY = top + TILE.h + sp[5];
     if (opts.action) {
       const a = opts.action;
-      const act = new Button(scene, side, top + TILE.h + sp[5], { label: a.label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', theme: t, onTap: () => this.act(a.run) }).setName('action');
+      const act = new Button(scene, side, tileY, { label: a.label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', theme: t, onTap: () => this.act(a.run) }).setName('action');
       panel.add(act);
       this.buttons.set('action', act);
+      tileY += TILE.h + sp[5];
     }
+    const reset = new Button(scene, side, tileY, { label: '데이터 초기화', variant: 'secondary', width: TILE.w, height: TILE.h, caption: '처음부터 다시', theme: t, onTap: () => this.openReset() }).setName('reset');
+    panel.add(reset);
+    this.buttons.set('reset', reset);
 
     // Versions, at the foot of the right column.
     const ver = addText(scene, t, 'numberSmall', '', col.textDim).setOrigin(0, 1).setPosition(side, c.y + c.h);
@@ -118,24 +148,42 @@ export class GameMenu {
   /** True while the help popup is up over the menu. */
   get helpOpen(): boolean { return this.help !== null; }
 
+  /** True while the 데이터 초기화 popup is up over the menu. */
+  get resetOpen(): boolean { return this.reset !== null; }
+
   /** The menu's world rect. */
   bounds(): Rect { return this.modal.bounds(); }
 
-  /** Closes the help popup (if up) and the menu. */
+  /** Closes the help and 데이터 초기화 popups (if up) and the menu; not while a wipe is under way. */
   close(): void {
+    if (this.resetting) return;
     this.help?.close();
+    this.reset?.modal.close();
     this.modal.close();
   }
 
   /** A button's world rect and whether it takes taps (for the checks). */
-  view(): Record<string, { rect: Rect; enabled: boolean; selected: boolean }> & { helpOpen: boolean; helpFits: boolean } {
-    const shown = [...this.buttons, ...(this.help?.closeButton ? [['helpClose', this.help.closeButton] as const] : [])];
+  view(): Record<string, { rect: Rect; enabled: boolean; selected: boolean }> & {
+    helpOpen: boolean; helpFits: boolean;
+    /** The 데이터 초기화 popup: up or not, its text inside its box, a wipe under way, a wipe that failed. */
+    resetOpen: boolean; resetFits: boolean; resetting: boolean; resetFailed: boolean;
+  } {
+    const r = this.reset;
+    const shown = [
+      ...this.buttons,
+      ...(this.help?.closeButton ? [['helpClose', this.help.closeButton] as const] : []),
+      ...(r ? [['resetGo', r.go] as const] : []),
+      ...(r?.modal.closeButton ? [['resetCancel', r.modal.closeButton] as const] : []),
+    ];
     const out = Object.fromEntries(shown.map(([k, b]) => [k, { rect: b.bounds(), enabled: !b.disabled, selected: b.selected }]));
-    return Object.assign(out, { helpOpen: this.help !== null, helpFits: this.help !== null && this.helpFits });
+    return Object.assign(out, {
+      helpOpen: this.help !== null, helpFits: this.help !== null && this.helpFits,
+      resetOpen: r !== null, resetFits: r !== null && r.fits, resetting: this.resetting, resetFailed: this.resetFailed,
+    });
   }
 
   private set(key: keyof Settings, v: string): void {
-    if (this.modal.closing) return;
+    if (this.modal.closing || this.reset !== null) return;
     const ctx = getCtx(this.scene);
     const next = { ...ctx.settings, [key]: v } as Settings;
     commitSettings(this.scene, next);
@@ -173,13 +221,63 @@ export class GameMenu {
   }
 
   private act(run: () => void): void {
-    if (this.modal.closing) return;
+    if (this.modal.closing || this.reset !== null) return;
     this.close();
     run();
   }
 
+  /**
+   * 데이터 초기화: a popup over the menu with what a reset takes away and what it leaves, a Danger
+   * button held to confirm (config dangerHoldMs) and 취소.
+   */
+  private openReset(): void {
+    if (this.reset || this.help || this.modal.closing) return;
+    const t = this.theme, col = t.colors, sp = t.space, scene = this.scene, ctx = getCtx(scene);
+    const modal = new Modal(scene, { ...RESET }, {
+      title: RESET_TEXT.title, closeLabel: '취소', theme: t,
+      onClose: () => { this.reset = null; this.resetFailed = false; this.opts.onChange?.(); },
+    });
+    const c = modal.contentRect();
+    const body = addText(scene, t, 'body', RESET_TEXT.body, col.paper, { wrapWidth: c.w }).setPosition(c.x, c.y);
+    const gone = addText(scene, t, 'caption', RESET_TEXT.gone, col.textDim, { wrapWidth: c.w }).setPosition(c.x, body.y + body.height + sp[5]);
+    const kept = addText(scene, t, 'caption', RESET_TEXT.kept, col.textDim, { wrapWidth: c.w }).setPosition(c.x, gone.y + gone.height + sp[3]);
+    const goY = c.y + c.h - RESET_GO.h;
+    const go = new Button(scene, c.x, goY, {
+      label: '초기화', variant: 'danger', width: RESET_GO.w, height: RESET_GO.h, theme: t, tuning: ctx.tuning, onTap: () => void this.wipe(),
+    }).setName('resetGo');
+    const statusX = c.x + RESET_GO.w + sp[6];
+    const status = addText(scene, t, 'caption', RESET_TEXT.hint, col.textDim, { wrapWidth: c.x + c.w - statusX }).setOrigin(0, 0.5).setPosition(statusX, goY + RESET_GO.h / 2);
+    modal.panel.add([body, gone, kept, go, status]);
+    this.reset = { modal, go, status, fits: kept.y + kept.height <= goY - sp[5] };
+    modal.once(Modal.OPENED, () => this.opts.onChange?.());
+    this.opts.onChange?.();
+  }
+
+  /** The completed hold: the wipe, then the page reloads (GameCtx.resetData); a failed one says so here. */
+  private async wipe(): Promise<void> {
+    const r = this.reset;
+    if (!r || this.resetting || r.modal.closing) return;
+    const col = this.theme.colors;
+    this.resetting = true;
+    this.resetFailed = false;
+    r.go.setDisabled(true);
+    r.modal.closeButton?.setDisabled(true);
+    r.status.setText(RESET_TEXT.working).setColor(col.textDim);
+    this.opts.onChange?.();
+    const ok = await getCtx(this.scene).resetData();
+    if (ok) return; // the page reloads
+    this.resetting = false;
+    this.resetFailed = true;
+    if (this.reset === r && r.go.active) {
+      r.go.setDisabled(false);
+      r.modal.closeButton?.setDisabled(false);
+      r.status.setText(RESET_TEXT.failed).setColor(col.danger);
+    }
+    this.opts.onChange?.();
+  }
+
   private openHelp(): void {
-    if (this.help || this.modal.closing) return;
+    if (this.help || this.reset || this.modal.closing) return;
     const t = this.theme, col = t.colors, sp = t.space, scene = this.scene;
     const m = this.help = new Modal(scene, { ...HELP }, { title: '도움말', theme: t, onClose: () => { this.help = null; this.opts.onChange?.(); } });
     const c = m.contentRect();

@@ -11,6 +11,9 @@ export function webStore(): KeyValueStore {
     async set(key, v) {
       localStorage.setItem(key, v);
     },
+    async remove(key) {
+      localStorage.removeItem(key);
+    },
   };
 }
 
@@ -22,6 +25,9 @@ export function capacitorStore(): KeyValueStore {
     },
     async set(key, value) {
       await Preferences.set({ key, value });
+    },
+    async remove(key) {
+      await Preferences.remove({ key });
     },
   };
 }

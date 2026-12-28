@@ -36,6 +36,8 @@
 //   6. the seeded random stream the game rules draw from: ?seed=<n>, else config seed, else (config
 //      seed 0, as shipped) a fresh seed each launch (R30). The seed is kept in the ctx and shown in
 //      window.game.state.seed.
+// The ctx also carries the menu's 데이터 초기화 (ctx.resetData, src/platform/resetData.ts): it wipes
+// the save and the records kept beside it, then reloads the page, so the next start is Boot again.
 // While Boot waits, the page's boot mark (index.html, src/platform/bootMark.ts) shows the logo and
 // 불러오는 중 on the navy; Boot hides it under its own card (src/scenes/bootCard.ts) and before the
 // first screen. If any of it throws, the error is logged and one plain line says the game could
@@ -63,6 +65,7 @@ import {
 import { createAppOffers, repeatTask, type Repeater } from '../core/updateWatch';
 import { appUpdater, nativeFetchBytes } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
+import { resetDeviceData } from '../platform/resetData';
 import { loadServerClock } from '../platform/serverClock';
 import { defaultStore } from '../platform/storage';
 import { params } from '../hook';
@@ -330,6 +333,12 @@ export class BootScene extends Phaser.Scene {
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
       playerTitle, appVersion, recovered, saveLocked: locked, seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
+      resetData: async () => {
+        const ok = await resetDeviceData(store, () => save.seal(), warn);
+        if (ok) window.location.reload();
+        else save.unseal();
+        return ok;
+      },
     };
     this.registry.set(CTX_KEY, ctx);
     // The care room's lines keep away from the ones this device showed before (funch.lines).

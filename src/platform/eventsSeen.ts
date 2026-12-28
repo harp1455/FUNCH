@@ -1,6 +1,6 @@
 // The season events the lobby has announced on this device (the new-event notice, spec D10), kept
 // in the key-value store under EVENTS_SEEN_KEY, apart from the save: a new game or a recovered
-// save does not announce an event again. Read once a launch; a failed read or write is only warned
+// save does not announce an event again (메뉴 › 데이터 초기화 takes the key away too). Read once a launch; a failed read or write is only warned
 // about (the notice may then show again next launch, never twice in one).
 import { parseSeenEvents, serializeSeenEvents } from '../core/eventNotice';
 import type { KeyValueStore } from '../core/save';
