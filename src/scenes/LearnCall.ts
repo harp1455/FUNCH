@@ -14,6 +14,7 @@ import { skillIcon } from '../ui/skillIcons';
 import { addGlyph } from '../ui/statIcons';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
+import { closeOnBack } from './backRoute';
 import { setInMotion } from './uiBounds';
 
 /** The slab's height and the side of the mark's tile (world px). */
@@ -66,7 +67,7 @@ export function callLearned(scene: Phaser.Scene, theme: Theme, pack: ContentPack
   const spark = scene.add.graphics().setDepth(DEPTH + 1).setBlendMode(Phaser.BlendModes.ADD);
   const flash = { k: 0 };
   setInMotion(band, true);
-  let gone = false;
+  let gone = false, settled = false;
   const leave = (): void => {
     if (gone) return;
     gone = true;
@@ -76,9 +77,12 @@ export function callLearned(scene: Phaser.Scene, theme: Theme, pack: ContentPack
       callLearned(scene, theme, pack, who, rest, done);
     } });
   };
+  // The back button does what a tap does: nothing while the band comes in, then it goes on.
+  closeOnBack(zone, () => { if (settled) leave(); });
   band.setX(-v.w - 3 * lean);
   scene.tweens.add({ targets: band, x: 0, duration: m.sceneWipe.ms, ease: m.sceneWipe.ease, onComplete: () => {
     setInMotion(band, false);
+    settled = true;
     zone.on('pointerup', leave);
     scene.time.delayedCall(m.learnHold.ms, leave);
     // The mark lights: a ring opening out from it.

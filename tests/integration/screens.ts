@@ -5,6 +5,7 @@ import type { BondRewardView } from '../../src/scenes/bondReward';
 import type { CalmChoiceView } from '../../src/scenes/calmChoice';
 import type { EventNoticeView } from '../../src/scenes/eventNoticePopup';
 import type { ChapterOpenView } from '../../src/scenes/chapterOpenPopup';
+import type { QuitView } from '../../src/scenes/quitPopup';
 import type { ResumeView } from '../../src/scenes/resumePopup';
 import type { ChapterListView } from '../../src/scenes/ChapterList';
 import type { TitlePickerView } from '../../src/scenes/titlePicker';
@@ -16,8 +17,8 @@ import type { BaseState, Btn, Rect } from './game';
 /** The title screen with the first-run name entry (Task 12). */
 export type TitleView = {
   ready: boolean;
-  /** The popup open over the title: the first-run name entry or the app update offer. */
-  modal: 'name' | 'update' | 'content' | null;
+  /** The popup open over the title: the first-run name entry, the app update offer, the content popup or the quit card. */
+  modal: 'name' | 'update' | 'content' | 'quit' | null;
   /** start: the prompt; version: the VER label's zone (five taps open the diagnostics panel). */
   targets: { start: Rect; version: Rect };
   /** The diagnostics panel is open over the title. */
@@ -35,6 +36,8 @@ export type TitleView = {
   update: UpdateView | null;
   /** The content popup while it is open (src/scenes/contentPopup.ts ContentPopupView). */
   content: ContentPopupView | null;
+  /** The quit card while it is open (src/scenes/quitPopup.ts QuitView): the back button where the game can quit. */
+  quit: QuitView | null;
 };
 
 /**
@@ -137,11 +140,13 @@ export type LobbyView = {
     label?: string; step?: LobbyStep | null; subRect?: Rect | null; chevronsX?: number | null; dot?: boolean;
   }>;
   wallet: Rect;
-  modal: 'chapterOpen' | 'resume' | 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
+  modal: 'chapterOpen' | 'resume' | 'quit' | 'chapter' | 'update' | 'content' | 'notice' | 'title' | 'menu' | null;
   /** The chapter-open card while it is open (src/scenes/chapterOpenPopup.ts ChapterOpenView): once after a commit moved the chapter on. */
   chapterOpen: ChapterOpenView | null;
   /** The left-run card while it is open (src/scenes/resumePopup.ts ResumeView): the save keeps a hunt left when the app closed. */
   resume: ResumeView | null;
+  /** The quit card while it is open (src/scenes/quitPopup.ts QuitView): the back button where the game can quit. */
+  quit: QuitView | null;
   /** The chapter the lobby shows (core chapterIdOf), and whether it has no node yet (준비 중). */
   chapter: { id: string; soon: boolean };
   /**

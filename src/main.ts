@@ -26,6 +26,8 @@ import { defaultTuning } from './core/tuning';
 import { SAFE, computeViewArea } from './ui/layout';
 import { loadFonts } from './ui/fonts';
 import { lockLandscape } from './platform/orientation';
+import { watchBack } from './platform/backButton';
+import { routeBack } from './scenes/backRoute';
 import { paceLoop } from './platform/framePace';
 import { meterStep, startMeter } from './platform/frameMeter';
 import { DIAG_REGISTRY_KEY, readDiag, type DiagRun, type DiagSettings } from './platform/diag';
@@ -65,6 +67,10 @@ function start(): void {
     backgroundColor: themeData.colors.bg,
     scale: { mode: Phaser.Scale.EXPAND, autoCenter: Phaser.Scale.CENTER_BOTH },
     input: { keyboard: false },
+    // No browser menu on a right-click over the game (PC and web): it would keep the release from
+    // the game, which would then take the mouse button as still down (backRoute.ts ignores the back
+    // button, Escape, while a pointer is down).
+    disableContextMenu: true,
     audio: { noAudio: true },
     // MSAA of the WebGL canvas: on unless a device experiment turned it off (diagnostics panel).
     render: { antialiasGL: diag.msaa },
@@ -76,6 +82,10 @@ function start(): void {
   });
 
   game.registry.set(DIAG_REGISTRY_KEY, { running: diag, defaults: DIAG_DEFAULTS } satisfies DiagRun);
+  // The Android back button, and Escape in a browser: the screen on top answers it (backRoute.ts).
+  // @capacitor/app keeps the app from closing by itself on it, so it is watched from the start:
+  // until a screen past Boot is up, it quits as before.
+  watchBack(() => routeBack(game));
   // For the frame-time instrument pasted into a device's console after the game started (F-02).
   window.__phaserGame = game;
 

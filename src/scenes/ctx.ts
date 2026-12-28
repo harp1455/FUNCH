@@ -16,6 +16,7 @@ import { effectiveStats } from '../core/stats';
 import type { Tuning } from '../core/tuning';
 import type { ContentPack, StatBlock } from '../core/types';
 import type { Updater } from '../platform/appUpdate';
+import type { SaveNoticeState } from '../platform/saveNotice';
 import type { ServerClock } from '../platform/serverClock';
 import type { Theme } from '../ui/theme';
 
@@ -60,6 +61,11 @@ export type GameCtx = {
    * `save` never writes this launch, so it is not overwritten (G-01). Implies `recovered`.
    */
   saveLocked: boolean;
+  /**
+   * How saving stands now: 'locked' (saveLocked), 'failing' while writes fail and are tried again
+   * (G-02, the notice at the top), else null. The quit card says so before 끝내기.
+   */
+  saveTrouble: () => SaveNoticeState | null;
   /**
    * The game's seed (core/seed.ts chooseSeed, R30): the address's ?seed=<n>, else data/config.json
    * `seed`, else (config seed 0, as shipped) a fresh one drawn at boot. Shown as window.game.state.seed.

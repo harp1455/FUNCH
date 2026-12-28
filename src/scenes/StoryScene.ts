@@ -71,6 +71,7 @@ import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
+import type { BackHandler } from './backRoute';
 
 /** The screens a story returns to. */
 export type StoryFrom = 'Lobby' | 'Gallery' | 'Care' | 'Event' | 'Party';
@@ -97,7 +98,7 @@ const CHOICE = { x: 480, y: 300, pitch: 120, w: 960, h: 96 } as const;
 const DEPTH = { tap: 1, dim: 5, box: 10, choices: 20, backlog: 30, reward: 40 } as const;
 
 /** The story screen. */
-export class StoryScene extends Phaser.Scene {
+export class StoryScene extends Phaser.Scene implements BackHandler {
   private theme!: Theme;
   private def!: SceneDef;
   private cur!: StoryCursor;
@@ -494,6 +495,20 @@ export class StoryScene extends Phaser.Scene {
   }
 
   // --- backlog and end -----------------------------------------------------------------------
+
+  /**
+   * The back button with no popup open (backRoute.ts): closes the backlog, else brings a hidden
+   * window back; otherwise nothing (a story is left at its end or by the menu's 이야기 나가기).
+   */
+  onBack(): boolean {
+    if (!this.ready) return true; // still waiting for its pictures: nothing is up yet
+    if (this.log.isOpen) this.log.close();
+    else if (this.box.hidden) {
+      this.box.setHidden(false);
+      this.publish();
+    }
+    return true;
+  }
 
   /** Opens the backlog with every line read so far, the window paused until it closes. */
   private openBacklog(): void {

@@ -123,6 +123,7 @@ import { EVERY_GUIDE, guidesOn, seenGuides } from './seenGuides';
 import { SkillBoard, type SkillCellView } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
+import { reachable, type BackHandler } from './backRoute';
 import { AllyFigure, FoeFigure, type UnitFigure } from './UnitFigure';
 
 // §3.8 layout (world px); the field's slots and the bottom HUD are in battleLayout.ts.
@@ -155,7 +156,7 @@ function guideSpeakers(pack: ContentPack): string[] {
 }
 
 /** The battle screen. */
-export class BattleScene extends Phaser.Scene {
+export class BattleScene extends Phaser.Scene implements BackHandler {
   private theme!: Theme;
   private session!: RunSession;
   private state!: BattleState;
@@ -1304,12 +1305,25 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * The back button with no popup open (backRoute.ts): what a tap on the 일시정지 plate does, pausing
+   * or going on, where a tap could reach the plate (not under a guide card; a cut-in plays under it,
+   * so it pauses there as a tap would); nothing once the battle has ended or while it is leaving.
+   */
+  onBack(): boolean {
+    if (!this.leaving && reachable(this, this.pauseBtn)) this.setPaused(!this.paused);
+    return true;
+  }
+
   private setPaused(on: boolean): void {
     if (this.ended || this.modal || this.guide) return;
     const ctx = getCtx(this);
     this.paused = on;
     this.ring.hold(on);
     if (on) this.pausePanel.show(ctx.settings.block, this.session.rs.augments.map(id => ctx.pack.augments[id]?.name ?? id));
+    // Going on hides the panel, maybe under a finger still holding 토벌 포기 (the back button): that
+    // hold ends here, as a finger sliding off would end it.
+    else this.pausePanel.cancelPresses();
     this.refresh();
     if (!on) this.next();
     this.publish();
@@ -1340,7 +1354,7 @@ export class BattleScene extends Phaser.Scene {
    * it tire, as after any battle — and the result opens (토벌 실패).
    */
   private forfeit(): void {
-    if (this.ended || this.leaving || this.modal) return;
+    if (this.ended || this.leaving || this.modal || !this.paused) return;
     // Given up mid-fight: the result's tip reads it as worn down (lossCause is null while it goes on).
     this.settleLost(true, { cause: lossCause(this.state) ?? 'worn', auto: this.session.auto });
   }

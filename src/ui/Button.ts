@@ -185,6 +185,18 @@ export class Button extends Phaser.GameObjects.Container {
   /** True when drawn as selected (secondary: gold edge; ghost: lit label). */
   get selected(): boolean { return this.isSelected; }
 
+  /**
+   * Does what a tap does, for the Android back button pressing a screen's 뒤로 plate
+   * (src/scenes/backRoute.ts). Nothing while disabled or hidden, and never for a danger button, which
+   * only a hold confirms. Returns whether it acted.
+   * @example if (backPlate.activate()) return;
+   */
+  activate(): boolean {
+    if (this.isDisabled || !this.visible || this.variant === 'danger') return false;
+    this.onTap();
+    return true;
+  }
+
   /** Turns taps off (grey, 42% opacity, same shape) or back on. */
   setDisabled(on: boolean): this {
     this.isDisabled = on;
@@ -326,6 +338,16 @@ export class Button extends Phaser.GameObjects.Container {
     const fire = inside && !this.isDisabled && this.variant !== 'danger';
     this.cancelPress();
     if (fire) this.onTap();
+  }
+
+  /**
+   * Ends a press without firing, as a finger sliding off would: for a screen that hides the button
+   * under a held finger (the battle's pause panel going away on the back button, backRoute.ts), so a
+   * held danger button does not go on filling unseen.
+   * @example this.forfeitButton.cancel();
+   */
+  cancel(): void {
+    this.cancelPress();
   }
 
   /** Ends a press without firing: the body springs back and a danger fill drains away. */

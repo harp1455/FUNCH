@@ -79,6 +79,11 @@ export class PausePanel {
     this.owned.setCaption(augments.length === 0 ? '아직 없음' : more > 0 ? `${named} 외 ${more}` : named);
   }
 
+  /** Ends any press on its buttons without firing (the panel goes away under a held finger). */
+  cancelPresses(): void {
+    for (const b of [this.resumeButton, ...this.assists.map(a => a.button), this.helpButton, this.owned, this.forfeitButton]) b.cancel();
+  }
+
   /** Its buttons' rects and states, for the checks. */
   targets(): Record<string, { rect: Rect; enabled: boolean; selected?: boolean }> {
     const of = (b: Button) => ({ rect: b.bounds(), enabled: !b.disabled });

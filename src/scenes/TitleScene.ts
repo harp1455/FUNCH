@@ -35,6 +35,9 @@ import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
 import { ContentPopup } from './contentPopup';
 import { offerAppUpdateWhenSafe, watchContentWhenSafe } from './contentWatch';
+import type { BackHandler } from './backRoute';
+import { QuitPopup } from './quitPopup';
+import { canExit, exitApp } from '../platform/backButton';
 import { UpdatePopup } from './updatePopup';
 
 // §3.4 layout (world px).
@@ -60,7 +63,7 @@ const METER_TAPS = { count: 5, ms: 2000 } as const;
 const POPUP_PRIMARY_W = 360;
 
 /** The title screen, with the first-run name entry. */
-export class TitleScene extends Phaser.Scene {
+export class TitleScene extends Phaser.Scene implements BackHandler {
   private theme!: Theme;
   private ready = false;
   /** The title figure shown, or null for the placeholder silhouette. */
@@ -84,6 +87,8 @@ export class TitleScene extends Phaser.Scene {
   private updatePopup: UpdatePopup | null = null;
   /** The content popup while it is open. */
   private contentPopup: ContentPopup | null = null;
+  /** The quit card (the back button with nothing open), while it is open. */
+  private quit: QuitPopup | null = null;
 
   constructor() { super('Title'); }
 
@@ -98,13 +103,14 @@ export class TitleScene extends Phaser.Scene {
     this.confirm = null;
     this.updatePopup = null;
     this.contentPopup = null;
+    this.quit = null;
     this.updateCheck = ctx.appUpdate ? 'checking' : 'off';
     this.input.enabled = true;
     centerCamera(this);
     // A content release found meanwhile is fetched or asked about here once nothing is open (ctx.content).
-    watchContentWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null, () => this.openContent());
+    watchContentWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null && this.quit === null, () => this.openContent());
     // A newer APK build is offered here (or in the lobby) once nothing is open (ctx.appUpdate).
-    offerAppUpdateWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null, (offer, up) => this.openUpdate(offer, up));
+    offerAppUpdateWhenSafe(this, () => this.ready && !this.leaving && !this.diagOpen && this.modal === null && this.quit === null, (offer, up) => this.openUpdate(offer, up));
     const up = ctx.appUpdate;
     if (up) {
       const checked = (): void => {
@@ -208,6 +214,22 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * The back button with no popup open (backRoute.ts): as on the lobby, 「게임을 끝낼까요?」 where the
+   * game can quit itself. Nothing while the diagnostics panel (a page panel, not a popup) is open.
+   */
+  onBack(): boolean {
+    if (!this.ready || this.leaving || this.diagOpen || this.modal || this.updatePopup || this.contentPopup || this.quit || !canExit()) return true;
+    this.quit = new QuitPopup(this, this.theme, {
+      trouble: () => getCtx(this).saveTrouble(),
+      onQuit: () => exitApp(),
+      onClose: () => { this.quit = null; this.publish(); },
+      onChange: () => this.publish(),
+    });
+    this.publish();
+    return true;
+  }
+
   /** Opens the update popup for `offer` (offerAppUpdateWhenSafe: the title is up with nothing open). */
   private openUpdate(offer: UpdateOffer, up: NonNullable<GameCtx['appUpdate']>): void {
     const popup = this.updatePopup = new UpdatePopup(this, this.theme, offer, up.updater, up.url, () => this.publish(), () => {
@@ -234,7 +256,7 @@ export class TitleScene extends Phaser.Scene {
 
   /** A tap on the screen: open the name entry on a first run, else go to the Lobby. */
   private onStart(): void {
-    if (!this.ready || this.leaving || this.modal || this.diagOpen) return;
+    if (!this.ready || this.leaving || this.modal || this.quit || this.diagOpen) return;
     const t = this.theme;
     this.tweens.add({ targets: this.prompt, scale: t.shape.pressScale, duration: t.motion.tapDown.ms, ease: t.motion.tapDown.ease, yoyo: true });
     if (getCtx(this).progress.playerName === '') this.openNameEntry();
@@ -321,7 +343,7 @@ export class TitleScene extends Phaser.Scene {
     const c = this.confirm;
     publishState(this, 'title', {
       ready: this.ready && !this.leaving,
-      modal: this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.modal ? 'name' : null,
+      modal: this.quit ? 'quit' : this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.modal ? 'name' : null,
       targets: { start: { ...PROMPT }, version: this.versionZone },
       diag: this.diagOpen,
       saveLine: this.saveLine,
@@ -332,6 +354,7 @@ export class TitleScene extends Phaser.Scene {
       updateCheck: this.updateCheck,
       update: this.updatePopup?.view() ?? null,
       content: this.contentPopup?.view() ?? null,
+      quit: this.quit?.view() ?? null,
     });
     publishState(this, 'bounds', uiBounds(this));
   }
