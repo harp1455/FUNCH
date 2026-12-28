@@ -78,6 +78,10 @@ function start(): void {
   });
 
   game.registry.set(DIAG_REGISTRY_KEY, { running: diag, defaults: DIAG_DEFAULTS } satisfies DiagRun);
+  // The Android back button, and Escape in a browser: the screen on top answers it (backRoute.ts).
+  // @capacitor/app keeps the app from closing by itself on it, so it is watched from the start:
+  // until a screen past Boot is up, it quits as before.
+  watchBack(() => routeBack(game));
   // For the frame-time instrument pasted into a device's console after the game started (F-02).
   window.__phaserGame = game;
 
@@ -120,9 +124,6 @@ function start(): void {
       hold(code: string, on: boolean) { if (on) down.add(code); else down.delete(code); },
       step(n = 1) { for (let i = 0; i < n; i++) { phaserTime += STEP * 1000; game.step(phaserTime, STEP * 1000); } },
     });
-    // The Android back button, and Escape in a browser: the screen on top answers it (backRoute.ts).
-    // From here on the app no longer closes by itself on it; before it (the boot mark) it still does.
-    watchBack(() => routeBack(game));
   }));
 
   // A headless browser on a time budget runs timers but almost no animation frames, so a

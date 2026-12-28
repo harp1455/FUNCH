@@ -10,6 +10,7 @@ import { HEAT_TONE } from '../ui/marks';
 import { viewArea } from '../ui/layout';
 import { addText, fitText } from '../ui/text';
 import { TextField } from '../ui/TextField';
+import { closeOnBack } from './backRoute';
 import { getCtx } from './ctx';
 import { publishState } from './hookState';
 
@@ -78,6 +79,7 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
   };
   const tabs = roles.map((label, i) => btn(904 + i * 174, 54, 156, label, () => { filter = i; page = 0; paint(); }));
   btn(1640, 54, 184, '닫기', close);
+  closeOnBack(box, close); // the back button closes the list as its 닫기 does
   const prev = btn(604, 922, 180, '이전', () => { page--; paint(); });
   const next = btn(1136, 922, 180, '다음', () => { page++; paint(); });
   const count = addText(scene, t, 'cue', '', col.paper).setOrigin(0.5).setPosition(960, 966);

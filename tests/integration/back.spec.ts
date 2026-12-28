@@ -3,10 +3,11 @@
 // screen on top it closes the popup on top first (one without a 닫기 stays); else a battle pauses or
 // goes on, a story closes its log or shows its hidden window, the lobby and the title ask
 // 「게임을 끝낼까요?」 where the game can quit (window.__funchExit stands for that here), and a screen
-// with a 뒤로 plate goes back. The run hub, the augment pick and the left-run card do nothing.
+// with a 뒤로 plate goes back where a tap could reach the plate. The run hub, the augment pick and the
+// left-run card do nothing; while Boot's cards are up it quits where the game can.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { EVIDENCE, arrive as arriveAt, build, expectInsideSafe, open, seed, seedSave, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, bootCard, bootView, build, expectInsideSafe, freePartyPack, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
 import { battle, complete, next, settle, story, takeFirst } from './play';
 import type { Screen, Screens } from './screens';
 
@@ -134,6 +135,39 @@ for (const scene of ['Party', 'Gallery', 'Care'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test('@back the 전체 명단 list on 편성 closes on back, as its 닫기 does, and the screen stays', async ({ page }) => {
+  await seedPack(page, freePartyPack());
+  await seed(page, seedSave({ roster: ['taeho', 'ijun'], party: ['ijun'] }));
+  const errors = await open(page, 'scene=Party');
+  await arrive(page, 'Party');
+  await tap(page, { x: 856, y: 692, w: 276, h: 108 }); // 전체 명단 (tests/integration/roster.spec.ts)
+  const field = page.locator('#roster-search');
+  await expect(field).toBeVisible();
+
+  await back(page);
+  await expect(field).toHaveCount(0);
+  await page.waitForTimeout(600);
+  const s = await state(page);
+  expect(s.scene).toBe('Party');
+  expect(s.party!.ready).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('@back on the 19+ question in Boot the back button quits where the game can, and does nothing in a browser', async ({ page }) => {
+  const errors = await open(page, '', 1920, 1080, { adult: false });
+  await bootCard(page, 'adult', 'ask');
+  await back(page);
+  await page.waitForTimeout(600);
+  expect((await bootView(page))?.step).toBe('adult');
+
+  await canQuit(page);
+  await page.goto(build());
+  await bootCard(page, 'adult', 'ask');
+  await back(page);
+  await expect.poll(() => exited(page)).toBe(1);
+  expect(errors).toEqual([]);
+});
 
 test('@back the care room stays while an answer is up over it', async ({ page }) => {
   await seed(page, seedSave({ party: ['ijun'] }));

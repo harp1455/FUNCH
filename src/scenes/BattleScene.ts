@@ -123,7 +123,7 @@ import { EVERY_GUIDE, guidesOn, seenGuides } from './seenGuides';
 import { SkillBoard, type SkillCellView } from './SkillBoard';
 import { uiBounds } from './uiBounds';
 import { UltButton } from './UltButton';
-import type { BackHandler } from './backRoute';
+import { reachable, type BackHandler } from './backRoute';
 import { AllyFigure, FoeFigure, type UnitFigure } from './UnitFigure';
 
 // §3.8 layout (world px); the field's slots and the bottom HUD are in battleLayout.ts.
@@ -1306,11 +1306,12 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   }
 
   /**
-   * The back button with no popup open (backRoute.ts): what the 일시정지 plate does, pausing or going
-   * on (nothing once the battle has ended, under a guide card or while it is leaving).
+   * The back button with no popup open (backRoute.ts): what a tap on the 일시정지 plate does, pausing
+   * or going on, where a tap could reach the plate (not under a guide card or a cut-in's tap zone);
+   * nothing once the battle has ended or while it is leaving.
    */
   onBack(): boolean {
-    if (!this.leaving) this.setPaused(!this.paused);
+    if (!this.leaving && reachable(this, this.pauseBtn)) this.setPaused(!this.paused);
     return true;
   }
 
