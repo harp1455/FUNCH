@@ -9,7 +9,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { EVIDENCE, arrive as arriveAt, bootCard, bootView, build, expectInsideSafe, freePartyPack, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap } from './game';
-import { battle, complete, next, settle, story, takeFirst } from './play';
+import { battle, careAction, complete, next, settle, story, takeFirst } from './play';
 import type { Screen, Screens } from './screens';
 
 /** A save past the opening story and the first chapter scene. */
@@ -29,6 +29,27 @@ async function canQuit(page: Page): Promise<void> {
     window.__funchExit = how => { w.__funchLeft.push(how); };
   });
 }
+
+/** The quit card's line, as each state of saving gives it (src/scenes/quitPopup.ts). */
+const QUIT_SAVED = '진행은 저장돼 있어요. 다음에 켜면 이어서 할 수 있어요.';
+const QUIT_FAILING = '방금 한 진행을 아직 저장하지 못했어요. 지금 끝내면 그 진행은 사라져요.';
+const QUIT_LOCKED = '이번 실행은 저장하지 않고 있어요. 지금 끝내면 이번에 한 진행은 사라져요.';
+
+/** Makes localStorage's `op` of the main save throw while window.__saveFails is true (recovery.spec.ts). */
+async function failSave(page: Page, op: 'getItem' | 'setItem'): Promise<void> {
+  await page.addInitScript((name) => {
+    const w = window as unknown as { __saveFails: boolean };
+    w.__saveFails = true;
+    const real = Storage.prototype[name] as (...a: unknown[]) => unknown;
+    Storage.prototype[name] = function (this: Storage, ...args: unknown[]) {
+      if (w.__saveFails && args[0] === 'funch.save') throw new DOMException('test: storage refused', 'QuotaExceededError');
+      return real.apply(this, args);
+    } as never;
+  }, op);
+}
+
+/** A rect of 2 px at the bottom middle of `r`, inside it: a tap there misses a button whose published rect is off. */
+const nearBottom = (r: { x: number; y: number; w: number; h: number }) => ({ x: r.x + r.w / 2 - 1, y: r.y + r.h - 6, w: 2, h: 2 });
 
 /** How the game left so far (canQuit): 'quit' (App.exitApp) or 'background' (App.minimizeApp), in order. */
 const left = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __funchLeft: string[] }).__funchLeft);
@@ -53,7 +74,7 @@ test('@back the lobby asks 게임을 끝낼까요?: back again or 취소 closes 
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
   await settle(page);
   let s = await state(page);
-  expect(s.lobby!.quit).toMatchObject({ line: '진행은 저장돼 있어요. 다음에 켜면 이어서 할 수 있어요.', go: { enabled: true }, cancel: { enabled: true } });
+  expect(s.lobby!.quit).toMatchObject({ line: QUIT_SAVED, go: { enabled: true }, cancel: { enabled: true } });
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/lobby-quit-card.png` });
 
@@ -63,7 +84,8 @@ test('@back the lobby asks 게임을 끝낼까요?: back again or 취소 closes 
   await back(page);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
   await settle(page);
-  await tap(page, (await state(page)).lobby!.quit!.cancel.rect);
+  // Near the bottom edge of the rect published once the card came to rest: the button is there.
+  await tap(page, nearBottom((await state(page)).lobby!.quit!.cancel.rect));
   await expect.poll(async () => (await state(page)).lobby?.modal).toBeNull();
   expect(await left(page)).toEqual([]);
 
@@ -76,26 +98,48 @@ test('@back the lobby asks 게임을 끝낼까요?: back again or 취소 closes 
   expect(errors).toEqual([]);
 });
 
-test('@back the quit card says what quitting loses when this launch does not save (G-01)', async ({ page }) => {
+test('@back the quit card on the title and the lobby says what quitting loses when this launch does not save (G-01)', async ({ page }) => {
   // Arrange: the stored save cannot be read, so this launch never writes (ctx.saveLocked).
   await seed(page, seedSave({ seenScenes: PAST_OPENING, party: ['taeho', 'ijun'] }));
-  await page.addInitScript(() => {
-    const real = Storage.prototype.getItem;
-    Storage.prototype.getItem = function (this: Storage, key: string) {
-      if (key === 'funch.save') throw new DOMException('test: storage refused', 'QuotaExceededError');
-      return real.call(this, key);
-    };
-  });
+  await failSave(page, 'getItem');
   await canQuit(page);
-  const errors = await open(page, 'scene=Lobby');
-  await arrive(page, 'Lobby');
 
-  // Act
+  // Act + Assert: the title, then the lobby.
+  let errors = await open(page);
+  await arrive(page, 'Title');
+  await back(page);
+  await expect.poll(async () => (await state(page)).title?.modal).toBe('quit');
+  expect((await state(page)).title!.quit!.line).toBe(QUIT_LOCKED);
+  expect(errors).toEqual([]);
+  errors = await open(page, 'scene=Lobby');
+  await arrive(page, 'Lobby');
   await back(page);
   await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
+  expect((await state(page)).lobby!.quit!.line).toBe(QUIT_LOCKED);
+  expect(errors).toEqual([]);
+});
 
-  // Assert
-  expect((await state(page)).lobby!.quit!.line).toBe('이번 실행은 저장하지 않고 있어요. 지금 끝내면 이번에 한 진행은 사라져요.');
+test('@back while writes fail the quit card says so, and says it is kept once a write works again (G-02)', async ({ page }) => {
+  test.setTimeout(90_000);
+  // Arrange: a care talk whose write fails (the notice at the top says so), then back to the lobby.
+  await seed(page, seedSave({ seenScenes: PAST_OPENING, party: ['ijun'] }));
+  await failSave(page, 'setItem');
+  await canQuit(page);
+  const errors = await open(page, 'scene=Lobby');
+  await tap(page, (await arrive(page, 'Lobby')).lobby!.buttons.care.rect);
+  await arrive(page, 'Care');
+  await careAction(page, 'talk');
+  await expect(page.locator('#save-notice')).toHaveAttribute('data-state', 'failing', { timeout: 10_000 });
+  await back(page);
+  await arrive(page, 'Lobby');
+
+  // Act + Assert: the card says the talk is not saved, and changes its line once a retry works.
+  await back(page);
+  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
+  expect((await state(page)).lobby!.quit!.line).toBe(QUIT_FAILING);
+  await page.evaluate(() => { (window as unknown as { __saveFails: boolean }).__saveFails = false; });
+  await expect(page.locator('#save-notice')).toHaveCount(0, { timeout: 15_000 });
+  await expect.poll(async () => (await state(page)).lobby?.quit?.line).toBe(QUIT_SAVED);
   expect(errors).toEqual([]);
 });
 
@@ -142,7 +186,8 @@ test('@back the title asks 게임을 끝낼까요? too, and 취소 closes it', a
   await back(page);
   await expect.poll(async () => (await state(page)).title?.modal).toBe('quit');
   await settle(page);
-  await tap(page, (await state(page)).title!.quit!.cancel.rect);
+  expect((await state(page)).title!.quit!.line).toBe(QUIT_SAVED);
+  await tap(page, nearBottom((await state(page)).title!.quit!.cancel.rect));
   await expect.poll(async () => (await state(page)).title?.modal).toBeNull();
   expect(await left(page)).toEqual([]);
   expect((await state(page)).scene).toBe('Title');
@@ -372,6 +417,29 @@ const WAIT_PACK = {
   scenes: { [WAIT_ID]: { id: WAIT_ID, kind: 'story', requires: [], script: WAIT_ID, onComplete: {} } },
   scripts: { [WAIT_ID]: [{ text: '[그림 대기 시험 0]', bg: '지부 1층 사무실, 아침', cg: 'cg_test_wait' }, { text: '[그림 대기 시험 끝]', end: true }] },
 };
+
+test('@back a press whose release never reached the page does not keep the back button off once the mouse moves', async ({ page }) => {
+  // Arrange: the mouse button goes down on the lobby, and its release is lost (the window lost focus,
+  // a browser menu took it): the next move says no button is held.
+  await seed(page, seedSave({ seenScenes: PAST_OPENING, party: ['taeho', 'ijun'] }));
+  await canQuit(page);
+  const errors = await open(page, 'scene=Lobby');
+  await arrive(page, 'Lobby');
+  const at = await pagePoint(page, { x: 950, y: 30, w: 20, h: 20 });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.evaluate(({ x, y }) => {
+    document.querySelector('#game')!.dispatchEvent(new MouseEvent('mousemove', { clientX: x + 4, clientY: y, buttons: 0, bubbles: true }));
+  }, at);
+
+  // Act
+  await back(page);
+
+  // Assert
+  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('quit');
+  await page.mouse.up();
+  expect(errors).toEqual([]);
+});
 
 test('@back a story still waiting for its pictures takes the back button quietly, then shows', async ({ page }) => {
   // Arrange: the story's pictures are held back.

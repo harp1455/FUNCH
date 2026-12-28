@@ -86,9 +86,13 @@ export function reachable(scene: Phaser.Scene, button: Button): boolean {
   return false;
 }
 
-/** True while any pointer (a finger, the mouse button) is down on the game. */
+/**
+ * True while any pointer (a finger, a mouse button) is down on the game. A mouse pointer counts only
+ * while a button is still held as of its last event (`buttons`, which a move updates too), so a press
+ * whose release never reached the page (the window lost focus) does not keep the back button off.
+ */
 function pressed(game: Phaser.Game): boolean {
-  return game.isBooted && game.input.pointers.some((p) => p.isDown);
+  return game.isBooted && game.input.pointers.some((p) => p.isDown && p.buttons !== 0);
 }
 
 /**

@@ -67,6 +67,10 @@ function start(): void {
     backgroundColor: themeData.colors.bg,
     scale: { mode: Phaser.Scale.EXPAND, autoCenter: Phaser.Scale.CENTER_BOTH },
     input: { keyboard: false },
+    // No browser menu on a right-click over the game (PC and web): it would keep the release from
+    // the game, which would then take the mouse button as still down (backRoute.ts ignores the back
+    // button, Escape, while a pointer is down).
+    disableContextMenu: true,
     audio: { noAudio: true },
     // MSAA of the WebGL canvas: on unless a device experiment turned it off (diagnostics panel).
     render: { antialiasGL: diag.msaa },
