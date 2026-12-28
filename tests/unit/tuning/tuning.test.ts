@@ -9,6 +9,7 @@ describe('tuning: UI knobs', () => {
     expect(defaultTuning.autoWaitBaseMs).toBe(config.autoWaitBaseMs.value);
     expect(defaultTuning.autoWaitPerCharMs).toBe(config.autoWaitPerCharMs.value);
     expect(defaultTuning.skipIntervalMs).toBe(config.skipIntervalMs.value);
+    expect(defaultTuning.cgViewMs).toBe(config.cgViewMs.value);
     expect(defaultTuning.dangerHoldMs).toBe(config.dangerHoldMs.value);
     expect(defaultTuning.fontLoadTimeoutMs).toBe(config.fontLoadTimeoutMs.value);
     expect(defaultTuning.artLoadTimeoutMs).toBe(config.artLoadTimeoutMs.value);

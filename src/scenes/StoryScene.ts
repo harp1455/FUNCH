@@ -10,6 +10,9 @@ import { addText, fitText } from '../ui/text';
 //             carry over until a line changes them; the speaker stands lit and in front. The
 //             script's own backgrounds and CGs load as the scene opens and leave with it. A CG is
 //             shown whole, and the window goes sheer over it (cgVeilAlpha) so the picture shows.
+//             With CG 감상 on (메뉴 › 설정, tuning cgView; spec 2026-12-28-cg-viewing-design §2) a page that
+//             brings in a new CG lowers the window first (DialogueBox lower): the whole picture, then
+//             a tap (under auto, cgViewMs) brings the window back and the line types out. Not under skip.
 //   window    the DialogueBox with its controls (로그 / 오토 / 스킵 / 숨김) and the menu plate
 //             (disabled until a menu exists). A tap anywhere on the stage is a tap on the window.
 //   names     every line goes through personalizeLine() as it is shown: {{user}} becomes the
@@ -22,7 +25,8 @@ import { addText, fitText } from '../ui/text';
 //   backlog   every line read so far, names filled in; the window is paused while it is open.
 //   auto/skip auto waits at choices; skip stops at choices and on the scene's last page. Skip runs
 //             through every line ("read lines only" needs read tracking: a later task). `fast`
-//             (과열 진정's 빨리 보기) opens the scene with skip on.
+//             (과열 진정's 빨리 보기) opens the scene with skip on. On a scene not seen yet the
+//             window's 스킵 asks once a play before it skips (skipPopup.ts SkipAsk; critique 43).
 //   end       the first time a scene ends, its choices' flags and affection and its onComplete
 //             (bonus, flags, heat) go into progress and are saved (finishStory), and a 결속 장면 or
 //             an attack episode releases its character's 히트 to 0 (story.ts releasedBy), by
@@ -69,6 +73,7 @@ import type { PartyData } from './PartyScene';
 import { commitProgress, getCtx, statsOf } from './ctx';
 import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
+import { SkipAsk } from './skipPopup';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
 import type { BackHandler } from './backRoute';
@@ -133,6 +138,12 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
   private choiceButtons: Button[] = [];
   /** The menu popup, while it is open (the window is paused under it). */
   private gameMenu: GameMenu | null = null;
+  /** The skip question, while it is open (the window is paused under it). */
+  private skipAsk: SkipAsk | null = null;
+  /** True once the player said 스킵 on the skip question: this play does not ask again. */
+  private skipAsked = false;
+  /** The CG the last page showed (CG 감상 lowers the window only for a new one). */
+  private lastCg: string | null = null;
   private choicesReady = false;
   private picking = false;
   private guard: Phaser.Time.TimerEvent | null = null;
@@ -166,6 +177,9 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.stageSig = -1;
     this.veilSig = -1;
     this.gameMenu = null;
+    this.skipAsk = null;
+    this.skipAsked = false;
+    this.lastCg = null;
     this.reward = null;
     this.fast = data?.fast === true;
     this.input.enabled = true;
@@ -299,6 +313,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       onNext: () => this.next(),
       onBacklog: () => this.openBacklog(),
       onChoices: choices => this.showChoices(choices),
+      confirmSkip: go => this.askSkip(go),
     }).setDepth(DEPTH.box);
     // The app went to the back: auto stops, so lines do not run on unread when the player comes back (critique 50).
     const away = (e: Event): void => {
@@ -354,6 +369,10 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.box.setSheer(this.stage.view!.cg !== null, !this.box.skip);
     this.namePlace();
     this.box.show(this.shown);
+    // CG 감상: a new CG first, whole, with the window down (not while skipping).
+    const cg = this.stage.view!.cg;
+    if (cg !== null && cg !== this.lastCg && getCtx(this).tuning.cgView && !this.box.skip) this.box.lower();
+    this.lastCg = cg;
     // Skip never carries the player out of a scene: it stops on the last page.
     if (this.box.skip && atEnd(this.cur, pack)) this.box.setSkip(false);
     this.publish();
@@ -472,6 +491,26 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       onSettings: () => this.box.setTuning(getCtx(this).tuning),
       onChange: () => this.publish(),
       onClose: () => { this.gameMenu = null; if (!this.finished) this.box.setPaused(false); this.publish(); },
+    });
+    this.publish();
+  }
+
+  /**
+   * The window's 스킵 on a scene not seen yet (critique 43): asks once a play, the window paused under
+   * the question; a seen scene, a stand-in (plays like a replay) or a play already asked skips at once.
+   */
+  private askSkip(go: () => void): void {
+    if (this.finished || !this.ready || this.skipAsk) return;
+    if (this.replay || this.skipAsked) { go(); return; }
+    this.box.setPaused(true);
+    this.skipAsk = new SkipAsk(this, this.theme, {
+      onSkip: () => { this.skipAsked = true; go(); },
+      onClose: () => {
+        this.skipAsk = null;
+        if (!this.finished && !this.gameMenu && !this.log.isOpen) this.box.setPaused(false);
+        this.publish();
+      },
+      onChange: () => this.publish(),
     });
     this.publish();
   }
@@ -620,7 +659,9 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       title: this.shown?.speaker ? this.plateTitle() ?? null : null,
       text: this.shown?.text ?? '',
       complete: st.complete, waitingChoice: st.waitingChoice, nextMark: st.nextMark,
-      auto: st.auto, skip: st.skip, hidden: st.hidden, paused: st.paused,
+      auto: st.auto, skip: st.skip, hidden: st.hidden, lowered: st.lowered, paused: st.paused,
+      skipAsk: this.skipAsk ? this.skipAsk.view() : null,
+      asksSkip: !this.finished && !this.replay && !this.skipAsked && !st.skip && !st.waitingChoice,
       choices: this.choiceButtons.length > 0 ? this.shown!.choice!.map((c, i) => ({ text: c.text, rect: rest(i) })) : null,
       choicesReady: this.choicesReady && !this.picking,
       backlog: { open: this.log.isOpen, visible: this.log.visible, lines: this.log.lineCount, close: this.log.closeBounds() },

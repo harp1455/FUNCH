@@ -13,7 +13,7 @@ import {
   type Rect,
 } from './game';
 import { mdScript } from './mdScripts';
-import { advanceTo, choicesUp, complete, next, settle, story } from './play';
+import { advanceTo, choicesUp, complete, next, settle, skipOn, story } from './play';
 import type { Screens, StoryView } from './screens';
 
 type Knob = { value: number };
@@ -326,8 +326,8 @@ test('@story while choices wait, taps and skip do nothing; skip also stops on th
   const errors = await open(page, 'scene=Story&script=ch1_intro');
   let s = (await arrive(page, 'Story')).story!;
 
-  // Skip runs through the lines before the choice and stops on it.
-  await tap(page, s.targets.skip);
+  // Skip runs through the lines before the choice and stops on it (on this first play it asks first).
+  await skipOn(page);
   s = await choicesUp(page);
   expect(s).toMatchObject({ line: CHOICE_LINE, skip: false, waitingChoice: true, nextMark: false, complete: true });
 
@@ -490,8 +490,9 @@ test('@story pictures changed faster than they fade leave one background, and a 
 test('@story skip turned on while a new background fades in leaves only the last background', async ({ page }) => {
   // Manual mode: skip's interval runs on game steps, the fade on the wall clock, so the test
   // decides that skip's first page comes inside the fade (in real time it comes too late).
+  // The scene counts as seen, so 스킵 goes on at once (a scene not seen yet asks first, skipPopup.ts).
   await seedPack(page, flipPack);
-  await seed(page, seedSave());
+  await seed(page, seedSave({ seenScenes: [FLIP] }));
   const errors = await open(page, `manual=1&scene=Story&script=${FLIP}`);
   const s = (await stepUntil(page, st => st.scene === 'Story' && st.story?.ready === true && st.story.complete)).story!;
   expect(s.stage).toMatchObject({ bg: 'bg_test_1', layers: { bg: 1 } });

@@ -259,9 +259,23 @@ export async function quitStory(page: Page): Promise<void> {
   await leave(page, 'Story');
 }
 
+/**
+ * Taps the window's 스킵. On a scene not seen yet it asks once a play first (src/scenes/skipPopup.ts,
+ * 통합 할 일 9): this answers 스킵 there, so skip goes on as a tap did before.
+ */
+export async function skipOn(page: Page): Promise<void> {
+  const before = await story(page);
+  await tap(page, before.targets.skip);
+  if (!before.asksSkip) return;
+  await expect.poll(async () => (await story(page)).skipAsk).not.toBeNull();
+  await settle(page);
+  await tap(page, (await story(page)).skipAsk!.go.rect);
+  await expect.poll(async () => (await story(page)).skipAsk).toBeNull();
+}
+
 /** Skips the story that is up to its last page (skip stops there), then taps past the end. */
 export async function skipToEnd(page: Page, script: string): Promise<void> {
-  await tap(page, (await story(page)).targets.skip);
+  await skipOn(page);
   await expect.poll(async () => (await story(page)).line, { timeout: 30_000 }).toBe(mdScript(script).length - 1);
   expect((await next(page)).done).toBe(true);
 }
@@ -270,7 +284,7 @@ export async function skipToEnd(page: Page, script: string): Promise<void> {
 export async function skipThroughChoices(page: Page, script: string): Promise<void> {
   const last = mdScript(script).length - 1;
   for (;;) {
-    await tap(page, (await story(page)).targets.skip);
+    await skipOn(page);
     await expect.poll(async () => {
       const v = (await state(page)).story;
       return v === undefined || v.waitingChoice || v.line === last;
