@@ -2,12 +2,13 @@
 // launch: back on the title and in again goes straight to the lobby. The app going to the back (the
 // page hidden, or Capacitor's `pause`) pauses a battle, with the pause panel up when the player comes
 // back, and stops a story's auto. AUTO and 2× outlive the launch in the settings, but a save's first
-// hunt still opens manual at 1×.
+// hunt still opens manual at 1×. 메뉴 › 설정 대사 글자 크기 크게 sets the lines larger in a window grown
+// upward (critique 31), and 화면 흔들림 끄기 keeps the battle field still (critique 53).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, build, expectInsideSafe, open, seed, seedSave, state as stateOf, tap } from './game';
-import { battle, passGreeting, settle, story } from './play';
+import { autoFast, battle, passGreeting, settle, story } from './play';
 import type { Screen, Screens } from './screens';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'battleFastScale', { value: number }>;
@@ -167,5 +168,73 @@ test('@continuity a save\'s first hunt opens manual at 1× whatever the settings
 
   // Assert
   expect(await battle(page)).toMatchObject({ auto: false, speed: 1 });
+  expect(errors).toEqual([]);
+});
+
+test('@continuity 대사 글자 크기 크게 sets the story\'s lines larger in a window grown upward, and it holds after a reload', async ({ page }) => {
+  // Arrange
+  await seed(page, seedSave());
+  const errors = await open(page, 'scene=Story&script=ch1_intro');
+  await arrive(page, 'Story');
+  const before = (await story(page)).type;
+  expect(before).toMatchObject({ large: false, fontSize: 34 });
+
+  // Act: 메뉴 › 설정 › 대사 글자 크기 › 크게, while the line is on screen.
+  await tap(page, (await story(page)).targets.menu.rect);
+  await expect.poll(async () => (await story(page)).gameMenu).not.toBeNull();
+  await settle(page);
+  const m = (await story(page)).gameMenu!;
+  expect(m['textSize-normal'].selected).toBe(true);
+  expect(m['shake-on'].selected).toBe(true);
+  await tap(page, m['textSize-large'].rect);
+  await expect.poll(async () => (await story(page)).type.large).toBe(true);
+  await tap(page, (await story(page)).gameMenu!.close.rect);
+  await expect.poll(async () => (await story(page)).gameMenu).toBeNull();
+
+  // Assert: 40 px lines in a text block risen by the lift, every line of what is shown inside it.
+  const lineH = (size: number): number => size * 1.6;
+  let shot = false;
+  for (let i = 0; i < 10; i++) {
+    const s = await story(page);
+    expect(s.type).toMatchObject({ large: true, fontSize: 40 });
+    expect(s.type.text.y).toBeLessThan(before.text.y);
+    expect(s.type.text.y + s.type.text.h).toBe(before.text.y + before.text.h);
+    expect(s.type.lines * lineH(40)).toBeLessThanOrEqual(s.type.text.h);
+    // The evidence: the first line with a speaker, whole, its name plate risen with the window.
+    if (!shot && s.speaker) {
+      await tap(page, s.targets.dialogue);
+      await expect.poll(async () => (await story(page)).complete).toBe(true);
+      await settle(page);
+      expectInsideSafe(await state(page));
+      await page.screenshot({ path: `${EVIDENCE}/story-large-type.png` });
+      shot = true;
+    }
+    await tap(page, s.targets.dialogue);
+    await tap(page, s.targets.dialogue);
+  }
+  expect(shot).toBe(true);
+  await expect.poll(() => stored(page)).toMatchObject({ textSize: 'large' });
+  await page.reload();
+  await arrive(page, 'Story');
+  expect((await story(page)).type).toMatchObject({ large: true, fontSize: 40 });
+  expect(errors).toEqual([]);
+});
+
+test('@continuity 화면 흔들림 끄기 keeps the battle field still while hits still land', async ({ page }) => {
+  // Arrange: shake off in the stored settings.
+  await seed(page, seedSave({ seenScenes: PAST_OPENING }));
+  await page.evaluate(() => localStorage.setItem('funch.settings', JSON.stringify({ shake: 'off' })));
+  const errors = await open(page, 'scene=Battle&seed=1');
+  await arrive(page, 'Battle');
+
+  // Act: AUTO at 2× until hits have landed.
+  await autoFast(page);
+  await expect.poll(async () => {
+    const fx = (await battle(page)).fx;
+    return fx.popups.normal + fx.popups.crit;
+  }, { timeout: 30_000 }).toBeGreaterThan(2);
+
+  // Assert: hits landed, the field never shook.
+  expect((await battle(page)).fx.shakes).toBe(0);
   expect(errors).toEqual([]);
 });

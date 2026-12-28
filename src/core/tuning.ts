@@ -108,6 +108,12 @@ export type Tuning = {
   autoWaitPerCharMs: number;
   /** Skip mode: ms each line stays on screen while fast-forwarding. */
   skipIntervalMs: number;
+  /**
+   * The dialogue window in its large type (메뉴 › 설정 대사 글자 크기 크게, settings.ts applySettings;
+   * theme text dialogueLarge, the window lifted by theme sizes dialogueLargeLift). Not from config:
+   * false until the settings turn it on.
+   */
+  largeDialogue: boolean;
   /** Danger buttons: how long in ms the press must be held to confirm (docs/ui/ui-direction.md §3.2). */
   dangerHoldMs: number;
   /** Boot: the longest wait in ms for the bundled fonts before drawing with the fallback stack. */
@@ -377,6 +383,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     autoWaitBaseMs: (cfg.autoWaitBaseMs ?? config.autoWaitBaseMs).value,
     autoWaitPerCharMs: (cfg.autoWaitPerCharMs ?? config.autoWaitPerCharMs).value,
     skipIntervalMs: (cfg.skipIntervalMs ?? config.skipIntervalMs).value,
+    largeDialogue: false,
     dangerHoldMs: (cfg.dangerHoldMs ?? config.dangerHoldMs).value,
     fontLoadTimeoutMs: (cfg.fontLoadTimeoutMs ?? config.fontLoadTimeoutMs).value,
     artLoadTimeoutMs: (cfg.artLoadTimeoutMs ?? config.artLoadTimeoutMs).value,

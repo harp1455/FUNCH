@@ -305,6 +305,8 @@ export type StoryView = {
   };
   /** How opaque the dialogue window's night is: theme dialogueAlpha, or cgVeilAlpha while a CG is up. */
   veil: number;
+  /** The dialogue's type (메뉴 › 설정 대사 글자 크기): large or not, its lines' size, the text block and how many lines the line on screen wraps to. */
+  type: { large: boolean; fontSize: number; text: Rect; lines: number };
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };
   /** The menu popup while it is open (its `action` is 이야기 나가기). */
   gameMenu: GameMenuView | null;

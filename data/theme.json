@@ -27,6 +27,7 @@
   "sizes": {
     "hudHeight": 96,
     "dialogueHeight": 300,
+    "dialogueLargeLift": 88,
     "buttonH": 104,
     "touchMin": 88,
     "primaryW": 480,
@@ -82,6 +83,7 @@
     "labelSmall": { "font": "display", "weight": 700, "size": 28, "lineHeight": 1 },
     "nameplate": { "font": "display", "weight": 800, "size": 40, "lineHeight": 1 },
     "dialogue": { "font": "body", "weight": 500, "size": 34, "lineHeight": 1.6 },
+    "dialogueLarge": { "font": "body", "weight": 500, "size": 40, "lineHeight": 1.6 },
     "body": { "font": "body", "weight": 500, "size": 28, "lineHeight": 1.5 },
     "caption": { "font": "body", "weight": 600, "size": 22, "lineHeight": 1.4 },
     "numberHero": { "font": "number", "weight": 900, "size": 96, "lineHeight": 1 },
