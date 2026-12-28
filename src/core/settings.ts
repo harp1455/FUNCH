@@ -2,7 +2,8 @@
 // how fast story text types out, how long auto waits, how 막기 is judged and whether 회상 shows a
 // locked 결속 장면's blurred picture and teaser (통합 할 일 5), and who stands in the lobby (the 대표
 // 동료 a team chip picks, critique 66), and the battle's AUTO and 2× as last left (critique 42, 통합
-// 할 일 10: applied from a save's second hunt, battleStart). Kept under their own key beside the save, so
+// 할 일 10: applied from a save's second hunt, battleStart), the dialogue's type size and whether a battle's
+// field shakes (critique 31, 53; 통합 할 일 10). Kept under their own key beside the save, so
 // a new game or a broken save never loses them; anything unreadable falls back to the defaults.
 // Pure: no Phaser.
 import type { Tuning } from './tuning';
@@ -19,12 +20,22 @@ export type BlockAssist = 'tap' | 'easy' | 'auto';
 /** Whether 회상 shows a locked 결속 장면's blurred picture and one-line teaser. */
 export type LockedPreview = 'on' | 'off';
 
+/** The dialogue window's type: the usual size, or large (theme text dialogueLarge, the window grown upward). */
+export type TextSize = 'normal' | 'large';
+
+/** Whether a battle's field shakes on a landed hit. */
+export type Shake = 'on' | 'off';
+
 /** The settings a player can change. */
 export type Settings = {
   textSpeed: Speed;
   autoSpeed: Speed;
   block: BlockAssist;
   lockedPreview: LockedPreview;
+  /** The dialogue window's type size (대사 글자 크기). */
+  textSize: TextSize;
+  /** The battle field's shake on a landed hit (화면 흔들림); off, the field stands still. */
+  shake: Shake;
   /**
    * The character id the player put in the lobby (a team chip tap), who then also greets; absent
    * until the player picks one. Kept per device: a new game keeps it while he is on its roster.
@@ -40,7 +51,7 @@ export type Settings = {
 export const SETTINGS_KEY = 'funch.settings';
 
 /** The settings of a new install. */
-export const DEFAULT_SETTINGS: Settings = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' };
+export const DEFAULT_SETTINGS: Settings = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' };
 
 /** The three steps in menu order, with their labels. */
 export const SPEEDS: readonly { id: Speed; label: string }[] = [
@@ -57,6 +68,16 @@ export const LOCKED_PREVIEWS: readonly { id: LockedPreview; label: string }[] = 
   { id: 'on', label: '보이기' }, { id: 'off', label: '숨기기' },
 ];
 
+/** The dialogue type sizes in menu order, with their labels. */
+export const TEXT_SIZES: readonly { id: TextSize; label: string }[] = [
+  { id: 'normal', label: '보통' }, { id: 'large', label: '크게' },
+];
+
+/** The shake settings in menu order, with their labels. */
+export const SHAKES: readonly { id: Shake; label: string }[] = [
+  { id: 'on', label: '켜기' }, { id: 'off', label: '끄기' },
+];
+
 /** A character id as the lobby pick stores it. */
 const REP_ID = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
@@ -71,6 +92,8 @@ const AUTO_FACTOR: Record<Speed, number> = { slow: 1.5, normal: 1, fast: 0.55 };
 const isAssist = (v: unknown): v is BlockAssist => BLOCK_ASSISTS.some((a) => a.id === v);
 const isSpeed = (v: unknown): v is Speed => v === 'slow' || v === 'normal' || v === 'fast';
 const isPreview = (v: unknown): v is LockedPreview => v === 'on' || v === 'off';
+const isTextSize = (v: unknown): v is TextSize => v === 'normal' || v === 'large';
+const isShake = (v: unknown): v is Shake => v === 'on' || v === 'off';
 const isRep = (v: unknown): v is string => typeof v === 'string' && v.length <= 64 && REP_ID.test(v);
 
 /**
@@ -85,6 +108,8 @@ export function parseSettings(text: string | null): Settings {
       autoSpeed: isSpeed(v?.autoSpeed) ? v.autoSpeed : DEFAULT_SETTINGS.autoSpeed,
       block: isAssist(v?.block) ? v.block : DEFAULT_SETTINGS.block,
       lockedPreview: isPreview(v?.lockedPreview) ? v.lockedPreview : DEFAULT_SETTINGS.lockedPreview,
+      textSize: isTextSize(v?.textSize) ? v.textSize : DEFAULT_SETTINGS.textSize,
+      shake: isShake(v?.shake) ? v.shake : DEFAULT_SETTINGS.shake,
     };
     if (isRep(v?.lobbyRep)) out.lobbyRep = v.lobbyRep;
     if (typeof v?.battleAuto === 'boolean') out.battleAuto = v.battleAuto;
@@ -107,13 +132,18 @@ export function battleStart(s: Pick<Settings, 'battleAuto' | 'battleFast'>, carr
 }
 
 /**
- * The tuning the game plays with under `s`: config's text speed, auto waits and 막기 windows scaled per step.
+ * The tuning the game plays with under `s`: config's text speed, auto waits and 막기 windows scaled per
+ * step; the dialogue window large or not; with shake off, every shake of the battle field (a hit's, a
+ * crit's, an ultimate's) at no amplitude, so it never moves.
  * @example ctx.tuning = applySettings(baseTuning, settings)
  */
 export function applySettings(base: Tuning, s: Settings): Tuning {
   const a = AUTO_FACTOR[s.autoSpeed], room = s.block === 'easy' ? EASY_BLOCK : 1;
+  const still = s.shake === 'off';
   return {
     ...base,
+    largeDialogue: s.textSize === 'large',
+    battle: still ? { ...base.battle, shakePx: 0, shakeCritPx: 0, cutinShakePx: 0 } : base.battle,
     textSpeed: base.textSpeed * TEXT_FACTOR[s.textSpeed],
     autoWaitBaseMs: Math.round(base.autoWaitBaseMs * a),
     autoWaitPerCharMs: Math.round(base.autoWaitPerCharMs * a),

@@ -18,7 +18,7 @@ export type FontRole = (typeof FONT_ROLES)[number];
 export const TEXT_STYLES = [
   'call', 'cue', 'impact', 'headline', 'solo',
   'title', 'heading', 'subheading', 'label', 'labelSmall', 'nameplate',
-  'dialogue', 'body', 'caption',
+  'dialogue', 'dialogueLarge', 'body', 'caption',
   'numberHero', 'numberLarge', 'numberStat', 'numberSmall',
 ] as const;
 /** One text style name. */
@@ -46,9 +46,13 @@ export type MotionToken = (typeof MOTION_TOKENS)[number];
 /** A motion timing: duration in ms and a Phaser ease name (e.g. `Cubic.easeOut`). */
 export type Motion = { ms: number; ease: string };
 
-/** Size token names: screen bands and the default size of each button variant, plate included (doc §3.1-3.2). */
+/**
+ * Size token names: screen bands and the default size of each button variant, plate included (doc
+ * §3.1-3.2); `dialogueLargeLift` is how far the dialogue window's text, name plate and frame rise in
+ * the large type (메뉴 › 설정 대사 글자 크기, 통합 할 일 10), so its lines get room above the frame's bottom.
+ */
 export const SIZE_KEYS = [
-  'hudHeight', 'dialogueHeight', 'buttonH', 'touchMin',
+  'hudHeight', 'dialogueHeight', 'dialogueLargeLift', 'buttonH', 'touchMin',
   'primaryW', 'secondaryW', 'secondaryH', 'ghostW', 'ghostH', 'dangerW', 'dangerH', 'plateW', 'plateH',
 ] as const;
 /** One size token name. */

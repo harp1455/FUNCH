@@ -616,6 +616,7 @@ export class StoryScene extends Phaser.Scene {
         cgArea: this.stage.cgArea,
       },
       veil: st.veil,
+      type: { large: st.large, fontSize: st.fontSize, text: st.textRect, lines: st.lines },
       targets: {
         dialogue: slots(t).dialogue,
         log: b.controlBounds('log'), auto: b.controlBounds('auto'), skip: b.controlBounds('skip'), hide: b.controlBounds('hide'),

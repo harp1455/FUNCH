@@ -15,6 +15,10 @@
 // and skip stand still and taps are ignored until setPaused(false).
 // setSheer(true) while a CG is up: the window's night thins from dialogueAlpha to cgVeilAlpha so the
 // picture shows through; the name and the lines carry a shadow, so they read on it either way.
+// Large type (tuning largeDialogue, 메뉴 › 설정 대사 글자 크기 크게; critique 31, 통합 할 일 10): the lines
+// take `dialogueLarge` (40/1.6) and the text block, name plate and frame rise by theme sizes
+// dialogueLargeLift, so a long line still fits above the next mark; setTuning switches it on an open
+// window and the line on screen is wrapped again.
 import * as Phaser from 'phaser';
 import { vecs } from './draw';
 import { defaultTuning, type Tuning } from '../core/tuning';
@@ -23,7 +27,7 @@ import { Button } from './Button';
 import { hexToInt } from './color';
 import { slots, viewArea, type Point, type Rect, type Slots } from './layout';
 import { chevronPoints, type Pt } from './shapes';
-import { addText } from './text';
+import { addText, letterSpacingFor, textStyle } from './text';
 import { autoWaitMs, charsShown, revealLines, revealTotal } from './timing';
 import type { Theme } from './theme';
 
@@ -67,6 +71,11 @@ export type DialogueBoxState = {
   paused: boolean;
   /** How opaque the window's night is now: theme dialogueAlpha, or cgVeilAlpha while sheer. */
   veil: number;
+  /** True in the large type (tuning largeDialogue), with its lines' size in px, the text block and the lines the line on screen wraps to. */
+  large: boolean;
+  fontSize: number;
+  textRect: Rect;
+  lines: number;
 };
 
 /**
@@ -86,7 +95,12 @@ export class DialogueBox extends Phaser.GameObjects.Container {
 
   private readonly theme: Theme;
   private tuning: Tuning;
-  private readonly slot: Slots;
+  /** The fixed slots as the usual type has them. */
+  private readonly base: Slots;
+  /** The slots as the window stands now: the base, or risen by dialogueLargeLift in the large type. */
+  private slot: Slots;
+  /** True while the window is in its large type. */
+  private large = false;
   private readonly titleOf?: (speaker: string) => string | undefined;
   private readonly frame: Phaser.GameObjects.Graphics;
   private readonly plate: Phaser.GameObjects.Container;
@@ -118,7 +132,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     super(scene, 0, 0);
     this.theme = theme;
     this.tuning = opts.tuning ?? defaultTuning;
-    this.slot = slots(theme);
+    this.base = this.slot = slots(theme);
     this.titleOf = opts.titleOf;
     this.onNext = opts.onNext;
     this.onBacklog = opts.onBacklog;
@@ -175,15 +189,17 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     this.restore.on('pointerdown', () => this.setHidden(false));
 
     if (opts.controls === false) for (const b of Object.values(this.controls)) b.setVisible(false).setDisabled(true);
+    if (this.tuning.largeDialogue) this.applyType(true);
     this.add([this.tapZone, this.frame, this.plate, this.lineText, this.mark, ...Object.values(this.controls), this.restore]);
     scene.add.existing(this);
     scene.events.on('update', this.tick, this);
     this.once('destroy', () => scene.events.off('update', this.tick, this));
   }
 
-  /** Swaps the text speed and auto timing (a change in 메뉴 › 설정 while the window is open). */
+  /** Swaps the text speed, auto timing and type size (a change in 메뉴 › 설정 while the window is open). */
   setTuning(tuning: Tuning): this {
     this.tuning = tuning;
+    if (tuning.largeDialogue !== this.large) this.applyType(tuning.largeDialogue);
     return this;
   }
 
@@ -226,6 +242,10 @@ export class DialogueBox extends Phaser.GameObjects.Container {
       hidden: this.hiddenOn,
       paused: this.pausedOn,
       veil: this.veil,
+      large: this.large,
+      fontSize: this.theme.text[this.large ? 'dialogueLarge' : 'dialogue'].size,
+      textRect: { ...this.slot.dialogueText },
+      lines: this.wrapped.length,
     };
   }
 
@@ -389,6 +409,32 @@ export class DialogueBox extends Phaser.GameObjects.Container {
     this.title.setText(title).setPosition(this.speakerName.x + this.speakerName.width + sp[4], p.h / 2);
     // A title that would run past the plate's padding is dropped rather than clipped.
     this.title.setVisible(title !== '' && this.title.x + this.title.width <= p.w - sp[5]);
+  }
+
+  /**
+   * The usual or the large type: the lines' style, and the text block, name plate, tap area and frame
+   * at the base slots or risen by dialogueLargeLift. A line on screen is wrapped again for the new
+   * size and keeps as much of itself shown as before.
+   */
+  private applyType(large: boolean): void {
+    const t = this.theme, b = this.base, lift = large ? t.sizes.dialogueLargeLift : 0;
+    const up = (r: Rect, grow = false): Rect => ({ ...r, y: r.y - lift, h: r.h + (grow ? lift : 0) });
+    this.large = large;
+    this.slot = { ...b, dialogue: up(b.dialogue, true), nameplate: up(b.nameplate), dialogueRule: up(b.dialogueRule), dialogueText: up(b.dialogueText, true) };
+    const s = this.slot, token = large ? 'dialogueLarge' : 'dialogue';
+    this.lineText.setStyle(textStyle(t, token, t.colors.text, { wrapWidth: s.dialogueText.w }))
+      .setLetterSpacing(letterSpacingFor(t.text[token])).setShadow(1, 2, t.colors.ink, 6)
+      .setPosition(s.dialogueText.x, s.dialogueText.y);
+    this.plate.setPosition(s.nameplate.x, s.nameplate.y);
+    const top = s.nameplate.y;
+    this.tapZone.setPosition(s.dialogue.x, top).setSize(s.dialogue.w, s.dialogue.y + s.dialogue.h - top);
+    this.drawFrame();
+    if (!this.current) return;
+    const shown = this.isComplete ? Infinity : this.shown;
+    this.wrapped = this.lineText.getWrappedText(this.current.text);
+    this.total = revealTotal(this.wrapped);
+    this.shown = -1;
+    this.render(Math.min(shown, this.total));
   }
 
   private syncControls(): void {

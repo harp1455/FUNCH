@@ -309,26 +309,48 @@ describe('line pools', () => {
 
 describe('settings', () => {
   it('reads stored settings, filling anything missing or broken from the defaults', () => {
-    expect(parseSettings(null)).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' });
-    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toStrictEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on' });
-    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on' });
-    expect(parseSettings('not json')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' });
+    expect(parseSettings(null)).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
+    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toStrictEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
+    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
+    expect(parseSettings('not json')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
   });
 
   it('reads the locked-preview switch and the lobby pick; a broken one is left at its default (통합 할 일 5)', () => {
-    expect(parseSettings('{"lockedPreview":"off","lobbyRep":"ijun"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'off', lobbyRep: 'ijun' });
-    expect(parseSettings('{"lockedPreview":true,"lobbyRep":"Ijun!"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' });
+    expect(parseSettings('{"lockedPreview":"off","lobbyRep":"ijun"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'off', textSize: 'normal', shake: 'on', lobbyRep: 'ijun' });
+    expect(parseSettings('{"lockedPreview":true,"lobbyRep":"Ijun!"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
     expect(parseSettings('{"lobbyRep":7}')).not.toHaveProperty('lobbyRep');
     // The settings an older build stored (three keys) read with the new ones at their defaults.
-    expect(parseSettings('{"textSpeed":"slow","autoSpeed":"fast","block":"easy"}')).toStrictEqual({ textSpeed: 'slow', autoSpeed: 'fast', block: 'easy', lockedPreview: 'on' });
+    expect(parseSettings('{"textSpeed":"slow","autoSpeed":"fast","block":"easy"}')).toStrictEqual({ textSpeed: 'slow', autoSpeed: 'fast', block: 'easy', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
+  });
+
+  it('reads the dialogue type size and the shake switch; a broken one is left at its default (통합 할 일 10)', () => {
+    expect(parseSettings('{"textSize":"large","shake":"off"}')).toMatchObject({ textSize: 'large', shake: 'off' });
+    expect(parseSettings('{"textSize":"huge","shake":false}')).toMatchObject({ textSize: 'normal', shake: 'on' });
+  });
+
+  it('large type and shake off reach the tuning; the defaults change nothing (통합 할 일 10)', () => {
+    // Arrange
+    const plain = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' } as const;
+
+    // Act
+    const large = applySettings(T, { ...plain, textSize: 'large' });
+    const still = applySettings(T, { ...plain, shake: 'off' });
+
+    // Assert
+    expect(applySettings(T, plain)).toEqual(T);
+    expect(T.largeDialogue).toBe(false);
+    expect(large.largeDialogue).toBe(true);
+    expect(large.battle).toEqual(T.battle);
+    expect(still.battle).toEqual({ ...T.battle, shakePx: 0, shakeCritPx: 0, cutinShakePx: 0 });
+    expect(still.largeDialogue).toBe(false);
   });
 
   it('scales text speed and the auto waits; normal changes nothing', () => {
-    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on' })).toEqual(T);
-    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on' });
+    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' })).toEqual(T);
+    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
     expect(fast.textSpeed).toBeGreaterThan(T.textSpeed);
     expect(fast.autoWaitBaseMs).toBeLessThan(T.autoWaitBaseMs);
-    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on' });
+    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on' });
     expect(slow.textSpeed).toBeLessThan(T.textSpeed);
     expect(slow.autoWaitPerCharMs).toBeGreaterThan(T.autoWaitPerCharMs);
   });
