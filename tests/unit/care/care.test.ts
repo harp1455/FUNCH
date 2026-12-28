@@ -267,6 +267,27 @@ describe('line pools', () => {
     expect(pickLine(p, 'nope', () => 0)).toBeNull();
   });
 
+  it('a line that still holds the frame mark ✎ is never drawn (in its text, speaker or caption)', () => {
+    // Arrange: a pool written half way, as a frame on R2 is while the user fills it.
+    const half = withPools({
+      care_meal_kai: [line('✎1 밥 먹으며 웃는다.'), line('맛있네.'), { text: '…', direction: '✎ 숟가락을 내려놓는다' }, { speaker: '✎', text: '응.' }],
+      care_rest_kai: [line('✎2 졸린 듯 하품한다.')],
+    });
+
+    // Act / Assert: only the written line is left, a pool of slots alone is empty.
+    expect(linePool(half, 'care_meal_kai').map(l => l.text)).toEqual(['맛있네.']);
+    for (const v of [0, 0.5, 0.99]) expect(pickLine(half, 'care_meal_kai', seq(v))?.text).toBe('맛있네.');
+    expect(linePool(half, 'care_rest_kai')).toEqual([]);
+    expect(pickLine(half, 'care_rest_kai', seq(0))).toBeNull();
+  });
+
+  it('a character whose greeting pool holds only ✎ slots does not greet', () => {
+    const slots = withPools({ greet_kai: [line('✎1 손을 든다.')], greet_ren: [line('어서 와')] });
+    const prog = { ...fresh(), roster: ['kai', 'ren'] };
+    expect(pickGreeter(slots, prog, seq(0))).toBe('ren');
+    expect(wordOf(slots, prog, 'kai', T, seq(0))).toBeNull();
+  });
+
   it('picks one line with the rng', () => {
     expect(pickLine(p, poolId.greet('kai'), seq(0.99))?.text).toBe('왔어?');
     expect(pickLine(p, poolId.greet('kai'), seq(0))?.text).toBe('안녕');

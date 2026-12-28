@@ -7,8 +7,11 @@
 //   heat_<char>           greeting and lobby word while he is overheated (과열)
 //   care_<action>_<char>  reaction to a care action (data/care_actions.json ids)
 //   calm_<char>           과열 진정 with no new scene to play (the scene is passed)
-// Pure: no Phaser.
+// A line that still carries the frame mark ✎ (a slot of a frame not yet written, frameMarks.ts) is
+// never drawn: a pool is a list of alternatives, so a frame's slot would show at random beside the
+// written lines. Pure: no Phaser.
 import { CARE_ACTIONS, isOverheated } from './care';
+import { FRAME_MARK } from './frameMarks';
 import type { Progress } from './progress';
 import type { Tuning } from './tuning';
 import type { ContentPack, ScriptLine } from './types';
@@ -32,9 +35,18 @@ export function poolIds(chars: Iterable<string>): string[] {
   return out;
 }
 
-/** The usable lines of pool `id`: those with text and no choices (none when the pack lacks it). */
+/** True when a line still holds the frame mark ✎ in what it would show: its text, speaker or caption. */
+function unwritten(l: ScriptLine): boolean {
+  return [l.text, l.speaker, l.direction].some((s) => s !== undefined && s.includes(FRAME_MARK));
+}
+
+/**
+ * The usable lines of pool `id`: those with text, no choices and no frame mark ✎ (none when the
+ * pack lacks it, or when every line is still a frame slot).
+ * @example linePool(pack, poolId.greet('taeho')) // the written greetings, ✎ slots left out
+ */
 export function linePool(pack: ContentPack, id: string): ScriptLine[] {
-  return (pack.scripts[id] ?? []).filter((l) => l.text.trim() !== '' && !(l.choice && l.choice.length > 0));
+  return (pack.scripts[id] ?? []).filter((l) => l.text.trim() !== '' && !(l.choice && l.choice.length > 0) && !unwritten(l));
 }
 
 /**
