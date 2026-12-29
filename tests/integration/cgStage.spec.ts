@@ -22,16 +22,21 @@ const PLACE_WORDS = '지부 1층 사무실, 아침';
 const TEASER = '[가리기 시험 예고]';
 /**
  * Test-only story scenes with CGs: stg_a (wide, then tall), stg_b (one more), stg_u (never seen in
- * these checks); and a teaser line for the base 결속 장면 ijun_adult_1's locked card.
+ * these checks), stg_c (a choice, then a CG); and a teaser line for the base 결속 장면 ijun_adult_1's locked card.
  */
 const PACK = {
   id: 'test_stage', version: '0.1.5',
   characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
-  scenes: { stg_a: scene('stg_a'), stg_b: scene('stg_b'), stg_u: scene('stg_u') },
+  scenes: { stg_a: scene('stg_a'), stg_b: scene('stg_b'), stg_u: scene('stg_u'), stg_c: scene('stg_c') },
   scripts: {
     stg_a: [{ text: '[배경 시험 A0]', bg: PLACE_WORDS, cg: 'cg_stg_wide' }, { text: '[배경 시험 A1]', cg: 'cg_stg_tall' }, { text: '[배경 시험 A2]', cg: '' }],
     stg_b: [{ text: '[배경 시험 B0]', cg: 'cg_stg_b' }],
     stg_u: [{ text: '[배경 시험 U0]', cg: 'cg_stg_u' }],
+    stg_c: [
+      { text: '[가림 시험 선택]', bg: PLACE_WORDS, choice: [{ text: '[고르기]', goto: 1 }] },
+      { text: '[가림 시험 C1]', cg: 'cg_stg_b' },
+      { text: '[가림 시험 끝]', end: true },
+    ],
   },
   scriptTeasers: { ijun_adult_1: TEASER },
 };
@@ -175,6 +180,12 @@ async function setInMenu(
   key: string, step: string, shot?: string, before?: (m: GameMenuView) => void,
 ): Promise<void> {
   await tap(page, (await menu()).rect);
+  await pickInMenu(page, view, key, step, shot, before);
+}
+/** setInMenu in a menu that is already open (or opening). */
+async function pickInMenu(
+  page: Page, view: () => Promise<GameMenuView | null>, key: string, step: string, shot?: string, before?: (m: GameMenuView) => void,
+): Promise<void> {
   await expect.poll(view).not.toBeNull();
   await settle(page);
   const m0 = (await view())!, first = m0['textSpeed-normal'].rect;
@@ -364,9 +375,12 @@ test('@cover 가리기 in the lobby menu takes the CG backdrop away at once; a r
   await setInMenu(page, ...lobbyMenu(page), 'cover', 'off');
   await expect.poll(() => page.evaluate(() => (window as GateWindow).__stageGate.afterHeld.length)).toBe(1);
   await setInMenu(page, ...lobbyMenu(page), 'cover', 'on');
+  await holdDecodes(page);
   await letAfter(page);
   await expect.poll(() => leftBlobs(page)).toEqual([]);
   await settle(page);
+  expect(await heldDecodes(page)).toBe(0); // let go as it came back: no picture was given it to decode
+  await letDecode(page);
   expect((await gate(page)).made.length).toBeGreaterThan(0); // the device read did give an address
   expect((await gate(page)).device).toBe(1);
   expect(await hasTexture(page, COPY)).toBe(false);
@@ -412,14 +426,14 @@ test('@cover 가리기 while the picked CG is decoding makes no copy when it dec
 test('@stage a picture that does not decode within the wait is stopped and let go: no copy, the room stays on its place', async ({ page }) => {
   // Arrange: short waits; the lobby's read of its pick comes back and the picture is held before it decodes.
   await withGate(page, true);
-  const errors = await begin(page, ['stg_a'], 'Lobby', { stageCg: 'cg_stg_wide' }, '&artWait=1500');
+  const errors = await begin(page, ['stg_a'], 'Lobby', { stageCg: 'cg_stg_wide' }, '&artWait=3000');
   await expect.poll(() => waitingReads(page)).toBe(1);
   await holdDecodes(page);
   await letGo(page);
   await expect.poll(() => heldDecodes(page)).toBe(1);
 
-  // Act: the waits run out (two rounds of 1.5 s) with the picture still held.
-  await expect.poll(() => leftBlobs(page), { timeout: 10_000 }).toEqual([]);
+  // Act: the waits run out (two rounds of 3 s from the lobby's start) with the picture still held.
+  await expect.poll(() => leftBlobs(page), { timeout: 15_000 }).toEqual([]);
 
   // Assert: its address let go while still held; once let go it makes nothing; one read only.
   await letDecode(page);
@@ -453,6 +467,29 @@ test('@cover 가리기 hides a story CG: the page shows its place, and the story
   expect(s.line).toBe(0);
   await setInMenu(page, async () => (await story()).targets.menu, async () => (await story()).gameMenu, 'cover', 'on');
   expect((await story()).stage.cg).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@cover 가리기 under a menu opened as a choice fades brings back the window CG 감상 lowered for the CG it takes away', async ({ page }) => {
+  // Arrange: CG 감상 on; 메뉴 tapped as the choice fades, so the next page's new CG lowers the window under the menu.
+  const errors = await begin(page, [], 'Story', { cgView: 'on' }, '&script=stg_c');
+  const story = async (): Promise<NonNullable<Screens['story']>> => (await state(page)).story!;
+  await expect.poll(async () => (await story()).choicesReady).toBe(true);
+  const s0 = await story();
+  await tap(page, s0.choices![0].rect);
+  await tap(page, s0.targets.menu.rect);
+  await expect.poll(async () => (await story()).gameMenu).not.toBeNull();
+  await expect.poll(async () => (await story()).lowered).toBe(true);
+  expect((await story()).stage.cg).toBe('cg_stg_b');
+
+  // Act: 가리기 on in that menu, then 닫기.
+  await pickInMenu(page, async () => (await story()).gameMenu, 'cover', 'on');
+
+  // Assert: the CG gone, and the window up over the place.
+  const s = await story();
+  expect(s.stage.cg).toBeNull();
+  expect(s.lowered).toBe(false);
+  expect(s.hidden).toBe(false);
   expect(errors).toEqual([]);
 });
 

@@ -18,8 +18,9 @@
 //   ?contentAsk=<bytes> a content release found while the game runs is asked about before it is fetched
 //                       from this size on, 0 for every one (config contentAskBytes)
 //   ?artWait=<ms>       a story waits that long for its own pictures, and that long once more for what has not
-//                       come (config storyArtTimeoutMs, storyArtRetryMs); window.__funchArtDelay (src/env.d.ts)
-//                       holds their reading back as a slow device does
+//                       come (config storyArtTimeoutMs, storyArtRetryMs); so do the album's whole CGs and the
+//                       rooms' backdrop CG; window.__funchArtDelay (src/env.d.ts) holds their reading back as a
+//                       slow device does
 //
 // Players never see any of it. window.game is set once the game can be driven; a library that
 // starts after the page loads (Phaser, PixiJS) sets it then, and until then window.game is the

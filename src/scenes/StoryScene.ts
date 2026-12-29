@@ -387,11 +387,13 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
   /**
    * The page's stage again for the settings now (공공장소 가리기 takes its CG away, or gives it back),
    * at once and with the window's veil to match. The CG it shows now counts as shown, so CG 감상 does
-   * not lower the window for it on the next line.
+   * not lower the window for it on the next line; a window CG 감상 had lowered for the CG taken away
+   * comes back up (the menu can open as a choice fades, and the next page's CG lowers it under it).
    */
   private restage(): void {
     if (!this.stage.view) return;
     this.stage.set(this.stageView(), false);
+    if (this.box.lowered && this.stage.view.cg === null) this.box.setHidden(false);
     this.box.setSheer(this.stage.view.cg !== null, false);
     this.lastCg = this.stage.view.cg;
     this.namePlace();
