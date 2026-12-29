@@ -52,7 +52,7 @@ describe('albumEntries', () => {
     expect(out.map(e => [e.key, e.sceneId, e.nth, e.of])).toEqual([['cg_x', 'a', 1, 1], ['cg_y', 'b', 1, 1]]);
   });
 
-  it('leaves out unseen scenes, closed CGs, pictures not installed, unknown scenes and stand-ins', () => {
+  it('leaves out unseen scenes, closed CGs, pictures not installed, unknown scenes, scenes with no script and stand-ins', () => {
     // Arrange
     const pack = packWith({
       a: [{ text: '0', cg: 'cg_here' }, { text: '1', cg: 'cg_missing' }, { text: '2', cg: '  ' }],
@@ -60,9 +60,10 @@ describe('albumEntries', () => {
       stand: [{ text: '0', cg: 'cg_stand' }],
     });
     pack.scenes.stand.standIn = 'missing';
+    pack.scenes.noscript = { id: 'noscript', kind: 'story', requires: [], script: 'nope', onComplete: {} };
 
     // Act
-    const out = albumEntries(pack, ['a', 'gone', 'stand'], key => key !== 'cg_missing');
+    const out = albumEntries(pack, ['a', 'gone', 'noscript', 'stand'], key => key !== 'cg_missing');
 
     // Assert
     expect(out.map(e => e.key)).toEqual(['cg_here']);

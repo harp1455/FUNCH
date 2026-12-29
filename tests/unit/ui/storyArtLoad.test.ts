@@ -36,13 +36,16 @@ function device(stuck = false) {
     },
   };
   const warn = vi.fn(), onRetry = vi.fn();
+  /** The addresses the wait let go without loading them. */
+  const dropped: string[] = [];
   return {
-    textures, reads, loads, clock, warn, onRetry,
+    textures, reads, loads, clock, warn, onRetry, dropped,
     /** The calls still waiting on the clock. */
     timers: () => timers.length,
     /** Starts the wait for `keys`. */
     run: (keys: string[], timeoutMs = FIRST, retryMs = AGAIN): Promise<StoryArtResult> => loadStoryArt({
       keys, timeoutMs, retryMs, clock, warn, onRetry,
+      drop: u => { dropped.push(u); },
       has: key => textures.has(key),
       read: wanted => new Promise((give, fail) => { reads.push({ keys: [...wanted], give, fail }); }),
       load: (files, waitMs) => new Promise<ArtLoadResult>(done => {
@@ -182,6 +185,41 @@ describe('loadStoryArt', () => {
     d.reads[0].give(urls('bg_office_day', 'cg_test_01')); // the story has started without them
     await flush();
     expect(d.loads).toHaveLength(0);
+  });
+
+  it('lets go the addresses of a read that comes back once both waits are over', async () => {
+    // Arrange
+    const d = device();
+    const done = d.run(['bg_office_day', 'cg_test_01']);
+    await d.advance(FIRST);
+    await d.advance(AGAIN);
+    await done;
+
+    // Act: the read comes back late.
+    d.reads[0].give(urls('bg_office_day', 'cg_test_01'));
+    await flush();
+
+    // Assert
+    expect(d.loads).toHaveLength(0);
+    expect(d.dropped).toEqual([url('bg_office_day'), url('cg_test_01')]);
+  });
+
+  it('lets go the address of a picture that became a texture while it was being read, and loads the rest', async () => {
+    // Arrange
+    const d = device();
+    const done = d.run(['bg_office_day', 'cg_test_01']);
+    await flush();
+
+    // Act: another screen made the CG a texture meanwhile.
+    d.textures.add('cg_test_01');
+    d.reads[0].give(urls('bg_office_day', 'cg_test_01'));
+    await flush();
+    d.loads[0].finish();
+
+    // Assert
+    expect(d.loads[0].files).toEqual(urls('bg_office_day'));
+    expect(d.dropped).toEqual([url('cg_test_01')]);
+    expect(await done).toEqual({ came: ['bg_office_day', 'cg_test_01'], missing: [], retried: false });
   });
 
   it('never reads a picture again while its first read is still running', async () => {

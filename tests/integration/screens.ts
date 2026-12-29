@@ -620,7 +620,6 @@ export type EventView = {
   gameMenu: GameMenuView | null;
 };
 
-/** window.game.state with every screen's summary (each present while its scene is up). */
 /** 기억 앨범 (src/scenes/AlbumScene.ts, spec 2026-12-28-cg-viewing-design §3). */
 export type AlbumView = {
   ready: boolean;
@@ -628,14 +627,19 @@ export type AlbumView = {
   entries: { key: string; sceneId: string; title: string; nth: number; of: number }[];
   page: number;
   pages: number;
-  /** The page's cards by CG key: where each is, and what its picture area shows. */
+  /** The page's cards by CG key: where each is, and what its picture area shows (as drawn). */
   cards: Record<string, { rect: Rect; face: 'copy' | 'missing' | 'loading' }>;
-  /** True while small copies are still to paint. */
+  /** True while a whole CG is being read or a card of the page still waits for its copy. */
   painting: boolean;
-  /** The whole CGs that are textures now. */
+  /** The whole CG being read now (one at a time), or null. */
+  reading: string | null;
+  /** The album's CGs that are whole textures now (asked of the texture manager). */
   whole: string[];
   viewer: {
-    at: number; key: string | null; shown: boolean; picture: Rect | null; note: string | null; chrome: boolean;
+    at: number; key: string | null; shown: boolean; picture: Rect | null;
+    /** The pictures in the viewer (one at most). */
+    pictures: number;
+    note: string | null; chrome: boolean;
     title: string; counter: string; close: Btn; prev: Btn; next: Btn;
   } | null;
   targets: { back: Rect; menu: Btn; prev: Btn | null; next: Btn | null };
@@ -643,6 +647,7 @@ export type AlbumView = {
   gameMenu: GameMenuView | null;
 };
 
+/** window.game.state with every screen's summary (each present while its scene is up). */
 export type Screens = BaseState & {
   title?: TitleView;
   greet?: GreetView;

@@ -277,6 +277,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
           return loaded;
         },
         onRetry: () => { if (isOpen()) { this.artRetry = 1; say(); } },
+        drop: url => URL.revokeObjectURL(url),
       });
     } finally {
       waiting = false;

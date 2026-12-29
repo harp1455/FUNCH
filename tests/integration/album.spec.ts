@@ -92,6 +92,70 @@ async function swipe(page: Page, from: { x: number; y: number }, to: { x: number
   await page.mouse.up();
 }
 
+/** The reads held back by the gate (withGate), and every read asked for. */
+type Gate = { hold: boolean; waiting: { keys: string[]; go: () => void }[]; reads: string[][] };
+type GateWindow = Window & { __artGate: Gate; __albumMax: number; __blobs: { on: boolean; made: string[]; gone: string[] } };
+
+/**
+ * Puts a gate before every whole-CG read (the slow-device seam window.__funchArtDelay): while it
+ * holds, each read waits until letGo; it also counts the blob addresses made and let go once
+ * __blobs.on is set. Call before begin.
+ */
+async function withGate(page: Page, hold = false): Promise<void> {
+  await page.addInitScript((startHeld: boolean) => {
+    const w = window as unknown as GateWindow;
+    w.__artGate = { hold: startHeld, waiting: [], reads: [] };
+    window.__funchArtDelay = keys => {
+      const g = w.__artGate;
+      g.reads.push([...keys]);
+      return g.hold ? new Promise<void>(go => { g.waiting.push({ keys: [...keys], go }); }) : Promise.resolve();
+    };
+    w.__blobs = { on: false, made: [], gone: [] };
+    const make = URL.createObjectURL.bind(URL), drop = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (o: Blob | MediaSource): string => { const u = make(o); if (w.__blobs.on) w.__blobs.made.push(u); return u; };
+    URL.revokeObjectURL = (u: string): void => { if (w.__blobs.on) w.__blobs.gone.push(u); drop(u); };
+  }, hold);
+}
+
+/** The keys of each read the gate holds now. */
+const held = (page: Page): Promise<string[][]> => page.evaluate(() => (window as unknown as GateWindow).__artGate.waiting.map(r => r.keys));
+
+/** Lets the held read `i` go on (every held read when `i` is left out). */
+async function letGo(page: Page, i?: number): Promise<void> {
+  await page.evaluate((at?: number) => {
+    const g = (window as unknown as GateWindow).__artGate;
+    const out = at === undefined ? g.waiting.splice(0) : g.waiting.splice(at, 1);
+    for (const r of out) r.go();
+  }, i);
+}
+
+/** Holds the reads from now on, or lets them pass. */
+const holdReads = (page: Page, on: boolean): Promise<void> => page.evaluate((v: boolean) => { (window as unknown as GateWindow).__artGate.hold = v; }, on);
+
+/** Counts, from now on, the most of `keys` that are whole textures at once (window.__albumMax). */
+async function trackTextures(page: Page, keys: string[]): Promise<void> {
+  await page.evaluate((ks: string[]) => {
+    const w = window as unknown as GateWindow, tm = window.__phaserGame!.textures, set = new Set(ks);
+    const live = new Set(ks.filter(k => tm.exists(k)));
+    w.__albumMax = live.size;
+    tm.on('addtexture', (k: string) => { if (set.has(k)) { live.add(k); w.__albumMax = Math.max(w.__albumMax, live.size); } });
+    tm.on('removetexture', (k: string) => { live.delete(k); });
+  }, keys);
+}
+
+/** Which of `keys` are textures now, asked of the game's texture manager. */
+const textures = (page: Page, keys: string[]): Promise<string[]> =>
+  page.evaluate((ks: string[]) => ks.filter(k => window.__phaserGame!.textures.exists(k)), keys);
+
+/** Steps the viewer by `by` (1: 다음, -1: 이전) `times`, waiting for each step. */
+async function stepViewer(page: Page, by: 1 | -1, times: number): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    const v = (await album(page)).viewer!;
+    await tap(page, (by === 1 ? v.next : v.prev).rect);
+    await expect.poll(async () => (await album(page)).viewer?.at).toBe(v.at + by);
+  }
+}
+
 test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
 
 test('@album 회상\'s 앨범 opens the CGs of the scenes seen, in the order seen, as small copies; 뒤로 goes back to 회상', async ({ page }) => {
@@ -126,9 +190,10 @@ test('@album 회상\'s 앨범 opens the CGs of the scenes seen, in the order see
   await tap(page, a.targets.prev!.rect);
   await expect.poll(async () => (await album(page)).page).toBe(0);
 
-  // 뒤로: back to 회상.
+  // 뒤로: back to 회상, and the album has let go every picture it made, whole CGs and small copies.
   await tap(page, (await album(page)).targets.back);
   await arrive(page, 'Gallery');
+  expect(await textures(page, [...ORDER, ...ORDER.map(k => `${k}~album`)])).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -230,5 +295,151 @@ test('@album a CG whose picture cannot be read says 그림 없음, and the viewe
   await tap(page, a.cards.cg_alb_wide.rect);
   await expect.poll(async () => (await album(page)).viewer?.note).toBe('그림을 불러오지 못했어요');
   expect((await album(page)).viewer!.shown).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('@album one whole CG is read at a time: stepping fast through unread CGs holds two at most, and the CG comes back shows once', async ({ page }) => {
+  // Arrange: the first page painted, then every read held.
+  await withGate(page);
+  const errors = await begin(page, ['alb_b', 'alb_a', 'alb_d']);
+  let a = await painted(page);
+  await trackTextures(page, ORDER);
+  await holdReads(page, true);
+
+  // Act: open the wide CG, step five on and five back to it while its read is held, then let the reads go.
+  await tap(page, a.cards.cg_alb_wide.rect);
+  await expect.poll(async () => (await album(page)).viewer?.note).toBe('불러오는 중');
+  await stepViewer(page, 1, 5);
+  await stepViewer(page, -1, 5);
+  await expect.poll(async () => {
+    await letGo(page);
+    return (await album(page)).viewer?.shown;
+  }).toBe(true);
+
+  // Assert: one read was asked for, one picture is shown, and no more than two CGs were ever whole at once.
+  a = await album(page);
+  expect(a.viewer).toMatchObject({ key: 'cg_alb_wide', pictures: 1 });
+  expect(await held(page)).toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBeLessThanOrEqual(2);
+
+  // And on: the next CG comes, still one picture; closing lets every whole CG go.
+  await stepViewer(page, 1, 1);
+  await expect.poll(async () => { await letGo(page); return (await album(page)).viewer?.shown; }).toBe(true);
+  expect((await album(page)).viewer).toMatchObject({ key: 'cg_alb_tall', pictures: 1 });
+  expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBeLessThanOrEqual(2);
+  await tap(page, (await album(page)).viewer!.close.rect);
+  await expect.poll(async () => textures(page, ORDER)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@album a read from a visit that was left makes nothing a texture in the next visit', async ({ page }) => {
+  // Arrange: every read held; the album's first card is being read as 뒤로 is tapped.
+  await withGate(page, true);
+  const errors = await begin(page, ['alb_a']);
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  await tap(page, (await album(page)).targets.back);
+  await arrive(page, 'Gallery');
+  await tap(page, (await state(page)).gallery!.targets.album.rect);
+  await arrive(page, 'Album');
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide'], ['cg_alb_wide']]);
+  await trackTextures(page, ['cg_alb_wide', 'cg_alb_tall', 'cg_alb_wide~album']);
+
+  // Act: the first visit's read comes back.
+  await letGo(page, 0);
+  await page.waitForTimeout(1000);
+
+  // Assert: nothing came of it; this visit still waits on its own read.
+  expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBe(0);
+  expect(await album(page)).toMatchObject({ reading: 'cg_alb_wide', cards: { cg_alb_wide: { face: 'loading' } } });
+
+  // And this visit's own reads paint both cards, one at a time.
+  await holdReads(page, false);
+  await letGo(page);
+  const a = await painted(page);
+  expect(Object.values(a.cards).map(c => c.face)).toEqual(['copy', 'copy']);
+  expect(a.whole).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@album a press that slides off 다음 onto a card opens nothing', async ({ page }) => {
+  // Arrange
+  const errors = await begin(page, ['alb_b', 'alb_a', 'alb_d']);
+  const a = await painted(page);
+  const from = await pagePoint(page, a.targets.next!.rect), to = await pagePoint(page, a.cards[ORDER[6]].rect);
+
+  // Act: press 다음, slide up onto the card above it, let go there.
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+
+  // Assert: no viewer (a tap on 다음 after it still turns the page, which an open viewer would stop).
+  await tap(page, a.targets.next!.rect);
+  await expect.poll(async () => (await album(page)).page).toBe(1);
+  expect((await album(page)).viewer).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('@album a swipe in the viewer that ends on 이전 still turns the CG on', async ({ page }) => {
+  // Arrange
+  const errors = await begin(page, ['alb_b', 'alb_a', 'alb_d']);
+  const a = await painted(page);
+  await tap(page, a.cards.cg_alb_wide.rect);
+  await expect.poll(async () => (await album(page)).viewer?.shown).toBe(true);
+  const prev = (await album(page)).viewer!.prev.rect, view = (await state(page)).view;
+
+  // Act: from the middle of the view, along the bottom bar, to 이전 (a swipe to the left).
+  await swipe(page, { x: view.x + view.w / 2, y: prev.y + prev.h / 2 }, { x: prev.x + prev.w / 2, y: prev.y + prev.h / 2 });
+
+  // Assert: on to the next CG, not back.
+  await expect.poll(async () => (await album(page)).viewer?.at).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('@album a CG the viewer could not read before its card was painted says 그림 없음 on the card too', async ({ page }) => {
+  // Arrange: the tall CG cannot be read; every read held, so the viewer asks for it before the card is painted.
+  await withGate(page, true);
+  const errors = await begin(page, ['alb_a'], 'Album', { ...ART, 'cg_alb_tall.png': { data: Buffer.from('not the picture'), listed: png(18, 32, 120) } });
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  await tap(page, (await album(page)).cards.cg_alb_tall.rect);
+  await expect.poll(async () => (await album(page)).viewer?.key).toBe('cg_alb_tall');
+
+  // Act
+  await holdReads(page, false);
+  await letGo(page);
+  await expect.poll(async () => (await album(page)).viewer?.note).toBe('그림을 불러오지 못했어요');
+  await tap(page, (await album(page)).viewer!.close.rect);
+
+  // Assert: the card says so as drawn.
+  const a = await painted(page);
+  expect(a.cards).toMatchObject({ cg_alb_wide: { face: 'copy' }, cg_alb_tall: { face: 'missing' } });
+  expect((await state(page)).bounds?.filter(b => b.name === 'text:그림 없음')).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('@album every picture address the album reads is let go, also when the viewer asks for a CG being read', async ({ page }) => {
+  // Arrange: the first card being read (held) when the viewer asks for the same CG.
+  await withGate(page, true);
+  const errors = await begin(page, ['alb_a']);
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  await page.evaluate(() => { (window as unknown as GateWindow).__blobs.on = true; });
+  await tap(page, (await album(page)).cards.cg_alb_wide.rect);
+  await expect.poll(async () => (await album(page)).viewer?.key).toBe('cg_alb_wide');
+
+  // Act: the card's read first, then whatever else was asked for.
+  await letGo(page, 0);
+  await expect.poll(async () => (await album(page)).cards.cg_alb_wide.face).toBe('copy');
+  await holdReads(page, false);
+  await letGo(page);
+  await expect.poll(async () => (await album(page)).viewer?.shown).toBe(true);
+  await tap(page, (await album(page)).viewer!.close.rect);
+  await painted(page);
+  await tap(page, (await album(page)).targets.back);
+  await arrive(page, 'Gallery');
+
+  // Assert: every blob address made while the album read was let go.
+  const blobs = await page.evaluate(() => (window as unknown as GateWindow).__blobs);
+  expect(blobs.made.length).toBeGreaterThan(0);
+  expect(blobs.made.filter(u => !blobs.gone.includes(u))).toEqual([]);
   expect(errors).toEqual([]);
 });

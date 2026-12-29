@@ -53,6 +53,11 @@ export type StoryArtOptions = {
   warn(...args: unknown[]): void;
   /** Called once, as the second round begins. */
   onRetry?(): void;
+  /**
+   * Called with each address read that is not loaded: its picture was already a texture, or the
+   * read came back once the wait was over (URL.revokeObjectURL, so the bytes behind it are let go).
+   */
+  drop?(url: string): void;
 };
 
 /** How the wait ended: the pictures that are textures now, the ones that are not, and whether there was a second round. */
@@ -91,8 +96,12 @@ export async function loadStoryArt(o: StoryArtOptions): Promise<StoryArtResult> 
       const files: Record<string, string> = {};
       for (const k of wanted) {
         if (typeof urls[k] === 'string' && !o.has(k)) files[k] = urls[k];
-        else flying.delete(k);
+        else {
+          if (typeof urls[k] === 'string') o.drop?.(urls[k]);
+          flying.delete(k);
+        }
       }
+      if (over) for (const url of Object.values(files)) o.drop?.(url);
       if (over || Object.keys(files).length === 0) return;
       const loaded = await o.load(files, Math.max(0, end - clock.now()));
       // A load that ran out of its wait is still loading: its pictures are not read again.
