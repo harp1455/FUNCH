@@ -640,7 +640,7 @@ export type AlbumView = {
   pages: number;
   /**
    * The page's cards by CG key: where each is, what its picture area shows (as drawn; 'covered' under
-   * 공공장소 가리기), and whether it is the rooms' backdrop (its "배경" mark).
+   * 공공장소 가리기), and whether it shows the "배경" mark (the rooms' backdrop) as drawn.
    */
   cards: Record<string, { rect: Rect; face: 'copy' | 'missing' | 'loading' | 'covered'; stage: boolean }>;
   /** True while a whole CG is being read or a card of the page still waits for its copy (never under 공공장소 가리기). */

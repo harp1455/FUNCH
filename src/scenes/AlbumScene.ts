@@ -139,7 +139,7 @@ export class AlbumScene extends Phaser.Scene {
   private page = 0;
   private grid!: Phaser.GameObjects.Container;
   /** The cards of the page shown, by CG key: where each is, its picture area and what that shows. */
-  private cards = new Map<string, { rect: Rect; face: Phaser.GameObjects.Container; shows: Face }>();
+  private cards = new Map<string, { rect: Rect; face: Phaser.GameObjects.Container; shows: Face; mark: Phaser.GameObjects.GameObject | null }>();
   private pagePrev: Button | null = null;
   private pageNext: Button | null = null;
   private pageLabel: Phaser.GameObjects.Text | null = null;
@@ -277,8 +277,9 @@ export class AlbumScene extends Phaser.Scene {
     });
     card.add(hit);
     // The CG the rooms stand on (Settings.stageCg) says so on its picture's corner.
-    if (getCtx(this).settings.stageCg === e.key) card.add(addPill(this, t, sp[5], sp[5], ALBUM_TEXT.stageMark, col.text, 'line'));
-    this.cards.set(e.key, { rect: { x, y, w: CARD.w, h: CARD.h }, face, shows: 'loading' });
+    const mark = getCtx(this).settings.stageCg === e.key ? addPill(this, t, sp[5], sp[5], ALBUM_TEXT.stageMark, col.text, 'line') : null;
+    if (mark) card.add(mark);
+    this.cards.set(e.key, { rect: { x, y, w: CARD.w, h: CARD.h }, face, shows: 'loading', mark });
     this.paintFace(e.key);
     return card;
   }
@@ -691,7 +692,7 @@ export class AlbumScene extends Phaser.Scene {
       page: this.page,
       pages,
       // Each card of the page shown: where it is and what its picture area shows.
-      cards: Object.fromEntries([...this.cards].map(([key, c]) => [key, { rect: c.rect, face: c.shows, stage: getCtx(this).settings.stageCg === key }])),
+      cards: Object.fromEntries([...this.cards].map(([key, c]) => [key, { rect: c.rect, face: c.shows, stage: c.mark?.active === true }])),
       // A read is running, or a card of the page still waits for its copy (none does under 공공장소 가리기).
       painting: this.reading !== null || (!this.covered() && [...this.cards.keys()].some(k => !this.textures.exists(copyOf(k)) && !this.failed.has(k))),
       covered: this.covered(),

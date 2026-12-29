@@ -17,16 +17,23 @@ const album = async (page: Page): Promise<AlbumView> => (await state(page)).albu
 
 const COPY = 'stage~cg';
 const scene = (id: string): object => ({ id, kind: 'story', requires: [], script: id, onComplete: {} });
-/** Test-only story scenes with CGs: stg_a (wide, then tall), stg_b (one more), stg_u (never seen in these checks). */
+/** Where stg_a's first page stands (data/backdrops.json names its picture). */
+const PLACE_WORDS = '지부 1층 사무실, 아침';
+const TEASER = '[가리기 시험 예고]';
+/**
+ * Test-only story scenes with CGs: stg_a (wide, then tall), stg_b (one more), stg_u (never seen in
+ * these checks); and a teaser line for the base 결속 장면 ijun_adult_1's locked card.
+ */
 const PACK = {
   id: 'test_stage', version: '0.1.5',
   characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
   scenes: { stg_a: scene('stg_a'), stg_b: scene('stg_b'), stg_u: scene('stg_u') },
   scripts: {
-    stg_a: [{ text: '[배경 시험 A0]', cg: 'cg_stg_wide' }, { text: '[배경 시험 A1]', cg: 'cg_stg_tall' }, { text: '[배경 시험 A2]', cg: '' }],
+    stg_a: [{ text: '[배경 시험 A0]', bg: PLACE_WORDS, cg: 'cg_stg_wide' }, { text: '[배경 시험 A1]', cg: 'cg_stg_tall' }, { text: '[배경 시험 A2]', cg: '' }],
     stg_b: [{ text: '[배경 시험 B0]', cg: 'cg_stg_b' }],
     stg_u: [{ text: '[배경 시험 U0]', cg: 'cg_stg_u' }],
   },
+  scriptTeasers: { ijun_adult_1: TEASER },
 };
 const ART: Record<string, { data: Buffer }> = {
   'cg_stg_wide.png': { data: png(64, 36) },
@@ -42,6 +49,8 @@ type Gate = {
   hold: boolean; waiting: (() => void)[]; reads: string[][]; made: string[]; gone: string[];
   /** While set, a picture given a blob address waits in `decoding` before it decodes (holdDecodes). */
   decode: boolean; decoding: (() => void)[];
+  /** The device reads (ctx.storyArt.read) since watchDevice; while `after` is set each waits in `afterHeld` once it has its addresses. */
+  device: number; after: boolean; afterHeld: (() => void)[];
 };
 type GateWindow = Window & { __stageGate: Gate };
 
@@ -54,7 +63,7 @@ type GateWindow = Window & { __stageGate: Gate };
 async function withGate(page: Page, hold: boolean): Promise<void> {
   await page.addInitScript(h => {
     const w = window as GateWindow;
-    w.__stageGate = { hold: h, waiting: [], reads: [], made: [], gone: [], decode: false, decoding: [] };
+    w.__stageGate = { hold: h, waiting: [], reads: [], made: [], gone: [], decode: false, decoding: [], device: 0, after: false, afterHeld: [] };
     w.__funchArtDelay = keys => {
       const g = w.__stageGate;
       g.reads.push([...keys]);
@@ -81,7 +90,35 @@ async function withGate(page: Page, hold: boolean): Promise<void> {
 }
 const gate = (page: Page): Promise<Gate> => page.evaluate(() => {
   const g = (window as GateWindow).__stageGate;
-  return { hold: g.hold, waiting: g.waiting.map(() => () => {}), reads: g.reads, made: g.made, gone: g.gone, decode: g.decode, decoding: [] };
+  return {
+    hold: g.hold, waiting: g.waiting.map(() => () => {}), reads: g.reads, made: g.made, gone: g.gone,
+    decode: g.decode, decoding: [], device: g.device, after: g.after, afterHeld: [],
+  };
+});
+/** Counts the device reads from now on, and holds each once it has its addresses while the gate's `after` is set. */
+const watchDevice = (page: Page): Promise<void> => page.evaluate(() => {
+  const g = (window as GateWindow).__stageGate;
+  type Art = { read(keys: readonly string[]): Promise<Record<string, string>> };
+  const art = (window as unknown as { __phaserGame: { registry: { get(k: string): { storyArt: Art } } } }).__phaserGame.registry.get('ctx').storyArt;
+  const read = art.read.bind(art);
+  art.read = async keys => {
+    g.device++;
+    const urls = await read(keys);
+    if (g.after) await new Promise<void>(go => g.afterHeld.push(go));
+    return urls;
+  };
+});
+/** Lets every device read held after it came back go on (and no longer holds new ones). */
+const letAfter = (page: Page): Promise<void> => page.evaluate(() => {
+  const g = (window as GateWindow).__stageGate;
+  g.after = false;
+  for (const go of g.afterHeld.splice(0)) go();
+});
+/** Forgets the blob addresses counted so far. */
+const forgetBlobs = (page: Page): Promise<void> => page.evaluate(() => {
+  const g = (window as GateWindow).__stageGate;
+  g.made.length = 0;
+  g.gone.length = 0;
 });
 const waitingReads = async (page: Page): Promise<number> => page.evaluate(() => (window as GateWindow).__stageGate.waiting.length);
 /** Lets every held read go (and no longer holds new ones). */
@@ -219,8 +256,13 @@ test('@stage 배경으로 in the album viewer stands the lobby and the care room
 });
 
 test('@stage 배경 해제 on the backdrop CG puts the rooms back on their place and lets the copy go', async ({ page }) => {
-  // Arrange: the pick is cg_stg_tall; the viewer opened on it.
-  const errors = await begin(page, ['stg_a'], 'Album', { stageCg: 'cg_stg_tall' });
+  // Arrange: the pick cg_stg_tall kept; the lobby stands on its copy, then 회상 › 앨범, the viewer on it.
+  const errors = await begin(page, ['stg_a'], 'Lobby', { stageCg: 'cg_stg_tall' });
+  await expect.poll(async () => (await state(page)).lobby!.backdrop.cg, { timeout: 15_000 }).toBe('cg_stg_tall');
+  expect(await hasTexture(page, COPY)).toBe(true);
+  await tap(page, (await state(page)).lobby!.buttons.gallery.rect);
+  await tap(page, (await arrive(page, 'Gallery')).gallery!.targets.album.rect);
+  await arrive(page, 'Album');
   let a = await painted(page);
   expect(a.cards.cg_stg_tall.stage).toBe(true);
   await tap(page, a.cards.cg_stg_tall.rect);
@@ -230,7 +272,7 @@ test('@stage 배경 해제 on the backdrop CG puts the rooms back on their place
   // Act
   await tap(page, (await album(page)).viewer!.stage.rect);
 
-  // Assert
+  // Assert: forgotten, said, the copy let go, the mark gone; the rooms on their place.
   await expect.poll(async () => (await album(page)).viewer!.stage.label).toBe('배경으로');
   a = await album(page);
   expect(a.stageCg).toBeNull();
@@ -246,6 +288,7 @@ test('@stage 배경 해제 on the backdrop CG puts the rooms back on their place
   const l = (await arrive(page, 'Lobby')).lobby!;
   expect(l.backdrop).toMatchObject({ cg: null, pick: null });
   expect(l.backdrop.texture).not.toBe(COPY);
+  expect(await hasTexture(page, COPY)).toBe(false);
   expect(errors).toEqual([]);
 });
 
@@ -257,7 +300,7 @@ test('@stage after a restart the lobby reads the picked CG into a copy: its plac
   let l = (await state(page)).lobby!;
   expect(l.backdrop).toMatchObject({ cg: null, pick: 'cg_stg_b' }); // the room's own place while it is read
   expect(l.backdrop.texture).not.toBe(COPY);
-  await page.evaluate(() => { (window as GateWindow).__stageGate.made.length = 0; (window as GateWindow).__stageGate.gone.length = 0; });
+  await forgetBlobs(page);
 
   // Act
   await letGo(page);
@@ -294,22 +337,41 @@ test('@stage a pick that is not in the album leaves the rooms on their place and
 });
 
 test('@cover 가리기 in the lobby menu takes the CG backdrop away at once; a read that comes back after makes nothing; 끄기 brings it back', async ({ page }) => {
-  // Arrange: the lobby reading its pick, held.
+  test.setTimeout(90_000);
+  // Arrange: the lobby reading its pick, held before the device read (long waits, so only 가리기 ends a read).
   await withGate(page, true);
-  const errors = await begin(page, ['stg_a'], 'Lobby', { stageCg: 'cg_stg_wide' });
+  const errors = await begin(page, ['stg_a'], 'Lobby', { stageCg: 'cg_stg_wide' }, '&artWait=60000');
   await expect.poll(() => waitingReads(page)).toBe(1);
+  await watchDevice(page);
 
-  // Act: 가리기 on, then the read comes back.
+  // Act: 가리기 on, then the read goes on.
   await setInMenu(page, ...lobbyMenu(page), 'cover', 'on');
   expect((await state(page)).lobby!.backdrop).toMatchObject({ cg: null, pick: null });
   await letGo(page);
 
-  // Assert: nothing made, every address let go.
-  await expect.poll(() => leftBlobs(page)).toEqual([]);
+  // Assert: both rounds' reads end before the device is asked; nothing made.
+  await expect.poll(async () => (await gate(page)).reads.length).toBe(2);
   await settle(page);
+  expect((await gate(page)).device).toBe(0);
+  expect(await leftBlobs(page)).toEqual([]);
   expect(await hasTexture(page, COPY)).toBe(false);
   expect(await hasTexture(page, 'cg_stg_wide')).toBe(false);
   expect((await stored(page)).cover).toBe('on');
+
+  // 끄기 reads again; 켜기 while the device read is back but held: its address let go, nothing made.
+  await forgetBlobs(page);
+  await page.evaluate(() => { (window as GateWindow).__stageGate.after = true; });
+  await setInMenu(page, ...lobbyMenu(page), 'cover', 'off');
+  await expect.poll(() => page.evaluate(() => (window as GateWindow).__stageGate.afterHeld.length)).toBe(1);
+  await setInMenu(page, ...lobbyMenu(page), 'cover', 'on');
+  await letAfter(page);
+  await expect.poll(() => leftBlobs(page)).toEqual([]);
+  await settle(page);
+  expect((await gate(page)).made.length).toBeGreaterThan(0); // the device read did give an address
+  expect((await gate(page)).device).toBe(1);
+  expect(await hasTexture(page, COPY)).toBe(false);
+  expect(await hasTexture(page, 'cg_stg_wide')).toBe(false);
+  expect((await state(page)).lobby!.backdrop).toMatchObject({ cg: null, pick: null });
 
   // 끄기: read again, and the room stands on it.
   await setInMenu(page, ...lobbyMenu(page), 'cover', 'off');
@@ -347,12 +409,39 @@ test('@cover 가리기 while the picked CG is decoding makes no copy when it dec
   expect(errors).toEqual([]);
 });
 
+test('@stage a picture that does not decode within the wait is stopped and let go: no copy, the room stays on its place', async ({ page }) => {
+  // Arrange: short waits; the lobby's read of its pick comes back and the picture is held before it decodes.
+  await withGate(page, true);
+  const errors = await begin(page, ['stg_a'], 'Lobby', { stageCg: 'cg_stg_wide' }, '&artWait=1500');
+  await expect.poll(() => waitingReads(page)).toBe(1);
+  await holdDecodes(page);
+  await letGo(page);
+  await expect.poll(() => heldDecodes(page)).toBe(1);
+
+  // Act: the waits run out (two rounds of 1.5 s) with the picture still held.
+  await expect.poll(() => leftBlobs(page), { timeout: 10_000 }).toEqual([]);
+
+  // Assert: its address let go while still held; once let go it makes nothing; one read only.
+  await letDecode(page);
+  await settle(page);
+  expect(await hasTexture(page, COPY)).toBe(false);
+  expect(await hasTexture(page, 'cg_stg_wide')).toBe(false);
+  expect((await gate(page)).reads).toEqual([['cg_stg_wide']]);
+  const l = (await state(page)).lobby!;
+  expect(l.backdrop).toMatchObject({ cg: null, pick: 'cg_stg_wide' });
+  expect(l.backdrop.texture).not.toBe(COPY);
+  expect(errors).toEqual([]);
+});
+
 test('@cover 가리기 hides a story CG: the page shows its place, and the story menu brings the CG back at once', async ({ page }) => {
   // Arrange: a story whose first page has a CG, 가리기 on.
   const errors = await begin(page, [], 'Story', { cover: 'on' }, '&script=stg_a');
   let s = await complete(page);
   expect(s.stage.cg).toBeNull();
   expect(s.stage.layers.cg).toBe(0);
+  expect(s.stage.bg).toBe(PLACE_WORDS);
+  expect(s.stage.backdrop).not.toBeNull();
+  expect(s.stage.layers.bg).toBeGreaterThan(0);
   const story = async (): Promise<NonNullable<Screens['story']>> => (await state(page)).story!;
 
   // Act: 끄기 under the story's menu.
@@ -372,7 +461,7 @@ test('@cover 회상 shows no scene thumbnail and no locked tease under 가리기
   const errors = await begin(page, ['taeho_adult_1'], 'Gallery');
   let g = (await state(page)).gallery!;
   expect(g.faces.taeho_adult_1).toBe('thumb_taeho_adult_1');
-  expect(g.entries.find(e => e.id === 'ijun_adult_1')).toMatchObject({ state: 'locked', preview: 'thumb' });
+  expect(g.entries.find(e => e.id === 'ijun_adult_1')).toMatchObject({ state: 'locked', preview: 'thumb', teaser: TEASER });
 
   // Act
   await setInMenu(page, async () => (await state(page)).gallery!.targets.menu, async () => (await state(page)).gallery!.gameMenu, 'cover', 'on');
