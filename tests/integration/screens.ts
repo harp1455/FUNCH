@@ -637,8 +637,9 @@ export type AlbumView = {
   whole: string[];
   viewer: {
     at: number; key: string | null; shown: boolean; picture: Rect | null;
-    /** The pictures in the viewer (one at most). */
+    /** The pictures in the viewer (one at most), and the dark under them (the whole view). */
     pictures: number;
+    area: Rect;
     note: string | null; chrome: boolean;
     title: string; counter: string; close: Btn; prev: Btn; next: Btn;
   } | null;

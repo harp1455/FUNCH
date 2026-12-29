@@ -11,10 +11,11 @@
 //           unless the viewer shows it, so the album holds the CG shown and the one being read, no
 //           more. A card waits under "불러오는 중"; one whose picture did not come says "그림 없음".
 //           The small copies stay while the album is open and leave with it.
-//   viewer  a tap on a card shows its CG whole over the dark, with no window: 이전 / 다음 (and a
-//           swipe, also one that ends on a bar's button) go through the whole album, "n / m" and the
-//           title on top, 닫기 (or the back button) goes back to the page of the CG it ended on. A
-//           tap on the picture hides those and shows them again.
+//   viewer  a tap on a card shows its CG whole over the dark, with no window, laid out again when
+//           the view changes size. The title and 닫기 on top, 이전 / 다음 at the bottom with "n / m"
+//           between them; they (and a swipe, also one that ends on a bar's button) go through the
+//           whole album, and 닫기 (or the back button) goes back to the page of the CG it ended on. A
+//           tap on the picture hides the bars and shows them again.
 // A visit's reads carry the visit (Visit): one that comes back after the album was left, or from an
 // earlier visit, makes nothing a texture, and the album only lets go the textures it made itself.
 // The top band holds the back plate, the title, "모은 CG n" and the menu plate (GameMenu: settings and help).
@@ -89,6 +90,8 @@ type Visit = { open: boolean; owned: Set<string> };
 /** What the viewer shows now. */
 type Viewer = {
   root: Phaser.GameObjects.Container;
+  /** The dark under the picture, over the whole view. */
+  dark: Phaser.GameObjects.Rectangle;
   chrome: Phaser.GameObjects.Container;
   picture: Phaser.GameObjects.Image | null;
   note: Phaser.GameObjects.Text;
@@ -101,7 +104,7 @@ type Viewer = {
   chromeOn: boolean;
   /** Where a press that began on the view (not on a bar's button) went down, until it is let go. */
   from: { x: number; y: number } | null;
-  /** Takes the viewer's scene-wide pointer listeners off. */
+  /** Takes the viewer's scene-wide pointer and resize listeners off. */
   offInput: () => void;
 };
 
@@ -439,8 +442,13 @@ export class AlbumScene extends Phaser.Scene {
     root.add([dark, pad, note]);
 
     const chrome = this.add.container(0, 0);
+    // The bars' shade, under the rows of the controls (which keep to the safe area), across the view.
     const shade = this.add.graphics();
-    shade.fillStyle(hexToInt(col.ink), 0.6).fillRect(v.x, v.y, v.w, VIEWER.bar).fillRect(v.x, v.y + v.h - VIEWER.bar, v.w, VIEWER.bar);
+    const paintShade = (a: Rect): void => {
+      shade.clear().fillStyle(hexToInt(col.ink), 0.6)
+        .fillRect(a.x, SAFE.y, a.w, VIEWER.bar).fillRect(a.x, SAFE.y + SAFE.h - VIEWER.bar, a.w, VIEWER.bar);
+    };
+    paintShade(v);
     const title = addText(this, t, 'labelSmall', '', col.text).setOrigin(0, 0.5).setPosition(SAFE.x + GRID.x, SAFE.y + VIEWER.bar / 2);
     const counter = addText(this, t, 'numberStat', '', col.text).setOrigin(0.5).setPosition(SAFE.x + SAFE.w / 2, SAFE.y + SAFE.h - VIEWER.bar / 2);
     const h = t.sizes.secondaryH, low = SAFE.y + SAFE.h - VIEWER.bar / 2 - h / 2;
@@ -455,7 +463,7 @@ export class AlbumScene extends Phaser.Scene {
     }).setName('viewer-next');
     chrome.add([shade, title, counter, close, prev, next]);
     root.add(chrome);
-    const vw: Viewer = { root, chrome, picture: null, note, title, counter, close, prev, next, at, chromeOn: true, from: null, offInput: () => {} };
+    const vw: Viewer = { root, dark, chrome, picture: null, note, title, counter, close, prev, next, at, chromeOn: true, from: null, offInput: () => {} };
     pad.on('pointerup', (p: Phaser.Input.Pointer) => { if (vw.from && primary(p) && moved(p, vw.from).d <= sp[4]) this.toggleChrome(); });
     // The swipe is read on the scene, so one that ends on 이전, 다음 or 닫기 (on top of the view) still turns.
     const down = (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => {
@@ -469,7 +477,20 @@ export class AlbumScene extends Phaser.Scene {
     };
     const outside = (): void => { vw.from = null; };
     this.input.on('pointerdown', down).on('pointerup', up).on('pointerupoutside', outside);
-    vw.offInput = () => { this.input.off('pointerdown', down).off('pointerup', up).off('pointerupoutside', outside); };
+    // A new window size (a phone turned, split screen, a resized browser): the dark, the pad, the shade and the picture follow the view.
+    const fit = (): void => {
+      const a = viewArea(this);
+      dark.setPosition(a.x, a.y).setSize(a.w, a.h);
+      pad.setPosition(a.x, a.y).setSize(a.w, a.h);
+      paintShade(a);
+      if (vw.picture) this.place(vw.picture.texture.key);
+      this.publish();
+    };
+    this.scale.on('resize', fit);
+    vw.offInput = () => {
+      this.input.off('pointerdown', down).off('pointerup', up).off('pointerupoutside', outside);
+      this.scale.off('resize', fit);
+    };
     this.viewer = vw;
     closeOnBack(root, () => this.closeViewer());
     this.show(at);
@@ -584,8 +605,9 @@ export class AlbumScene extends Phaser.Scene {
         at: vw.at,
         key: this.entries[vw.at]?.key ?? null,
         shown: vw.picture !== null,
-        // The pictures in the viewer (one at most).
+        // The pictures in the viewer (one at most), and the dark under them.
         pictures: vw.root.list.filter(o => o instanceof Phaser.GameObjects.Image).length,
+        area: { x: vw.dark.x, y: vw.dark.y, w: vw.dark.width, h: vw.dark.height },
         picture: vw.picture ? { x: vw.picture.x, y: vw.picture.y, w: vw.picture.displayWidth, h: vw.picture.displayHeight } : null,
         note: vw.note.visible ? vw.note.text : null,
         chrome: vw.chromeOn,

@@ -533,6 +533,7 @@ test('@album a device read that comes back after the album was left is let go an
   await withGate(page, true);
   const errors = await begin(page, ['alb_a']);
   await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  await holdDecode(page); // under the after-read hold: any image given the late address is held, and counted
   await holdAfterRead(page);
   await countBlobs(page);
   await letGo(page);
@@ -545,7 +546,8 @@ test('@album a device read that comes back after the album was left is let go an
   await releaseHeld(page, '__readGate');
   await page.waitForTimeout(500);
 
-  // Assert
+  // Assert: no image was even given the address, nothing became a texture, the address was let go.
+  expect(await heldAt(page, '__decodeGate')).toBe(0);
   expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBe(0);
   const blobs = await leftBlobs(page);
   expect(blobs.made).toBeGreaterThan(0);
@@ -577,18 +579,18 @@ test('@album a picture still decoding when the album is left never becomes a tex
 });
 
 test('@album a picture that decodes after the wait is over is dropped, and its card says 그림 없음', async ({ page }) => {
-  // Arrange: both waits one second (?artWait), the first card's picture held as it decodes.
+  // Arrange: both waits three seconds (?artWait; they run from the album's start), the first card's picture held as it decodes.
   await withGate(page, true);
-  const errors = await begin(page, ['alb_a'], 'Album', ART, '&artWait=1000');
-  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  const errors = await begin(page, ['alb_a'], 'Album', ART, '&artWait=3000');
   await holdDecode(page);
   await countBlobs(page);
   await trackTextures(page, ['cg_alb_wide']);
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
   await letGo(page);
   await expect.poll(async () => heldAt(page, '__decodeGate')).toBe(1);
 
   // Act: the wait runs out while it decodes; then it decodes.
-  await expect.poll(async () => (await album(page)).cards.cg_alb_wide.face, { timeout: 10_000 }).toBe('missing');
+  await expect.poll(async () => (await album(page)).cards.cg_alb_wide.face, { timeout: 15_000 }).toBe('missing');
   await releaseHeld(page, '__decodeGate');
   await page.waitForTimeout(500);
 
@@ -596,5 +598,29 @@ test('@album a picture that decodes after the wait is over is dropped, and its c
   expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBe(0);
   expect((await album(page)).cards.cg_alb_wide.face).toBe('missing');
   expect((await leftBlobs(page)).left).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@album the viewer fits the view again when the window changes size', async ({ page }) => {
+  // Arrange
+  const errors = await begin(page, ['alb_a']);
+  const a = await painted(page);
+  await tap(page, a.cards.cg_alb_wide.rect);
+  await expect.poll(async () => (await album(page)).viewer?.shown).toBe(true);
+
+  // Act: a 4:3 window (the view grows above and below the safe area).
+  await page.setViewportSize({ width: 1440, height: 1080 });
+
+  // Assert: the dark covers the new view, the CG is as large as it takes, and a tap in the new strip still hides the bars.
+  await expect.poll(async () => {
+    const s = await state(page), ar = s.album?.viewer?.area;
+    return ar !== undefined && s.view.h > 1100 && Math.abs(ar.x - s.view.x) < 1 && Math.abs(ar.y - s.view.y) < 1 && Math.abs(ar.w - s.view.w) < 1 && Math.abs(ar.h - s.view.h) < 1;
+  }).toBe(true);
+  const view = (await state(page)).view, pic = (await album(page)).viewer!.picture!;
+  expect(Math.max(pic.w / view.w, pic.h / view.h)).toBeCloseTo(1, 2);
+  expect(pic.y).toBeGreaterThanOrEqual(view.y - 1);
+  expect(pic.y + pic.h).toBeLessThanOrEqual(view.y + view.h + 1);
+  await tap(page, { x: view.x + view.w / 2, y: view.y + 20, w: 0, h: 0 });
+  await expect.poll(async () => (await album(page)).viewer?.chrome).toBe(false);
   expect(errors).toEqual([]);
 });
