@@ -643,9 +643,12 @@ export type AlbumView = {
    * 공공장소 가리기), and whether it shows the "배경" mark (the rooms' backdrop) as drawn.
    */
   cards: Record<string, { rect: Rect; face: 'copy' | 'missing' | 'loading' | 'covered'; stage: boolean }>;
-  /** True while a whole CG is being read or a card of the page still waits for its copy (never under 공공장소 가리기). */
+  /**
+   * True while a whole CG is being read or a card of the page still waits for its copy; under
+   * 공공장소 가리기 only while a read begun before it runs out (it reads nothing more).
+   */
   painting: boolean;
-  /** 공공장소 가리기 is on: every card "가려 둠", nothing read, a card tap only says so. */
+  /** 공공장소 가리기 is on: every card "가려 둠", nothing read (a read under way stops), a card tap only says so. */
   covered: boolean;
   /** The backdrop pick (Settings.stageCg), or null. */
   stageCg: string | null;

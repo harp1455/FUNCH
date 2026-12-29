@@ -21,9 +21,10 @@
 //           CG shown the lobby's and care room's backdrop (stageBackdrop.ts: its copy is drawn from
 //           the CG there and then); on the CG that is the backdrop it is 배경 해제, back to the rooms'
 //           own place. The backdrop's card carries "배경".
-//   cover   under 공공장소 가리기 (메뉴 › 설정, spec §4) every card is "가려 둠", nothing is read, and a
-//           tap on a card says how to see them instead of opening the viewer; turned off under the
-//           menu, the page is drawn again and its copies come back.
+//   cover   under 공공장소 가리기 (메뉴 › 설정, spec §4) every card is "가려 둠", nothing is read (a read
+//           under way when it is turned on stops at its next step and makes nothing), and a tap on a
+//           card says how to see them instead of opening the viewer; turned off under the menu, the
+//           page is drawn again and its copies come back.
 // A visit's reads carry the visit (Visit): one that comes back after the album was left, or from an
 // earlier visit, makes nothing a texture, and the album only lets go the textures it made itself.
 // The top band holds the back plate, the title, "모은 CG n" and the menu plate (GameMenu: settings and help).
@@ -314,7 +315,7 @@ export class AlbumScene extends Phaser.Scene {
   private pump(): void {
     const visit = this.visit;
     if (!visit.open || this.reading !== null) return;
-    // Under 공공장소 가리기 nothing is read or painted (the cards say "가려 둠").
+    // Under 공공장소 가리기 nothing is read or painted (the cards say "가려 둠"); see readWhole for a read under way.
     if (this.covered()) { this.publish(); return; }
     for (const key of this.cards.keys()) {
       if (!this.textures.exists(copyOf(key)) && this.textures.exists(key)) { this.paintCopy(key); this.release(key); }
@@ -346,6 +347,8 @@ export class AlbumScene extends Phaser.Scene {
     if (this.textures.exists(key)) {
       this.paintCopy(key);
       if (shown && vw.picture === null) this.place(key);
+    } else if (this.covered()) {
+      this.paintFace(key); // cut short by 공공장소 가리기: read again once it is off
     } else {
       this.failed.add(key);
       this.paintFace(key);
@@ -376,15 +379,16 @@ export class AlbumScene extends Phaser.Scene {
   /**
    * Reads CG `key` from ctx.storyArt into a texture, with the story's two waits (config
    * storyArtTimeoutMs and storyArtRetryMs; the address's ?artWait=<ms> replaces both). Never rejects;
-   * a CG that did not come is in `failed`. Nothing is read or made a texture once `visit` has ended,
-   * and every address read is let go (URL.revokeObjectURL) whether or not its picture is used.
+   * a CG that did not come is in `failed`. Nothing is read or made a texture once `visit` has ended
+   * or 공공장소 가리기 is on (a read cut short by it is not a failure: it is read again once 가리기 is
+   * off), and every address read is let go (URL.revokeObjectURL) whether or not its picture is used.
    */
   private async readWhole(key: string, visit: Visit): Promise<void> {
     const { storyArt, tuning } = getCtx(this);
     const artWait = Number(params.get('artWait')) || 0;
     const warn = (...args: unknown[]): void => console.warn(...args);
     let waiting = true;
-    const wanted = (): boolean => waiting && visit.open;
+    const wanted = (): boolean => waiting && visit.open && !this.covered();
     try {
       const result = await loadStoryArt({
         keys: [key], clock: wallClock, warn,
@@ -405,10 +409,10 @@ export class AlbumScene extends Phaser.Scene {
         load: (files, waitMs) => this.loadWhole(files, waitMs, wanted, visit),
         drop: url => URL.revokeObjectURL(url),
       });
-      if (visit.open) for (const k of result.missing) this.failed.add(k);
+      if (visit.open && !this.covered()) for (const k of result.missing) this.failed.add(k);
     } catch (e: unknown) {
       console.warn('album: the wait for its pictures stopped:', e);
-      if (visit.open) this.failed.add(key);
+      if (visit.open && !this.covered()) this.failed.add(key);
     } finally {
       waiting = false;
     }

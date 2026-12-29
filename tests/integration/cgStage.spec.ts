@@ -119,6 +119,14 @@ const letAfter = (page: Page): Promise<void> => page.evaluate(() => {
   g.after = false;
   for (const go of g.afterHeld.splice(0)) go();
 });
+/** Records, from now on, each texture added whose key is one of `keys` (read with added). */
+const trackAdded = (page: Page, keys: string[]): Promise<void> => page.evaluate(ks => {
+  const w = window as unknown as { __stageAdded: string[]; __phaserGame: { textures: { on(e: string, f: (k: string) => void): void } } };
+  w.__stageAdded = [];
+  w.__phaserGame.textures.on('addtexture', (k: string) => { if (ks.includes(k)) w.__stageAdded.push(k); });
+}, keys);
+/** The textures trackAdded saw added. */
+const added = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __stageAdded: string[] }).__stageAdded);
 /** Forgets the blob addresses counted so far. */
 const forgetBlobs = (page: Page): Promise<void> => page.evaluate(() => {
   const g = (window as GateWindow).__stageGate;
@@ -350,6 +358,7 @@ test('@stage after a restart the lobby reads the picked CG into a copy: its plac
   expect(l.backdrop).toMatchObject({ cg: null, pick: 'cg_stg_b' }); // the room's own place while it is read
   expect(l.backdrop.texture).not.toBe(COPY);
   await forgetBlobs(page);
+  await trackAdded(page, ['cg_stg_b']);
 
   // Act
   await letGo(page);
@@ -360,6 +369,7 @@ test('@stage after a restart the lobby reads the picked CG into a copy: its plac
   expect(l.backdrop.texture).toBe(COPY);
   expect((await gate(page)).reads).toEqual([['cg_stg_b']]);
   expect(await hasTexture(page, 'cg_stg_b')).toBe(false);
+  expect(await added(page)).toEqual([]); // not even for a moment
   expect(await textureSize(page, COPY)).toEqual({ w: 1920, h: 960 }); // 2400x1200 shrunk into 1920x1440
   await expect.poll(() => leftBlobs(page)).toEqual([]);
 
@@ -579,6 +589,34 @@ test('@cover the album covers every card and reads nothing under 가리기; a ta
   expect(a.covered).toBe(false);
   expect(Object.values(a.cards).map(c => c.face)).toEqual(['copy', 'copy', 'copy']);
   expect((await stored(page)).cover).toBe('off');
+  expect(errors).toEqual([]);
+});
+
+test('@cover 가리기 turned on while the album reads a CG cuts the read short: nothing read or made, and 끄기 reads it again', async ({ page }) => {
+  // Arrange: the album reading its first card's CG, held before the device read.
+  await withGate(page, true);
+  const errors = await begin(page, ['stg_a'], 'Album');
+  await expect.poll(() => waitingReads(page)).toBe(1);
+  await watchDevice(page);
+  await trackAdded(page, ['cg_stg_wide', 'cg_stg_tall']);
+
+  // Act: 가리기 on under the album's menu, then the read goes on.
+  await setInMenu(page, ...albumMenu(page), 'cover', 'on');
+  await letGo(page);
+
+  // Assert: both rounds' reads end before the device is asked; nothing whole; every card covered.
+  let a = await painted(page);
+  expect(a.covered).toBe(true);
+  expect(Object.values(a.cards).map(c => c.face)).toEqual(['covered', 'covered']);
+  expect((await gate(page)).reads).toEqual([['cg_stg_wide'], ['cg_stg_wide']]);
+  expect((await gate(page)).device).toBe(0);
+  expect(await added(page)).toEqual([]);
+  expect(await leftBlobs(page)).toEqual([]);
+
+  // 끄기: the cut read was no failure, so both cards' copies come.
+  await setInMenu(page, ...albumMenu(page), 'cover', 'off');
+  a = await painted(page);
+  expect(Object.values(a.cards).map(c => c.face)).toEqual(['copy', 'copy']);
   expect(errors).toEqual([]);
 });
 
