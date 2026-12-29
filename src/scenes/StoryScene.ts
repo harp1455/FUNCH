@@ -13,6 +13,8 @@ import { addText, fitText } from '../ui/text';
 //             With CG 감상 on (메뉴 › 설정, tuning cgView; spec 2026-12-28-cg-viewing-design §2) a page that
 //             brings in a new CG lowers the window first (DialogueBox lower): the whole picture, then
 //             a tap (under auto, cgViewMs) brings the window back and the line types out. Not under skip.
+//             Under 공공장소 가리기 (메뉴 › 설정, spec §4) no CG shows, the page's place in its stead;
+//             the pictures still load, so a change under the story's menu shows or hides it at once.
 //   window    the DialogueBox with its controls (로그 / 오토 / 스킵 / 숨김) and the menu plate
 //             (disabled until a menu exists). A tap anywhere on the stage is a tap on the window.
 //   names     every line goes through personalizeLine() as it is shown: {{user}} becomes the
@@ -382,6 +384,20 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.publish();
   }
 
+  /**
+   * The page's stage again for the settings now (공공장소 가리기 takes its CG away, or gives it back),
+   * at once and with the window's veil to match. The CG it shows now counts as shown, so CG 감상 does
+   * not lower the window for it on the next line.
+   */
+  private restage(): void {
+    if (!this.stage.view) return;
+    this.stage.set(this.stageView(), false);
+    this.box.setSheer(this.stage.view.cg !== null, false);
+    this.lastCg = this.stage.view.cg;
+    this.namePlace();
+    this.publish();
+  }
+
   /** Says where the page is (the script's words), while another place stands in for its picture. */
   private namePlace(): void {
     this.placeLabel.setText(this.stage.standIn ? this.stage.view?.bg ?? '' : '');
@@ -402,7 +418,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
    * mapped to a character id through castOf(), so a short md label (`태호`) lights the portrait
    * of that character, and a player named like a character on stage does not light him on the
    * protagonist's own lines. A story's CG whose picture is not installed is left out, so the page
-   * keeps its place and people; in an adult scene its placeholder shows.
+   * keeps its place and people; in an adult scene its placeholder shows. Under 공공장소 가리기 (메뉴 ›
+   * 설정, spec 2026-12-28-cg-viewing-design §4) no CG shows: the page's place stands in its stead.
    */
   private stageView(): StageView {
     const pack = getCtx(this).pack;
@@ -410,7 +427,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     const line = current(this.cur, pack);
     const who = line.speaker === undefined ? undefined : castOf(pack)[line.speaker];
     const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
-    const cg = st.cg !== null && this.def.kind === 'story' && !this.textures.exists(st.cg) ? null : st.cg;
+    const covered = getCtx(this).settings.cover === 'on';
+    const cg = covered || (st.cg !== null && this.def.kind === 'story' && !this.textures.exists(st.cg)) ? null : st.cg;
     const onStage = who !== undefined && cast.some(p => p.char === who);
     return {
       // the bg/cg key is also the placeholder's caption, so it takes the player's name like the direction does
@@ -492,7 +510,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.box.setPaused(true).setAuto(false).setSkip(false);
     this.gameMenu = new GameMenu(this, this.theme, {
       action: { label: '이야기 나가기', run: () => this.quit() },
-      onSettings: () => this.box.setTuning(getCtx(this).tuning),
+      onSettings: () => { this.box.setTuning(getCtx(this).tuning); this.restage(); },
       onChange: () => this.publish(),
       onClose: () => { this.gameMenu = null; if (!this.finished && !this.skipAsk) this.box.setPaused(false); this.publish(); },
     });

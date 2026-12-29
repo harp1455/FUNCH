@@ -309,23 +309,23 @@ describe('line pools', () => {
 
 describe('settings', () => {
   it('reads stored settings, filling anything missing or broken from the defaults', () => {
-    expect(parseSettings(null)).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
-    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toStrictEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
-    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
-    expect(parseSettings('not json')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
+    expect(parseSettings(null)).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toStrictEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    expect(parseSettings('not json')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
   });
 
   it('reads the locked-preview switch and the lobby pick; a broken one is left at its default (통합 할 일 5)', () => {
-    expect(parseSettings('{"lockedPreview":"off","lobbyRep":"ijun"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'off', textSize: 'normal', shake: 'on', cgView: 'off', lobbyRep: 'ijun' });
-    expect(parseSettings('{"lockedPreview":true,"lobbyRep":"Ijun!"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
+    expect(parseSettings('{"lockedPreview":"off","lobbyRep":"ijun"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'off', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', lobbyRep: 'ijun' });
+    expect(parseSettings('{"lockedPreview":true,"lobbyRep":"Ijun!"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
     expect(parseSettings('{"lobbyRep":7}')).not.toHaveProperty('lobbyRep');
     // The settings an older build stored (three keys) read with the new ones at their defaults.
-    expect(parseSettings('{"textSpeed":"slow","autoSpeed":"fast","block":"easy"}')).toStrictEqual({ textSpeed: 'slow', autoSpeed: 'fast', block: 'easy', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
+    expect(parseSettings('{"textSpeed":"slow","autoSpeed":"fast","block":"easy"}')).toStrictEqual({ textSpeed: 'slow', autoSpeed: 'fast', block: 'easy', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
   });
 
   it('reads the dialogue type size and the shake switch; a broken one is left at its default (통합 할 일 10)', () => {
     expect(parseSettings('{"textSize":"large","shake":"off"}')).toMatchObject({ textSize: 'large', shake: 'off' });
-    expect(parseSettings('{"textSize":"huge","shake":false}')).toMatchObject({ textSize: 'normal', shake: 'on', cgView: 'off' });
+    expect(parseSettings('{"textSize":"huge","shake":false}')).toMatchObject({ textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
   });
 
   it('reads the CG 감상 switch, off by default; a broken one is left off (통합 할 일 9)', () => {
@@ -334,9 +334,18 @@ describe('settings', () => {
     expect(parseSettings('{"cgView":true}').cgView).toBe('off');
   });
 
+  it('reads the 공공장소 가리기 switch, off by default, and the backdrop pick; a broken one is left out (통합 할 일 9 §4)', () => {
+    expect(parseSettings(null).cover).toBe('off');
+    expect(parseSettings('{"cover":"on","stageCg":"cg_taeho_gym_01"}')).toMatchObject({ cover: 'on', stageCg: 'cg_taeho_gym_01' });
+    expect(parseSettings('{"cover":1}').cover).toBe('off');
+    for (const bad of ['7', '""', '"cg taeho"', '"../cg_x"', `"${'c'.repeat(129)}"`]) {
+      expect(parseSettings(`{"stageCg":${bad}}`)).not.toHaveProperty('stageCg');
+    }
+  });
+
   it('CG 감상 on reaches the tuning, off it is as before (통합 할 일 9)', () => {
     // Arrange
-    const plain = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' } as const;
+    const plain = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' } as const;
 
     // Act
     const on = applySettings(T, { ...plain, cgView: 'on' });
@@ -349,7 +358,7 @@ describe('settings', () => {
 
   it('large type and shake off reach the tuning; the defaults change nothing (통합 할 일 10)', () => {
     // Arrange
-    const plain = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' } as const;
+    const plain = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' } as const;
 
     // Act
     const large = applySettings(T, { ...plain, textSize: 'large' });
@@ -365,11 +374,11 @@ describe('settings', () => {
   });
 
   it('scales text speed and the auto waits; normal changes nothing', () => {
-    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' })).toEqual(T);
-    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
+    expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' })).toEqual(T);
+    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
     expect(fast.textSpeed).toBeGreaterThan(T.textSpeed);
     expect(fast.autoWaitBaseMs).toBeLessThan(T.autoWaitBaseMs);
-    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' });
+    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
     expect(slow.textSpeed).toBeLessThan(T.textSpeed);
     expect(slow.autoWaitPerCharMs).toBeGreaterThan(T.autoWaitPerCharMs);
   });

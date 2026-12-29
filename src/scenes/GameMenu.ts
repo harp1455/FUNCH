@@ -14,7 +14,7 @@
 import * as Phaser from 'phaser';
 import { CARE_ACTIONS } from '../core/care';
 import { careHelpText } from '../core/careLead';
-import { BLOCK_ASSISTS, CG_VIEWS, LOCKED_PREVIEWS, SHAKES, SPEEDS, TEXT_SIZES, type Settings } from '../core/settings';
+import { BLOCK_ASSISTS, CG_VIEWS, COVERS, LOCKED_PREVIEWS, SHAKES, SPEEDS, TEXT_SIZES, type Settings } from '../core/settings';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import type { Rect } from '../ui/layout';
@@ -72,6 +72,7 @@ const ROWS: readonly { key: keyof Settings; label: string; steps: readonly { id:
   { key: 'textSize', label: '대사 글자 크기', steps: TEXT_SIZES },
   { key: 'shake', label: '화면 흔들림', steps: SHAKES },
   { key: 'cgView', label: 'CG 감상', steps: CG_VIEWS },
+  { key: 'cover', label: '공공장소 가리기', steps: COVERS },
 ];
 
 /** What the menu offers besides settings, help and versions. */

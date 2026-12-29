@@ -10,8 +10,9 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // row is there. A card takes taps only where it shows (not under the header or the bottom band),
 // and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, 앨범 (the memory
 // album of the CGs seen, AlbumScene, which comes back here), the wallet and the menu plate
-// (GameMenu: settings and help; a change of 잠긴 장면 예고 there draws the cards again at once, on
-// the same tab and scroll). While that setting is on (the default, 통합 할 일 5) a locked card teases
+// (GameMenu: settings and help; a change of 잠긴 장면 예고 or 공공장소 가리기 there draws the cards again
+// at once, on the same tab and scroll). Under 공공장소 가리기 (spec 2026-12-28-cg-viewing-design §4) no
+// scene thumbnail shows: an open card shows his bust, a locked card is the plain one. While that setting is on (the default, 통합 할 일 5) a locked card teases
 // its scene: its picture area shows a soft, darkened copy (ui/softArt.ts) of the scene's thumbnail,
 // else of the character's face, else keeps the hatch; under the count line the script's one-line
 // teaser (pack.scriptTeasers) in quotes, on at most two lines; then only the first condition when a
@@ -118,6 +119,8 @@ export class GalleryScene extends Phaser.Scene {
   private looks = new Map<string, LockedLook>();
   private grid!: Phaser.GameObjects.Container;
   private cards = new Map<string, Rect>();
+  /** The picture each open card of the tab shows, by scene id: its thumbnail, his bust or the placeholder (published for the checks). */
+  private faces = new Map<string, string>();
   /** Where the tab's 이벤트 header row is in the grid (unscrolled), or null when the tab has no episodes. */
   private eventsHead: Rect | null = null;
   private tabs = new Map<string, Button>();
@@ -142,6 +145,7 @@ export class GalleryScene extends Phaser.Scene {
     this.modal = null;
     this.gameMenu = null;
     this.cards = new Map();
+    this.faces = new Map();
     this.eventsHead = null;
     this.tabs = new Map();
     this.picker = null;
@@ -244,6 +248,7 @@ export class GalleryScene extends Phaser.Scene {
     const t = this.theme, m = t.motion, id = this.filter;
     this.grid.removeAll(true);
     this.cards.clear();
+    this.faces.clear();
     this.eventsHead = null;
     this.ready = false;
     const bonds = id === EVENTS_TAB ? [] : this.entries.filter(e => id === 'all' || e.char === id);
@@ -311,11 +316,11 @@ export class GalleryScene extends Phaser.Scene {
   /**
    * How a locked card of `e` (a 결속 or an episode card) teases with 잠긴 장면 예고 on: the first picture of the scene's thumbnail
    * and the character's face whose pixels can be read (softArt.ts), and the script's teaser line.
-   * PLAIN for an open card or with the setting off.
+   * PLAIN for an open card, with the setting off, or under 공공장소 가리기 (spec 2026-12-28-cg-viewing-design §4).
    */
   private lockedLook(e: CardEntry): LockedLook {
     const ctx = getCtx(this);
-    if (e.state !== 'locked' || ctx.settings.lockedPreview !== 'on') return PLAIN;
+    if (e.state !== 'locked' || ctx.settings.lockedPreview !== 'on' || ctx.settings.cover === 'on') return PLAIN;
     const art = lockedArtCandidates(textureResolver(this.textures), e.id, e.char).find(c => canSoften(this, c.pick.key)) ?? null;
     const script = ctx.pack.scenes[e.id]?.script;
     const raw = script ? ctx.pack.scriptTeasers?.[script] : undefined;
@@ -343,10 +348,12 @@ export class GalleryScene extends Phaser.Scene {
     const playable = e.state !== 'locked';
     if (playable) {
       g.fillStyle(hexToInt(mix(col.bg, col.panelEdge, 0.3))).fillRect(0, 0, CARD.w, CARD.thumbH);
-      // His bust stands in for the scene's thumbnail until scene art exists; the placeholder label without one.
+      // His bust stands in for the scene's thumbnail until scene art exists, or while 공공장소 가리기 hides
+      // it (spec 2026-12-28-cg-viewing-design §4); the placeholder label without one.
       const resolve = textureResolver(this.textures);
-      const thumb = resolve('thumb_' + e.id);
+      const thumb = getCtx(this).settings.cover === 'on' ? null : resolve('thumb_' + e.id);
       const face = thumb ? { key: thumb, focusY: 0.38 } : e.char ? faceArt(resolve, e.char) : null;
+      this.faces.set(e.id, face?.key ?? 'city_lounge');
       if (face) {
         card.add(addCoverArt(this, face, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }));
         const fade = this.add.graphics();
@@ -573,6 +580,8 @@ export class GalleryScene extends Phaser.Scene {
         id: e.id, char: e.char, title: e.title, type: e.type, state: e.state,
         missing: e.conditions.filter(c => !c.met).map(formatCondition),
       })),
+      // The picture of each open card of the tab shown (its thumbnail, his bust, or the placeholder).
+      faces: Object.fromEntries(this.faces),
       unlocked: this.entries.filter(e => e.state !== 'locked').length,
       total: this.entries.length,
       targets: {

@@ -57,3 +57,15 @@ export function albumPage<T>(entries: readonly T[], page: number, size: number):
   const at = Math.max(0, Math.min(pages - 1, Math.floor(page)));
   return { page: at, pages, items: entries.slice(at * size, at * size + size) };
 }
+
+/**
+ * The CG the lobby and the care room stand on (통합 할 일 9 §4): the player's pick (Settings.stageCg)
+ * while it is in the album (`entries`: its scene seen to the end, its picture on this device) and
+ * 공공장소 가리기 is off; else null, the room's own backdrop. A pick whose scene a 데이터 초기화 wiped
+ * from the save waits: it shows again once that scene is seen to its end again.
+ * @example albumStage(ctx.settings.stageCg, ctx.settings.cover === 'on', entries) // 'cg_taeho_gym_01'
+ */
+export function albumStage(pick: string | undefined, covered: boolean, entries: readonly Pick<AlbumEntry, 'key'>[]): string | null {
+  if (covered || pick === undefined || pick === '') return null;
+  return entries.some(e => e.key === pick) ? pick : null;
+}

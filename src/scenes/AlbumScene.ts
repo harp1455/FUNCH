@@ -17,7 +17,13 @@
 //           the view changes size. The title and 닫기 on top, 이전 / 다음 at the bottom with "n / m"
 //           between them; they (and a swipe, also one that ends on a bar's button) go through the
 //           whole album, and 닫기 (or the back button) goes back to the page of the CG it ended on. A
-//           tap on the picture hides the bars and shows them again.
+//           tap on the picture hides the bars and shows them again. 배경으로 on the top bar makes the
+//           CG shown the lobby's and care room's backdrop (stageBackdrop.ts: its copy is drawn from
+//           the CG there and then); on the CG that is the backdrop it is 배경 해제, back to the rooms'
+//           own place. The backdrop's card carries "배경".
+//   cover   under 공공장소 가리기 (메뉴 › 설정, spec §4) every card is "가려 둠", nothing is read, and a
+//           tap on a card says how to see them instead of opening the viewer; turned off under the
+//           menu, the page is drawn again and its copies come back.
 // A visit's reads carry the visit (Visit): one that comes back after the album was left, or from an
 // earlier visit, makes nothing a texture, and the album only lets go the textures it made itself.
 // The top band holds the back plate, the title, "모은 CG n" and the menu plate (GameMenu: settings and help).
@@ -31,15 +37,18 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { drawHatch } from '../ui/marks';
+import { showToast, toastLines } from '../ui/Toast';
+import { addPill } from './eventLook';
 import { addVeiledStage } from '../ui/stage';
 import { loadStoryArt, wallClock } from '../ui/storyArtLoad';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { closeOnBack } from './backRoute';
-import { getCtx } from './ctx';
+import { commitSettings, getCtx } from './ctx';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
+import { STAGE_COPY, bakeStageCopy } from './stageBackdrop';
 import { uiBounds } from './uiBounds';
 
 // Layout (world px), §3.1's top band and 회상's cards.
@@ -68,6 +77,13 @@ export const ALBUM_TEXT = {
   prev: '이전',
   next: '다음',
   close: '닫기',
+  covered: '가려 둠',
+  coverNote: '공공장소 가리기를 켜 두었어요. 메뉴 › 설정에서 끌 수 있어요.',
+  stage: '배경으로',
+  unstage: '배경 해제',
+  stageMark: '배경',
+  staged: '로비와 케어 방의 배경으로 정했어요',
+  unstaged: '로비와 케어 방을 원래 배경으로 돌렸어요',
 } as const;
 /** Draw order: the cards, the page bar, the header, the viewer over all. */
 const DEPTH = { grid: 1, header: 6, viewer: 20 } as const;
@@ -83,8 +99,8 @@ const moved = (p: Phaser.Input.Pointer, from: { x: number; y: number }): { dx: n
   return { dx, dy, d: Math.hypot(dx, dy) };
 };
 
-/** What a card's picture area shows. */
-type Face = 'copy' | 'missing' | 'loading';
+/** What a card's picture area shows ('covered': 공공장소 가리기 is on). */
+type Face = 'copy' | 'missing' | 'loading' | 'covered';
 
 /** One visit of the album: open until it is left, and the whole CGs it made textures (the ones it may let go). */
 type Visit = { open: boolean; owned: Set<string> };
@@ -100,6 +116,8 @@ type Viewer = {
   title: Phaser.GameObjects.Text;
   counter: Phaser.GameObjects.Text;
   close: Button;
+  /** 배경으로, or 배경 해제 on the CG that is the backdrop; it takes taps once the CG is shown. */
+  stage: Button;
   prev: Button;
   next: Button;
   at: number;
@@ -108,6 +126,8 @@ type Viewer = {
   from: { x: number; y: number } | null;
   /** Takes the viewer's scene-wide pointer and resize listeners off. */
   offInput: () => void;
+  /** The backdrop pick (Settings.stageCg) as the viewer opened: the page's "배경" mark is drawn again on close when it changed. */
+  stageAtOpen: string | null;
 };
 
 /** The memory album. */
@@ -251,29 +271,36 @@ export class AlbumScene extends Phaser.Scene {
       if (!primary(p)) return;
       const at = from;
       from = null;
-      if (at && moved(p, at).d <= sp[4]) this.openViewer(this.entries.indexOf(e));
+      if (!at || moved(p, at).d > sp[4]) return;
+      if (this.covered()) this.say(ALBUM_TEXT.coverNote);
+      else this.openViewer(this.entries.indexOf(e));
     });
     card.add(hit);
+    // The CG the rooms stand on (Settings.stageCg) says so on its picture's corner.
+    if (getCtx(this).settings.stageCg === e.key) card.add(addPill(this, t, sp[5], sp[5], ALBUM_TEXT.stageMark, col.text, 'line'));
     this.cards.set(e.key, { rect: { x, y, w: CARD.w, h: CARD.h }, face, shows: 'loading' });
     this.paintFace(e.key);
     return card;
   }
 
-  /** Fills card `key`'s picture area: its small copy, "그림 없음" when its picture did not come, else "불러오는 중". */
+  /**
+   * Fills card `key`'s picture area: "가려 둠" under 공공장소 가리기, its small copy, "그림 없음" when its
+   * picture did not come, else "불러오는 중".
+   */
   private paintFace(key: string): void {
     const card = this.cards.get(key);
     if (!card) return;
     const t = this.theme, col = t.colors, sp = t.space;
     card.face.removeAll(true);
-    if (this.textures.exists(copyOf(key))) {
+    if (!this.covered() && this.textures.exists(copyOf(key))) {
       card.face.add(this.add.image(0, 0, copyOf(key)).setOrigin(0).setScale(1 / ALBUM_TEXELS));
       card.shows = 'copy';
       return;
     }
     const g = this.add.graphics().fillStyle(hexToInt(col.panel)).fillRect(0, 0, CARD.w, CARD.thumbH);
     drawHatch(g, t, { x: 0, y: 0, w: CARD.w, h: CARD.thumbH }, sp[3] + sp[1] / 2);
-    card.shows = this.failed.has(key) ? 'missing' : 'loading';
-    const word = card.shows === 'missing' ? ALBUM_TEXT.missing : ALBUM_TEXT.loading;
+    card.shows = this.covered() ? 'covered' : this.failed.has(key) ? 'missing' : 'loading';
+    const word = card.shows === 'covered' ? ALBUM_TEXT.covered : card.shows === 'missing' ? ALBUM_TEXT.missing : ALBUM_TEXT.loading;
     card.face.add([g, addText(this, t, 'caption', word, col.textDim).setOrigin(0.5).setPosition(CARD.w / 2, CARD.thumbH / 2)]);
   }
 
@@ -286,6 +313,8 @@ export class AlbumScene extends Phaser.Scene {
   private pump(): void {
     const visit = this.visit;
     if (!visit.open || this.reading !== null) return;
+    // Under 공공장소 가리기 nothing is read or painted (the cards say "가려 둠").
+    if (this.covered()) { this.publish(); return; }
     for (const key of this.cards.keys()) {
       if (!this.textures.exists(copyOf(key)) && this.textures.exists(key)) { this.paintCopy(key); this.release(key); }
     }
@@ -447,7 +476,7 @@ export class AlbumScene extends Phaser.Scene {
 
   /** Shows CG `at` of the album whole, over the dark. */
   private openViewer(at: number): void {
-    if (this.viewer || this.gameMenu || this.leaving || !this.ready || at < 0 || at >= this.entries.length) return;
+    if (this.viewer || this.gameMenu || this.leaving || !this.ready || this.covered() || at < 0 || at >= this.entries.length) return;
     const t = this.theme, col = t.colors, sp = t.space, v = viewArea(this);
     const root = this.add.container(0, 0).setDepth(DEPTH.viewer);
     const dark = this.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(col.ink)).setOrigin(0);
@@ -470,15 +499,18 @@ export class AlbumScene extends Phaser.Scene {
     const close = new Button(this, SAFE.x + SAFE.w - GRID.x - PAGER.w, SAFE.y + VIEWER.bar / 2 - h / 2, {
       label: ALBUM_TEXT.close, variant: 'secondary', width: PAGER.w, height: h, theme: t, onTap: () => this.closeViewer(),
     }).setName('viewer-close');
+    const stage = new Button(this, close.x - sp[4] - PAGER.w, close.y, {
+      label: ALBUM_TEXT.stage, variant: 'secondary', width: PAGER.w, height: h, theme: t, disabled: true, onTap: () => this.pickStage(),
+    }).setName('viewer-stage');
     const prev = new Button(this, SAFE.x + GRID.x, low, {
       label: ALBUM_TEXT.prev, variant: 'secondary', width: PAGER.w, height: h, theme: t, onTap: () => this.step(-1),
     }).setName('viewer-prev');
     const next = new Button(this, SAFE.x + SAFE.w - GRID.x - PAGER.w, low, {
       label: ALBUM_TEXT.next, variant: 'secondary', width: PAGER.w, height: h, theme: t, onTap: () => this.step(1),
     }).setName('viewer-next');
-    chrome.add([shade, title, counter, close, prev, next]);
+    chrome.add([shade, title, counter, stage, close, prev, next]);
     root.add(chrome);
-    const vw: Viewer = { root, dark, chrome, picture: null, note, title, counter, close, prev, next, at, chromeOn: true, from: null, offInput: () => {} };
+    const vw: Viewer = { root, dark, chrome, picture: null, note, title, counter, close, stage, prev, next, at, chromeOn: true, from: null, offInput: () => {}, stageAtOpen: getCtx(this).settings.stageCg ?? null };
     pad.on('pointerup', (p: Phaser.Input.Pointer) => { if (vw.from && primary(p) && moved(p, vw.from).d <= sp[4]) this.toggleChrome(); });
     // The swipe is read on the scene, so one that ends on 이전, 다음 or 닫기 (on top of the view) still turns.
     const down = (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => {
@@ -521,10 +553,11 @@ export class AlbumScene extends Phaser.Scene {
     vw.picture?.destroy();
     vw.picture = null;
     if (before !== undefined && before !== e.key) this.release(before);
-    fitText(vw.title, e.of > 1 ? `${e.title} · ${e.nth} / ${e.of}` : e.title, { w: SAFE.w - 2 * GRID.x - PAGER.w - this.theme.space[6], h: VIEWER.bar }, 1);
+    fitText(vw.title, e.of > 1 ? `${e.title} · ${e.nth} / ${e.of}` : e.title, { w: vw.stage.x - SAFE.x - GRID.x - this.theme.space[6], h: VIEWER.bar }, 1);
     vw.counter.setText(`${at + 1} / ${this.entries.length}`);
     vw.prev.setDisabled(at === 0);
     vw.next.setDisabled(at === this.entries.length - 1);
+    this.paintStageButton();
     if (this.textures.exists(e.key)) this.place(e.key);
     else if (this.failed.has(e.key)) vw.note.setText(ALBUM_TEXT.failed).setVisible(true);
     else {
@@ -545,6 +578,53 @@ export class AlbumScene extends Phaser.Scene {
     vw.picture = this.add.image(r.x, r.y, key).setOrigin(0).setDisplaySize(r.w, r.h);
     vw.root.addAt(vw.picture, 2); // over the dark and the tap pad, under the note and the bars
     vw.note.setVisible(false);
+    this.paintStageButton();
+  }
+
+  /** The viewer's 배경으로 / 배경 해제 for the CG it is on: it takes taps once that CG is shown. */
+  private paintStageButton(): void {
+    const vw = this.viewer;
+    if (!vw) return;
+    const key = this.entries[vw.at]?.key;
+    vw.stage.setLabel(key !== undefined && getCtx(this).settings.stageCg === key ? ALBUM_TEXT.unstage : ALBUM_TEXT.stage);
+    vw.stage.setDisabled(vw.picture === null);
+  }
+
+  /**
+   * 배경으로: the CG shown becomes the lobby's and care room's backdrop, its copy drawn from it now
+   * (stageBackdrop.ts); on the CG that is the backdrop, 배경 해제 puts the rooms back on their place
+   * and lets the copy go (no room is up to show it).
+   */
+  private pickStage(): void {
+    const vw = this.viewer;
+    if (!vw || vw.picture === null || this.leaving) return;
+    const key = this.entries[vw.at]?.key;
+    if (key === undefined) return;
+    const ctx = getCtx(this), was = ctx.settings.stageCg === key;
+    const next = { ...ctx.settings };
+    if (was) delete next.stageCg;
+    else next.stageCg = key;
+    commitSettings(this, next);
+    if (was) {
+      if (this.textures.exists(STAGE_COPY)) this.textures.remove(STAGE_COPY);
+    } else if (!bakeStageCopy(this.textures, key, this.textures.get(key).getSourceImage() as HTMLImageElement)) {
+      console.warn(`album: no backdrop copy of '${key}' yet; the rooms read it as they open`);
+    }
+    this.paintStageButton();
+    this.say(was ? ALBUM_TEXT.unstaged : ALBUM_TEXT.staged);
+    this.publish();
+  }
+
+  /** A short note over everything (a toast); the checks see it go, too. */
+  private say(text: string): void {
+    const box = showToast(this, this.theme, [{ text }], getCtx(this).tuning.eventToastMs);
+    box.once(Phaser.GameObjects.Events.DESTROY, () => { if (this.sys.settings.status === Phaser.Scenes.RUNNING) this.publish(); });
+    this.publish();
+  }
+
+  /** True while 공공장소 가리기 is on (메뉴 › 설정): no CG shows (spec 2026-12-28-cg-viewing-design §4). */
+  private covered(): boolean {
+    return getCtx(this).settings.cover === 'on';
   }
 
   /** The viewer one CG on (`by` 1) or back (-1) through the whole album. */
@@ -574,8 +654,8 @@ export class AlbumScene extends Phaser.Scene {
     vw.offInput();
     vw.root.destroy();
     if (key !== undefined) this.release(key);
-    const page = Math.floor(vw.at / ALBUM_PAGE);
-    if (page !== this.page) { this.page = page; this.drawPage(false); } else this.publish();
+    const page = Math.floor(vw.at / ALBUM_PAGE), restaged = (getCtx(this).settings.stageCg ?? null) !== vw.stageAtOpen;
+    if (page !== this.page || restaged) { this.page = page; this.drawPage(false); } else this.publish();
   }
 
   // --- menu and leaving ----------------------------------------------------------------------
@@ -583,7 +663,8 @@ export class AlbumScene extends Phaser.Scene {
   private openMenu(): void {
     if (this.gameMenu || this.viewer || this.leaving) return;
     this.gameMenu = new GameMenu(this, this.theme, {
-      onSettings: () => this.publish(),
+      // 공공장소 가리기 on or off: the page's faces again (and its copies read again once it is off).
+      onSettings: () => this.drawPage(false),
       onChange: () => this.publish(),
       onClose: () => { this.gameMenu = null; this.publish(); },
     });
@@ -610,9 +691,12 @@ export class AlbumScene extends Phaser.Scene {
       page: this.page,
       pages,
       // Each card of the page shown: where it is and what its picture area shows.
-      cards: Object.fromEntries([...this.cards].map(([key, c]) => [key, { rect: c.rect, face: c.shows }])),
-      // A read is running, or a card of the page still waits for its copy.
-      painting: this.reading !== null || [...this.cards.keys()].some(k => !this.textures.exists(copyOf(k)) && !this.failed.has(k)),
+      cards: Object.fromEntries([...this.cards].map(([key, c]) => [key, { rect: c.rect, face: c.shows, stage: getCtx(this).settings.stageCg === key }])),
+      // A read is running, or a card of the page still waits for its copy (none does under 공공장소 가리기).
+      painting: this.reading !== null || (!this.covered() && [...this.cards.keys()].some(k => !this.textures.exists(copyOf(k)) && !this.failed.has(k))),
+      covered: this.covered(),
+      stageCg: getCtx(this).settings.stageCg ?? null,
+      toast: toastLines(this),
       reading: this.reading,
       // Every album CG that is a whole texture now (asked of the texture manager): the viewer's and the one being read, no more.
       whole: this.entries.map(e => e.key).filter(k => this.textures.exists(k)),
@@ -629,6 +713,7 @@ export class AlbumScene extends Phaser.Scene {
         title: vw.title.text,
         counter: vw.counter.text,
         close: { rect: vw.close.bounds(), enabled: !vw.close.disabled },
+        stage: { rect: vw.stage.bounds(), enabled: !vw.stage.disabled, label: vw.stage.labelText },
         prev: { rect: vw.prev.bounds(), enabled: !vw.prev.disabled },
         next: { rect: vw.next.bounds(), enabled: !vw.next.disabled },
       } : null,

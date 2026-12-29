@@ -65,6 +65,7 @@ export type GreetView = {
 /** The care room (spec 2026-12-21-lobby-care-overheat §3). */
 export type CareView = {
   ready: boolean;
+  backdrop: BackdropView;
   selected: string;
   art: string | null;
   careLeft: number;
@@ -112,8 +113,16 @@ export type CareView = {
 export type NodeView = { id: string; type: string; ref: string; kind: string; title: string; state: string; missing: string[] };
 
 /** The lobby (Task 12): featured character, chapter nodes, tiles, 출격 and the chapter list. */
+/**
+ * A room's backdrop (spec 2026-12-28-cg-viewing-design §4, src/scenes/stageBackdrop.ts): the texture
+ * it shows, the CG when that is the album pick's copy ('stage~cg'), and the CG it should stand on now
+ * (null: the room's own place, also under 공공장소 가리기).
+ */
+export type BackdropView = { texture: string; cg: string | null; pick: string | null };
+
 export type LobbyView = {
   ready: boolean;
+  backdrop: BackdropView;
   /**
    * `art`: the standing picture shown (null: the placeholder). `kept`: he is the 대표 동료 the
    * settings keep (Settings.lobbyRep). `bond`: his next 결속 장면 the name band's bar fills toward
@@ -245,6 +254,8 @@ export type GalleryView = {
   episodes: {
     id: string; char: string | null; title: string; type: 'story' | 'place' | 'attack' | null; state: 'seen' | 'locked'; missing: string[];
   }[];
+  /** The picture each open card of the tab shows, by scene id: `thumb_<id>`, his bust, or the placeholder (never a thumbnail under 공공장소 가리기). */
+  faces: Record<string, string>;
   /**
    * Each card's rect on screen now (scrolled with the grid; episode cards too), and each filter tab
    * by its id ('all', a member who has joined, or 'events' for the 이벤트 tab). `eventsHead`: the
@@ -627,10 +638,19 @@ export type AlbumView = {
   entries: { key: string; sceneId: string; title: string; nth: number; of: number }[];
   page: number;
   pages: number;
-  /** The page's cards by CG key: where each is, and what its picture area shows (as drawn). */
-  cards: Record<string, { rect: Rect; face: 'copy' | 'missing' | 'loading' }>;
-  /** True while a whole CG is being read or a card of the page still waits for its copy. */
+  /**
+   * The page's cards by CG key: where each is, what its picture area shows (as drawn; 'covered' under
+   * 공공장소 가리기), and whether it is the rooms' backdrop (its "배경" mark).
+   */
+  cards: Record<string, { rect: Rect; face: 'copy' | 'missing' | 'loading' | 'covered'; stage: boolean }>;
+  /** True while a whole CG is being read or a card of the page still waits for its copy (never under 공공장소 가리기). */
   painting: boolean;
+  /** 공공장소 가리기 is on: every card "가려 둠", nothing read, a card tap only says so. */
+  covered: boolean;
+  /** The backdrop pick (Settings.stageCg), or null. */
+  stageCg: string | null;
+  /** The toast's lines while one shows (배경으로's word, the 가리기 note), else null. */
+  toast: string[] | null;
   /** The whole CG being read now (one at a time), or null. */
   reading: string | null;
   /** The album's CGs that are whole textures now (asked of the texture manager). */
@@ -642,6 +662,8 @@ export type AlbumView = {
     area: Rect;
     note: string | null; chrome: boolean;
     title: string; counter: string; close: Btn; prev: Btn; next: Btn;
+    /** 배경으로, or 배경 해제 on the backdrop's CG; enabled once the CG is shown. */
+    stage: Btn & { label: string };
   } | null;
   targets: { back: Rect; menu: Btn; prev: Btn | null; next: Btn | null };
   modal: 'menu' | null;
