@@ -1,10 +1,11 @@
 // The page: loads the bundled fonts, then boots Phaser in landscape (Boot -> Title -> Lobby, Story, Party -> Run ->
-// Battle -> Augment -> Result, Gallery). The rules live in core/;
+// Battle -> Augment -> Result, Gallery -> Album). The rules live in core/;
 // what the checks drive is in hook.ts. With ?manual=1 Phaser's loop sleeps and
 // window.game.step() moves it one step at a time.
 
 import * as Phaser from 'phaser';
 import themeData from '../data/theme.json';
+import { AlbumScene } from './scenes/AlbumScene';
 import { AugmentScene } from './scenes/AugmentScene';
 import { BattleScene } from './scenes/BattleScene';
 import { BootScene } from './scenes/BootScene';
@@ -77,7 +78,7 @@ function start(): void {
     banner: false,
     // Keep in step with IMPLEMENTED_SCENES (src/startup.ts).
     scene: [
-      BootScene, TitleScene, GreetScene, LobbyScene, CareScene, StoryScene, PartyScene, RunScene, BattleScene, AugmentScene, ResultScene, GalleryScene, EventScene, UiKitScene,
+      BootScene, TitleScene, GreetScene, LobbyScene, CareScene, StoryScene, PartyScene, RunScene, BattleScene, AugmentScene, ResultScene, GalleryScene, AlbumScene, EventScene, UiKitScene,
     ],
   });
 

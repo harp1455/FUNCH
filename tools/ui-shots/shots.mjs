@@ -184,7 +184,7 @@ const PAST_MUJIN_STORY = ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firsthe
 async function screens() {
   for (const [name, scene, query] of [
     ['01-title', 'Title', 'scene=Title'], ['02-greeting', 'Greet', 'scene=Greet'], ['04-party-stats', 'Party', 'scene=Party'],
-    ['11-care', 'Care', 'scene=Care'], ['12-gallery', 'Gallery', 'scene=Gallery'], ['13-story', 'Story', 'scene=Story&script=ch1_mujin'],
+    ['11-care', 'Care', 'scene=Care'], ['12-gallery', 'Gallery', 'scene=Gallery'], ['12b-album', 'Album', 'scene=Album'], ['13-story', 'Story', 'scene=Story&script=ch1_mujin'],
   ]) {
     const h = await play(query);
     const s = await h.arrive(scene);

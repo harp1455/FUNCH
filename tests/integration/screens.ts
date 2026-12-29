@@ -250,7 +250,7 @@ export type GalleryView = {
    * by its id ('all', a member who has joined, or 'events' for the 이벤트 tab). `eventsHead`: the
    * 이벤트 header row over the tab's episode cards on screen now, or null when the tab has none.
    */
-  targets: { back: Rect; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect>; eventsHead: Rect | null };
+  targets: { back: Rect; album: Btn; menu: Btn; wallet: Rect; tabs: Record<string, Rect>; cards: Record<string, Rect>; eventsHead: Rect | null };
   unlocked: number;
   total: number;
   /** How far the grid is scrolled down, and how far it can be. */
@@ -620,6 +620,34 @@ export type EventView = {
   gameMenu: GameMenuView | null;
 };
 
+/** 기억 앨범 (src/scenes/AlbumScene.ts, spec 2026-12-28-cg-viewing-design §3). */
+export type AlbumView = {
+  ready: boolean;
+  /** Every CG of the album, in order (core/album.ts AlbumEntry). */
+  entries: { key: string; sceneId: string; title: string; nth: number; of: number }[];
+  page: number;
+  pages: number;
+  /** The page's cards by CG key: where each is, and what its picture area shows (as drawn). */
+  cards: Record<string, { rect: Rect; face: 'copy' | 'missing' | 'loading' }>;
+  /** True while a whole CG is being read or a card of the page still waits for its copy. */
+  painting: boolean;
+  /** The whole CG being read now (one at a time), or null. */
+  reading: string | null;
+  /** The album's CGs that are whole textures now (asked of the texture manager). */
+  whole: string[];
+  viewer: {
+    at: number; key: string | null; shown: boolean; picture: Rect | null;
+    /** The pictures in the viewer (one at most), and the dark under them (the whole view). */
+    pictures: number;
+    area: Rect;
+    note: string | null; chrome: boolean;
+    title: string; counter: string; close: Btn; prev: Btn; next: Btn;
+  } | null;
+  targets: { back: Rect; menu: Btn; prev: Btn | null; next: Btn | null };
+  modal: 'menu' | null;
+  gameMenu: GameMenuView | null;
+};
+
 /** window.game.state with every screen's summary (each present while its scene is up). */
 export type Screens = BaseState & {
   title?: TitleView;
@@ -627,6 +655,7 @@ export type Screens = BaseState & {
   lobby?: LobbyView;
   care?: CareView;
   gallery?: GalleryView;
+  album?: AlbumView;
   story?: StoryView;
   party?: PartyView;
   roster?: RosterView | null;
@@ -638,4 +667,4 @@ export type Screens = BaseState & {
 };
 
 /** A screen's scene key. */
-export type Screen = 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Gallery' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result' | 'Event';
+export type Screen = 'Title' | 'Greet' | 'Lobby' | 'Care' | 'Gallery' | 'Album' | 'Story' | 'Party' | 'Run' | 'Battle' | 'Augment' | 'Result' | 'Event';

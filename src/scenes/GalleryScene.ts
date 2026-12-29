@@ -8,7 +8,8 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // which comes back here when the scene ends (a build without Story says "재생 준비 중"). The grid
 // scrolls (drag or wheel) when a pack has more rows than fit; the band under y 1040 shows the next
 // row is there. A card takes taps only where it shows (not under the header or the bottom band),
-// and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, the wallet and the menu plate
+// and nothing scrolls while the condition popup is open. The top band holds the back plate, the title, 앨범 (the memory
+// album of the CGs seen, AlbumScene, which comes back here), the wallet and the menu plate
 // (GameMenu: settings and help; a change of 잠긴 장면 예고 there draws the cards again at once, on
 // the same tab and scroll). While that setting is on (the default, 통합 할 일 5) a locked card teases
 // its scene: its picture area shows a soft, darkened copy (ui/softArt.ts) of the scene's thumbnail,
@@ -76,6 +77,8 @@ const TEASER_LINES = 2;
 const COND_MODAL = { x: 480, w: 960 } as const;
 /** The 이벤트 header row over a tab's episode cards: its height and the gap under it to the cards. */
 const EVENTS_HEAD = { h: 56, gap: 16 } as const;
+/** The 앨범 plate in the top band, left of the wallet. */
+const ALBUM_PLATE = { w: 200, h: 64 } as const;
 /** The 이벤트 tab's filter id (episodes of no one). */
 const EVENTS_TAB = 'events';
 /** How many tab places the row has (the last one goes to the 전체 명단 button when they do not all fit). */
@@ -121,6 +124,8 @@ export class GalleryScene extends Phaser.Scene {
   /** Opens the whole roster when 전체, the members and 이벤트 together need more than TAB_ROOM places. */
   private picker: Button | null = null;
   private back!: Button;
+  /** 앨범: the memory album of the CGs seen (AlbumScene). */
+  private album!: Button;
   private menu!: Button;
   private wallet!: ResourceBar;
   private modal: Modal | null = null;
@@ -172,6 +177,12 @@ export class GalleryScene extends Phaser.Scene {
       .setName('back').setDepth(DEPTH.header);
     addText(this, t, 'subheading', '회상', col.text).setOrigin(0, 0.5).setPosition(TITLE.x, TITLE.cy).setDepth(DEPTH.header);
     this.wallet = new ResourceBar(this, { currency: ctx.progress.currency, theme: t }).setDepth(DEPTH.header);
+    // 앨범, left of the wallet: the CGs of the scenes seen (통합 할 일 9 §3).
+    const res = slots(t).resource;
+    this.album = new Button(this, res.x - sp[5] - ALBUM_PLATE.w, BACK.y, {
+      label: '앨범', variant: 'secondary', width: ALBUM_PLATE.w, height: ALBUM_PLATE.h, theme: t,
+      disabled: !isImplemented('Album'), onTap: () => this.openAlbum(),
+    }).setName('album').setDepth(DEPTH.header);
     const m = slots(t).menu;
     this.menu = new Button(this, m.x, m.y, {
       label: '메뉴', variant: 'plate', icon: 'menu', width: m.w, height: m.h, theme: t, onTap: () => this.openMenu(),
@@ -529,6 +540,14 @@ export class GalleryScene extends Phaser.Scene {
     this.publish();
   }
 
+  /** 앨범: the memory album, which comes back here. */
+  private openAlbum(): void {
+    if (this.modal || this.gameMenu || this.leaving) return;
+    this.leaving = true;
+    this.publish();
+    wipeTo(this, this.theme, 'Album');
+  }
+
   private leave(): void {
     if (this.leaving) return;
     this.leaving = true;
@@ -558,6 +577,7 @@ export class GalleryScene extends Phaser.Scene {
       total: this.entries.length,
       targets: {
         back: this.back.bounds(),
+        album: { rect: this.album.bounds(), enabled: !this.album.disabled },
         menu: { rect: this.menu.bounds(), enabled: !this.menu.disabled },
         wallet: this.wallet.bounds(),
         tabs: Object.fromEntries([...this.tabs].map(([id, b]) => [id, b.bounds()])),

@@ -40,8 +40,8 @@ declare global {
      */
     __funchGuide?: boolean;
     /**
-     * Test seam: a slow device. Awaited before a story reads its own pictures (StoryScene), with the
-     * keys it is about to read. Never set by the game.
+     * Test seam: a slow device. Awaited before a story reads its own pictures (StoryScene) and before
+     * the album reads a whole CG (AlbumScene), with the keys about to be read. Never set by the game.
      * @example window.__funchArtDelay = () => new Promise(done => setTimeout(done, 1500));
      */
     __funchArtDelay?: (keys: readonly string[]) => Promise<void>;
