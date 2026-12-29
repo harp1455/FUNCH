@@ -170,11 +170,16 @@ async function holdDecode(page: Page): Promise<void> {
     w.__decodeGate = [];
     art.read = async keys => { const urls = await read(keys); for (const u of Object.values(urls)) w.__albumUrls.add(u); return urls; };
     const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+    // Each image's latest src: a held one goes on only if nothing (the album stopping it) came after it.
+    const last = new WeakMap<HTMLImageElement, number>();
+    let n = 0;
     Object.defineProperty(HTMLImageElement.prototype, 'src', {
       configurable: true,
       get(this: HTMLImageElement) { return src.get!.call(this); },
       set(this: HTMLImageElement, v: string) {
-        if (w.__albumUrls.has(v)) w.__decodeGate.push(() => src.set!.call(this, v));
+        const mine = ++n;
+        last.set(this, mine);
+        if (w.__albumUrls.has(v)) w.__decodeGate.push(() => { if (last.get(this) === mine) src.set!.call(this, v); });
         else src.set!.call(this, v);
       },
     });
@@ -591,6 +596,7 @@ test('@album a picture that decodes after the wait is over is dropped, and its c
 
   // Act: the wait runs out while it decodes; then it decodes.
   await expect.poll(async () => (await album(page)).cards.cg_alb_wide.face, { timeout: 15_000 }).toBe('missing');
+  expect((await leftBlobs(page)).left).toEqual([]); // given up at once: its address already let go
   await releaseHeld(page, '__decodeGate');
   await page.waitForTimeout(500);
 
@@ -602,10 +608,10 @@ test('@album a picture that decodes after the wait is over is dropped, and its c
 });
 
 test('@album the viewer fits the view again when the window changes size', async ({ page }) => {
-  // Arrange
+  // Arrange: the tall CG, which a taller view shows larger (a 16:9 one would fill the safe area in either).
   const errors = await begin(page, ['alb_a']);
   const a = await painted(page);
-  await tap(page, a.cards.cg_alb_wide.rect);
+  await tap(page, a.cards.cg_alb_tall.rect);
   await expect.poll(async () => (await album(page)).viewer?.shown).toBe(true);
 
   // Act: a 4:3 window (the view grows above and below the safe area).
@@ -617,6 +623,7 @@ test('@album the viewer fits the view again when the window changes size', async
     return ar !== undefined && s.view.h > 1100 && Math.abs(ar.x - s.view.x) < 1 && Math.abs(ar.y - s.view.y) < 1 && Math.abs(ar.w - s.view.w) < 1 && Math.abs(ar.h - s.view.h) < 1;
   }).toBe(true);
   const view = (await state(page)).view, pic = (await album(page)).viewer!.picture!;
+  expect(pic.w / pic.h).toBeCloseTo(18 / 32, 2);
   expect(Math.max(pic.w / view.w, pic.h / view.h)).toBeCloseTo(1, 2);
   expect(pic.y).toBeGreaterThanOrEqual(view.y - 1);
   expect(pic.y + pic.h).toBeLessThanOrEqual(view.y + view.h + 1);

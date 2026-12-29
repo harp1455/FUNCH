@@ -9,7 +9,9 @@
 //           story's two waits): the viewer's first, else the next card of the page without its
 //           copy. Each is painted small into `<key>~album` (ui/bake.ts, ALBUM_TEXELS) and let go
 //           unless the viewer shows it, so the album holds the CG shown and the one being read, no
-//           more. A card waits under "불러오는 중"; one whose picture did not come says "그림 없음".
+//           more. A read that outlasts both waits is given up: its picture stops decoding, what the
+//           device still brings for it is let go, and the next read starts. A card waits under
+//           "불러오는 중"; one whose picture did not come says "그림 없음".
 //           The small copies stay while the album is open and leave with it.
 //   viewer  a tap on a card shows its CG whole over the dark, with no window, laid out again when
 //           the view changes size. The title and 닫기 on top, 이전 / 다음 at the bottom with "n / m"
@@ -278,7 +280,8 @@ export class AlbumScene extends Phaser.Scene {
   /**
    * Starts the next whole-CG read when none is running: the viewer's CG when it waits for it, else
    * the next card of the page without its small copy. One at a time, so the phone holds the CG shown
-   * and the one being read, never more; a CG that is already a texture is painted at once.
+   * and the one being read, never more (a read given up after both waits is dropped as it ends, see
+   * loadWhole and readWhole); a CG that is already a texture is painted at once.
    */
   private pump(): void {
     const visit = this.visit;
@@ -383,25 +386,37 @@ export class AlbumScene extends Phaser.Scene {
 
   /**
    * Makes `files` (key to address) textures, waited on at most `waitMs`. Not on the scene's loader:
-   * a picture that comes after the wait, or once `wanted` says no (the visit ended), is dropped rather
-   * than made a texture nobody lets go. Each address is let go once its picture is in or has failed.
+   * a picture that comes once `wanted` says no (the visit ended) is dropped rather than made a texture
+   * nobody lets go, and one still decoding when the wait runs out is stopped there. Each address is
+   * let go once its picture is in, has failed or was given up.
    */
   private loadWhole(files: Record<string, string>, waitMs: number, wanted: () => boolean, visit: Visit): Promise<ArtLoadResult> {
     const keys = Object.keys(files);
     if (keys.length === 0) return Promise.resolve({ loaded: [], failed: [], timedOut: false });
     return new Promise(resolve => {
       const loaded: string[] = [], failed: string[] = [];
+      /** The pictures still decoding, by key. */
+      const decoding = new Map<string, HTMLImageElement>();
       let left = keys.length, over = false;
       const finish = (timedOut: boolean): void => {
         if (over) return;
         over = true;
         clearTimeout(timer);
+        // Given up: stop each picture still decoding and let its bytes go, so the next read never runs beside it.
+        for (const [key, img] of decoding) {
+          img.onload = img.onerror = null;
+          img.src = '';
+          URL.revokeObjectURL(files[key]);
+        }
+        decoding.clear();
         resolve({ loaded: [...loaded], failed: [...failed], timedOut });
       };
       const timer = setTimeout(() => finish(true), waitMs);
       for (const key of keys) {
         const img = new Image();
+        decoding.set(key, img);
         const end = (ok: boolean): void => {
+          decoding.delete(key);
           img.onload = img.onerror = null;
           if (!ok) {
             failed.push(key);
