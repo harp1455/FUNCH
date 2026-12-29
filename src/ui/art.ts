@@ -42,6 +42,17 @@ export function coverScale(w: number, h: number, view: Rect): number {
 }
 
 /**
+ * The size of a `w` x `h` picture shrunk to fit inside `max`, its shape kept; never grown, and
+ * never under 1 px a side (a picture without a size stays 0 x 0).
+ * @example shrinkInto(2560, 1440, { w: 1920, h: 1440 }) // { w: 1920, h: 1080 }
+ */
+export function shrinkInto(w: number, h: number, max: { w: number; h: number }): { w: number; h: number } {
+  if (w <= 0 || h <= 0) return { w: 0, h: 0 };
+  const scale = Math.min(1, max.w / w, max.h / h);
+  return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
+}
+
+/**
  * Where a `w` x `h` picture goes to be seen whole in `view`: as large as the view allows, its shape
  * kept, centred, nothing cut (a CG, ui-direction §3.11). On a screen of another shape the view shows
  * past two of its sides; a picture without a size gets the view itself.

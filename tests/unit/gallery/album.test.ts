@@ -1,7 +1,7 @@
 // Vitest: 기억 앨범's list (src/core/album.ts; spec docs/superpowers/specs/2026-12-28-cg-viewing-design.md §3):
 // the CGs of the scenes the save has seen, in the order seen, each once, and the album's pages.
 import { describe, expect, it } from 'vitest';
-import { albumEntries, albumPage } from '../../../src/core/album';
+import { albumEntries, albumPage, albumStage } from '../../../src/core/album';
 import { sceneTitle } from '../../../src/core/labels';
 import type { ContentPack, ScriptLine } from '../../../src/core/types';
 import { loadTestPack } from '../fixtures/pack';
@@ -88,5 +88,21 @@ describe('albumPage', () => {
 
   it('gives an empty album its one empty page', () => {
     expect(albumPage([], 0, 8)).toEqual({ page: 0, pages: 1, items: [] });
+  });
+});
+
+describe('albumStage', () => {
+  const entries = [{ key: 'cg_a' }, { key: 'cg_b' }];
+
+  it('stands the rooms on the picked CG while it is in the album', () => {
+    expect(albumStage('cg_b', false, entries)).toBe('cg_b');
+  });
+
+  it('keeps the rooms own backdrop with no pick, a pick not in the album, or 가리기 on', () => {
+    expect(albumStage(undefined, false, entries)).toBeNull();
+    expect(albumStage('', false, entries)).toBeNull();
+    expect(albumStage('cg_gone', false, entries)).toBeNull(); // its scene wiped from the save, or its picture not on the device
+    expect(albumStage('cg_a', true, entries)).toBeNull();
+    expect(albumStage('cg_a', false, [])).toBeNull();
   });
 });

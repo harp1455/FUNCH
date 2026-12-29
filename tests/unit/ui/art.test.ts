@@ -1,7 +1,7 @@
 // Vitest: picture keys to textures (src/ui/art.ts) — the seam where real art replaces placeholders.
 import { describe, expect, it } from 'vitest';
 import {
-  BUST_FOCUS, DEFAULT_POSE, artFileKeys, battleArt, battleKey, bustKey, containRect, coverCrop, coverScale, faceArt, portraitKey, textureResolver,
+  BUST_FOCUS, DEFAULT_POSE, artFileKeys, battleArt, battleKey, bustKey, containRect, coverCrop, coverScale, shrinkInto, faceArt, portraitKey, textureResolver,
 } from '../../../src/ui/art';
 
 describe('portraitKey', () => {
@@ -27,6 +27,19 @@ describe('textureResolver', () => {
   it('gives null for a key with no texture yet, and for an empty key', () => {
     expect(resolve('cg_dummy_1')).toBeNull();
     expect(resolve('')).toBeNull();
+  });
+});
+
+describe('shrinkInto', () => {
+  it('shrinks a CG to fit inside the largest size, its shape kept', () => {
+    expect(shrinkInto(2560, 1440, { w: 1920, h: 1440 })).toEqual({ w: 1920, h: 1080 });
+    expect(shrinkInto(1440, 2560, { w: 1920, h: 1440 })).toEqual({ w: 810, h: 1440 }); // a tall CG: its height holds it
+  });
+
+  it('never grows a small picture, keeps 1 px a side, and leaves a picture without a size at 0', () => {
+    expect(shrinkInto(64, 36, { w: 1920, h: 1440 })).toEqual({ w: 64, h: 36 });
+    expect(shrinkInto(4000, 1, { w: 1920, h: 1440 })).toEqual({ w: 1920, h: 1 });
+    expect(shrinkInto(0, 36, { w: 1920, h: 1440 })).toEqual({ w: 0, h: 0 });
   });
 });
 

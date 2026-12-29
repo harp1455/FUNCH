@@ -1,5 +1,5 @@
 // The top band's 메뉴 plate (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §4): a
-// popup with the player's settings (글자 속도, 자동 진행, 막기 판정, 잠긴 장면 예고, 대사 글자 크기, 화면 흔들림, CG 감상 — stored at once,
+// popup with the player's settings (글자 속도, 자동 진행, 막기 판정, 잠긴 장면 예고, 대사 글자 크기, 화면 흔들림, CG 감상, 공공장소 가리기 — stored at once,
 // commitSettings), 도움말 (how 열기, 히트, 과열, 케어 and 결속 장면 work), the build's versions, and one
 // screen action the caller gives (the lobby's 타이틀로, the story's 이야기 나가기), and 데이터 초기화.
 // Every screen with the plate opens the same popup; it swallows taps under it like any Modal.
@@ -14,7 +14,7 @@
 import * as Phaser from 'phaser';
 import { CARE_ACTIONS } from '../core/care';
 import { careHelpText } from '../core/careLead';
-import { BLOCK_ASSISTS, CG_VIEWS, LOCKED_PREVIEWS, SHAKES, SPEEDS, TEXT_SIZES, type Settings } from '../core/settings';
+import { BLOCK_ASSISTS, CG_VIEWS, COVERS, LOCKED_PREVIEWS, SHAKES, SPEEDS, TEXT_SIZES, type Settings } from '../core/settings';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import type { Rect } from '../ui/layout';
@@ -72,6 +72,7 @@ const ROWS: readonly { key: keyof Settings; label: string; steps: readonly { id:
   { key: 'textSize', label: '대사 글자 크기', steps: TEXT_SIZES },
   { key: 'shake', label: '화면 흔들림', steps: SHAKES },
   { key: 'cgView', label: 'CG 감상', steps: CG_VIEWS },
+  { key: 'cover', label: '공공장소 가리기', steps: COVERS },
 ];
 
 /** What the menu offers besides settings, help and versions. */

@@ -1,6 +1,7 @@
 import { openRoster } from './RosterPicker';
 // Care — 케어 (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §3). The dormitory's
-// care room: pick a member, then a care action, and he answers.
+// care room: pick a member, then a care action, and he answers. Behind it the lounge, or the seen CG
+// the album's 배경으로 picked while 공공장소 가리기 is off (scenes/stageBackdrop.ts).
 //   top band  back plate, title, the 케어 기회 left (diamonds and "n / careMax") and the menu plate.
 //   members   the roster down the left (400 x 132 cards): face, name, 호감도, a 히트 bar (the gauge
 //             Progress.fatigue, coloured by his state, core/care.ts heatLevel and ui/marks.ts HEAT_TONE
@@ -56,6 +57,7 @@ import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { HEAT_TONE, drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { addVeiledStage } from '../ui/stage';
+import { dressStage, stageView } from './stageBackdrop';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { showToast, toastLines } from '../ui/Toast';
@@ -74,6 +76,8 @@ export type CareData = { char?: string };
 
 /** The care guide card (spec 2026-12-26-chapter-advance-design §5): its name over it, and its draw order (over all). */
 const GUIDE = { title: '케어', depth: 70 } as const;
+/** The care room's own place behind it (협회 숙소 라운지). */
+const CARE_PLACE = 'dorm';
 
 // Layout (world px).
 const BACK = { x: 72, y: 16 } as const;
@@ -116,6 +120,8 @@ export class CareScene extends Phaser.Scene {
   private selected = '';
   private cards: Card[] = [];
   private standing!: Phaser.GameObjects.Container;
+  /** The room's backdrop: a seen CG's copy stands in it when the album picked one (stageBackdrop.ts). */
+  private backdrop!: Phaser.GameObjects.Image;
   private standingArt: string | null = null;
   private status!: {
     name: Phaser.GameObjects.Text; affection: Phaser.GameObjects.Text; fatigue: Phaser.GameObjects.Text; state: Phaser.GameObjects.Text;
@@ -178,7 +184,9 @@ export class CareScene extends Phaser.Scene {
     const roster = this.roster(ctx);
     this.selected = data?.char && roster.includes(data.char) ? data.char : roster[0] ?? '';
     centerCamera(this);
-    addVeiledStage(this, t, 'dorm', 0.15);
+    // The room, or the seen CG the album's 배경으로 picked once its copy is ready (stageBackdrop.ts).
+    this.backdrop = addVeiledStage(this, t, CARE_PLACE, 0.15);
+    dressStage(this, this.backdrop, CARE_PLACE, () => this.publish());
 
     this.standing = this.add.container(STANDING.cx, 1080);
     this.makeTopBand(ctx);
@@ -597,7 +605,11 @@ export class CareScene extends Phaser.Scene {
 
   private openMenu(): void {
     if (this.blocked()) return;
-    this.gameMenu = new GameMenu(this, this.theme, { onSettings: () => this.box.setTuning(getCtx(this).tuning), onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.publish(); } });
+    this.gameMenu = new GameMenu(this, this.theme, {
+      onSettings: () => { this.box.setTuning(getCtx(this).tuning); dressStage(this, this.backdrop, CARE_PLACE, () => this.publish()); },
+      onChange: () => this.publish(),
+      onClose: () => { this.gameMenu = null; this.publish(); },
+    });
     this.publish();
   }
 
@@ -616,6 +628,7 @@ export class CareScene extends Phaser.Scene {
     const btn = (b: Button): { rect: Rect; enabled: boolean; visible: boolean } => ({ rect: b.bounds(), enabled: !b.disabled, visible: b.visible });
     publishState(this, 'care', {
       ready: this.ready && !this.leaving,
+      backdrop: stageView(this, this.backdrop),
       selected: this.selected,
       art: this.standingArt,
       careLeft: p.careLeft,

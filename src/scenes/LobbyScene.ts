@@ -1,5 +1,6 @@
 // Lobby (docs/ui/ui-direction.md §3.5; spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md
-// §3-§4) — the association dormitory, 협회 숙소. The featured character (this launch's greeter or
+// §3-§4) — the association dormitory, 협회 숙소 (or the seen CG the album's 배경으로 picked behind it,
+// while 공공장소 가리기 is off: scenes/stageBackdrop.ts). The featured character (this launch's greeter or
 // the member picked in the team row, scenes/lobbyChar.ts) stands large on the left (his reference
 // standing when it is loaded, cut by the screen's bottom edge; else the drawn stand-in, labelled); a tap
 // on him brings a line of his (greet_<char>, heat_<char> while overheated) in a speech panel. Under
@@ -82,6 +83,7 @@ import { ResourceBar } from '../ui/ResourceBar';
 import { chevronPoints, framePoints, slantOffset } from '../ui/shapes';
 import { inkLeft } from '../ui/inkEdge';
 import { addVeiledStage, foeLook, stageTexture } from '../ui/stage';
+import { dressStage, stageView } from './stageBackdrop';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -205,6 +207,9 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   private teamChips = new Map<string, { rect: Rect; content: Phaser.GameObjects.Container }>();
   private teamTitle!: Phaser.GameObjects.Text;
   private standing!: Phaser.GameObjects.Container;
+  /** The room's backdrop and its place: a seen CG's copy stands in it when the album picked one (stageBackdrop.ts). */
+  private backdrop!: Phaser.GameObjects.Image;
+  private backdropPlace: string = PLACE.name;
   /** The speech panel and its text, and what it says now ('' when hidden). */
   private talk!: { panel: Panel; text: Phaser.GameObjects.Text };
   private talkText = '';
@@ -300,7 +305,10 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     offerAppUpdateWhenSafe(this, free, (offer, up) => this.openUpdate(offer, up));
     announceEventWhenSafe(this, free, ev => this.openNotice(ev));
     // The room (협회 숙소), full bleed.
-    addVeiledStage(this, t, this.textures.exists('bg_lobby') ? 'lobby' : PLACE.name, PLACE.veil);
+    // (or the seen CG the album's 배경으로 picked, once its copy is ready: stageBackdrop.ts)
+    this.backdropPlace = this.textures.exists('bg_lobby') ? 'lobby' : PLACE.name;
+    this.backdrop = addVeiledStage(this, t, this.backdropPlace, PLACE.veil);
+    dressStage(this, this.backdrop, this.backdropPlace, () => this.publish());
     const night = hexToInt(col.bg);
     this.add.graphics().fillGradientStyle(night, night, night, night, 0, 0.88, 0, 0.92).fillRect(740, 0, 1550, 1080).setDepth(-1);
 
@@ -1010,6 +1018,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     if (!this.ready || this.busy()) return;
     this.gameMenu = new GameMenu(this, this.theme, {
       action: { label: '타이틀로', run: () => this.go('Title') },
+      // 공공장소 가리기 takes the CG backdrop away at once, and gives it back.
+      onSettings: () => dressStage(this, this.backdrop, this.backdropPlace, () => this.publish()),
       onChange: () => this.publish(),
       onClose: () => { this.gameMenu = null; this.publish(); },
     });
@@ -1221,6 +1231,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const btn = (b: Button): { rect: Rect; enabled: boolean } => ({ rect: b.bounds(), enabled: !b.disabled });
     publishState(this, 'lobby', {
       ready: this.ready && !this.leaving,
+      backdrop: stageView(this, this.backdrop),
       featured: {
         id: this.featured, name: characterName(ctx.pack, this.featured), affection: ctx.progress.affection[this.featured] ?? 0, art: this.featuredArt,
         kept: ctx.settings.lobbyRep === this.featured,

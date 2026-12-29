@@ -4,7 +4,8 @@
 // 동료 a team chip picks, critique 66), and the battle's AUTO and 2× as last left (critique 42, 통합
 // 할 일 10: applied from a save's second hunt, battleStart), the dialogue's type size and whether a battle's
 // field shakes (critique 31, 53; 통합 할 일 10), and whether the story lowers its window over a new CG
-// (CG 감상, critique 새2, 통합 할 일 9). Kept under their own key beside the save, so
+// (CG 감상, critique 새2, 통합 할 일 9), whether CGs and scene thumbnails stay hidden (공공장소 가리기,
+// critique 45) and which seen CG stands behind the lobby and the care room (통합 할 일 9 §4). Kept under their own key beside the save, so
 // a new game or a broken save never loses them; anything unreadable falls back to the defaults.
 // Pure: no Phaser.
 import type { Tuning } from './tuning';
@@ -30,6 +31,9 @@ export type Shake = 'on' | 'off';
 /** CG 감상: whether the story lowers its window when a new CG comes in (off: the window goes sheer over it). */
 export type CgView = 'on' | 'off';
 
+/** 공공장소 가리기: on, no CG or scene thumbnail shows anywhere (spec 2026-12-28-cg-viewing-design §4). */
+export type Cover = 'on' | 'off';
+
 /** The settings a player can change. */
 export type Settings = {
   textSpeed: Speed;
@@ -42,6 +46,8 @@ export type Settings = {
   shake: Shake;
   /** CG 감상; off (the default), the window only goes sheer over a CG, as before. */
   cgView: CgView;
+  /** 공공장소 가리기; off (the default), CGs and thumbnails show as before. */
+  cover: Cover;
   /**
    * The character id the player put in the lobby (a team chip tap), who then also greets; absent
    * until the player picks one. Kept per device: a new game keeps it while he is on its roster.
@@ -51,13 +57,18 @@ export type Settings = {
   battleAuto?: boolean;
   /** 2× as the player last left it in battle; absent until he first presses 1× or 2× (battleStart). */
   battleFast?: boolean;
+  /**
+   * The CG key the player made the lobby's and care room's backdrop (the album's 배경으로); absent
+   * until he picks one. It shows only while that CG is in the album and 가리기 is off (core/album.ts albumStage).
+   */
+  stageCg?: string;
 };
 
 /** Storage key of the settings (the same store as the save). */
 export const SETTINGS_KEY = 'funch.settings';
 
 /** The settings of a new install. */
-export const DEFAULT_SETTINGS: Settings = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off' };
+export const DEFAULT_SETTINGS: Settings = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' };
 
 /** The three steps in menu order, with their labels. */
 export const SPEEDS: readonly { id: Speed; label: string }[] = [
@@ -89,8 +100,16 @@ export const CG_VIEWS: readonly { id: CgView; label: string }[] = [
   { id: 'on', label: '켜기' }, { id: 'off', label: '끄기' },
 ];
 
+/** The 공공장소 가리기 settings in menu order, with their labels. */
+export const COVERS: readonly { id: Cover; label: string }[] = [
+  { id: 'on', label: '켜기' }, { id: 'off', label: '끄기' },
+];
+
 /** A character id as the lobby pick stores it. */
 const REP_ID = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+
+/** A picture key as the backdrop pick stores it (a script line's `cg`, the file name without its extension). */
+const PICTURE_KEY = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** How much longer than config the 막기 windows are with `easy`. */
 const EASY_BLOCK = 1.8;
@@ -106,6 +125,8 @@ const isPreview = (v: unknown): v is LockedPreview => v === 'on' || v === 'off';
 const isTextSize = (v: unknown): v is TextSize => v === 'normal' || v === 'large';
 const isShake = (v: unknown): v is Shake => v === 'on' || v === 'off';
 const isCgView = (v: unknown): v is CgView => v === 'on' || v === 'off';
+const isCover = (v: unknown): v is Cover => v === 'on' || v === 'off';
+const isPicture = (v: unknown): v is string => typeof v === 'string' && PICTURE_KEY.test(v);
 const isRep = (v: unknown): v is string => typeof v === 'string' && v.length <= 64 && REP_ID.test(v);
 
 /**
@@ -123,10 +144,12 @@ export function parseSettings(text: string | null): Settings {
       textSize: isTextSize(v?.textSize) ? v.textSize : DEFAULT_SETTINGS.textSize,
       shake: isShake(v?.shake) ? v.shake : DEFAULT_SETTINGS.shake,
       cgView: isCgView(v?.cgView) ? v.cgView : DEFAULT_SETTINGS.cgView,
+      cover: isCover(v?.cover) ? v.cover : DEFAULT_SETTINGS.cover,
     };
     if (isRep(v?.lobbyRep)) out.lobbyRep = v.lobbyRep;
     if (typeof v?.battleAuto === 'boolean') out.battleAuto = v.battleAuto;
     if (typeof v?.battleFast === 'boolean') out.battleFast = v.battleFast;
+    if (isPicture(v?.stageCg)) out.stageCg = v.stageCg;
     return out;
   } catch {
     return { ...DEFAULT_SETTINGS };
