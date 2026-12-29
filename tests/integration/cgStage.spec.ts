@@ -6,7 +6,7 @@
 // the rooms back on their place. Plain test pictures only (colour bands, no figure).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce } from './game';
 import { complete, settle } from './play';
 import { png } from './pictures';
 import type { AlbumView, GameMenuView, Screen, Screens } from './screens';
@@ -43,7 +43,7 @@ const PACK = {
 const ART: Record<string, { data: Buffer }> = {
   'cg_stg_wide.png': { data: png(64, 36) },
   'cg_stg_tall.png': { data: png(18, 32, 120) },
-  'cg_stg_b.png': { data: png(32, 18, 160) },
+  'cg_stg_b.png': { data: png(2400, 1200, 160) }, // over STAGE_MAX's 1920 wide: its copy is shrunk
   'cg_stg_u.png': { data: png(32, 18, 60) },
   // 회상's pictures of two base 결속 장면: the seen one's thumbnail, the locked one's tease.
   'thumb_taeho_adult_1.png': { data: png(48, 27, 90) },
@@ -263,6 +263,44 @@ test('@stage 배경으로 in the album viewer stands the lobby and the care room
   await tap(page, l.buttons.care.rect);
   const c = (await arrive(page, 'Care')).care!;
   expect(c.backdrop).toEqual({ texture: COPY, cg: 'cg_stg_wide', pick: 'cg_stg_wide' });
+  await settle(page);
+  await page.screenshot({ path: `${EVIDENCE}/care-cg-backdrop.png` });
+
+  // 가리기 from the care room's menu: its place at once.
+  await setInMenu(page, async () => (await state(page)).care!.menu, async () => (await state(page)).care!.gameMenu, 'cover', 'on');
+  expect((await state(page)).care!.backdrop).toMatchObject({ cg: null, pick: null });
+  expect((await state(page)).care!.backdrop.texture).not.toBe(COPY);
+  expect(errors).toEqual([]);
+});
+
+test('@stage 배경으로 on another CG replaces the copy: one copy, of the new pick, and the rooms stand on it', async ({ page }) => {
+  // Arrange: 배경으로 on stg_a's first CG.
+  const errors = await begin(page, ['stg_a'], 'Album');
+  await tap(page, (await painted(page)).cards.cg_stg_wide.rect);
+  await expect.poll(async () => (await album(page)).viewer?.shown).toBe(true);
+  await tap(page, (await album(page)).viewer!.stage.rect);
+  await expect.poll(async () => (await album(page)).viewer!.stage.label).toBe('배경 해제');
+  expect(await textureSize(page, COPY)).toEqual({ w: 64, h: 36 });
+
+  // Act: the next CG, and 배경으로 on it.
+  await tap(page, (await album(page)).viewer!.next.rect);
+  await expect.poll(async () => { const v = (await album(page)).viewer!; return v.shown && v.key; }).toBe('cg_stg_tall');
+  expect((await album(page)).viewer!.stage.label).toBe('배경으로');
+  await tap(page, (await album(page)).viewer!.stage.rect);
+
+  // Assert: the pick and the copy follow; the lobby stands on the new one.
+  await expect.poll(async () => (await album(page)).viewer!.stage.label).toBe('배경 해제');
+  expect((await stored(page)).stageCg).toBe('cg_stg_tall');
+  expect(await textureSize(page, COPY)).toEqual({ w: 18, h: 32 });
+  await page.keyboard.press('Escape'); // the viewer
+  await expect.poll(async () => (await album(page)).viewer).toBeNull();
+  const a = await painted(page);
+  expect(a.cards.cg_stg_wide.stage).toBe(false);
+  expect(a.cards.cg_stg_tall.stage).toBe(true);
+  await page.keyboard.press('Escape');
+  await arrive(page, 'Gallery');
+  await page.keyboard.press('Escape');
+  expect((await arrive(page, 'Lobby')).lobby!.backdrop).toEqual({ texture: COPY, cg: 'cg_stg_tall', pick: 'cg_stg_tall' });
   expect(errors).toEqual([]);
 });
 
@@ -322,7 +360,7 @@ test('@stage after a restart the lobby reads the picked CG into a copy: its plac
   expect(l.backdrop.texture).toBe(COPY);
   expect((await gate(page)).reads).toEqual([['cg_stg_b']]);
   expect(await hasTexture(page, 'cg_stg_b')).toBe(false);
-  expect(await textureSize(page, COPY)).toEqual({ w: 32, h: 18 });
+  expect(await textureSize(page, COPY)).toEqual({ w: 1920, h: 960 }); // 2400x1200 shrunk into 1920x1440
   await expect.poll(() => leftBlobs(page)).toEqual([]);
 
   // The care room has it at once: no read more.
@@ -456,6 +494,8 @@ test('@cover 가리기 hides a story CG: the page shows its place, and the story
   expect(s.stage.bg).toBe(PLACE_WORDS);
   expect(s.stage.backdrop).not.toBeNull();
   expect(s.stage.layers.bg).toBeGreaterThan(0);
+  await settle(page);
+  await page.screenshot({ path: `${EVIDENCE}/story-covered-place.png` });
   const story = async (): Promise<NonNullable<Screens['story']>> => (await state(page)).story!;
 
   // Act: 끄기 under the story's menu.
@@ -476,8 +516,7 @@ test('@cover 가리기 under a menu opened as a choice fades brings back the win
   const story = async (): Promise<NonNullable<Screens['story']>> => (await state(page)).story!;
   await expect.poll(async () => (await story()).choicesReady).toBe(true);
   const s0 = await story();
-  await tap(page, s0.choices![0].rect);
-  await tap(page, s0.targets.menu.rect);
+  await tapsAtOnce(page, [s0.choices![0].rect, s0.targets.menu.rect]); // in one task: no frame between
   await expect.poll(async () => (await story()).gameMenu).not.toBeNull();
   await expect.poll(async () => (await story()).lowered).toBe(true);
   expect((await story()).stage.cg).toBe('cg_stg_b');
@@ -507,6 +546,8 @@ test('@cover 회상 shows no scene thumbnail and no locked tease under 가리기
   g = (await state(page)).gallery!;
   expect(g.faces.taeho_adult_1).not.toMatch(/^thumb_/);
   expect(g.entries.find(e => e.id === 'ijun_adult_1')).toMatchObject({ state: 'locked', preview: 'none', teaser: null });
+  await settle(page);
+  await page.screenshot({ path: `${EVIDENCE}/gallery-covered.png` });
   expect(errors).toEqual([]);
 });
 
