@@ -112,7 +112,6 @@ export type CareView = {
 /** One chapter node as the lobby lists it, with the conditions it still waits on. */
 export type NodeView = { id: string; type: string; ref: string; kind: string; title: string; state: string; missing: string[] };
 
-/** The lobby (Task 12): featured character, chapter nodes, tiles, 출격 and the chapter list. */
 /**
  * A room's backdrop (spec 2026-12-28-cg-viewing-design §4, src/scenes/stageBackdrop.ts): the texture
  * it shows, the CG when that is the album pick's copy ('stage~cg'), and the CG it should stand on now
@@ -120,6 +119,7 @@ export type NodeView = { id: string; type: string; ref: string; kind: string; ti
  */
 export type BackdropView = { texture: string; cg: string | null; pick: string | null };
 
+/** The lobby (Task 12): featured character, chapter nodes, tiles, 출격 and the chapter list. */
 export type LobbyView = {
   ready: boolean;
   backdrop: BackdropView;

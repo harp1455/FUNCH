@@ -113,6 +113,8 @@ const watchDevice = (page: Page): Promise<void> => page.evaluate(() => {
     return urls;
   };
 });
+/** How many device reads are held after they came back. */
+const afterHeld = (page: Page): Promise<number> => page.evaluate(() => (window as GateWindow).__stageGate.afterHeld.length);
 /** Lets every device read held after it came back go on (and no longer holds new ones). */
 const letAfter = (page: Page): Promise<void> => page.evaluate(() => {
   const g = (window as GateWindow).__stageGate;
@@ -421,7 +423,7 @@ test('@cover 가리기 in the lobby menu takes the CG backdrop away at once; a r
   await forgetBlobs(page);
   await page.evaluate(() => { (window as GateWindow).__stageGate.after = true; });
   await setInMenu(page, ...lobbyMenu(page), 'cover', 'off');
-  await expect.poll(() => page.evaluate(() => (window as GateWindow).__stageGate.afterHeld.length)).toBe(1);
+  await expect.poll(() => afterHeld(page)).toBe(1);
   await setInMenu(page, ...lobbyMenu(page), 'cover', 'on');
   await holdDecodes(page);
   await letAfter(page);
@@ -614,6 +616,67 @@ test('@cover 가리기 turned on while the album reads a CG cuts the read short:
   expect(await leftBlobs(page)).toEqual([]);
 
   // 끄기: the cut read was no failure, so both cards' copies come.
+  await setInMenu(page, ...albumMenu(page), 'cover', 'off');
+  a = await painted(page);
+  expect(Object.values(a.cards).map(c => c.face)).toEqual(['copy', 'copy']);
+  expect(errors).toEqual([]);
+});
+
+test('@cover 가리기 turned on after the album\'s device read came back lets its address go and makes nothing; 끄기 reads it again', async ({ page }) => {
+  // Arrange: the album's read of its first card's CG back from the device and held there (long waits, so only 가리기 ends it).
+  await withGate(page, true);
+  const errors = await begin(page, ['stg_a'], 'Album', {}, '&artWait=60000');
+  await expect.poll(() => waitingReads(page)).toBe(1);
+  await watchDevice(page);
+  await trackAdded(page, ['cg_stg_wide', 'cg_stg_tall']);
+  await page.evaluate(() => { (window as GateWindow).__stageGate.after = true; });
+  await letGo(page);
+  await expect.poll(() => afterHeld(page)).toBe(1);
+
+  // Act: 가리기 on under the album's menu, then the read goes on.
+  await setInMenu(page, ...albumMenu(page), 'cover', 'on');
+  await holdDecodes(page);
+  await letAfter(page);
+
+  // Assert: its address let go as it came back, no picture given it, nothing whole; covered.
+  let a = await painted(page);
+  expect(a.covered).toBe(true);
+  expect(Object.values(a.cards).map(c => c.face)).toEqual(['covered', 'covered']);
+  await expect.poll(() => leftBlobs(page)).toEqual([]);
+  expect(await heldDecodes(page)).toBe(0);
+  expect((await gate(page)).device).toBe(1);
+  expect(await added(page)).toEqual([]);
+  await letDecode(page);
+
+  // 끄기: read again, both cards' copies come.
+  await setInMenu(page, ...albumMenu(page), 'cover', 'off');
+  a = await painted(page);
+  expect(Object.values(a.cards).map(c => c.face)).toEqual(['copy', 'copy']);
+  expect(errors).toEqual([]);
+});
+
+test('@cover 가리기 turned on while the album decodes a CG makes no texture of it when it decodes; 끄기 reads it again', async ({ page }) => {
+  // Arrange: the album's read of its first card's CG back, its picture held before it decodes.
+  await withGate(page, true);
+  const errors = await begin(page, ['stg_a'], 'Album', {}, '&artWait=60000');
+  await expect.poll(() => waitingReads(page)).toBe(1);
+  await trackAdded(page, ['cg_stg_wide', 'cg_stg_tall']);
+  await holdDecodes(page);
+  await letGo(page);
+  await expect.poll(() => heldDecodes(page)).toBe(1);
+
+  // Act: 가리기 on under the album's menu, then the picture decodes.
+  await setInMenu(page, ...albumMenu(page), 'cover', 'on');
+  await letDecode(page);
+
+  // Assert: nothing whole, its address let go; covered.
+  let a = await painted(page);
+  expect(a.covered).toBe(true);
+  expect(Object.values(a.cards).map(c => c.face)).toEqual(['covered', 'covered']);
+  await expect.poll(() => leftBlobs(page)).toEqual([]);
+  expect(await added(page)).toEqual([]);
+
+  // 끄기: read again, both cards' copies come.
   await setInMenu(page, ...albumMenu(page), 'cover', 'off');
   a = await painted(page);
   expect(Object.values(a.cards).map(c => c.face)).toEqual(['copy', 'copy']);
