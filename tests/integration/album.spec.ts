@@ -64,11 +64,11 @@ const ART: Record<string, { data: Buffer; listed?: Buffer }> = {
 /** The album's order for a save that saw b, then a, then d. */
 const ORDER = ['cg_alb_b', 'cg_alb_wide', 'cg_alb_tall', ...MANY];
 
-/** Seeds the pack (with `art`) and a save that has seen `seen`, and opens `at`. */
-async function begin(page: Page, seen: string[], at: 'Album' | 'Gallery' = 'Album', art = ART): Promise<string[]> {
+/** Seeds the pack (with `art`) and a save that has seen `seen`, and opens `at` (with `query` added to the address). */
+async function begin(page: Page, seen: string[], at: 'Album' | 'Gallery' = 'Album', art = ART, query = ''): Promise<string[]> {
   await seedPack(page, PACK, art);
   await seed(page, seedSave({ seenScenes: seen }));
-  const errors = await open(page, `scene=${at}`);
+  const errors = await open(page, `scene=${at}${query}`);
   await arrive(page, at);
   return errors;
 }
@@ -94,7 +94,13 @@ async function swipe(page: Page, from: { x: number; y: number }, to: { x: number
 
 /** The reads held back by the gate (withGate), and every read asked for. */
 type Gate = { hold: boolean; waiting: { keys: string[]; go: () => void }[]; reads: string[][] };
-type GateWindow = Window & { __artGate: Gate; __albumMax: number; __blobs: { on: boolean; made: string[]; gone: string[] } };
+type GateWindow = Window & {
+  __artGate: Gate; __albumMax: number; __blobs: { on: boolean; made: string[]; gone: string[] };
+  /** After-read holds (holdAfterRead): device reads that came back, held before the album sees them. */
+  __readGate: (() => void)[];
+  /** Decode holds (holdDecode): the addresses the device read gave, and the pictures held before they decode. */
+  __albumUrls: Set<string>; __decodeGate: (() => void)[];
+};
 
 /**
  * Puts a gate before every whole-CG read (the slow-device seam window.__funchArtDelay): while it
@@ -142,6 +148,59 @@ async function trackTextures(page: Page, keys: string[]): Promise<void> {
     tm.on('removetexture', (k: string) => { live.delete(k); });
   }, keys);
 }
+
+/** Holds each device read (ctx.storyArt.read) once it has come back, until releaseHeld(page, '__readGate'). */
+async function holdAfterRead(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as GateWindow;
+    const art = (window.__phaserGame!.registry.get('ctx') as { storyArt: { read(k: readonly string[]): Promise<Record<string, string>> } }).storyArt;
+    const read = art.read.bind(art);
+    w.__readGate = [];
+    art.read = async keys => { const urls = await read(keys); await new Promise<void>(go => { w.__readGate.push(go); }); return urls; };
+  });
+}
+
+/** Holds the decoding of every picture a device read gives (the image's src), until releaseHeld(page, '__decodeGate'). */
+async function holdDecode(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as GateWindow;
+    const art = (window.__phaserGame!.registry.get('ctx') as { storyArt: { read(k: readonly string[]): Promise<Record<string, string>> } }).storyArt;
+    const read = art.read.bind(art);
+    w.__albumUrls = new Set();
+    w.__decodeGate = [];
+    art.read = async keys => { const urls = await read(keys); for (const u of Object.values(urls)) w.__albumUrls.add(u); return urls; };
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      configurable: true,
+      get(this: HTMLImageElement) { return src.get!.call(this); },
+      set(this: HTMLImageElement, v: string) {
+        if (w.__albumUrls.has(v)) w.__decodeGate.push(() => src.set!.call(this, v));
+        else src.set!.call(this, v);
+      },
+    });
+  });
+}
+
+/** How many are held at `gate`. */
+const heldAt = (page: Page, gate: '__readGate' | '__decodeGate'): Promise<number> =>
+  page.evaluate((g: string) => ((window as unknown as Record<string, (() => void)[]>)[g] ?? []).length, gate);
+
+/** Lets everything held at `gate` go on. */
+const releaseHeld = (page: Page, gate: '__readGate' | '__decodeGate'): Promise<void> =>
+  page.evaluate((g: string) => { for (const go of ((window as unknown as Record<string, (() => void)[]>)[g] ?? []).splice(0)) go(); }, gate);
+
+/** Starts counting the blob addresses made and let go (withGate). */
+const countBlobs = (page: Page): Promise<void> => page.evaluate(() => { (window as unknown as GateWindow).__blobs.on = true; });
+
+/** The blob addresses made since countBlobs that were never let go. */
+const leftBlobs = (page: Page): Promise<{ made: number; left: string[] }> => page.evaluate(() => {
+  const b = (window as unknown as GateWindow).__blobs;
+  return { made: b.made.length, left: b.made.filter(u => !b.gone.includes(u)) };
+});
+
+/** The reads asked for since read number `from` (withGate). */
+const readsSince = (page: Page, from: number): Promise<string[][]> =>
+  page.evaluate((n: number) => (window as unknown as GateWindow).__artGate.reads.slice(n), from);
 
 /** Which of `keys` are textures now, asked of the game's texture manager. */
 const textures = (page: Page, keys: string[]): Promise<string[]> =>
@@ -305,6 +364,7 @@ test('@album one whole CG is read at a time: stepping fast through unread CGs ho
   let a = await painted(page);
   await trackTextures(page, ORDER);
   await holdReads(page, true);
+  const from = (await readsSince(page, 0)).length;
 
   // Act: open the wide CG, step five on and five back to it while its read is held, then let the reads go.
   await tap(page, a.cards.cg_alb_wide.rect);
@@ -319,6 +379,7 @@ test('@album one whole CG is read at a time: stepping fast through unread CGs ho
   // Assert: one read was asked for, one picture is shown, and no more than two CGs were ever whole at once.
   a = await album(page);
   expect(a.viewer).toMatchObject({ key: 'cg_alb_wide', pictures: 1 });
+  expect(await readsSince(page, from)).toEqual([['cg_alb_wide']]);
   expect(await held(page)).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBeLessThanOrEqual(2);
 
@@ -326,6 +387,7 @@ test('@album one whole CG is read at a time: stepping fast through unread CGs ho
   await stepViewer(page, 1, 1);
   await expect.poll(async () => { await letGo(page); return (await album(page)).viewer?.shown; }).toBe(true);
   expect((await album(page)).viewer).toMatchObject({ key: 'cg_alb_tall', pictures: 1 });
+  expect(await readsSince(page, from)).toEqual([['cg_alb_wide'], ['cg_alb_tall']]);
   expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBeLessThanOrEqual(2);
   await tap(page, (await album(page)).viewer!.close.rect);
   await expect.poll(async () => textures(page, ORDER)).toEqual([]);
@@ -441,5 +503,98 @@ test('@album every picture address the album reads is let go, also when the view
   const blobs = await page.evaluate(() => (window as unknown as GateWindow).__blobs);
   expect(blobs.made.length).toBeGreaterThan(0);
   expect(blobs.made.filter(u => !blobs.gone.includes(u))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@album a right or middle click in the viewer is not a swipe: it leaves the CG where it is', async ({ page }) => {
+  // Arrange: a swipe has turned the viewer on once.
+  const errors = await begin(page, ['alb_b', 'alb_a', 'alb_d']);
+  const a = await painted(page);
+  await tap(page, a.cards.cg_alb_wide.rect);
+  await expect.poll(async () => (await album(page)).viewer?.shown).toBe(true);
+  const view = (await state(page)).view, mid = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+  await swipe(page, { x: mid.x + 300, y: mid.y }, { x: mid.x - 300, y: mid.y });
+  await expect.poll(async () => (await album(page)).viewer?.at).toBe(2);
+
+  // Act: a right click and a middle click on the picture, then a plain tap (which hides the bars).
+  const p = await pagePoint(page, { ...mid, w: 0, h: 0 });
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  await page.mouse.click(p.x, p.y, { button: 'middle' });
+  await tap(page, { ...mid, w: 0, h: 0 });
+
+  // Assert: the bars are hidden by the tap, and the CG is the same.
+  await expect.poll(async () => (await album(page)).viewer?.chrome).toBe(false);
+  expect((await album(page)).viewer!.at).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('@album a device read that comes back after the album was left is let go and makes nothing', async ({ page }) => {
+  // Arrange: the first card's read goes to the device and is held once it has come back.
+  await withGate(page, true);
+  const errors = await begin(page, ['alb_a']);
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  await holdAfterRead(page);
+  await countBlobs(page);
+  await letGo(page);
+  await expect.poll(async () => heldAt(page, '__readGate')).toBe(1);
+
+  // Act: leave, then let the read come back.
+  await tap(page, (await album(page)).targets.back);
+  await arrive(page, 'Gallery');
+  await trackTextures(page, ['cg_alb_wide', 'cg_alb_tall']);
+  await releaseHeld(page, '__readGate');
+  await page.waitForTimeout(500);
+
+  // Assert
+  expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBe(0);
+  const blobs = await leftBlobs(page);
+  expect(blobs.made).toBeGreaterThan(0);
+  expect(blobs.left).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@album a picture still decoding when the album is left never becomes a texture', async ({ page }) => {
+  // Arrange: the first card's picture held as it decodes.
+  await withGate(page, true);
+  const errors = await begin(page, ['alb_a']);
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  await holdDecode(page);
+  await countBlobs(page);
+  await letGo(page);
+  await expect.poll(async () => heldAt(page, '__decodeGate')).toBe(1);
+
+  // Act: leave, then let it decode.
+  await tap(page, (await album(page)).targets.back);
+  await arrive(page, 'Gallery');
+  await trackTextures(page, ['cg_alb_wide', 'cg_alb_tall']);
+  await releaseHeld(page, '__decodeGate');
+  await page.waitForTimeout(500);
+
+  // Assert
+  expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBe(0);
+  expect((await leftBlobs(page)).left).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@album a picture that decodes after the wait is over is dropped, and its card says 그림 없음', async ({ page }) => {
+  // Arrange: both waits one second (?artWait), the first card's picture held as it decodes.
+  await withGate(page, true);
+  const errors = await begin(page, ['alb_a'], 'Album', ART, '&artWait=1000');
+  await expect.poll(async () => held(page)).toEqual([['cg_alb_wide']]);
+  await holdDecode(page);
+  await countBlobs(page);
+  await trackTextures(page, ['cg_alb_wide']);
+  await letGo(page);
+  await expect.poll(async () => heldAt(page, '__decodeGate')).toBe(1);
+
+  // Act: the wait runs out while it decodes; then it decodes.
+  await expect.poll(async () => (await album(page)).cards.cg_alb_wide.face, { timeout: 10_000 }).toBe('missing');
+  await releaseHeld(page, '__decodeGate');
+  await page.waitForTimeout(500);
+
+  // Assert
+  expect(await page.evaluate(() => (window as unknown as GateWindow).__albumMax)).toBe(0);
+  expect((await album(page)).cards.cg_alb_wide.face).toBe('missing');
+  expect((await leftBlobs(page)).left).toEqual([]);
   expect(errors).toEqual([]);
 });

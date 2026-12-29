@@ -72,6 +72,14 @@ const DEPTH = { grid: 1, header: 6, viewer: 20 } as const;
 /** The key of `key`'s small copy. */
 const copyOf = (key: string): string => `${key}~album`;
 
+/** True for a touch or the mouse's main button: the other buttons (and their stale press points) are not taps or swipes. */
+const primary = (p: Phaser.Input.Pointer): boolean => !(p.event instanceof MouseEvent) || p.event.button === 0;
+/** How far `p` is now from `from` (game px, as Phaser's own press points). */
+const moved = (p: Phaser.Input.Pointer, from: { x: number; y: number }): { dx: number; dy: number; d: number } => {
+  const dx = p.x - from.x, dy = p.y - from.y;
+  return { dx, dy, d: Math.hypot(dx, dy) };
+};
+
 /** What a card's picture area shows. */
 type Face = 'copy' | 'missing' | 'loading';
 
@@ -91,8 +99,8 @@ type Viewer = {
   next: Button;
   at: number;
   chromeOn: boolean;
-  /** True from a press that began on the view (not on a bar's button) until it is let go. */
-  padDown: boolean;
+  /** Where a press that began on the view (not on a bar's button) went down, until it is let go. */
+  from: { x: number; y: number } | null;
   /** Takes the viewer's scene-wide pointer listeners off. */
   offInput: () => void;
 };
@@ -231,12 +239,14 @@ export class AlbumScene extends Phaser.Scene {
     card.add(count ? [title, count] : [title]);
     // A tap: pressed on the card and let go there without a drag (a press that slid off 다음 or another card is not one).
     const hit = this.add.zone(0, 0, CARD.w, CARD.h).setOrigin(0).setInteractive({ useHandCursor: true });
-    let pressed = false;
-    hit.on('pointerdown', () => { pressed = true; }).on('pointerout', () => { pressed = false; });
+    let from: { x: number; y: number } | null = null;
+    hit.on('pointerdown', (p: Phaser.Input.Pointer) => { from = primary(p) ? { x: p.x, y: p.y } : null; })
+      .on('pointerout', () => { from = null; });
     hit.on('pointerup', (p: Phaser.Input.Pointer) => {
-      const was = pressed;
-      pressed = false;
-      if (was && p.getDistance() <= sp[4]) this.openViewer(this.entries.indexOf(e));
+      if (!primary(p)) return;
+      const at = from;
+      from = null;
+      if (at && moved(p, at).d <= sp[4]) this.openViewer(this.entries.indexOf(e));
     });
     card.add(hit);
     this.cards.set(e.key, { rect: { x, y, w: CARD.w, h: CARD.h }, face, shows: 'loading' });
@@ -445,17 +455,19 @@ export class AlbumScene extends Phaser.Scene {
     }).setName('viewer-next');
     chrome.add([shade, title, counter, close, prev, next]);
     root.add(chrome);
-    const vw: Viewer = { root, chrome, picture: null, note, title, counter, close, prev, next, at, chromeOn: true, padDown: false, offInput: () => {} };
-    pad.on('pointerup', (p: Phaser.Input.Pointer) => { if (vw.padDown && p.getDistance() <= sp[4]) this.toggleChrome(); });
+    const vw: Viewer = { root, chrome, picture: null, note, title, counter, close, prev, next, at, chromeOn: true, from: null, offInput: () => {} };
+    pad.on('pointerup', (p: Phaser.Input.Pointer) => { if (vw.from && primary(p) && moved(p, vw.from).d <= sp[4]) this.toggleChrome(); });
     // The swipe is read on the scene, so one that ends on 이전, 다음 or 닫기 (on top of the view) still turns.
-    const down = (_p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => { vw.padDown = over.includes(pad); };
-    const up = (p: Phaser.Input.Pointer): void => {
-      if (!vw.padDown) return;
-      vw.padDown = false;
-      const dx = p.upX - p.downX;
-      if (Math.abs(dx) >= VIEWER.swipe && Math.abs(dx) > Math.abs(p.upY - p.downY)) this.step(dx < 0 ? 1 : -1);
+    const down = (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => {
+      if (primary(p)) vw.from = over.includes(pad) ? { x: p.x, y: p.y } : null;
     };
-    const outside = (): void => { vw.padDown = false; };
+    const up = (p: Phaser.Input.Pointer): void => {
+      if (!vw.from || !primary(p)) return;
+      const { dx, dy } = moved(p, vw.from);
+      vw.from = null;
+      if (Math.abs(dx) >= VIEWER.swipe && Math.abs(dx) > Math.abs(dy)) this.step(dx < 0 ? 1 : -1);
+    };
+    const outside = (): void => { vw.from = null; };
     this.input.on('pointerdown', down).on('pointerup', up).on('pointerupoutside', outside);
     vw.offInput = () => { this.input.off('pointerdown', down).off('pointerup', up).off('pointerupoutside', outside); };
     this.viewer = vw;
