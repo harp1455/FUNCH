@@ -1,4 +1,4 @@
-import config from '../../data/config.json';
+import config from '../../data/config.json' with { type: 'json' };
 import type { CareLead } from './careLead';
 import type { StatBlock } from './types';
 
@@ -209,6 +209,14 @@ export type Tuning = {
   careMax: number;
   /** Affection calming an overheated character (과열 진정) adds, with or without a scene. */
   overheatAffection: number;
+  /**
+   * Affection a won run adds to each of its party, fallen or not (통합 할 일 15; spec
+   * 2026-12-30-hunt-records-design §1: fighting the 염 together brings them closer, less than a care
+   * talk). core/run.ts finishRun. 0 turns it off.
+   */
+  winAffection: number;
+  /** What winAffection becomes for a won run that earned every one of its medals (core/grade.ts medalsOf). */
+  winAffectionMedals: number;
   /** Name entry: the longest player name, in UTF-16 code units (`string.length`). */
   playerNameMax: number;
   /**
@@ -330,7 +338,7 @@ type ConfigLike = {
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
-  overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; augmentHeat?: Entry; heatWarm?: Entry; careMax?: Entry; overheatAffection?: Entry;
+  overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; augmentHeat?: Entry; heatWarm?: Entry; careMax?: Entry; overheatAffection?: Entry; winAffection?: Entry; winAffectionMedals?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -426,6 +434,8 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     heatWarm: (cfg.heatWarm ?? config.heatWarm).value,
     careMax: (cfg.careMax ?? config.careMax).value,
     overheatAffection: (cfg.overheatAffection ?? config.overheatAffection).value,
+    winAffection: (cfg.winAffection ?? config.winAffection).value,
+    winAffectionMedals: (cfg.winAffectionMedals ?? config.winAffectionMedals).value,
     playerNameMax: (cfg.playerNameMax ?? config.playerNameMax).value,
     powerWeights: {
       hp: (cfg.powerHp ?? config.powerHp).value,

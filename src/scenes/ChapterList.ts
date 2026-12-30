@@ -5,7 +5,9 @@
 // 결속 장면 when it has any, each done of all: §1); then every node of that chapter, one row each —
 // its number, a kind chip, its title, a status line (what it does, 완료, or the first missing
 // condition) and, when it can be played, an action button on the right (a lock mark when it
-// cannot). The rows that do not fit page by drag or wheel (ui/RowPager.ts, as the event list
+// cannot). A done hunt's status reads its record after 완료 ("완료 · 클리어 3회 · 최고 9라운드",
+// 통합 할 일 15) with a small star per medal of the hunt after it, filled for one ever earned
+// (ui/marks.ts drawStar, the medals' mark). The rows that do not fit page by drag or wheel (ui/RowPager.ts, as the event list
 // does), and the list opens with the next node in view (with none, the first row that can still be
 // played for the first time, so a 결속 장면 waiting on a later page shows); a chapter with no node
 // yet says its story is still to come, in the middle of the room the rows would take. The row of
@@ -19,7 +21,7 @@ import { doneStandInText } from '../core/standIn';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { SAFE, type Rect } from '../ui/layout';
-import { drawLock } from '../ui/marks';
+import { drawLock, drawStar } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { RowPager } from '../ui/RowPager';
 import { HAIRLINE } from '../ui/shapes';
@@ -38,6 +40,8 @@ const KIND_W = 104;
 const COL_TITLE = 216;
 /** The row action button. */
 const ACTION = { w: 200, h: 72 } as const;
+/** A done hunt's medal stars after its status: each star's radius, the gap between two, the gap after the status text. */
+const STARS = { r: 10, gap: 8, lead: 16 } as const;
 /** The counts line under the title: the gap between its two counts (world px). */
 const COUNTS = { gap: 48 } as const;
 /** The chapter tabs (as the event hub's): each tab's size and the gap between two. */
@@ -47,6 +51,12 @@ export const CHAPTER_SOON = '다음 이야기는 준비 중이에요';
 
 /** What a row's button does. */
 export type NodeAction = { label: string; enabled: boolean; run: () => void };
+
+/**
+ * A done hunt's record on its row (core/records.ts): its words after 완료 (null before a win this
+ * build counted) and, per medal of the hunt in medal order, whether it was ever earned.
+ */
+export type NodeRecord = { text: string | null; stars: boolean[] };
 
 /** One chapter the list can show: its id, its title ("제1장") and its eyebrow ("CHAPTER 01", shown over the title only while there are no tabs). */
 export type ChapterTab = { id: string; title: string; eyebrow: string };
@@ -71,6 +81,8 @@ export type ChapterListOptions = {
   actionFor: (n: NodeView) => NodeAction | null;
   /** The status line of an open node (what it does), e.g. "호감도 +5". */
   openText: (n: NodeView) => string;
+  /** A done node's record (a hunt's), or null for none: its words go after 완료, its stars after them. */
+  recordFor?: (n: NodeView) => NodeRecord | null;
   onClose: () => void;
   /** Called after the list changed by itself (a tab, a page) or came to rest after its entrance: the lobby publishes again. */
   onChange?: () => void;
@@ -84,6 +96,8 @@ export type ChapterListView = {
   chapter: string;
   /** The tabs by chapter id ({} with one chapter): where each is, whether it takes a tap, whether it is the one shown. */
   tabs: Record<string, { rect: Rect; enabled: boolean; selected: boolean; label: string }>;
+  /** The status line of each row in view by node id, and its medal stars (filled: ever earned; [] for none). */
+  rows: Record<string, { status: string; stars: boolean[] }>;
   /** The rows in view: the first one's index, how many fit, and how many there are. */
   scroll: { first: number; fit: number; total: number };
   /** The line shown in place of rows for a chapter with no node, else null. */
@@ -118,6 +132,8 @@ export class ChapterList {
   private readonly emptyLine: Phaser.GameObjects.Text;
   /** Each built row's action button by node id; actions lists those in view. */
   private readonly built = new Map<string, Button>();
+  /** Each built row's status line and stars by node id (view().rows lists those in view). */
+  private readonly statuses = new Map<string, { status: string; stars: boolean[] }>();
   /** The chapter shown and its nodes as last read. */
   private chapter: string;
   private shown: NodeView[] = [];
@@ -189,8 +205,13 @@ export class ChapterList {
 
   /** The action buttons of the rows in view, by node id (for the checks). */
   get actions(): Map<string, Button> {
-    const inView = new Set(this.shown.slice(this.pager.first, this.pager.first + this.pager.fit).map((n) => n.id));
+    const inView = this.inView();
     return new Map([...this.built].filter(([id]) => inView.has(id)));
+  }
+
+  /** The ids of the nodes whose rows are in view. */
+  private inView(): Set<string> {
+    return new Set(this.shown.slice(this.pager.first, this.pager.first + this.pager.fit).map((n) => n.id));
   }
 
   /** What the lobby publishes of the list. */
@@ -200,6 +221,7 @@ export class ChapterList {
       counts: this.countTexts(),
       chapter: this.chapter,
       tabs: Object.fromEntries([...this.tabs].map(([id, b]) => [id, { rect: b.bounds(), enabled: !b.disabled, selected: id === this.chapter, label: b.labelText }])),
+      rows: Object.fromEntries([...this.statuses].filter(([id]) => this.inView().has(id)).map(([id, s]) => [id, { status: s.status, stars: [...s.stars] }])),
       scroll: { first: this.pager.first, fit: this.pager.fit, total: this.shown.length },
       empty: this.emptyLine.visible ? this.emptyLine.text : null,
       bar: bar ? { x: this.rect.x + this.area.x + bar.x, y: this.rect.y + this.area.y + bar.y, w: bar.w, h: bar.h } : null,
@@ -225,6 +247,7 @@ export class ChapterList {
     this.emptyLine.setVisible(this.shown.length === 0);
     for (const [tid, b] of this.tabs) b.setSelected(tid === id);
     this.built.clear();
+    this.statuses.clear();
     this.pager.refresh();
   }
 
@@ -269,6 +292,13 @@ export class ChapterList {
     const status = this.status(n);
     const st = addText(s, t, 'caption', status.text, status.color).setPosition(COL_TITLE + (status.dot ? sp[5] : 0), cy + sp[2]);
     if (status.dot) g.fillStyle(hexToInt(status.dot)).fillRect(COL_TITLE, st.y + (st.height - sp[3]) / 2, sp[3], sp[3]);
+    // A done hunt's medals after its status: a filled gold star for one ever earned, an outline for the rest.
+    const stars = status.stars ?? [];
+    stars.forEach((lit, k) => {
+      const sx = st.x + st.width + STARS.lead + STARS.r + k * (2 * STARS.r + STARS.gap);
+      drawStar(g, t, sx, st.y + st.height / 2, STARS.r, lit ? col.gold : col.textDim, lit);
+    });
+    this.statuses.set(n.id, { status: status.text, stars });
     const out: Phaser.GameObjects.GameObject[] = [g, no, kind, title, st];
     const action = this.opts.actionFor(n);
     if (action) {
@@ -286,10 +316,16 @@ export class ChapterList {
     return out;
   }
 
-  private status(n: NodeView): { text: string; color: string; dot?: string } {
+  private status(n: NodeView): { text: string; color: string; dot?: string; stars?: boolean[] } {
     const col = this.opts.theme.colors;
     // A done scene that stands in this boot keeps 완료 and says when its replay opens (standIn.ts).
-    if (n.state === 'done') return { text: doneStandInText(n.conditions) ?? '완료', color: col.accent2 };
+    const standIn = n.state === 'done' ? doneStandInText(n.conditions) : null;
+    if (standIn !== null) return { text: standIn, color: col.accent2 };
+    // A done hunt says its record after 완료, and its medals' stars follow.
+    if (n.state === 'done') {
+      const rec = this.opts.recordFor?.(n) ?? null;
+      return { text: rec?.text ? `완료 · ${rec.text}` : '완료', color: col.accent2, stars: rec?.stars };
+    }
     if (n.state === 'open') return { text: this.opts.openText(n), color: col.textDim };
     const missing = n.conditions.filter(c => !c.met);
     // State and lines share conditionMet, so a locked node lists at least one; never index an empty list.

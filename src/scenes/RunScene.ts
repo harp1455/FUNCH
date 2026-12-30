@@ -35,7 +35,7 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix, rgba } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, slots, type Rect } from '../ui/layout';
-import { drawDiamond, drawIcon } from '../ui/marks';
+import { drawDiamond, drawIcon, drawStar } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
 import { fill, light, vgrad, within } from '../ui/paint';
 import { Panel } from '../ui/Panel';
@@ -237,7 +237,7 @@ export class RunScene extends Phaser.Scene {
     return node;
   }
 
-  /** The run's medal goals, right of the title: each name with how it stands. */
+  /** The run's medal goals, right of the title: each a star (the medals' mark) with its name and how it stands. */
   private makeGoals(): Phaser.GameObjects.Container {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, goals = medalGoals(this.session.rs, ctx.pack, ctx.tuning);
     const box = this.add.container(0, 0), g = this.add.graphics();
@@ -246,7 +246,7 @@ export class RunScene extends Phaser.Scene {
       const x = GOALS.right - (goals.length - i) * (GOALS.w + GOALS.gap) + GOALS.gap, cy = GOALS.y + GOALS.h / 2;
       const color = goal.state === 'met' ? col.gold : goal.state === 'missed' ? col.panelEdge : col.textDim;
       g.fillStyle(hexToInt(col.bg), t.shape.scrimAlpha).fillRect(x, GOALS.y, GOALS.w, GOALS.h).fillStyle(hexToInt(color)).fillRect(x, GOALS.y + GOALS.h - 2, GOALS.w, 2);
-      drawDiamond(g, t, x + sp[4] + 10, cy, 11, color, goal.state === 'met');
+      drawStar(g, t, x + sp[4] + 10, cy, 13, color, goal.state === 'met');
       const words = (text: string, y: number, c: string): Phaser.GameObjects.Text => {
         const o = addText(this, t, 'caption', '', c).setOrigin(0, 0.5).setPosition(x + sp[4] + 32, y);
         fitText(o, text, { w: GOALS.w - sp[4] - 40, h: 30 });

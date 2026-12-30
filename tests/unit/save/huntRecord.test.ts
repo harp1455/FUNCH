@@ -1,9 +1,11 @@
 // Vitest: the save's optional hunt records (progress.ts `hunts`, spec 2026-12-26-battle-teaching
 // §5): they load back as they were, a save without them loads unchanged (no version change, so
-// older builds keep reading it), keys this build does not know are kept, and a wrong type in a key
-// it knows is unreadable like elsewhere.
+// older builds keep reading it), keys this build does not know are kept, and a wrong type in `lost`
+// is unreadable like elsewhere; the keys 통합 15 added (clears, best, medals) are read leniently
+// (core/records.ts), so a wrong type in one of them leaves the save readable.
 import { describe, expect, it } from 'vitest';
 import { lostInRow, newProgress, PROGRESS_VERSION } from '../../../src/core/progress';
+import { huntRecord } from '../../../src/core/records';
 import { SAVE_CORRUPT_KEY, SAVE_KEY, createSaver, loadSave, serialize, writeSave, type KeyValueStore } from '../../../src/core/save';
 import { loadTestPack } from '../fixtures/pack';
 
@@ -49,9 +51,9 @@ describe('save: hunts', () => {
     expect(lostInRow(r.progress, 'nowhere')).toBe(0);
   });
 
-  it('keeps keys a later build may add, inside a record and in a record without lost', async () => {
-    // Arrange: 통합 15 is to add clears and best rounds to the same records.
-    const p = { ...newProgress(pack), hunts: { ch1_hunt1: { lost: 1, clears: 3, best: 7 }, ch1_mujin: { clears: 1 } } };
+  it('keeps the 통합 15 keys and keys a later build may add, inside a record and in a record without lost', async () => {
+    // Arrange
+    const p = { ...newProgress(pack), hunts: { ch1_hunt1: { lost: 1, clears: 3, best: 7, medals: ['safe'] }, ch1_mujin: { clears: 1, later: [1] } } };
 
     // Act
     const r = await loadSave(memoryStore({ [SAVE_KEY]: serialize(p) }), pack);
@@ -60,6 +62,20 @@ describe('save: hunts', () => {
     expect(r.recovered).toBe(false);
     expect(r.progress).toStrictEqual(p);
     expect(lostInRow(r.progress, 'ch1_mujin')).toBe(0);
+  });
+
+  it('loads a save whose 통합 15 keys have the wrong type, and reads them as none', async () => {
+    // Arrange
+    const p = { ...newProgress(pack), hunts: { ch1_hunt1: { lost: 1, clears: 'x', best: -3, medals: { safe: true } } } };
+
+    // Act
+    const r = await loadSave(memoryStore({ [SAVE_KEY]: serialize(p as never) }), pack);
+
+    // Assert
+    expect(r.recovered).toBe(false);
+    expect(r.progress.hunts).toStrictEqual(p.hunts);
+    expect(huntRecord(r.progress, 'ch1_hunt1')).toEqual({ clears: 0, best: null, medals: [] });
+    expect(lostInRow(r.progress, 'ch1_hunt1')).toBe(1);
   });
 
   it.each([

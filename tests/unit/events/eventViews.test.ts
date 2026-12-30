@@ -199,6 +199,21 @@ describe('limitedCharacters and hiddenCharacters', () => {
     expect(limitedCharacters(byQuest, newProgress(byQuest), MID)).toEqual([{ id: 'minho', state: 'limited' }]);
   });
 
+  it('counts a join on wins or medals of an event run (통합 15), but not of a chapter run', () => {
+    // Arrange
+    const byClear = seasonGame();
+    byClear.characters.minho.joins = [{ kind: 'clear', run: 'winter_hunt', gte: 1 }];
+    const byMedal = seasonGame();
+    byMedal.characters.minho.joins = [{ kind: 'medal', run: 'winter_hunt', gte: 2 }];
+    const byChapter = seasonGame();
+    byChapter.characters.minho.joins = [{ kind: 'clear', run: 'ch1_hunt1', gte: 1 }];
+
+    // Act & Assert
+    expect(limitedCharacters(byClear, newProgress(byClear), MID)).toEqual([{ id: 'minho', state: 'limited' }]);
+    expect(limitedCharacters(byMedal, newProgress(byMedal), MID)).toEqual([{ id: 'minho', state: 'limited' }]);
+    expect(limitedCharacters(byChapter, newProgress(byChapter), GRACE_END)).toEqual([]);
+  });
+
   it('counts a join flag set by a scene the event\'s story chains on to, and hides him after the season', () => {
     // Arrange: the first story leads on to a scene no node lists, and only that scene lets him join.
     const pack = seasonGame();
