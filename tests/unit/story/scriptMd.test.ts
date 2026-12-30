@@ -537,6 +537,9 @@ describe('sound cues and screen effects (통합 할 일 13, spec 2026-12-30-soun
     // after a (합류) that only one path reached (the other ended before it): that path's end line
     const one = parse(`${CHOICE}\n**(1 선택)**\n일\n[장면 끝]\n**(2 선택)**\n이\n**(합류)**\n[효과음: sfx_x]\n[장면 끝]`);
     expect(one.lines.slice(1)).toEqual([{ text: '일', end: true }, { text: '이', end: true, sfx: ['sfx_x'] }]);
+    // the same when the path that reached it is not the last one written
+    const first = parse(`${CHOICE}\n**(1 선택)**\n일\n**(2 선택)**\n이\n[장면 끝]\n**(합류)**\n[효과음: sfx_x]\n[장면 끝]`);
+    expect(first.lines.slice(1)).toEqual([{ text: '일', end: true, sfx: ['sfx_x'] }, { text: '이', end: true }]);
   });
 
   it('a cue after (N 선택) or (합류) goes on the first line of that path', () => {

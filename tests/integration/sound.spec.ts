@@ -63,31 +63,35 @@ async function fakeAudio(page: Page): Promise<void> {
 const media = (page: Page): Promise<Media> => page.evaluate(() => (window as unknown as { __media: Media }).__media);
 const sound = async (page: Page): Promise<NonNullable<Screens['sound']>> => (await state<Screens>(page)).sound!;
 const lobbyMenu = async (page: Page): Promise<GameMenuView | null> => (await state<Screens>(page)).lobby!.gameMenu;
+const storyMenu = async (page: Page): Promise<GameMenuView | null> => (await state<Screens>(page)).story!.gameMenu;
 
 /**
- * Opens the lobby's menu, brings the 소리 row into view, taps `step` and closes the menu; `shot`
- * keeps a picture of the row, and `before` sees the menu just before the tap.
+ * Opens the lobby's menu (or, `on: 'story'`, the story's), brings the 소리 row into view, taps
+ * `step` and closes the menu; `shot` keeps a picture of the row, and `before` sees the menu just
+ * before the tap.
  */
-async function pickSound(page: Page, step: 'off' | 'low' | 'normal', shot?: string, before?: (m: GameMenuView) => void): Promise<void> {
-  await tap(page, (await state<Screens>(page)).lobby!.buttons.menu.rect);
-  await expect.poll(() => lobbyMenu(page)).not.toBeNull();
+async function pickSound(page: Page, step: 'off' | 'low' | 'normal', shot?: string, before?: (m: GameMenuView) => void, on: 'lobby' | 'story' = 'lobby'): Promise<void> {
+  const menu = on === 'lobby' ? lobbyMenu : storyMenu;
+  const s = await state<Screens>(page);
+  await tap(page, on === 'lobby' ? s.lobby!.buttons.menu.rect : s.story!.targets.menu.rect);
+  await expect.poll(() => menu(page)).not.toBeNull();
   await settle(page);
   // The settings rows page a row at a time under the wheel (RowPager): roll until 소리's are in view.
-  const first = (await lobbyMenu(page))!['textSpeed-normal'].rect;
+  const first = (await menu(page))!['textSpeed-normal'].rect;
   const box = (await page.locator('#game').boundingBox())!, v = (await state(page)).view, k = box.width / v.w;
   await page.mouse.move(box.x + (first.x + first.w / 2 - v.x) * k, box.y + (first.y + first.h / 2 - v.y) * k);
   await expect.poll(async () => {
-    if ((await lobbyMenu(page))![`sound-${step}`]) return true;
+    if ((await menu(page))![`sound-${step}`]) return true;
     await page.mouse.wheel(0, 120);
     return false;
   }, { timeout: 10_000, intervals: [300] }).toBe(true);
   await settle(page);
   if (shot) await page.screenshot({ path: `${EVIDENCE}/${shot}` });
-  before?.((await lobbyMenu(page))!);
-  await tap(page, (await lobbyMenu(page))![`sound-${step}`].rect);
-  await expect.poll(async () => (await lobbyMenu(page))![`sound-${step}`].selected).toBe(true);
+  before?.((await menu(page))!);
+  await tap(page, (await menu(page))![`sound-${step}`].rect);
+  await expect.poll(async () => (await menu(page))![`sound-${step}`].selected).toBe(true);
   await page.keyboard.press('Escape');
-  await expect.poll(() => lobbyMenu(page)).toBeNull();
+  await expect.poll(() => menu(page)).toBeNull();
 }
 
 /** Starts scene `key` from the screen that is up. */
@@ -268,6 +272,18 @@ const CUE_PICK_PACK = {
   ] },
 };
 
+/** A test-only story whose second page, a choice, carries an effect, a shake and a flash. */
+const CUE_ASK = 'test_sound_ask';
+const CUE_ASK_PACK = {
+  ...CUE_PACK, id: 'test_sound_ask',
+  scenes: { [CUE_ASK]: { id: CUE_ASK, kind: 'story', requires: [], script: CUE_ASK, onComplete: {} } },
+  scripts: { [CUE_ASK]: [
+    { text: '[소리 묻기 앞]', bg: '지부 1층 사무실, 아침' },
+    { text: '[소리 묻기]', sfx: ['sfx_cue'], screen: ['shake', 'flash'], choice: [{ text: '[고르기]', goto: 2 }] },
+    { text: '[소리 묻기 끝]' },
+  ] },
+};
+
 /** The story camera's flash: `alpha` now, and `_alpha`, the strength the flash running (or last run) started from. */
 const flashOf = (page: Page): Promise<{ alpha: number; base: number }> => page.evaluate(() => {
   const f = window.__phaserGame!.scene.getScene('Story').cameras.main.flashEffect as unknown as { alpha: number; _alpha: number };
@@ -345,6 +361,38 @@ test('@sound skip passes the cues by, and the music catches up with the page ski
   await expect.poll(async () => (await sound(page)).music).toBe('bgm_cue_b');
   expect(await story(page)).toMatchObject({ music: 'bgm_cue_b', musicAsks: 2, effects: { shake: 0, flash: 0 } });
   expect((await sound(page)).plays.sfx_cue).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test('@sound skip that stops on a choice page passes that page\'s cues by too', async ({ page }) => {
+  // Arrange: a seen scene (스킵 asks nothing) whose second page is a choice with cues.
+  const errors = await cueStory(page, { seen: true, pack: CUE_ASK_PACK, id: CUE_ASK });
+  await complete(page);
+
+  // Act: skip runs onto the choice page, where it stops.
+  await skipOn(page);
+  await expect.poll(async () => { const s = await story(page); return s.line === 1 && !s.skip && (s.choices?.length ?? 0) > 0; }, { timeout: 15_000 }).toBe(true);
+  await settle(page);
+
+  // Assert: no effect, no shake, no flash.
+  expect((await story(page)).effects).toEqual({ shake: 0, flash: 0 });
+  expect((await sound(page)).plays.sfx_cue).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test('@sound 소리 turned on from the story\'s menu: the script\'s next effect sounds at once', async ({ page }) => {
+  // Arrange: the story opens under 소리 끄기, so it prepares nothing.
+  const errors = await cueStory(page, { settings: { sound: 'off' } });
+  expect(await sound(page)).toMatchObject({ level: 'off', device: 'none' });
+
+  // Act: 소리 보통 from the story's own menu, then the page with [효과음: sfx_cue].
+  await pickSound(page, 'normal', undefined, undefined, 'story');
+  await expect.poll(async () => (await sound(page)).device).toBe('running');
+  await next(page);
+
+  // Assert: that first cue sounds (it is not lost to a load it only then starts).
+  await expect.poll(async () => (await sound(page)).plays.sfx_cue).toBe(1);
+  expect((await story(page)).effects).toEqual({ shake: 1, flash: 1 });
   expect(errors).toEqual([]);
 });
 
