@@ -1,5 +1,6 @@
-// Vitest: the icon sheets (src/ui/skillIcons.ts, guide 08) name every skill, trait and ultimate of the
-// base pack once, so a new sheet needs no code.
+// Vitest: the icon sheets (src/ui/skillIcons.ts, guide 08) name every skill and ultimate of the base
+// pack once, and each character's first three traits (the ones after level 6 show the trait mark
+// until a sheet draws them), so a new sheet needs no code.
 import { describe, expect, it } from 'vitest';
 import characters from '../../../data/base/characters.json';
 import { ICON_SHEETS } from '../../../src/ui/skillIcons';

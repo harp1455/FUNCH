@@ -86,7 +86,7 @@ export type PartyDetailOptions = {
   sold: ReadonlySet<keyof StatBlock>;
   /** A tap on a cell's 강화. */
   onUpgrade: (stat: keyof StatBlock) => void;
-  /** A tap on the other tab, once the panel shows it. */
+  /** A tap on a tab other than the one shown (any of the three), with its id, once the panel shows it. */
   onTab?: (tab: DetailTab) => void;
 };
 
