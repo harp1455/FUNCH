@@ -3,7 +3,7 @@ import { loadBasePack, validatePack } from '../../../src/core/content';
 import { bondScene } from '../../../src/core/care';
 import { completeScene, newProgress, withJoined, type Progress } from '../../../src/core/progress';
 import { markStandIns } from '../../../src/core/standIn';
-import { afterScene, chainTarget, finishStory, openingDue, runIntro, startStory } from '../../../src/core/story';
+import { afterScene, chainTarget, commissionAfter, finishStory, openingDue, runIntro, startStory } from '../../../src/core/story';
 import { effectiveStats } from '../../../src/core/stats';
 import { defaultTuning, tuningFrom } from '../../../src/core/tuning';
 import type { ContentPack, SceneDef } from '../../../src/core/types';
@@ -117,7 +117,30 @@ describe('전담 의뢰 chain (통합 14)', () => {
       const unwon = completeScene(bonded(char), pack.scenes[`${run}_after`]);
       expect(bondScene(pack, unwon, statsOf(unwon), char, 0)).toBeNull();
     });
+
+    it(`offers ${run}'s story after again from its row once won, until it is seen`, () => {
+      // Arrange: won, and the result screen left before 「이야기 계속」
+      const p = bonded(char), won = { ...p, questsDone: [`q_${run}`] };
+
+      // Act / Assert
+      expect(commissionAfter(pack, p, run)).toBeNull();
+      expect(commissionAfter(pack, won, run)).toBe(`${run}_after`);
+      expect(commissionAfter(pack, completeScene(won, pack.scenes[`${run}_after`]), run)).toBeNull();
+    });
   }
+
+  it('offers no story after for a main-path hunt (its story has its own row), a stand-in or an unknown run', () => {
+    // Arrange: 머슬팩토리 won, its 「첫 과열」 not yet seen
+    const p = { ...newProgress(pack, defaultTuning), questsDone: ['q_ch1_hunt1'] };
+    const won = { ...bonded('taeho'), questsDone: ['q_taeho_commission'] };
+    const fallback = markStandIns(pack, new Map([['taeho_commission_after', 'unloaded' as const]]));
+
+    // Act / Assert
+    expect(pack.runs.ch1_hunt1.next).toEqual({ scene: 'ch1_firstheat' });
+    expect(commissionAfter(pack, p, 'ch1_hunt1')).toBeNull();
+    expect(commissionAfter(fallback, won, 'taeho_commission')).toBeNull();
+    expect(commissionAfter(pack, won, 'no_such_run')).toBeNull();
+  });
 });
 
 /** `p` once scene `id` of `pack` has played to its end the first time (no choice picked). */

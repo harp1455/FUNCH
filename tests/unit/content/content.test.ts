@@ -655,7 +655,8 @@ describe('base pack content', () => {
     expect(base.scenes.join_stub.onComplete.setFlags).toEqual(['join_doyun', 'join_giseok']);
     // The two bridge scenes (n10 「첫 출동」, n11 「첫 과열」) go in after 발령 and after the first hunt; the minigame
     // row n4, which only ever said 준비 중, is gone (spec 2026-12-26-chapter-advance-design §1); the rest of
-    // chapter 1 (n12 to n17, §2) goes after 무진's join and before the 결속 장면: 16 rows.
+    // chapter 1 (n12 to n17, §2) goes after 무진's join and before the 결속 장면, and the three 전담 의뢰
+    // rows (n18 to n20, 통합 14) come last: 19 rows.
     expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual([
       'n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n12', 'n13', 'n14', 'n15', 'n16', 'n17', 'n5', 'n6', 'n18', 'n19', 'n20',
     ]);

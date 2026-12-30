@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedSave, state as stateOf, tap } from './game';
 import { anyReady, complete, next, playToResult, settle, skipThroughChoices, skipToEnd, type HuntDef } from './play';
+import type { Rect } from './game';
 import type { Screen, Screens } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
@@ -43,6 +44,10 @@ const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
 /** `char`'s 결속 1·2단계 (seen in the save: the 의뢰 opens on the second). */
 const bonds12 = (char: string): string[] => [`${char}_adult_1`, `${char}_adult_2`];
+
+/** Whether text `label` is drawn inside `rect` (a row button's label: the lobby publishes its rect alone). */
+const labelled = (s: Screens, rect: Rect, label: string): boolean => s.bounds!.some(b => b.name === `text:${label}`
+  && b.rect.x >= rect.x - 1 && b.rect.x + b.rect.w <= rect.x + rect.w + 1 && b.rect.y >= rect.y - 1 && b.rect.y + b.rect.h <= rect.y + rect.h + 1);
 
 /** Waits until the story screen plays `sceneId` and is ready (a chained scene restarts the same screen). */
 async function storyOf(page: Page, sceneId: string): Promise<NonNullable<Screens['story']>> {
@@ -214,5 +219,46 @@ test('@run a 전담 의뢰 won before goes straight to its pick, and its win off
   s = await state(page);
   expect(s.result).toMatchObject({ outcome: 'won', story: null });
   expect(s.result!.cta.label).not.toBe('이야기 계속');
+  expect(errors).toEqual([]);
+});
+
+test('@lobby a 전담 의뢰 won with its story after unseen plays that story from its row, then his 3단계, and the row goes back to 다시 토벌', async ({ page }) => {
+  test.setTimeout(180_000);
+  // Arrange: 태호's 의뢰 won and its story before seen, the result screen left before 「이야기 계속」
+  // (in chapter 1, short of 「결산」). Nothing else leads to the story after, and his 3단계 waits on it.
+  const { row, run, char } = COMMISSIONS[0];
+  const hunt = runs[run], before = hunt.intro!.scene, after = hunt.next!.scene, bond3 = scenes[after].next!.scene;
+  const seen = [...STAYING, ...bonds12(char), before];
+  await seed(page, seedSave({ ...JOINED, seenScenes: seen, questsDone: [...QUESTS, hunt.completesQuest], party: ['ijun', 'mujin'] }));
+  const errors = await open(page, 'scene=Lobby', W, H);
+  let s = await arrive(page, 'Lobby');
+  expect(s.lobby!.nodes.find(n => n.id === row)!.state).toBe('done');
+
+  // Act: the list, paged to the row.
+  s = await listTo(page, row);
+
+  // Assert: its button plays the story after (뒤 이야기), not 다시 토벌.
+  const button = s.lobby!.nodeActions[row];
+  expect(button).toMatchObject({ enabled: true });
+  expect(labelled(s, button.rect, '뒤 이야기'), '뒤 이야기 on the row').toBe(true);
+  expect(labelled(s, button.rect, '다시 토벌')).toBe(false);
+  expectInsideSafe(s);
+  await page.screenshot({ path: `${EVIDENCE}/commission-row-after.png` });
+
+  // Act: the button; the story after plays, and its end goes on into his 3단계.
+  await tap(page, button.rect);
+  let st = await storyOf(page, after);
+  expect(st).toMatchObject({ kind: 'story', run: null, replay: false });
+  await skipToEnd(page, after);
+  st = await storyOf(page, bond3);
+  expect(st).toMatchObject({ kind: 'adult', replay: false, standIn: null });
+  st = await complete(page);
+  while (!(await next(page)).done) { /* the dummy lines */ }
+
+  // Assert: back at the lobby, both recorded; the row's button is 다시 토벌 again.
+  s = await arrive(page, 'Lobby');
+  expect(s.progress!.seenScenes).toEqual([...seen, after, bond3]);
+  s = await listTo(page, row);
+  expect(labelled(s, s.lobby!.nodeActions[row].rect, '다시 토벌'), '다시 토벌 on the row').toBe(true);
   expect(errors).toEqual([]);
 });

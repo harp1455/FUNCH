@@ -178,13 +178,14 @@ test('@flow the lobby lists the chapter nodes and the party and gallery buttons'
   // 「첫 출동」 (n10) and 「첫 과열」 (n11) stand around the first hunt; 무진's story (n7), his rampage
   // hunt (n8) and his join (n9) come after 태호 케어, then 「불가마」 (n12), the 찜질방 hunt (n13),
   // 「김 서린 휴게실」 (n14), 「구장의 주인」 (n15), the 야구장 hunt (n16) and 「결산」 (n17). No minigame
-  // row (spec 2026-12-26-chapter-advance-design §1, §2). Last, after 태호's bond scenes, the three
-  // 전담 의뢰 (n18-n20, 통합 14), each shut until its companion's 2단계 is seen.
+  // row (spec 2026-12-26-chapter-advance-design §1, §2). Last, after 태호's bond scenes, the 전담 의뢰
+  // (n18-n20, 통합 14), each shut until its companion's 2단계 is seen; 무진's (n20) is not listed
+  // before he joins, as its row would name him.
   expect(lobby.nodes.map(n => [n.id, n.type, n.state])).toEqual([
     ['n1', 'scene', 'open'], ['n10', 'scene', 'locked'], ['n2', 'run', 'locked'], ['n11', 'scene', 'locked'], ['n3', 'interact', 'locked'],
     ['n7', 'scene', 'locked'], ['n8', 'run', 'locked'], ['n9', 'scene', 'locked'],
     ['n12', 'scene', 'locked'], ['n13', 'run', 'locked'], ['n14', 'scene', 'locked'], ['n15', 'scene', 'locked'], ['n16', 'run', 'locked'], ['n17', 'scene', 'locked'],
-    ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'], ['n18', 'run', 'locked'], ['n19', 'run', 'locked'], ['n20', 'run', 'locked'],
+    ['n5', 'scene', 'locked'], ['n6', 'scene', 'locked'], ['n18', 'run', 'locked'], ['n19', 'run', 'locked'],
   ]);
   expect(lobby.nodes.find(n => n.id === 'n2')!.missing).toEqual(['이야기: 제1장 1화 「발령」 열람']);
   for (const k of ['party', 'gallery', 'story', 'care', 'sortie'] as const) expect(lobby.buttons[k], k).toBeDefined();
@@ -570,14 +571,15 @@ test('@flow turning 잠긴 장면 예고 off in the gallery keeps the grid where
 test.describe('@flow chapter 1 with the bridge scenes', () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test('the chapter list pages its nineteen rows, with the stories numbered in order', async ({ page }) => {
+  test('the chapter list pages its rows (eighteen of nineteen before 무진 joins), with the stories numbered in order', async ({ page }) => {
     // Arrange: the first hunt won and 「첫 출동」 seen, 「첫 과열」 not yet (also an older save that won it before the bridges).
     await seed(page, seedSave({ seenScenes: ['prologue_world', 'ch1_intro', 'ch1_amp'], questsDone: ['q_ch1_hunt1'] }));
     const errors = await open(page, 'scene=Lobby', 960, 540);
     let s = await arrive(page, 'Lobby');
     const nodes = s.lobby!.nodes;
+    // 무진's 전담 의뢰 (n20) waits for his join: its row would name him before the story does.
     expect(chapters.ch1.nodes).toHaveLength(19);
-    expect(nodes.map(n => n.id)).toEqual(chapters.ch1.nodes.map(n => n.id));
+    expect(nodes.map(n => n.id)).toEqual(chapters.ch1.nodes.map(n => n.id).filter(id => id !== 'n20'));
     // The story numbers follow the list: the two bridges are 2화 and 3화, 무진's stories after them, the end of the chapter last.
     expect(nodes.filter(n => n.type === 'scene' && n.kind === '이야기').map(n => [n.id, n.title])).toEqual([
       ['n1', '제1장 1화 「발령」'], ['n10', '제1장 2화 「첫 출동」'], ['n11', '제1장 3화 「첫 과열」'],
@@ -587,7 +589,7 @@ test.describe('@flow chapter 1 with the bridge scenes', () => {
     expect(nodes.map(n => [n.id, n.state])).toEqual([
       ['n1', 'done'], ['n10', 'done'], ['n2', 'done'], ['n11', 'open'], ['n3', 'open'], ['n7', 'locked'],
       ['n8', 'locked'], ['n9', 'locked'], ['n12', 'locked'], ['n13', 'locked'], ['n14', 'locked'], ['n15', 'locked'],
-      ['n16', 'locked'], ['n17', 'locked'], ['n5', 'locked'], ['n6', 'locked'], ['n18', 'locked'], ['n19', 'locked'], ['n20', 'locked'],
+      ['n16', 'locked'], ['n17', 'locked'], ['n5', 'locked'], ['n6', 'locked'], ['n18', 'locked'], ['n19', 'locked'],
     ]);
     // 무진's story and 태호's first scene wait on 「첫 과열」.
     expect(nodes.find(n => n.id === 'n7')!.missing).toEqual(['이야기: 제1장 3화 「첫 과열」 열람']);

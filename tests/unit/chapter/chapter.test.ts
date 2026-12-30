@@ -635,6 +635,26 @@ describe('전담 의뢰: off the main path (통합 14)', () => {
     expect(row).toMatchObject({ type: 'run', ref: 'kai_commission', kind: '의뢰', title: '옛 도장 의뢰', state: 'open', main: false, bond: false });
   });
 
+  it('leaves a commission row out until its companion is on the roster', () => {
+    // Arrange: 카이 not yet joined, then joined
+    const pk = withCommission(), p = newProgress(pack);
+    const away = { ...p, roster: p.roster.filter((c) => c !== 'kai') };
+
+    // Act / Assert: the row would name him before the story does
+    expect(nodesOf(pk, away).map((n) => n.id)).not.toContain('n7');
+    expect(nodesOf(pk, p).map((n) => n.id)).toContain('n7');
+    expect(chapterCounts(nodesOf(pk, away))).toEqual(chapterCounts(nodesOf(pk, p)));
+  });
+
+  it('numbers an unnamed hunt among the main-path hunts only', () => {
+    // Arrange: the chapter's one hunt has no name, the commission after it does
+    const pk = withCommission();
+
+    // Act / Assert
+    expect(pk.runs.ch1_hunt1.name).toBeUndefined();
+    expect(runTitle(pk, 'ch1_hunt1')).toBe('제1장 토벌');
+  });
+
   it('names a commission without a name by its companion, and says whose it is on the open row', () => {
     const pk = withCommission();
     expect(runRowText(pk, 'kai_commission')).toBe('카이 전담 · 토벌 1판');

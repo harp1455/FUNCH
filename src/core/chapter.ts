@@ -77,7 +77,9 @@ export function chapterIdOf(pack: ContentPack, p: Progress): string {
 /**
  * Every node of chapter `chapterId` (default: the lobby's, chapterIdOf) in order, less its
  * minigame nodes: the node type stays valid in packs (old APKs and R2 packs still carry it) but no
- * minigame is built, so its row would only ever say 준비 중 (critique 39). A scene node is done once
+ * minigame is built, so its row would only ever say 준비 중 (critique 39). A 전담 의뢰 (RunDef
+ * `commission`) is left out too while its companion is not on the roster: its row would name him
+ * before the story does (as 회상 leaves his cards out, gallery.ts onRoster). A scene node is done once
  * seen and a run node once its quest is done; care nodes repeat, so they are never done. A node
  * that is not done is open when its conditions — the node's `requires` plus, for a scene node, the
  * scene's own `requires`, each counted once — are all met and its scene stands in for nothing
@@ -97,7 +99,8 @@ export function chapterNodes(
     const intro = n.type === 'run' && Object.hasOwn(pack.runs, n.ref) ? pack.runs[n.ref].intro?.scene : undefined;
     if (intro !== undefined && !intros.has(intro)) intros.set(intro, n.ref);
   }
-  return ch.nodes.filter((n) => n.type !== 'minigame').map((n) => {
+  const away = (n: (typeof ch.nodes)[number]): boolean => n.type === 'run' && isCommission(pack, n.ref) && !p.roster.includes(pack.runs[n.ref].commission as string);
+  return ch.nodes.filter((n) => n.type !== 'minigame' && !away(n)).map((n) => {
     const scene = n.type === 'scene' ? pack.scenes[n.ref] : undefined;
     const conds = onceEach([...n.requires, ...(scene?.requires ?? [])]);
     const quest = n.type === 'run' ? pack.runs[n.ref]?.completesQuest : undefined;
@@ -140,18 +143,19 @@ function labelsOf(pack: ContentPack, type: NodeView['type'], ref: string): { kin
  *   step (new or a replay) whose run has a fixed companion overheated (`opts.calm`, 통합 8): the
  *   hunt would not start, so the step sends him to 과열 진정 first.
  * - `scene`: the first open main-path story scene, in list order.
- * - `run` with `replay: false`: the first open run. A story scene that is a run's intro (NodeView
+ * - `run` with `replay: false`: the first open main-path run. A story scene that is a run's intro (NodeView
  *   `introOf`) is the target only once its run is won (an older save won the run before the intro
  *   existed): while the intro is open and not seen and its run is open, the step is that run (the
  *   party screen's 출격 plays the intro first); while its run is locked it is passed over.
- * - `run` with `replay: true`: with nothing open on the main path, the last run of this chapter
- *   already won; when this chapter has none won, the last won among `opts.earlier` (earlier
+ * - `run` with `replay: true`: with nothing open on the main path, the last main-path run of this
+ *   chapter already won; when this chapter has none won, the last won among `opts.earlier` (earlier
  *   chapters' run nodes in pack order, so the nearest earlier chapter with a run won).
  * - `wait`: nothing to play or replay; `node` is the first main-path node still locked (the one
  *   whose condition the button names), else the first one not done, else null (blockedNode).
  * The list's order picks, not "the first not done": an open story is the target even while the
- * next run still waits. Scenes that are neither story nor 결속 장면 (NodeView `main` false) are never
- * a step. Options are an object so later steps can add theirs (통합 14 will leave 의뢰 runs out).
+ * next run still waits. Only main-path nodes (NodeView `main`) are ever a step or a replay: a 결속
+ * 장면, a care node, an episode and a 전담 의뢰 run (통합 14) never are. Options are an object so
+ * later steps can add theirs.
  * @example const step = nextStep(chapterNodes(pack, progress, statsOf), { lead: null, earlier: [] });
  */
 export function nextStep(nodes: readonly NodeView[], opts: NextStepOptions = {}): NextStep {

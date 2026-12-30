@@ -120,7 +120,8 @@ export function inChapter(title: string, chapterTitle: string | undefined): stri
 
 /**
  * A run's title: "<name> 토벌" when the run has a `name`, else "<chapter title> 토벌", numbered when
- * the chapter has more than one run. Falls back to the run id when no chapter lists it. A 전담 의뢰
+ * the chapter has more than one such run (a 전담 의뢰 not counted). Falls back to the run id when no
+ * chapter lists it. A 전담 의뢰
  * (RunDef `commission`) is "<name> 의뢰", else "<his name> 의뢰".
  * @example runTitle(pack, 'ch1_hunt1') // '머슬팩토리 토벌'
  * @example runTitle(pack, 'taeho_commission') // '옛 구조 현장 의뢰'
@@ -130,7 +131,7 @@ export function runTitle(pack: ContentPack, runId: string): string {
   const named = run?.name;
   if (typeof run?.commission === 'string') return `${named || characterName(pack, run.commission)} 의뢰`;
   if (named) return `${named} 토벌`;
-  const slot = chapterSlot(pack, 'run', runId);
+  const slot = chapterSlot(pack, 'run', runId, (r) => !(Object.hasOwn(pack.runs, r) && typeof pack.runs[r].commission === 'string'));
   if (!slot) return runId;
   return slot.of > 1 ? `${slot.title} 토벌 ${slot.n}` : `${slot.title} 토벌`;
 }
