@@ -221,7 +221,7 @@ describe('onRoster', () => {
     expect(kept.map((e) => e.id)).toEqual(['a', 'c', 'd']);
   });
 
-  it('counts the base pack\'s scenes as the gallery lists them: 무진\'s two only once he has joined', () => {
+  it('counts the base pack\'s scenes as the gallery lists them: 무진\'s three only once he has joined', () => {
     // Arrange: the lobby's 회상 tile reads "해금 x / n" off this list, as the gallery screen does.
     const base = loadBasePack();
     const fresh = newProgress(base);
@@ -230,9 +230,9 @@ describe('onRoster', () => {
 
     // Act / Assert
     expect(fresh.roster).toEqual(['taeho', 'ijun']);
-    expect(galleryEntries(base, fresh, statsFor(base, fresh))).toHaveLength(6);
-    expect(listed(fresh).map((e) => e.id)).toEqual(['taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2']);
-    expect(listed(joined)).toHaveLength(6);
+    expect(galleryEntries(base, fresh, statsFor(base, fresh))).toHaveLength(9);
+    expect(listed(fresh).map((e) => e.id)).toEqual(['taeho_adult_1', 'taeho_adult_2', 'taeho_adult_3', 'ijun_adult_1', 'ijun_adult_2', 'ijun_adult_3']);
+    expect(listed(joined)).toHaveLength(9);
   });
 });
 

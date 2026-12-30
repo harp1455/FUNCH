@@ -6,7 +6,7 @@ import { hexToInt } from './color';
 import { artScale, foeSource, SHEET_CELLS } from './foeArt';
 import { FOE_MARGIN, foeSize, paintFoe } from './foePaint';
 import { SAFE, viewArea, type Rect } from './layout';
-import { paintStage } from './stagePaint';
+import { STAGE_LOOKS, paintStage } from './stagePaint';
 import { loadTheme, type Theme } from './theme';
 
 /** The painted backdrop's size: a 20:9 phone's view, the safe area in its middle. */
@@ -27,7 +27,9 @@ export function stageTexture(scene: Phaser.Scene, name: string): string {
   const art = `bg_${name}`;
   const places: Record<string, string> = { garage: 'city_bay', dorm: 'city_lounge', gym: 'city_gym', redevelopment: 'city_run' };
   if (scene.textures.exists(art)) return art;
-  if (places[name] && scene.textures.exists(places[name])) return places[name];
+  // A stage drawn as another place (STAGE_LOOKS) takes that place's picture too; any other name its own.
+  const look = Object.hasOwn(STAGE_LOOKS, name) ? STAGE_LOOKS[name] : name;
+  if (places[look] && scene.textures.exists(places[look])) return places[look];
   return painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
 }
 

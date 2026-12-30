@@ -205,6 +205,14 @@ export type RunDef = {
    * own (content.ts). Optional: an old build ignores it and sends this run out again.
    */
   rematch?: string;
+  /**
+   * 전담 의뢰 (통합 할 일 14): this run is the personal commission of the companion of this
+   * character id, who sorties on it (he must be in `fixed`, content.ts). It is off the main path:
+   * the lobby's main button, its 출격 run and replay and the 본편 count leave it out, and only its
+   * chapter row (kind 의뢰, runTitle "<name> 의뢰") sends it out (spec 2026-12-30-commissions-design).
+   * Optional: an old build ignores it and counts the run as a hunt of the main path.
+   */
+  commission?: string;
 };
 
 /**

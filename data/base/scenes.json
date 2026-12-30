@@ -125,6 +125,93 @@
     "onComplete": {},
     "char": "taeho"
   },
+  "taeho_commission_before": {
+    "id": "taeho_commission_before",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "taeho_adult_2"
+      }
+    ],
+    "script": "taeho_commission_before",
+    "onComplete": {},
+    "char": "taeho"
+  },
+  "taeho_commission_after": {
+    "id": "taeho_commission_after",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_taeho_commission"
+      }
+    ],
+    "script": "taeho_commission_after",
+    "next": {
+      "scene": "taeho_adult_3"
+    },
+    "onComplete": {},
+    "char": "taeho"
+  },
+  "ijun_commission_before": {
+    "id": "ijun_commission_before",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "ijun_adult_2"
+      }
+    ],
+    "script": "ijun_commission_before",
+    "onComplete": {},
+    "char": "ijun"
+  },
+  "ijun_commission_after": {
+    "id": "ijun_commission_after",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_ijun_commission"
+      }
+    ],
+    "script": "ijun_commission_after",
+    "next": {
+      "scene": "ijun_adult_3"
+    },
+    "onComplete": {},
+    "char": "ijun"
+  },
+  "mujin_commission_before": {
+    "id": "mujin_commission_before",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "mujin_adult_2"
+      }
+    ],
+    "script": "mujin_commission_before",
+    "onComplete": {},
+    "char": "mujin"
+  },
+  "mujin_commission_after": {
+    "id": "mujin_commission_after",
+    "kind": "story",
+    "requires": [
+      {
+        "kind": "quest",
+        "id": "q_mujin_commission"
+      }
+    ],
+    "script": "mujin_commission_after",
+    "next": {
+      "scene": "mujin_adult_3"
+    },
+    "onComplete": {},
+    "char": "mujin"
+  },
   "join_stub": {
     "id": "join_stub",
     "kind": "story",
@@ -329,6 +416,93 @@
     },
     "char": "mujin",
     "stage": 2
+  },
+  "taeho_adult_3": {
+    "id": "taeho_adult_3",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "taeho_adult_2"
+      },
+      {
+        "kind": "quest",
+        "id": "q_taeho_commission"
+      },
+      {
+        "kind": "sceneSeen",
+        "id": "taeho_commission_after"
+      }
+    ],
+    "script": "taeho_adult_3",
+    "onComplete": {
+      "statBonus": {
+        "char": "taeho",
+        "mods": {
+          "def": 2
+        }
+      }
+    },
+    "char": "taeho",
+    "stage": 3
+  },
+  "ijun_adult_3": {
+    "id": "ijun_adult_3",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "ijun_adult_2"
+      },
+      {
+        "kind": "quest",
+        "id": "q_ijun_commission"
+      },
+      {
+        "kind": "sceneSeen",
+        "id": "ijun_commission_after"
+      }
+    ],
+    "script": "ijun_adult_3",
+    "onComplete": {
+      "statBonus": {
+        "char": "ijun",
+        "mods": {
+          "spd": 1
+        }
+      }
+    },
+    "char": "ijun",
+    "stage": 3
+  },
+  "mujin_adult_3": {
+    "id": "mujin_adult_3",
+    "kind": "adult",
+    "requires": [
+      {
+        "kind": "sceneSeen",
+        "id": "mujin_adult_2"
+      },
+      {
+        "kind": "quest",
+        "id": "q_mujin_commission"
+      },
+      {
+        "kind": "sceneSeen",
+        "id": "mujin_commission_after"
+      }
+    ],
+    "script": "mujin_adult_3",
+    "onComplete": {
+      "statBonus": {
+        "char": "mujin",
+        "mods": {
+          "atk": 4
+        }
+      }
+    },
+    "char": "mujin",
+    "stage": 3
   },
   "ch1_ep_gym_place": {
     "id": "ch1_ep_gym_place",

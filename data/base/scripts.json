@@ -59,6 +59,36 @@
       "end": true
     }
   ],
+  "taeho_adult_3": [
+    {
+      "text": "[성인 장면 더미 3단계]",
+      "cg": "cg_dummy_3"
+    },
+    {
+      "text": "[성인 장면 더미 3단계 끝]",
+      "end": true
+    }
+  ],
+  "ijun_adult_3": [
+    {
+      "text": "[성인 장면 더미 3단계]",
+      "cg": "cg_dummy_3"
+    },
+    {
+      "text": "[성인 장면 더미 3단계 끝]",
+      "end": true
+    }
+  ],
+  "mujin_adult_3": [
+    {
+      "text": "[성인 장면 더미 3단계]",
+      "cg": "cg_dummy_3"
+    },
+    {
+      "text": "[성인 장면 더미 3단계 끝]",
+      "end": true
+    }
+  ],
   "ch1_ep_gym_place": [
     {
       "text": "[이벤트 장면 더미 「샤워실의 김」]"

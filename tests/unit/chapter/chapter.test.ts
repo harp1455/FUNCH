@@ -10,7 +10,7 @@ import {
 } from '../../../src/core/chapter';
 import { loadBasePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
-import { formatCondition } from '../../../src/core/labels';
+import { formatCondition, runRowText, runTitle } from '../../../src/core/labels';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import { effectiveStats } from '../../../src/core/stats';
 
@@ -610,5 +610,69 @@ describe('earlierRuns', () => {
     const pk = withChapters(), p = pastHunt(), statsOf = (c: string) => effectiveStats(c, p, pk);
     expect(earlierRuns(pk, p, statsOf, 'ch1')).toEqual([]);
     expect(earlierRuns(pk, p, statsOf, 'ch9')).toEqual([]);
+  });
+});
+
+/**
+ * The fixture with 카이's 전담 의뢰 (통합 할 일 14, spec 2026-12-30-commissions-design): run
+ * `kai_commission` (RunDef `commission`, fixed on him) as the chapter's last node n7, open from the
+ * start unless `requires` says otherwise; `won` puts its quest in the progress too.
+ */
+function withCommission(requires: Pack['chapters'][string]['nodes'][number]['requires'] = []): Pack {
+  const pk = structuredClone(pack);
+  pk.runs.kai_commission = {
+    id: 'kai_commission', name: '옛 도장', battles: [['slime']], augmentChoices: 0, rewards: { exp: 10, currency: 10 },
+    completesQuest: 'q_kai_commission', commission: 'kai', fixed: ['kai'],
+  };
+  pk.chapters.ch1.nodes.push({ id: 'n7', type: 'run', ref: 'kai_commission', requires });
+  return pk;
+}
+const commissionWon = (p: Progress): Progress => ({ ...p, questsDone: [...p.questsDone, 'q_kai_commission'] });
+
+describe('전담 의뢰: off the main path (통합 14)', () => {
+  it('lists the commission row as 의뢰, "<name> 의뢰", neither main nor bond', () => {
+    const row = nodesOf(withCommission(), newProgress(pack)).find((n) => n.id === 'n7');
+    expect(row).toMatchObject({ type: 'run', ref: 'kai_commission', kind: '의뢰', title: '옛 도장 의뢰', state: 'open', main: false, bond: false });
+  });
+
+  it('names a commission without a name by its companion, and says whose it is on the open row', () => {
+    const pk = withCommission();
+    expect(runRowText(pk, 'kai_commission')).toBe('카이 전담 · 토벌 1판');
+    expect(runRowText(pk, 'ch1_hunt1')).toBe('토벌 3판 · 판 사이 증강');
+    delete pk.runs.kai_commission.name;
+    expect(runTitle(pk, 'kai_commission')).toBe('카이 의뢰');
+  });
+
+  it('never makes an open commission the next step, the step held up or the 출격 run', () => {
+    const pk = withCommission();
+    // A new game: the opening story first, then the hunt; the open commission waits in its row.
+    expect(nextStep(nodesOf(pk, newProgress(pack)))).toMatchObject({ kind: 'scene', node: { ref: 'ch1_intro' } });
+    const seen = { ...newProgress(pack), seenScenes: ['ch1_intro'] };
+    expect(nextStep(nodesOf(pk, seen))).toMatchObject({ kind: 'run', replay: false, node: { ref: 'ch1_hunt1' } });
+    // The main path done: the replay is the last main hunt, not the commission open after it.
+    expect(nextStep(nodesOf(pk, pastHunt()))).toMatchObject({ kind: 'run', replay: true, node: { ref: 'ch1_hunt1' } });
+    expect(nextNode(nodesOf(pk, pastHunt()))).toBeNull();
+    expect(sortieRun(nodesOf(pk, pastHunt()))).toMatchObject({ n: 1, of: 1, node: { ref: 'ch1_hunt1' } });
+    expect(sortieRun(nodesOf(pk, seen))).toMatchObject({ n: 1, of: 1, node: { ref: 'ch1_hunt1' } });
+  });
+
+  it('never replays a won commission, in its chapter or from a later one', () => {
+    const pk = withChapters({}, false);
+    Object.assign(pk, { runs: withCommission().runs, chapters: { ...pk.chapters, ch1: withCommission().chapters.ch1 } });
+    const p = commissionWon(pastHunt());
+    expect(nodesOf(pk, p).find((n) => n.id === 'n7')?.state).toBe('done');
+    expect(nextStep(nodesOf(pk, p))).toMatchObject({ kind: 'run', replay: true, node: { ref: 'ch1_hunt1' } });
+    const later = { ...p, chapter: 'ch2' };
+    const earlier = earlierRuns(pk, later, (c) => effectiveStats(c, later, pk), 'ch2');
+    expect(earlier.map((n) => n.ref)).toEqual(['ch1_hunt1']);
+  });
+
+  it('leaves the commission out of the 본편 count and the locked node the button names', () => {
+    const pk = withCommission([{ kind: 'sceneSeen', id: 'kai_adult_2' }]);
+    expect(chapterCounts(nodesOf(pk, newProgress(pack)))).toEqual({ main: { done: 0, total: 2 }, bond: { done: 0, total: 2 } });
+    expect(chapterCounts(nodesOf(pk, commissionWon(pastHunt()))).main).toEqual({ done: 2, total: 2 });
+    // The main path done and the commission still locked: nothing holds the chapter up.
+    expect(nodesOf(pk, pastHunt()).find((n) => n.id === 'n7')).toMatchObject({ state: 'locked', main: false });
+    expect(nextNode(nodesOf(pk, pastHunt()))).toBeNull();
   });
 });

@@ -44,6 +44,12 @@ describe('backdropArt', () => {
       '야구장 마운드, 새벽': 'bg_ballpark_night',
       '지부장실, 낮': 'bg_records_room_day',
       '숙소 공용실, 밤. 창밖으로 도시 야경': 'bg_penthouse_night',
+      // …and the stories around the 전담 의뢰 (ch1-commission-*.md, 통합 14); no picture of the forest yet
+      '지부 사무실, 오후': 'bg_office_day',
+      '지부 사무실, 저녁': 'bg_office_day',
+      '무너진 건물 폐허, 해 질 녘': 'bg_redevelopment_dusk',
+      '복싱 체육관 링 위, 밤': 'bg_boxing_gym_night',
+      '깊은 숲속 오솔길, 밤': null,
     };
     for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
     // …and no script of the folder names a place this list has not judged

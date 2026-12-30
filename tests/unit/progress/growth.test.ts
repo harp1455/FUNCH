@@ -50,7 +50,8 @@ describe('learning', () => {
   it('태호 reaches level 3, and so his fourth skill, with chapter 1\'s first two hunts, and level 5 with all four (critique 21)', () => {
     // Arrange: chapter 1's hunts in order, each won once. Before 찜질방 (spec 2026-12-26-chapter-advance-design
     // §3, "찜질방 태호·이준 3, 야구장 3~4") come 머슬팩토리 and 재개발 구역.
-    const hunts = pack.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => pack.runs[n.ref]);
+    // The 전담 의뢰 at the end of the list (통합 14) open after the bond scenes, off the chapter's path.
+    const hunts = pack.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => pack.runs[n.ref]).filter((r) => r.commission === undefined);
     const expOf = (list: typeof hunts) => list.reduce((sum, r) => sum + (r.rewards.exp ?? 0), 0);
     const beforeSauna = hunts.slice(0, hunts.findIndex((r) => r.id === 'ch1_sauna'));
 

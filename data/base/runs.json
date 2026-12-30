@@ -149,5 +149,112 @@
       "taeho",
       "ijun"
     ]
+  },
+  "taeho_commission": {
+    "id": "taeho_commission",
+    "name": "옛 구조 현장",
+    "stage": "rescue_site",
+    "battles": [
+      [
+        "hot_stone",
+        "heat_lump",
+        "hot_stone"
+      ],
+      [
+        "kiln"
+      ]
+    ],
+    "augmentChoices": 3,
+    "openingPick": true,
+    "par": 9,
+    "rewards": {
+      "exp": 110,
+      "currency": 140
+    },
+    "completesQuest": "q_taeho_commission",
+    "commission": "taeho",
+    "fixed": [
+      "taeho"
+    ],
+    "intro": {
+      "scene": "taeho_commission_before"
+    },
+    "next": {
+      "scene": "taeho_commission_after"
+    }
+  },
+  "ijun_commission": {
+    "id": "ijun_commission",
+    "name": "닫힌 체육관",
+    "stage": "old_ring",
+    "battles": [
+      [
+        "treadmill",
+        "pitching_machine",
+        "treadmill"
+      ],
+      [
+        "pitching_machine",
+        "smith",
+        "pitching_machine"
+      ]
+    ],
+    "augmentChoices": 3,
+    "openingPick": true,
+    "par": 10,
+    "rewards": {
+      "exp": 110,
+      "currency": 140
+    },
+    "completesQuest": "q_ijun_commission",
+    "commission": "ijun",
+    "fixed": [
+      "ijun"
+    ],
+    "intro": {
+      "scene": "ijun_commission_before"
+    },
+    "next": {
+      "scene": "ijun_commission_after"
+    }
+  },
+  "mujin_commission": {
+    "id": "mujin_commission",
+    "name": "가문의 숲",
+    "stage": "clan_forest",
+    "battles": [
+      [
+        "roar_lump",
+        "heat_lump",
+        "roar_lump"
+      ],
+      [
+        "roar_lump",
+        "roar_lump",
+        "roar_lump"
+      ],
+      [
+        "heat_giant",
+        "heat_giant"
+      ]
+    ],
+    "augmentChoices": 3,
+    "openingPick": true,
+    "par": 14,
+    "rewards": {
+      "exp": 110,
+      "currency": 140
+    },
+    "completesQuest": "q_mujin_commission",
+    "commission": "mujin",
+    "fixed": [
+      "mujin"
+    ],
+    "intro": {
+      "scene": "mujin_commission_before"
+    },
+    "next": {
+      "scene": "mujin_commission_after"
+    }
   }
 }

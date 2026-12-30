@@ -17,7 +17,7 @@ export type NodeView = {
   type: ChapterDef['nodes'][number]['type'];
   /** What the node points at: a SceneDef id, a RunDef id, a character id (interact) or a minigame id. */
   ref: string;
-  /** Short kind label: 이야기 / 결속 장면 / 토벌 / 케어 / 미니게임. */
+  /** Short kind label: 이야기 / 결속 장면 / 토벌 / 의뢰 (a companion's 전담 의뢰, RunDef `commission`) / 케어 / 미니게임. */
   kind: string;
   /** Display title, e.g. "제1장 1화", "제1장 토벌", "카이 케어". */
   title: string;
@@ -25,9 +25,10 @@ export type NodeView = {
   /** The node's conditions (and, for a scene node, the scene's own), met or not, in data order. */
   conditions: ConditionView[];
   /**
-   * On the main path (본편): a run, or a scene node whose scene is a story (`kind: 'story'`). Nothing
-   * else is: not a 결속 장면, a care node, or a scene of any other kind (통합 8 adds `episode`), and
-   * the next step never points at them.
+   * On the main path (본편): a run that is no 전담 의뢰 (RunDef `commission`, 통합 14), or a scene
+   * node whose scene is a story (`kind: 'story'`). Nothing else is: not a 의뢰, a 결속 장면, a care
+   * node, or a scene of any other kind (통합 8 adds `episode`); the next step, its replay, sortieRun
+   * and earlierRuns never point at them.
    */
   main: boolean;
   /** A 결속 장면: a scene node whose scene is an adult scene (`kind: 'adult'`). chapterCounts counts these apart. */
@@ -105,7 +106,7 @@ export function chapterNodes(
     const state: NodeState = done ? 'done' : !stand && evaluate(conds, p, statsOf).ok ? 'open' : 'locked';
     const views = conds.map((c) => describeCondition(c, pack, p, statsOf));
     // By the scene's kind, never by "not adult": a kind added later is neither (spec §1).
-    const main = n.type === 'run' || (n.type === 'scene' && scene?.kind === 'story');
+    const main = (n.type === 'run' && !isCommission(pack, n.ref)) || (n.type === 'scene' && scene?.kind === 'story');
     const bond = n.type === 'scene' && scene?.kind === 'adult';
     const introOf = n.type === 'scene' && main ? intros.get(n.ref) : undefined;
     return {
@@ -115,10 +116,18 @@ export function chapterNodes(
   });
 }
 
+/** Whether run `runId` is a companion's 전담 의뢰 (RunDef `commission`), off the main path. */
+function isCommission(pack: ContentPack, runId: string): boolean {
+  return Object.hasOwn(pack.runs, runId) && typeof pack.runs[runId].commission === 'string';
+}
+
+/** The kind label of a 전담 의뢰 row (NodeView `kind`). */
+export const COMMISSION_KIND = '의뢰';
+
 function labelsOf(pack: ContentPack, type: NodeView['type'], ref: string): { kind: string; title: string } {
   switch (type) {
     case 'scene': return { kind: SCENE_KIND_NAMES[pack.scenes[ref]?.kind === 'adult' ? 'adult' : 'story'], title: sceneTitle(pack, ref) };
-    case 'run': return { kind: '토벌', title: runTitle(pack, ref) };
+    case 'run': return { kind: isCommission(pack, ref) ? COMMISSION_KIND : '토벌', title: runTitle(pack, ref) };
     case 'interact': return { kind: '케어', title: `${characterName(pack, ref)} 케어` };
     case 'minigame': return { kind: '미니게임', title: '미니게임' };
   }
@@ -161,7 +170,7 @@ export function nextStep(nodes: readonly NodeView[], opts: NextStepOptions = {})
     }
     return n.type === 'run' ? run(n, false) : { kind: 'scene', node: n };
   }
-  const lastWon = (list: readonly NodeView[]): NodeView | undefined => list.filter((n) => n.type === 'run' && n.state === 'done').at(-1);
+  const lastWon = (list: readonly NodeView[]): NodeView | undefined => list.filter((n) => n.type === 'run' && n.main && n.state === 'done').at(-1);
   const again = lastWon(nodes) ?? lastWon(opts.earlier ?? []);
   if (again) return run(again, true);
   return { kind: 'wait', node: blockedNode(nodes) };
@@ -210,12 +219,13 @@ export function chapterNumber(pack: ContentPack, chapterId: string): number {
 }
 
 /**
- * The run the lobby's 출격 heads for: the first run node not done, else the last run (a replay),
- * with its 1-based place among the chapter's runs. Null when the chapter has no run.
+ * The run the lobby's 출격 heads for: the first main-path run node not done, else the last one (a
+ * replay), with its 1-based place among the chapter's main-path runs; a 전담 의뢰 is never it. Null
+ * when the chapter has no such run.
  * @example const r = sortieRun(chapterNodes(pack, progress, statsOf)); // r.node.ref, `토벌 ${r.n}/${r.of}`
  */
 export function sortieRun(nodes: readonly NodeView[]): { node: NodeView; n: number; of: number } | null {
-  const runs = nodes.filter((n) => n.type === 'run');
+  const runs = nodes.filter((n) => n.type === 'run' && n.main);
   if (runs.length === 0) return null;
   const open = runs.findIndex((n) => n.state !== 'done');
   const k = open < 0 ? runs.length - 1 : open;
@@ -262,12 +272,12 @@ export function chapterTabs(pack: ContentPack, p: Progress): string[] {
 }
 
 /**
- * The run nodes of every chapter before `chapterId` in pack order (NextStepOptions `earlier`):
+ * The main-path run nodes (no 전담 의뢰) of every chapter before `chapterId` in pack order (NextStepOptions `earlier`):
  * where nextStep finds a replay when this chapter has no run won yet, as a chapter that is 준비 중
  * has none. Empty for the first chapter and for one the pack does not have.
  * @example nextStep(chapterNodes(pack, p, statsOf), { earlier: earlierRuns(pack, p, statsOf, chapterIdOf(pack, p)) })
  */
 export function earlierRuns(pack: ContentPack, p: Progress, statsOf: (char: string) => StatBlock, chapterId: string): NodeView[] {
   const order = Object.keys(pack.chapters), at = order.indexOf(chapterId);
-  return at <= 0 ? [] : order.slice(0, at).flatMap((id) => chapterNodes(pack, p, statsOf, id).filter((n) => n.type === 'run'));
+  return at <= 0 ? [] : order.slice(0, at).flatMap((id) => chapterNodes(pack, p, statsOf, id).filter((n) => n.type === 'run' && n.main));
 }

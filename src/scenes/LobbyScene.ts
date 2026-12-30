@@ -60,7 +60,7 @@ import { nextBond, statsFor, type BondGoal } from '../core/bond';
 import { fatigueOf, heatLevel, hotFixed, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { abandonRun } from '../core/run';
-import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
+import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runRowText } from '../core/labels';
 import { linePool, wordOf } from '../core/lines';
 import { fixedMembers, runFoes } from '../core/party';
 import { huntRunId } from '../core/rematch';
@@ -1091,7 +1091,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   private openText(n: NodeView): string {
     switch (n.type) {
       case 'scene': return n.kind === SCENE_KIND_NAMES.adult ? SCENE_KIND_NAMES.adult : '이야기 장면';
-      case 'run': return runSummary(getCtx(this).pack.runs[n.ref]);
+      case 'run': return runRowText(getCtx(this).pack, n.ref);
       case 'interact': return '케어 · 호감도와 과열 진정';
       case 'minigame': return '준비 중';
     }

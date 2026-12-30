@@ -19,7 +19,7 @@ import type { Screen, Screens } from './screens';
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
 const config = read<Record<'overheatAt' | 'partyMax', { value: number }>>('data/config.json');
 const theme = read<{ space: number[] }>('data/theme.json');
-const runs = read<Record<string, { name?: string; completesQuest?: string; intro?: { scene: string }; rematch?: string; fixed?: string[] }>>('data/base/runs.json');
+const runs = read<Record<string, { name?: string; completesQuest?: string; intro?: { scene: string }; rematch?: string; fixed?: string[]; commission?: string }>>('data/base/runs.json');
 const scenes = read<Record<string, { kind: 'story' | 'adult'; next?: { run: string } }>>('data/base/scenes.json');
 const characters = read<Record<string, { name: string; joins?: unknown[] }>>('data/base/characters.json');
 const chapters = read<Record<string, { title: string; nodes: { id: string; type: string; ref: string }[] }>>('data/base/chapters.json');
@@ -32,15 +32,17 @@ const PAST_INTRO = ['prologue_world', 'ch1_intro'];
 const FIRST_HUNT = 'ch1_hunt1';
 const PAST_FIRSTHEAT = [...PAST_INTRO, runs[FIRST_HUNT].intro!.scene, 'ch1_firstheat'];
 /**
- * Every story scene of chapter 1, and every quest its hunts complete; the last hunt of the chapter.
+ * Every story scene of chapter 1, and every quest its hunts on the main path complete (the 전담 의뢰
+ * at the end of its list, 통합 14, are not on it); the last hunt of that path.
  * A save with all of them and still in chapter 1 is what a chapter that does not move on shows (the
  * last chapter, or one with no nextRequires): play never leaves chapter 1 there, since the commit
  * that sees 「결산」 moves the save on to chapter 2 (core advanceChapter), but the lobby only moves a
  * chapter at a commit, so the seed stays in chapter 1 (seedSave's chapter) for as long as a test reads it.
  */
 const STORIES = ['prologue_world', ...CH1.filter(n => n.type === 'scene' && scenes[n.ref].kind === 'story').map(n => n.ref)];
-const QUESTS = CH1.filter(n => n.type === 'run').map(n => runs[n.ref].completesQuest!);
-const LAST_HUNT = CH1.filter(n => n.type === 'run').at(-1)!.ref;
+const MAIN_HUNTS = CH1.filter(n => n.type === 'run' && runs[n.ref].commission === undefined);
+const QUESTS = MAIN_HUNTS.map(n => runs[n.ref].completesQuest!);
+const LAST_HUNT = MAIN_HUNTS.at(-1)!.ref;
 
 /** The member who joins in chapter 1 (his `joins` flag), his flag, and the story that sets it (5화). */
 const MUJIN = 'mujin';
@@ -63,8 +65,8 @@ const inCh1 = (title: string): string => {
   expect(title.startsWith(`${chapters.ch1.title} `), title).toBe(true);
   return title.slice(chapters.ch1.title.length + 1);
 };
-/** The main path as the lobby lists it: its stories and hunts. */
-const mainOf = (nodes: NonNullable<Screens['lobby']>['nodes']) => nodes.filter(n => n.type === 'run' || (n.type === 'scene' && n.kind === '이야기'));
+/** The main path as the lobby lists it: its stories and hunts, less the 전담 의뢰 (their rows' kind 의뢰). */
+const mainOf = (nodes: NonNullable<Screens['lobby']>['nodes']) => nodes.filter(n => (n.type === 'run' && n.kind !== '의뢰') || (n.type === 'scene' && n.kind === '이야기'));
 
 test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
 

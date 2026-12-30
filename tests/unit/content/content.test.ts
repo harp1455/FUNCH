@@ -416,6 +416,25 @@ describe('validatePack: flags, quests and ids that reach the save (P-04)', () =>
   });
 });
 
+describe('validatePack: 전담 의뢰 (통합 14)', () => {
+  const withCommission = (who: unknown, fixed?: string[]) => packWith((p) => {
+    (p.runs.ch1_hunt1 as { commission?: unknown }).commission = who;
+    if (fixed) p.runs.ch1_hunt1.fixed = fixed;
+  });
+
+  it('accepts a commission of a known companion who is fixed on it', () => {
+    expect(validatePack(withCommission('kai', ['kai']))).toEqual([]);
+    expect(validatePack(withCommission('kai', ['ren', 'kai']))).toEqual([]);
+  });
+
+  it('reports a commission of no known companion, and one whose companion does not have to sortie', () => {
+    expect(validatePack(withCommission('ghost', ['kai']))).toContain("runs.ch1_hunt1.commission: unknown character 'ghost'");
+    expect(validatePack(withCommission(7, ['kai']))).toContain('runs.ch1_hunt1.commission: not a character id');
+    expect(validatePack(withCommission('kai'))).toContain("runs.ch1_hunt1.commission: 'kai' is not in its fixed");
+    expect(validatePack(withCommission('kai', ['ren']))).toContain("runs.ch1_hunt1.commission: 'kai' is not in its fixed");
+  });
+});
+
 describe('validatePack: what the battle engine and the screens can run', () => {
   it('reports skills aimed at a target their kind cannot use (damage: enemy/allEnemies; heal, guard: ally/self)', () => {
     const errs = validatePack(packWith((p) => {
@@ -539,6 +558,8 @@ describe('base pack content', () => {
     'ch1_ep_gym_place', 'ch1_ep_gym_attack', 'ch1_ep_redev_place', 'ch1_ep_redev_attack',
     'ch1_ep_sauna_place', 'ch1_ep_sauna_attack', 'ch1_ep_ballpark_place', 'ch1_ep_ballpark_attack',
   ];
+  /** The stories before and after each 전담 의뢰 (통합 14), in the order the md files are read (by file name). */
+  const COMMISSION_STORIES = ['ijun', 'mujin', 'taeho'].flatMap((c) => [`${c}_commission_before`, `${c}_commission_after`]);
 
   it('has the required shape', () => {
     expect(Object.keys(base.characters)).toEqual(['taeho', 'ijun', 'doyun', 'mujin', 'giseok']);
@@ -636,7 +657,7 @@ describe('base pack content', () => {
     // row n4, which only ever said 준비 중, is gone (spec 2026-12-26-chapter-advance-design §1); the rest of
     // chapter 1 (n12 to n17, §2) goes after 무진's join and before the 결속 장면: 16 rows.
     expect(base.chapters.ch1.nodes.map((n) => n.id)).toEqual([
-      'n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n12', 'n13', 'n14', 'n15', 'n16', 'n17', 'n5', 'n6',
+      'n1', 'n10', 'n2', 'n11', 'n3', 'n7', 'n8', 'n9', 'n12', 'n13', 'n14', 'n15', 'n16', 'n17', 'n5', 'n6', 'n18', 'n19', 'n20',
     ]);
     expect(base.chapters.ch1.nodes.some((n) => n.type === 'minigame')).toBe(false);
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n7')!.requires).toEqual([{ kind: 'sceneSeen', id: 'ch1_firstheat' }]);
@@ -818,9 +839,10 @@ describe('base pack content', () => {
     expect(base.scripts.ch1_overheat).toBeUndefined();
     const pools = /^(greet|heat|calm|guide|care_[a-z]+)_[a-z]+$|^guide_lobby_care$/;
     expect(Object.keys(base.scripts).filter((id) => !pools.test(id))).toEqual([
-      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2', ...EPISODES,
+      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
+      'taeho_adult_3', 'ijun_adult_3', 'mujin_adult_3', ...EPISODES,
       'prologue_world', 'ch1_intro', 'ch1_mujin', 'ch1_mujin_join', 'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale',
-      'ch1_amp', 'ch1_firstheat',
+      'ch1_amp', 'ch1_firstheat', ...COMMISSION_STORIES,
     ]);
     // The care guide's line pools (core/careLead.ts CARE_GUIDE_POOLS, spec §5): read though no scene names them.
     for (const id of ['guide_lobby_care', 'guide_care']) expect(base.scripts[id]?.length, id).toBeGreaterThan(0);
@@ -859,12 +881,16 @@ describe('base pack content', () => {
     // join_stub only sets the join flags of 도윤 and 기석 until their join scenes are written; it is in no chapter.
     expect(Object.keys(base.scenes)).toEqual([
       'prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat', 'ch1_mujin', 'ch1_mujin_join',
-      'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale', 'join_stub',
-      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2', ...EPISODES,
+      'ch1_sauna', 'ch1_sauna_after', 'ch1_ballpark', 'ch1_finale',
+      'taeho_commission_before', 'taeho_commission_after', 'ijun_commission_before', 'ijun_commission_after',
+      'mujin_commission_before', 'mujin_commission_after', 'join_stub',
+      'taeho_adult_1', 'taeho_adult_2', 'ijun_adult_1', 'ijun_adult_2', 'mujin_adult_1', 'mujin_adult_2',
+      'taeho_adult_3', 'ijun_adult_3', 'mujin_adult_3', ...EPISODES,
     ]);
     expect(base.scenes.ch1_intro.char).toBe('taeho');
     expect(base.chapters.ch1.nodes.find((n) => n.id === 'n3')!.ref).toBe('taeho');
-    for (const [char, ids] of Object.entries({ taeho: ['taeho_adult_1', 'taeho_adult_2'], ijun: ['ijun_adult_1', 'ijun_adult_2'], mujin: ['mujin_adult_1', 'mujin_adult_2'] })) {
+    for (const char of ['taeho', 'ijun', 'mujin']) {
+      const ids = [1, 2, 3].map((stage) => `${char}_adult_${stage}`);
       ids.forEach((id, i) => {
         expect(base.scenes[id], id).toMatchObject({ kind: 'adult', char, stage: i + 1, script: id });
         // the repository holds the 2-line dummy only (the real script lives on the content server)
@@ -884,7 +910,7 @@ describe('base pack content', () => {
     }
   });
 
-  it('gates every bond scene on more than affection, each stage 2 on its stage 1, and gives every bonded character an affection goal', () => {
+  it('gates every bond scene on more than affection, each stage past 1 on the one before, and gives every bonded character an affection goal', () => {
     // Arrange
     const adult = Object.values(base.scenes).filter((sc) => sc.kind === 'adult');
     const chars = [...new Set(adult.map((sc) => sc.char!))];
@@ -894,10 +920,19 @@ describe('base pack content', () => {
     for (const sc of adult) {
       // affection alone is a few care visits: each scene also asks for story, a stat or a join
       expect(sc.requires.some((c) => c.kind !== 'affection'), sc.id).toBe(true);
-      if (sc.stage === 2) {
-        const first = adult.find((o) => o.char === sc.char && o.stage === 1)!;
-        expect(sc.requires, sc.id).toContainEqual({ kind: 'sceneSeen', id: first.id });
+      if ((sc.stage ?? 1) > 1) {
+        const before = adult.find((o) => o.char === sc.char && o.stage === sc.stage! - 1)!;
+        expect(sc.requires, sc.id).toContainEqual({ kind: 'sceneSeen', id: before.id });
       }
+    }
+    // 통합 14: each 3단계 also asks for its 전담 의뢰 won and the story after it seen (the story chains into it)
+    for (const char of chars) {
+      const run = `${char}_commission`;
+      expect(base.scenes[`${char}_adult_3`].requires, char).toEqual([
+        { kind: 'sceneSeen', id: `${char}_adult_2` }, { kind: 'quest', id: base.runs[run].completesQuest }, { kind: 'sceneSeen', id: `${run}_after` },
+      ]);
+      expect(base.runs[run], run).toMatchObject({ commission: char, fixed: [char], intro: { scene: `${run}_before` }, next: { scene: `${run}_after` } });
+      expect(base.scenes[`${run}_after`].next, run).toEqual({ scene: `${char}_adult_3` });
     }
     // the next 결속 bar (bond.ts nextBond) counts each scene's affection with its other conditions
     for (const char of chars) {
