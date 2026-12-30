@@ -11,11 +11,10 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, pagePoint, seed, seedSave, state as stateOf, tap } from './game';
 import { anyReady, complete, next, playToResult, settle, skipThroughChoices, skipToEnd, type HuntDef } from './play';
-import type { Rect } from './game';
 import type { Screen, Screens } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
-type RunDef = HuntDef & { name?: string; completesQuest: string; commission?: string; fixed?: string[]; intro?: { scene: string }; next?: { scene: string } };
+type RunDef = HuntDef & { name?: string; stage?: string; completesQuest: string; commission?: string; fixed?: string[]; intro?: { scene: string }; next?: { scene: string } };
 const runs = read<Record<string, RunDef>>('data/base/runs.json');
 const scenes = read<Record<string, { kind: string; char?: string; next?: { scene: string }; onComplete: { statBonus?: { char: string; mods: Record<string, number> } } }>>('data/base/scenes.json');
 const chapters = read<Record<string, { nodes: { id: string; type: string; ref: string }[]; nextRequires: { kind: string; id?: string }[] }>>('data/base/chapters.json');
@@ -36,18 +35,20 @@ const QUESTS = MAIN_HUNTS.map(id => runs[id].completesQuest);
 const CLOSING = chapters.ch1.nextRequires.filter(c => c.kind === 'sceneSeen').map(c => c.id!);
 const STAYING = STORIES.filter(id => !CLOSING.includes(id));
 const JOINED = { flags: ['join_mujin'], roster: ['taeho', 'ijun', 'mujin'] };
-/** The exp of level 10 (config levelExpBase 60, levelExpStep 30): far above the hunts, so AUTO wins them. */
+/** 240 exp into level 9 (config levelExpBase 60, levelExpStep 30): far above the hunts, so AUTO wins them. */
 const STRONG = 1560;
 const W = 960, H = 540;
+/**
+ * The bundled picture each 의뢰's stage shows while R2 has no `bg_<stage>` for it: 닫힌 체육관 is
+ * drawn as the gym, so the gym's; the others as the street, so 재개발 구역's (src/ui/stagePaint.ts
+ * STAGE_LOOKS, stageLook; src/ui/stage.ts stageTexture).
+ */
+const LOOKS: Record<string, string> = { rescue_site: 'city_run', old_ring: 'city_gym', clan_forest: 'city_run' };
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
 /** `char`'s 결속 1·2단계 (seen in the save: the 의뢰 opens on the second). */
 const bonds12 = (char: string): string[] => [`${char}_adult_1`, `${char}_adult_2`];
-
-/** Whether text `label` is drawn inside `rect` (a row button's label: the lobby publishes its rect alone). */
-const labelled = (s: Screens, rect: Rect, label: string): boolean => s.bounds!.some(b => b.name === `text:${label}`
-  && b.rect.x >= rect.x - 1 && b.rect.x + b.rect.w <= rect.x + rect.w + 1 && b.rect.y >= rect.y - 1 && b.rect.y + b.rect.h <= rect.y + rect.h + 1);
 
 /** Waits until the story screen plays `sceneId` and is ready (a chained scene restarts the same screen). */
 async function storyOf(page: Page, sceneId: string): Promise<NonNullable<Screens['story']>> {
@@ -205,8 +206,9 @@ test('@run a 전담 의뢰 won before goes straight to its pick, and its win off
   let s = await arrive(page, 'Lobby');
   expect(s.lobby!.nodes.find(n => n.id === row)!.state).toBe('done');
 
-  // Act: the row again, then 출격.
+  // Act: the row again (다시 토벌, its story after seen), then 출격.
   s = await listTo(page, row);
+  expect(s.lobby!.nodeActions[row]).toMatchObject({ label: '다시 토벌', enabled: true });
   await tap(page, s.lobby!.nodeActions[row].rect);
   s = await arrive(page, 'Party');
   expect(s.party).toMatchObject({ mode: 'sortie', runId: run, fixed: [char] });
@@ -239,9 +241,7 @@ test('@lobby a 전담 의뢰 won with its story after unseen plays that story fr
 
   // Assert: its button plays the story after (뒤 이야기), not 다시 토벌.
   const button = s.lobby!.nodeActions[row];
-  expect(button).toMatchObject({ enabled: true });
-  expect(labelled(s, button.rect, '뒤 이야기'), '뒤 이야기 on the row').toBe(true);
-  expect(labelled(s, button.rect, '다시 토벌')).toBe(false);
+  expect(button).toMatchObject({ label: '뒤 이야기', enabled: true });
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/commission-row-after.png` });
 
@@ -259,6 +259,44 @@ test('@lobby a 전담 의뢰 won with its story after unseen plays that story fr
   s = await arrive(page, 'Lobby');
   expect(s.progress!.seenScenes).toEqual([...seen, after, bond3]);
   s = await listTo(page, row);
-  expect(labelled(s, s.lobby!.nodeActions[row].rect, '다시 토벌'), '다시 토벌 on the row').toBe(true);
+  expect(s.lobby!.nodeActions[row]).toMatchObject({ label: '다시 토벌', enabled: true });
   expect(errors).toEqual([]);
 });
+
+test('@lobby with the main path done, the chapter list opens on a won 전담 의뢰 whose story after is still to see', async ({ page }) => {
+  // Arrange: every story of chapter 1 seen, 태호's 의뢰 won and its story after not; no other row is
+  // open (이준's and 무진's 의뢰 wait on their 2단계), so the list has no next node to open on.
+  const { row, run, char } = COMMISSIONS[0];
+  const hunt = runs[run];
+  await seed(page, seedSave({ ...JOINED, seenScenes: [...STORIES, ...bonds12(char), hunt.intro!.scene], questsDone: [...QUESTS, hunt.completesQuest], party: ['taeho', 'ijun'] }));
+  const errors = await open(page, 'scene=Lobby', W, H);
+  let s = await arrive(page, 'Lobby');
+
+  // Act: 이야기, no paging.
+  await tap(page, s.lobby!.buttons.story.rect);
+  await expect.poll(async () => (await state(page)).lobby?.chapterList?.settled ?? false).toBe(true);
+  await page.waitForTimeout(200);
+  s = await state(page);
+
+  // Assert: the list has paged down to the 의뢰 row, its 뒤 이야기 in view.
+  expect(s.lobby!.chapterList!.scroll.first).toBeGreaterThan(0);
+  expect(s.lobby!.nodeActions[row]).toMatchObject({ label: '뒤 이야기', enabled: true });
+  expect(errors).toEqual([]);
+});
+
+for (const c of COMMISSIONS) {
+  test(`@run ${c.run} fights on its own stage, shown with the ${LOOKS[runs[c.run].stage!]} picture`, async ({ page }) => {
+    // Arrange: his 의뢰 open, the save's party out with him.
+    await seed(page, seedSave({ ...JOINED, seenScenes: [...STAYING, ...bonds12(c.char)], questsDone: QUESTS, party: JOINED.roster }));
+
+    // Act: its first battle by address (the opening pick taken).
+    const errors = await open(page, `scene=Battle&run=${c.run}&battle=1&seed=1`, W, H);
+    await expect.poll(async () => (await state(page)).battle?.ready === true, { timeout: 30_000 }).toBe(true);
+
+    // Assert
+    const place = runs[c.run].stage!;
+    expect(Object.keys(LOOKS)).toContain(place);
+    expect((await state(page)).battle).toMatchObject({ runId: c.run, stage: { place, key: LOOKS[place] } });
+    expect(errors).toEqual([]);
+  });
+}

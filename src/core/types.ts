@@ -173,7 +173,7 @@ export type RunDef = {
   augmentChoices: number;
   /** The run opens with an augment pick, before its first battle. */
   openingPick?: boolean;
-  /** The battle background, by name (src/scenes/battleStage.ts); an unknown or absent name shows the street. */
+  /** The battle background, by name (src/ui/stage.ts stageTexture, src/ui/stagePaint.ts stageLook); an unknown or absent name shows the street (old_ring: the gym). */
   stage?: string;
   /** Rounds, over all its battles, within which a won run earns the speed medal (core/grade.ts). */
   par?: number;

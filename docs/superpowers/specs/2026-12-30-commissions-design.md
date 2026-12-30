@@ -25,7 +25,7 @@
 | 무진 | `mujin_commission` | 가문의 숲 | `clan_forest` | 함성·염·함성 / 함성 셋 / 거대 염 덩어리 둘 | 14 | 경험 110, 재화 140 |
 
 - 퀘스트 `q_<토벌 id>`, `fixed: [<동료>]`, `intro: <토벌 id>_before`, `next: <토벌 id>_after`.
-- 무대 이름은 새 이름이라 이벤트 장면(`episode.place`: gym, redevelopment, sauna, ballpark)이 따라오지 않는다. 그림 `bg_<무대>`가 R2에 오면 그것을, 없으면 그린 무대를 쓴다: 닫힌 체육관은 체육관 그림, 나머지는 거리 그림.
+- 무대 이름은 새 이름이라 이벤트 장면(`episode.place`: gym, redevelopment, sauna, ballpark)이 따라오지 않는다. 그림 `bg_<무대>`가 R2에 오면 그것을, 없으면 그 무대로 보이는 장소의 앱 그림을 쓴다: 닫힌 체육관은 체육관(`city_gym`), 나머지는 재개발 구역 거리(`city_run`).
 - 적은 지금 있는 적만 쓴다(새 적 그림 없이).
 - 장면: `<토벌 id>_before`, `<토벌 id>_after`(이야기, 저장소 md에 짧은 임시 대사), `taeho_adult_3`, `ijun_adult_3`, `mujin_adult_3`(결속, 저장소에는 2줄 더미, 진짜 대본은 R2).
 - 3단계 처음 볼 때 능력치: 태호 방어 +2, 이준 속도 +1, 무진 공격 +4.
@@ -38,7 +38,7 @@
 - `labels.ts runTitle`: 의뢰는 "<이름> 의뢰"(이름이 없으면 "<동료> 의뢰"). 이름 없는 토벌의 번호("제1장 토벌 2")는 의뢰를 빼고 센다.
 - `story.ts commissionAfter`와 로비 줄 버튼: 이긴 의뢰의 뒤 이야기를 아직 안 봤으면 「뒤 이야기」.
 - 장 목록 줄 설명: "<동료> 전담 · 토벌 n판 · 판 사이 증강".
-- 그린 무대: `old_ring`은 체육관 그림.
+- 무대: `stagePaint.ts` `STAGE_LOOKS`/`stageLook`이 `old_ring`을 체육관으로, 그림 없는 이름을 거리로 보고, `stage.ts` `stageTexture`가 그 장소의 앱 그림(`city_gym`, `city_run`)을 쓴다.
 - 저장 형식은 그대로(`seenScenes`, `questsDone`, `hunts`로 충분).
 
 ## 균형

@@ -50,7 +50,11 @@ const TAB = { w: 200, h: 64, gap: 12 } as const;
 export const CHAPTER_SOON = '다음 이야기는 준비 중이에요';
 
 /** What a row's button does. */
-export type NodeAction = { label: string; enabled: boolean; run: () => void };
+export type NodeAction = {
+  label: string; enabled: boolean; run: () => void;
+  /** A done row's button that is still owed (a won 전담 의뢰's 뒤 이야기): the list opens on it like an open row (focus). */
+  due?: boolean;
+};
 
 /**
  * A done hunt's record on its row (core/records.ts): its words after 완료 (null before a win this
@@ -266,12 +270,17 @@ export class ChapterList {
   /**
    * The row the list opens with in view: the next node's; with none (the main path done or waiting),
    * the first scene or run not done yet whose button takes a tap (a 결속 장면 not seen yet, say; a
-   * care row stays open for good and is no such thing); else -1 (the top).
+   * care row stays open for good and is no such thing), or done with a button still owed
+   * (NodeAction `due`: a won 전담 의뢰's 뒤 이야기); else -1 (the top).
    */
   private focus(): number {
     const next = this.shown.findIndex((n) => n.id === this.nextId);
     if (next >= 0) return next;
-    return this.shown.findIndex((n) => (n.type === 'scene' || n.type === 'run') && n.state === 'open' && this.opts.actionFor(n)?.enabled === true);
+    return this.shown.findIndex((n) => {
+      if (n.type !== 'scene' && n.type !== 'run') return false;
+      const a = this.opts.actionFor(n);
+      return a?.enabled === true && (n.state === 'open' || a.due === true);
+    });
   }
 
   /** Row `i` of the chapter shown, its top at `y` in the pager, `w` wide (less the scroll bar's gutter while the rows page). */

@@ -357,7 +357,9 @@ test('@lobby the chapter list counts the main path and the 결속 장면 apart u
   let s = await arrive(page, 'Lobby');
   const nodes = s.lobby!.nodes, main = mainOf(nodes), bond = nodes.filter(n => n.type === 'scene' && n.kind === '결속 장면');
   expect(nodes.some(n => n.type === 'minigame')).toBe(false);
-  expect(nodes.map(n => n.id)).toEqual(CH1.filter(n => n.type !== 'minigame').map(n => n.id));
+  // …nor 무진's 전담 의뢰 before he joins (its row would name him, 통합 14).
+  expect(s.progress!.roster).not.toContain('mujin');
+  expect(nodes.map(n => n.id)).toEqual(CH1.filter(n => n.type !== 'minigame' && runs[n.ref]?.commission !== 'mujin').map(n => n.id));
 
   // Act
   await tap(page, s.lobby!.buttons.story.rect);
