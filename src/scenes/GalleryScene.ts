@@ -56,6 +56,7 @@ import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { getCtx, statsOf } from './ctx';
+import { screenMusic } from './screenMusic';
 import { addPill, pillWidth } from './eventLook';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
@@ -139,6 +140,7 @@ export class GalleryScene extends Phaser.Scene {
 
   create(): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    screenMusic(this, 'gallery');
     this.ready = false;
     this.leaving = false;
     this.filter = 'all';

@@ -115,6 +115,7 @@ import { addText, fitText, formatNumber, textMetrics } from '../ui/text';
 import type { TextStyleToken, Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, commitSettings, getCtx, type GameCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { carry, hubData, type EventReturn } from './eventRoute';
@@ -295,6 +296,7 @@ export class ResultScene extends Phaser.Scene {
 
   create(): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    screenMusic(this, 'result');
     this.ready = false;
     this.leaving = false;
     this.revealed = false;

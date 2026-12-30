@@ -1,0 +1,17 @@
+{
+  "music": {
+    "title": "bgm_title",
+    "greet": "bgm_lobby",
+    "lobby": "bgm_lobby",
+    "party": "bgm_lobby",
+    "gallery": "bgm_lobby",
+    "album": "bgm_lobby",
+    "event": "bgm_lobby",
+    "care": "bgm_care",
+    "run": "bgm_battle",
+    "battle": "bgm_battle",
+    "result": "bgm_result",
+    "story": "bgm_story"
+  },
+  "sfx": {}
+}

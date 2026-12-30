@@ -7,7 +7,9 @@
 import type * as Phaser from 'phaser';
 import { describe, expect, it } from 'vitest';
 import { newProgress, type Progress } from '../../../src/core/progress';
-import { CHAPTER_OPENED_KEY, CTX_KEY, commitProgress, getCtx, type ChapterOpened, type GameCtx } from '../../../src/scenes/ctx';
+import { DEFAULT_SETTINGS } from '../../../src/core/settings';
+import { defaultTuning } from '../../../src/core/tuning';
+import { CHAPTER_OPENED_KEY, CTX_KEY, commitProgress, commitSettings, getCtx, type ChapterOpened, type GameCtx } from '../../../src/scenes/ctx';
 import { loadTestPack } from '../fixtures/pack';
 
 type Pack = ReturnType<typeof loadTestPack>;
@@ -91,5 +93,28 @@ describe('commitProgress and the chapter move', () => {
     // Assert
     expect(getCtx(scene).progress.chapter).toBe('ch1');
     expect(opened(scene)).toBeUndefined();
+  });
+});
+
+describe('commitSettings and the sound player (통합 할 일 13)', () => {
+  it('hands the new 소리 step to the sound player and keeps the settings in the context', () => {
+    // Arrange: a context whose player records each level it is given.
+    const levels: string[] = [];
+    const m = new Map<string, unknown>();
+    const ctx = {
+      baseTuning: defaultTuning, settings: DEFAULT_SETTINGS,
+      store: { set: () => Promise.resolve(), get: () => Promise.resolve(null) },
+      sound: { setLevel: (level: string) => { levels.push(level); } },
+    } as unknown as GameCtx;
+    m.set(CTX_KEY, ctx);
+    const scene = { registry: { get: (k: string) => m.get(k), set: (k: string, v: unknown) => { m.set(k, v); } } } as unknown as Phaser.Scene;
+
+    // Act
+    commitSettings(scene, { ...DEFAULT_SETTINGS, sound: 'off' });
+    commitSettings(scene, { ...DEFAULT_SETTINGS, sound: 'low' });
+
+    // Assert
+    expect(levels).toEqual(['off', 'low']);
+    expect(getCtx(scene).settings.sound).toBe('low');
   });
 });

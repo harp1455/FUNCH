@@ -2,11 +2,11 @@
 # (docs/handoff/06-distribution.md). Run by hand on main:
 #   gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f ref=main
 #   (add -f 'inputs[check]=true' to only check the connection)
-# It copies the bucket's upload folder (funch/upload/: art/<key>.webp|png, pack.json, the season
-# files seasons/<name>.json that are added to pack.json, and the script server's scripts/<name>.md),
-# builds a release with tools/content/publish.mjs, and uploads it to funch/live/: the pictures under
-# art/<sha>/ first, then pack.json, then manifest.json last, so a game never reads a manifest whose
-# files are not there yet. Installed games look for it at launch, every couple of minutes and on
+# It copies the bucket's upload folder (funch/upload/: art/<key>.webp|png, sound/<key>.mp3|m4a|ogg,
+# pack.json, the season files seasons/<name>.json that are added to pack.json, and the script
+# server's scripts/<name>.md), builds a release with tools/content/publish.mjs, and uploads it to
+# funch/live/: the pictures under art/<sha>/ and the sounds under sound/<sha>/ first, then
+# pack.json, then manifest.json last, so a game never reads a manifest whose files are not there yet. Installed games look for it at launch, every couple of minutes and on
 # coming back to the game, and take it on at the next title or lobby.
 # Nothing of the content passes through the repository, and this log is public: steps print
 # counts and HTTP codes, never file contents, file names from the bucket or the server's address.
@@ -97,7 +97,7 @@ jobs:
             echo "::error::The public address did not serve the test file (HTTP $code). Check R2_PUBLIC_URL and that the bucket's public access is on."
             exit 1
           fi
-          for prefix in funch/upload/ funch/upload/art/ funch/live/; do
+          for prefix in funch/upload/ funch/upload/art/ funch/upload/sound/ funch/live/; do
             # `aws s3 ls` exits 1 when nothing is there, which is a count of 0 here.
             n="$( (aws s3 ls "$R2_DEST/$prefix" --recursive --endpoint-url "$R2_ENDPOINT" || true) | wc -l)"
             echo "files in $prefix: $n"
@@ -126,16 +126,19 @@ jobs:
         if: ${{ !inputs.check }}
         run: node tools/content/publish.mjs "$RUNNER_TEMP/upload" "$RUNNER_TEMP/release" "1.0.${{ github.run_number }}"
 
-      # Pictures sit under a path named by their content, so they never change and are cached for
-      # a year; pack.json and manifest.json are never cached, and the manifest goes last.
+      # Pictures and sounds sit under a path named by their content, so they never change and are
+      # cached for a year; pack.json and manifest.json are never cached, and the manifest goes last
+      # (every file it lists is on the server before a phone can read it).
       - name: Upload the release
         if: ${{ !inputs.check }}
         run: |
           cd "$RUNNER_TEMP/release"
-          if [ -d art ]; then
-            aws s3 cp art "$R2_DEST/funch/live/art" --recursive --endpoint-url "$R2_ENDPOINT" \
-              --only-show-errors --cache-control 'public, max-age=31536000, immutable'
-          fi
+          for kind in art sound; do
+            if [ -d "$kind" ]; then
+              aws s3 cp "$kind" "$R2_DEST/funch/live/$kind" --recursive --endpoint-url "$R2_ENDPOINT" \
+                --only-show-errors --cache-control 'public, max-age=31536000, immutable'
+            fi
+          done
           aws s3 cp pack.json "$R2_DEST/funch/live/pack.json" --endpoint-url "$R2_ENDPOINT" \
             --only-show-errors --cache-control no-cache --content-type application/json
           aws s3 cp manifest.json "$R2_DEST/funch/live/manifest.json" --endpoint-url "$R2_ENDPOINT" \
@@ -149,10 +152,12 @@ jobs:
           code="$(curl -s -o "$RUNNER_TEMP/served.json" -w '%{http_code}' -H 'Cache-Control: no-cache' "$R2_PUBLIC/funch/live/manifest.json" || true)"
           got="$(node -e "try{console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version)}catch{console.log('unreadable')}" "$RUNNER_TEMP/served.json")"
           pictures="$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).files.filter(f=>f.path.startsWith('art/')).length)" "$RUNNER_TEMP/release/manifest.json")"
-          echo "public manifest: HTTP $code, version $got (published $want), $pictures pictures"
+          sounds="$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).files.filter(f=>f.path.startsWith('sound/')).length)" "$RUNNER_TEMP/release/manifest.json")"
+          echo "public manifest: HTTP $code, version $got (published $want), $pictures pictures, $sounds sounds"
           {
             echo "### Release $want"
             echo "- pictures: $pictures"
+            echo "- sounds: $sounds"
             echo "- public manifest: HTTP $code, version $got"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" != 200 ] || [ "$got" != "$want" ]; then

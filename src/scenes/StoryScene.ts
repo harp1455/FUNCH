@@ -73,6 +73,7 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { BondRewardPanel } from './bondReward';
 import type { PartyData } from './PartyScene';
 import { commitProgress, getCtx, statsOf } from './ctx';
+import { screenMusic } from './screenMusic';
 import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
 import { SkipAsk } from './skipPopup';
@@ -167,6 +168,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
 
   create(data?: StoryData): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme;
+    screenMusic(this, 'story');
     this.ready = false;
     this.finished = false;
     this.choiceButtons = [];

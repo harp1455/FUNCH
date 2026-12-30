@@ -5,7 +5,8 @@
 // 할 일 10: applied from a save's second hunt, battleStart), the dialogue's type size and whether a battle's
 // field shakes (critique 31, 53; 통합 할 일 10), and whether the story lowers its window over a new CG
 // (CG 감상, critique 새2, 통합 할 일 9), whether CGs and scene thumbnails stay hidden (공공장소 가리기,
-// critique 45) and which seen CG stands behind the lobby and the care room (통합 할 일 9 §4). Kept under their own key beside the save, so
+// critique 45), which seen CG stands behind the lobby and the care room (통합 할 일 9 §4) and how loud
+// the music and the sound effects play (소리, 통합 할 일 13). Kept under their own key beside the save, so
 // a new game or a broken save never loses them; anything unreadable falls back to the defaults.
 // Pure: no Phaser.
 import type { Tuning } from './tuning';
@@ -34,6 +35,9 @@ export type CgView = 'on' | 'off';
 /** 공공장소 가리기: on, no CG or scene thumbnail shows anywhere (spec 2026-12-28-cg-viewing-design §4). */
 export type Cover = 'on' | 'off';
 
+/** 소리: how loud the music and the sound effects play; off, no sound device is made at all (spec 2026-12-30-sound-design rule 2). */
+export type Sound = 'off' | 'low' | 'normal';
+
 /** The settings a player can change. */
 export type Settings = {
   textSpeed: Speed;
@@ -48,6 +52,8 @@ export type Settings = {
   cgView: CgView;
   /** 공공장소 가리기; off (the default), CGs and thumbnails show as before. */
   cover: Cover;
+  /** 소리; 보통 (the default) plays at config volume, 작게 at volumeLow, 끄기 not at all. */
+  sound: Sound;
   /**
    * The character id the player put in the lobby (a team chip tap), who then also greets; absent
    * until the player picks one. Kept per device: a new game keeps it while he is on its roster.
@@ -68,7 +74,7 @@ export type Settings = {
 export const SETTINGS_KEY = 'funch.settings';
 
 /** The settings of a new install. */
-export const DEFAULT_SETTINGS: Settings = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' };
+export const DEFAULT_SETTINGS: Settings = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' };
 
 /** The three steps in menu order, with their labels. */
 export const SPEEDS: readonly { id: Speed; label: string }[] = [
@@ -105,6 +111,11 @@ export const COVERS: readonly { id: Cover; label: string }[] = [
   { id: 'on', label: '켜기' }, { id: 'off', label: '끄기' },
 ];
 
+/** The 소리 settings in menu order, quietest first, with their labels. */
+export const SOUNDS: readonly { id: Sound; label: string }[] = [
+  { id: 'off', label: '끄기' }, { id: 'low', label: '작게' }, { id: 'normal', label: '보통' },
+];
+
 /** A character id as the lobby pick stores it. */
 const REP_ID = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
@@ -126,6 +137,7 @@ const isTextSize = (v: unknown): v is TextSize => v === 'normal' || v === 'large
 const isShake = (v: unknown): v is Shake => v === 'on' || v === 'off';
 const isCgView = (v: unknown): v is CgView => v === 'on' || v === 'off';
 const isCover = (v: unknown): v is Cover => v === 'on' || v === 'off';
+const isSound = (v: unknown): v is Sound => v === 'off' || v === 'low' || v === 'normal';
 const isPicture = (v: unknown): v is string => typeof v === 'string' && PICTURE_KEY.test(v);
 const isRep = (v: unknown): v is string => typeof v === 'string' && v.length <= 64 && REP_ID.test(v);
 
@@ -145,6 +157,7 @@ export function parseSettings(text: string | null): Settings {
       shake: isShake(v?.shake) ? v.shake : DEFAULT_SETTINGS.shake,
       cgView: isCgView(v?.cgView) ? v.cgView : DEFAULT_SETTINGS.cgView,
       cover: isCover(v?.cover) ? v.cover : DEFAULT_SETTINGS.cover,
+      sound: isSound(v?.sound) ? v.sound : DEFAULT_SETTINGS.sound,
     };
     if (isRep(v?.lobbyRep)) out.lobbyRep = v.lobbyRep;
     if (typeof v?.battleAuto === 'boolean') out.battleAuto = v.battleAuto;

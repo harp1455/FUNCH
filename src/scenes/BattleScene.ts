@@ -109,6 +109,7 @@ import { BattleFx } from './battleFx';
 import { ALLY_CARDS, AUG_ROW, HUD, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from './battleLayout';
 import { actionBeats, cutinBeats, ringFloor } from './battleRhythm';
 import { commitSettings, getCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { CutIn } from './CutIn';
 import { EnemyPlate } from './EnemyPlate';
 import { GuideCard } from './GuideCard';
@@ -260,6 +261,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
 
   create(): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme;
+    screenMusic(this, 'battle');
     this.ready = false;
     this.leaving = false;
     this.busy = false;

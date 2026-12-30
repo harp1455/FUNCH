@@ -100,6 +100,7 @@ import { canExit, exitApp } from '../platform/backButton';
 import { ContentPopup } from './contentPopup';
 import { announceEventWhenSafe, offerAppUpdateWhenSafe, watchContentWhenSafe } from './contentWatch';
 import { CHAPTER_OPENED_KEY, commitSettings, getCtx, statsOf, type ChapterOpened, type GameCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { addEventCard, addPill, phaseColor, pillWidth } from './eventLook';
 import { EventNoticePopup } from './eventNoticePopup';
 import { GameMenu } from './GameMenu';
@@ -272,6 +273,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
 
   create(): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    screenMusic(this, 'lobby');
     this.ready = false;
     this.leaving = false;
     this.list = null;

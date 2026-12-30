@@ -31,6 +31,7 @@ import { TextField } from '../ui/TextField';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, type GameCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { publishState } from './hookState';
 import { uiBounds } from './uiBounds';
 import { ContentPopup } from './contentPopup';
@@ -94,6 +95,7 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
 
   create(): void {
     const ctx = getCtx(this);
+    screenMusic(this, 'title');
     const t = this.theme = ctx.theme, col = t.colors, sp = t.space;
     this.ready = false;
     this.diagOpen = false;

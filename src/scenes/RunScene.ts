@@ -47,6 +47,7 @@ import { wipeIn, wipeTo } from '../ui/wipe';
 import { openAugmentInfo } from './augmentInfo';
 import { addAugmentCard, addSetRows } from './augmentLook';
 import { getCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { publishState } from './hookState';
 import { eventReturnOf } from './eventRoute';
 import { beginRun, getRun, sessionFor, setRun, type RunSession } from './runSession';
@@ -87,6 +88,7 @@ export class RunScene extends Phaser.Scene {
 
   create(data?: RunData): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    screenMusic(this, 'run');
     this.ready = false;
     this.leaving = false;
     this.modal = null;

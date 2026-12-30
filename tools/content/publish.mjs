@@ -1,6 +1,6 @@
 // Builds a content release from a copy of the server's upload folder (docs/handoff/06-distribution.md).
 //   node tools/content/publish.mjs <upload dir> <out dir> <version>
-// Reads <upload dir>/pack.json (optional), <upload dir>/art/*.webp|png, the author's season files
+// Reads <upload dir>/pack.json (optional), <upload dir>/art/*.webp|png, <upload dir>/sound/*.mp3|m4a|ogg, the author's season files
 // <upload dir>/seasons/*.json (each a part of a pack, added to pack.json by src/core/uploadSeasons.ts;
 // an id pack.json or another season file already has stops the release) and the script server's
 // <upload dir>/scripts/*.md (read into the pack by src/core/uploadScripts.ts, over pack.json's
@@ -24,7 +24,7 @@ import { dirname, join, relative, sep } from 'node:path';
 
 register('../balance/core-loader.mjs', import.meta.url);
 const core = (p) => import(new URL(`../../src/core/${p}.ts`, import.meta.url).href);
-const { buildRelease } = await core('distribution');
+const { buildRelease, SOUND_MAX_BYTES } = await core('distribution');
 const { loadBasePack } = await core('content');
 const { checkUpload, frameMarksLog } = await core('publishCheck');
 
@@ -65,8 +65,12 @@ for (const f of release.files) {
 }
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(release.manifest, null, 2));
 const pictures = release.files.filter((f) => f.path.startsWith('art/')).length;
+const sounds = release.files.filter((f) => f.path.startsWith('sound/')).length;
 const bytes = release.files.reduce((n, f) => n + f.data.length, 0);
 const packFrom = files.some((f) => f.name === 'pack.json') ? 'from the upload folder' : scripts + seasons > 0 ? 'made for the season files and scripts' : '(empty)';
-console.log(`release ${version}: ${pictures} pictures, ${seasons} season files, ${scripts} scripts from md, pack.json ${packFrom}, ${Object.keys(installed.events ?? {}).length} season events, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, and names that are not pictures)`);
+console.log(`release ${version}: ${pictures} pictures, ${sounds} sounds, ${seasons} season files, ${scripts} scripts from md, pack.json ${packFrom}, ${Object.keys(installed.events ?? {}).length} season events, ${(bytes / 1024).toFixed(0)} KB; ${release.skipped.length} files left out (raw_ originals, other formats of a sound, and names that are not pictures or sounds)`);
+// Counts only, never a file's name: the log is public.
+if (release.refused.tooBig > 0) console.log(`::warning::${release.refused.tooBig} sounds left out: over ${SOUND_MAX_BYTES / 1024 / 1024} MiB (a phone cannot fetch them)`);
+if (release.refused.notSound > 0) console.log(`::warning::${release.refused.notSound} sounds left out: the bytes are not the sound type the name says`);
 // Script ids and line numbers only, never a line's text: frames still to write, not a failure.
 for (const line of frameMarksLog(frames)) console.log(line);

@@ -51,26 +51,40 @@ export type Release = {
   files: Record<string, string>;
   /** The size of every file together (what a device with nothing fetches). */
   bytes: number;
-  /** The URL of picture `name` (e.g. 'title_key.png'). */
+  /** The URL of picture or sound `name` (e.g. 'title_key.png', 'bgm_lobby.mp3'). */
   url(name: string): string;
 };
 
 /**
+ * Bytes that pass the publish tool's mp3 check (an ID3 tag's start), made here: no sound file is
+ * ever kept in this repository. `n` tells two pieces apart (the store keeps files by their sha256).
+ * The game never plays them in a check, which stands in for the browser's player.
+ */
+export function mp3(n = 0): Buffer {
+  return Buffer.concat([Buffer.from('ID3', 'latin1'), Buffer.from([4, 0, 0, 0, 0, 0, 0, n & 255]), Buffer.alloc(64, 0xaa)]);
+}
+
+/**
  * A release as the publish tool lays it out (src/core/distribution.ts buildRelease): manifest.json,
- * pack.json and art/<sha12>/<key>.<ext>. `listed` (default: the bytes) is what the manifest
- * describes, so a test can serve a changed file. `opts.pack` replaces the empty pack,
- * `opts.minAppVersion` the app version the release asks for.
+ * pack.json, art/<sha12>/<key>.<ext> and sound/<sha12>/<key>.<ext>. `listed` (default: the bytes)
+ * is what the manifest describes, so a test can serve a changed file. `opts.pack` replaces the
+ * empty pack, `opts.minAppVersion` the app version the release asks for, `opts.sound` the sounds by
+ * file name (e.g. 'bgm_lobby.mp3': mp3()).
  */
 export function release(
   version: string,
   art: Record<string, { data: Buffer; listed?: Buffer }>,
-  opts: { pack?: Record<string, unknown>; minAppVersion?: string } = {},
+  opts: { pack?: Record<string, unknown>; minAppVersion?: string; sound?: Record<string, Buffer> } = {},
 ): Release {
   const pack = Buffer.from(JSON.stringify(opts.pack ?? emptyPack(version)), 'utf8');
   const entries = [{ name: 'pack.json', path: 'pack.json', data: pack, listed: pack }];
   for (const [name, a] of Object.entries(art)) {
     const listed = a.listed ?? a.data, [key, ext] = name.split('.');
     entries.push({ name, path: `art/${sha(listed).slice(0, 12)}/${key}.${ext}`, data: a.data, listed });
+  }
+  for (const [name, data] of Object.entries(opts.sound ?? {})) {
+    const [key, ext] = name.split('.');
+    entries.push({ name, path: `sound/${sha(data).slice(0, 12)}/${key}.${ext}`, data, listed: data });
   }
   const manifest = {
     packId: meta.contentPackId, version, minAppVersion: opts.minAppVersion ?? meta.appVersion,

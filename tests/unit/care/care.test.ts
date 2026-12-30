@@ -9,7 +9,7 @@ import { HEAT_TONE } from '../../../src/ui/marks';
 import { linePool, pickGreeter, pickLine, poolId, wordOf } from '../../../src/core/lines';
 import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
 import { addRunFatigue, finishRun, foughtBattle, startRun } from '../../../src/core/run';
-import { applySettings, parseSettings } from '../../../src/core/settings';
+import { applySettings, parseSettings, SOUNDS } from '../../../src/core/settings';
 import { effectiveStats } from '../../../src/core/stats';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { BattleState } from '../../../src/core/battle';
@@ -309,23 +309,36 @@ describe('line pools', () => {
 
 describe('settings', () => {
   it('reads stored settings, filling anything missing or broken from the defaults', () => {
-    expect(parseSettings(null)).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
-    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toStrictEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
-    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
-    expect(parseSettings('not json')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    expect(parseSettings(null)).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
+    expect(parseSettings('{"textSpeed":"fast","block":"auto"}')).toStrictEqual({ textSpeed: 'fast', autoSpeed: 'normal', block: 'auto', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
+    expect(parseSettings('{"textSpeed":"warp","autoSpeed":"slow","block":7}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
+    expect(parseSettings('not json')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
   });
 
   it('reads the locked-preview switch and the lobby pick; a broken one is left at its default (통합 할 일 5)', () => {
-    expect(parseSettings('{"lockedPreview":"off","lobbyRep":"ijun"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'off', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', lobbyRep: 'ijun' });
-    expect(parseSettings('{"lockedPreview":true,"lobbyRep":"Ijun!"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    expect(parseSettings('{"lockedPreview":"off","lobbyRep":"ijun"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'off', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal', lobbyRep: 'ijun' });
+    expect(parseSettings('{"lockedPreview":true,"lobbyRep":"Ijun!"}')).toStrictEqual({ textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
     expect(parseSettings('{"lobbyRep":7}')).not.toHaveProperty('lobbyRep');
     // The settings an older build stored (three keys) read with the new ones at their defaults.
-    expect(parseSettings('{"textSpeed":"slow","autoSpeed":"fast","block":"easy"}')).toStrictEqual({ textSpeed: 'slow', autoSpeed: 'fast', block: 'easy', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    expect(parseSettings('{"textSpeed":"slow","autoSpeed":"fast","block":"easy"}')).toStrictEqual({ textSpeed: 'slow', autoSpeed: 'fast', block: 'easy', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
+  });
+
+  it('reads the sound volume; a missing or broken one is 보통 (통합 할 일 13)', () => {
+    // Arrange
+    const kept = ['off', 'low', 'normal'].map((v) => parseSettings(`{"sound":"${v}"}`).sound);
+
+    // Act
+    const broken = [parseSettings('{"sound":"loud"}'), parseSettings('{"sound":0}'), parseSettings('{"textSpeed":"fast"}'), parseSettings(null)];
+
+    // Assert
+    expect(kept).toEqual(['off', 'low', 'normal']);
+    for (const s of broken) expect(s.sound).toBe('normal');
+    expect(SOUNDS.map((s) => [s.id, s.label])).toEqual([['off', '끄기'], ['low', '작게'], ['normal', '보통']]);
   });
 
   it('reads the dialogue type size and the shake switch; a broken one is left at its default (통합 할 일 10)', () => {
     expect(parseSettings('{"textSize":"large","shake":"off"}')).toMatchObject({ textSize: 'large', shake: 'off' });
-    expect(parseSettings('{"textSize":"huge","shake":false}')).toMatchObject({ textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    expect(parseSettings('{"textSize":"huge","shake":false}')).toMatchObject({ textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
   });
 
   it('reads the CG 감상 switch, off by default; a broken one is left off (통합 할 일 9)', () => {
@@ -375,10 +388,10 @@ describe('settings', () => {
 
   it('scales text speed and the auto waits; normal changes nothing', () => {
     expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' })).toEqual(T);
-    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
     expect(fast.textSpeed).toBeGreaterThan(T.textSpeed);
     expect(fast.autoWaitBaseMs).toBeLessThan(T.autoWaitBaseMs);
-    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' });
+    const slow = applySettings(T, { textSpeed: 'slow', autoSpeed: 'slow', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
     expect(slow.textSpeed).toBeLessThan(T.textSpeed);
     expect(slow.autoWaitPerCharMs).toBeGreaterThan(T.autoWaitPerCharMs);
   });
