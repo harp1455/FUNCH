@@ -57,8 +57,8 @@ export function runIntro(pack: ContentPack, p: Progress, runId: string): string 
 
 /**
  * The story a won 전담 의뢰 (RunDef `commission`) plays after it (RunDef `next`) while it is still
- * unseen: the result screen offers it only once, so a player who left before 「이야기 계속」 gets it
- * from the 의뢰's row instead (its 3단계 waits on it). Its id while the run is a commission whose
+ * unseen: only a won result screen offers it otherwise (「이야기 계속」), so a player who went back to
+ * the lobby before tapping that gets it from the 의뢰's row instead (its 3단계 waits on it). Its id while the run is a commission whose
  * quest is done and its `next` is a playable story scene of the pack not in `seenScenes`; null for
  * any other run (a main-path hunt's story has a row of its own), an unknown run or scene, a stand-in.
  * @example const after = commissionAfter(ctx.pack, ctx.progress, n.ref); if (after) this.go('Story', { sceneId: after });

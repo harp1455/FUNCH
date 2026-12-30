@@ -616,7 +616,7 @@ describe('earlierRuns', () => {
 /**
  * The fixture with 카이's 전담 의뢰 (통합 할 일 14, spec 2026-12-30-commissions-design): run
  * `kai_commission` (RunDef `commission`, fixed on him) as the chapter's last node n7, open from the
- * start unless `requires` says otherwise; `won` puts its quest in the progress too.
+ * start unless `requires` says otherwise; commissionWon puts its quest in a progress.
  */
 function withCommission(requires: Pack['chapters'][string]['nodes'][number]['requires'] = []): Pack {
   const pk = structuredClone(pack);
