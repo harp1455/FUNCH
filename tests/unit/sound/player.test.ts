@@ -198,23 +198,27 @@ describe('SoundPlayer: the device', () => {
     expect(r.player.state()).toMatchObject({ level: 'low', wanted: 'bgm_lobby', music: 'bgm_lobby' });
   });
 
-  it('under 끄기 suspends the device it has (never closes it) and sounds no effect; 켜기 starts it again', async () => {
-    // Arrange
+  it('under 끄기 suspends the device it has (never closes it), stops a playing effect and sounds no new one; 켜기 starts it again', async () => {
+    // Arrange: the lobby's piece plays and an effect is sounding.
     const r = rig({ installed: LOBBY });
     r.player.music('bgm_lobby');
     r.player.prepare(['sfx_hit']);
     await flush();
+    r.player.sfx('sfx_hit');
 
     // Act
     r.player.setLevel('off');
     await flush();
     const offState = r.ctx()!.state, offMusic = r.media[0].paused, offSfx = r.player.sfx('sfx_hit');
+    const stopped = r.ctx()!.sources[0].stoppedAt;
     r.player.setLevel('normal');
     await flush();
+    r.clock.t += 1000;
 
     // Assert
     expect(offState).toBe('suspended');
     expect(offMusic).toBe(true);
+    expect(stopped).not.toBeNull();
     expect(offSfx).toBeNull();
     expect(r.ctx()!.state).toBe('running');
     expect(r.media[0].paused).toBe(false);
@@ -528,18 +532,20 @@ describe('SoundPlayer: going away and coming back', () => {
     r.player.music('bgm_lobby');
     r.player.prepare(['sfx_hit']);
     await flush();
+    r.player.sfx('sfx_hit');
 
     // Act
     r.doc.visibilityState = 'hidden';
     r.doc.dispatchEvent(new Event('visibilitychange'));
     await flush();
-    const hidden = { device: r.ctx()!.state, paused: r.media[0].paused, sfx: r.player.sfx('sfx_hit'), away: r.player.state().away };
+    r.clock.t += 1000;
+    const hidden = { device: r.ctx()!.state, paused: r.media[0].paused, sfx: r.player.sfx('sfx_hit'), away: r.player.state().away, stopped: r.ctx()!.sources[0].stoppedAt !== null };
     r.doc.visibilityState = 'visible';
     r.doc.dispatchEvent(new Event('visibilitychange'));
     await flush();
 
     // Assert
-    expect(hidden).toEqual({ device: 'suspended', paused: true, sfx: null, away: true });
+    expect(hidden).toEqual({ device: 'suspended', paused: true, sfx: null, away: true, stopped: true });
     expect(r.ctx()!.state).toBe('running');
     expect(r.media[0].paused).toBe(false);
   });
@@ -597,12 +603,13 @@ describe('SoundPlayer: the web before any gesture', () => {
     const afterEscape = r.ctx()!.state;
     r.doc.dispatchEvent(new Event('pointerup'));
     await flush();
+    const afterTap = r.ctx()!.state;
     r.ctx()!.state = 'suspended'; // were it still listening, the next tap would start it again
     r.doc.dispatchEvent(new Event('pointerup'));
     await flush();
 
     // Assert
-    expect([before, afterEscape]).toEqual(['suspended', 'suspended']);
+    expect([before, afterEscape, afterTap]).toEqual(['suspended', 'suspended', 'running']);
     expect(r.ctx()!.state).toBe('suspended');
     expect(r.media[0].plays).toBeGreaterThan(0);
   });
@@ -627,6 +634,22 @@ describe('SoundPlayer: the web before any gesture', () => {
     expect(played).toEqual({ paused: false, plays: 1 });
     expect(r.media[0].plays).toBe(1);
     expect(r.warns).toEqual([]);
+  });
+
+  it('a play the player itself cut short (its own pause, 끄기 or going away) is no trouble: no warning, no waiting for a gesture', async () => {
+    // Arrange: the first play() is interrupted (AbortError), as by the player's own pause().
+    const r = rig({ installed: LOBBY, refuseFirst: 'AbortError' });
+
+    // Act
+    r.player.music('bgm_lobby');
+    await flush();
+    r.media[0].refuse = null;
+    r.doc.dispatchEvent(new Event('pointerup'));
+    await flush();
+
+    // Assert: nothing warned, and no gesture was waited for (the tap played nothing).
+    expect(r.warns).toEqual([]);
+    expect(r.media[0].plays).toBe(0);
   });
 
   it('warns once, and throws nothing, when the device will not start', async () => {

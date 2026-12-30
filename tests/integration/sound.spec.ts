@@ -59,8 +59,11 @@ const media = (page: Page): Promise<Media> => page.evaluate(() => (window as unk
 const sound = async (page: Page): Promise<NonNullable<Screens['sound']>> => (await state<Screens>(page)).sound!;
 const lobbyMenu = async (page: Page): Promise<GameMenuView | null> => (await state<Screens>(page)).lobby!.gameMenu;
 
-/** Opens the lobby's menu, brings the 소리 row into view, taps `step` and closes the menu; `shot` keeps a picture of the row. */
-async function pickSound(page: Page, step: 'off' | 'low' | 'normal', shot?: string): Promise<void> {
+/**
+ * Opens the lobby's menu, brings the 소리 row into view, taps `step` and closes the menu; `shot`
+ * keeps a picture of the row, and `before` sees the menu just before the tap.
+ */
+async function pickSound(page: Page, step: 'off' | 'low' | 'normal', shot?: string, before?: (m: GameMenuView) => void): Promise<void> {
   await tap(page, (await state<Screens>(page)).lobby!.buttons.menu.rect);
   await expect.poll(() => lobbyMenu(page)).not.toBeNull();
   await settle(page);
@@ -75,6 +78,7 @@ async function pickSound(page: Page, step: 'off' | 'low' | 'normal', shot?: stri
   }, { timeout: 10_000, intervals: [300] }).toBe(true);
   await settle(page);
   if (shot) await page.screenshot({ path: `${EVIDENCE}/${shot}` });
+  before?.((await lobbyMenu(page))!);
   await tap(page, (await lobbyMenu(page))![`sound-${step}`].rect);
   await expect.poll(async () => (await lobbyMenu(page))![`sound-${step}`].selected).toBe(true);
   await page.keyboard.press('Escape');
@@ -107,7 +111,11 @@ test('@sound with no sound installed no audio device is made, and the menu has �
 
   // Assert: no device, nothing wanted, nothing played; the 소리 row's three steps with 보통 on.
   expect(await sound(page)).toEqual({ level: 'normal', device: 'none', wanted: null, music: null, plays: {}, away: false });
-  await pickSound(page, 'normal', 'menu-sound.png');
+  let row: Record<string, boolean | undefined> = {};
+  await pickSound(page, 'normal', 'menu-sound.png', (m) => {
+    row = Object.fromEntries(['off', 'low', 'normal'].map(id => [id, m[`sound-${id}`]?.selected]));
+  });
+  expect(row).toEqual({ off: false, low: false, normal: true });
   const m = (await state<Screens>(page)).sound!;
   expect(m.device).toBe('none');
   expect((await media(page)).srcs).toEqual([]);

@@ -7,7 +7,7 @@ import { App } from '@capacitor/app';
 
 /**
  * Calls `away(true)` when the app goes to the back and `away(false)` when it comes back.
- * @example if (Capacitor.isNativePlatform()) watchAppPause((yes) => player.away(yes));
+ * @example new SoundPlayer({ ...deps, watchApp: Capacitor.isNativePlatform() ? watchAppPause : undefined }); // BootScene
  */
 export function watchAppPause(away: (yes: boolean) => void): void {
   const warn = (e: unknown): void => console.warn('sound: the app pause could not be watched', e);

@@ -427,9 +427,11 @@ export class SoundPlayer {
     started?.then(() => {
       if (this.ctx?.state === 'running') this.listenForGesture(false);
     }, (e: unknown) => {
+      const why = (e as { name?: string } | null)?.name;
       // Before any gesture a browser refuses; the first gesture plays it (wake).
-      if ((e as { name?: string } | null)?.name === 'NotAllowedError') this.listenForGesture(true);
-      else this.warnOnce(`play:${track.name}`, `sound: could not play ${track.name}`, e);
+      if (why === 'NotAllowedError') this.listenForGesture(true);
+      // the player's own pause() or load() (끄기, going away, release) cut it short; wake plays it again
+      else if (why !== 'AbortError') this.warnOnce(`play:${track.name}`, `sound: could not play ${track.name}`, e);
     });
   }
 
