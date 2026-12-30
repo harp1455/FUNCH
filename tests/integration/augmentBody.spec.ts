@@ -105,7 +105,8 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
   s = await arrive(page, 'Result');
 
   // Assert 4: 「이번 토벌에서 백이준이 얻은 몸」 with the three augments; his 히트 rose by what the
-  // battles left him and the body change's on top (under the cap from 30), 태호's by his battles' alone.
+  // battles left him and the body change's on top (under the cap from 30). That the others get none of
+  // the body change's is checked on the lost run below (태호 +8, his battle's alone).
   const r = s.result!;
   expect(r.outcome).toBe('won');
   expect(r.body).toMatchObject({ char: 'ijun', heat: 3 * HEAT });
