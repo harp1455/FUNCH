@@ -195,6 +195,12 @@ export type Tuning = {
   fatigueUlt: number;
   fatigueKo: number;
   /**
+   * 히트 each augment of a run leaves on the companion whose body it changed (통합 할 일 12; spec
+   * 2026-12-30-augment-body-design: 증폭 is using his power), added when the run is settled (core/run.ts
+   * bodyHeat, finishRun). 0 turns it off.
+   */
+  augmentHeat: number;
+  /**
    * The care room's state word: below this share of overheatAt (0..1) he reads 안정, from it
    * 달아오름 (and his bar turns warm), at overheatAt 과열. Display only.
    */
@@ -324,7 +330,7 @@ type ConfigLike = {
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
-  overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; heatWarm?: Entry; careMax?: Entry; overheatAffection?: Entry;
+  overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; augmentHeat?: Entry; heatWarm?: Entry; careMax?: Entry; overheatAffection?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
   battleFastScale?: Entry; battleTurnGapMs?: Entry; battleLowHpRatio?: Entry; fxShakeMs?: Entry; fxShakeCritMs?: Entry;
   fxShakePx?: Entry; fxShakeCritPx?: Entry; fxShakeSwings?: Entry;
@@ -416,6 +422,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     fatigueBattle: (cfg.fatigueBattle ?? config.fatigueBattle).value,
     fatigueUlt: (cfg.fatigueUlt ?? config.fatigueUlt).value,
     fatigueKo: (cfg.fatigueKo ?? config.fatigueKo).value,
+    augmentHeat: (cfg.augmentHeat ?? config.augmentHeat).value,
     heatWarm: (cfg.heatWarm ?? config.heatWarm).value,
     careMax: (cfg.careMax ?? config.careMax).value,
     overheatAffection: (cfg.overheatAffection ?? config.overheatAffection).value,

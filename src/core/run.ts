@@ -41,6 +41,14 @@ export type RunState = {
   tally?: RunTally;
   /** Times the run has dealt its augment cards again (rerollOffer); a missing field means none. */
   rerolls?: number;
+  /**
+   * The companion whose body the run's augments change (통합 할 일 12; spec
+   * 2026-12-30-augment-body-design): chosen at the first pick (chooseBody), settled by the first card
+   * (pickAugment), then fixed until the run ends. The effects still reach the whole party; the body
+   * change, its words and the 히트 it leaves (bodyHeat) are his. A missing field before the first card
+   * means the party's first member; after it, a run kept by an older build that has no such companion.
+   */
+  bodyOf?: string;
   status: 'battle' | 'pick' | 'won' | 'lost';
 };
 
@@ -138,7 +146,8 @@ export function rerollOffer(rs: RunState, pack: ContentPack, rng: () => number, 
 }
 
 /**
- * Takes an offered augment: records it, adds its mods into `rs.mods`, clears the offer.
+ * Takes an offered augment: records it, adds its mods into `rs.mods`, clears the offer. The first
+ * card settles whose body the run's augments change (`bodyOf`, bodyOwner).
  * @throws Error unless status is 'pick' and `augId` is in the offer.
  */
 export function pickAugment(rs: RunState, augId: string, pack: ContentPack): RunState {
@@ -148,7 +157,43 @@ export function pickAugment(rs: RunState, augId: string, pack: ContentPack): Run
   for (const [k, v] of Object.entries(pack.augments[augId].mods) as [keyof StatBlock, number][]) {
     mods[k] = (mods[k] ?? 0) + v;
   }
-  return { ...rs, augments: [...rs.augments, augId], mods, offer: [], status: 'battle' };
+  const out: RunState = { ...rs, augments: [...rs.augments, augId], mods, offer: [], status: 'battle' };
+  if (rs.augments.length === 0) out.bodyOf = bodyOwner(rs)!;
+  return out;
+}
+
+/**
+ * Whose body the run's augments change: the companion the first card settled (`bodyOf`); before it,
+ * the one chosen so far, else the party's first member. Null for a run past its first card with no
+ * such companion (kept by an older build), and for a settled one no longer in the party.
+ * @example bodyOwner(startRun('ch1_hunt1', ['taeho', 'ijun'], pack, rng)) // 'taeho'
+ */
+export function bodyOwner(rs: RunState): string | null {
+  const kept = rs.bodyOf !== undefined && rs.party.includes(rs.bodyOf) ? rs.bodyOf : null;
+  return rs.augments.length > 0 ? kept : kept ?? rs.party[0] ?? null;
+}
+
+/**
+ * The run with `char` chosen for the body its augments change: only at a pick before the first
+ * card, and only for a party member; otherwise `rs` itself (the first card fixed it).
+ * @example setRun(scene, { ...session, rs: chooseBody(session.rs, 'ijun') })
+ */
+export function chooseBody(rs: RunState, char: string): RunState {
+  if (rs.status !== 'pick' || rs.augments.length > 0 || !rs.party.includes(char)) return rs;
+  return { ...rs, bodyOf: char };
+}
+
+/**
+ * The 히트 the run's body change leaves (통합 할 일 12; world rules §3.1: 증폭 is using his power):
+ * `tuning.augmentHeat` for each augment taken, on the companion whose body they changed (bodyOwner),
+ * by character id; nothing with augmentHeat 0, no augment or no such companion. finishRun adds it
+ * to the battles' 히트.
+ * @example bodyHeat({ ...rs, augments: ['arm_up', 'chest_up'], bodyOf: 'ijun' }, tuning) // { ijun: 6 }
+ */
+export function bodyHeat(rs: RunState, tuning: Pick<Tuning, 'augmentHeat'> = defaultTuning): Record<string, number> {
+  const who = rs.augments.length > 0 ? bodyOwner(rs) : null;
+  const heat = tuning.augmentHeat * rs.augments.length;
+  return who !== null && heat > 0 ? { [who]: heat } : {};
 }
 
 /**
@@ -207,7 +252,8 @@ export function restBetween(rs: RunState, p: Progress, pack: ContentPack, tuning
  * Settles a finished run into a new Progress (inputs untouched; augments are
  * dropped). Won: currency (more with medals, core/grade.ts), exp per party member, quest recorded once. Lost:
  * each member gets floor(exp x `tuning.loseExpRatio`) only. Either way the run's
- * 히트 goes on each member (capped at tuning.overheatAt) and the 케어 기회 refill
+ * 히트 (its battles', and what its body change left, bodyHeat) goes on each member (capped at
+ * tuning.overheatAt) and the 케어 기회 refill
  * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2) — but a run given up
  * before it fought a battle (`fought` 0) pays and refills nothing, so 포기 → 다시 토벌
  * cannot farm exp or care chances (review 2026-12-22, 전투 전 포기 보상). The hunt's record
@@ -233,7 +279,9 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
     out.currency += currencyWithMedals(rs, pack, tuning);
     if (completesQuest && !out.questsDone.includes(completesQuest)) out.questsDone.push(completesQuest);
   }
-  return { ...addFatigue(out, rs.fatigue ?? {}, tuning), careLeft: tuning.careMax };
+  const heat = { ...(rs.fatigue ?? {}) };
+  for (const [c, g] of Object.entries(bodyHeat(rs, tuning))) heat[c] = (heat[c] ?? 0) + g;
+  return { ...addFatigue(out, heat, tuning), careLeft: tuning.careMax };
 }
 
 /**

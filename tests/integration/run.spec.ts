@@ -937,9 +937,12 @@ test('@run the augment pick is built while the 승리 band plays and opens whole
   s = await arrive(page, 'Augment');
   expectAugmentOverBattle(s);
   const a = s.augment!;
+  // The run's first pick (it has no opening one) asks whose body, the one member already chosen (통합 할 일 12).
+  expect(a.body).toMatchObject({ chars: [roster[0]], chosen: roster[0], locked: false });
   a.candidates.forEach((id, i) => {
     const def = augmentDefs[id], c = a.cards[i];
-    const inCard = s.bounds!.filter(b => b.name.startsWith('text:') && b.rect.x + b.rect.w / 2 > c.x && b.rect.x + b.rect.w / 2 < c.x + c.w);
+    const mid = (r: Rect): { x: number; y: number } => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    const inCard = s.bounds!.filter(b => b.name.startsWith('text:') && mid(b.rect).x > c.x && mid(b.rect).x < c.x + c.w && mid(b.rect).y > c.y && mid(b.rect).y < c.y + c.h);
     expect(inCard.map(b => b.name), id).toContain(`text:${def.name.slice(0, 16)}`);
     // the rarity word, name and text; a label and an amount per effect; a name and words per set
     expect(inCard, id).toHaveLength(3 + 2 * (Object.keys(def.mods).length + Object.keys(def.perks ?? {}).length) + 2 * def.tags.length);

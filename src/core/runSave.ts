@@ -61,8 +61,9 @@ export function withRun(p: Progress, run: SavedRun | null): Progress {
  * pack cannot play: an unknown hunt, a companion or augment the pack does not have, a battle past the
  * hunt's last, a party of no one or of more than `tuning.partyMax`, or any field of the wrong kind.
  * Optional fields of the run that are missing or wrong are left out (a missing one means none, as in
- * RunState); hp, gauges, 히트 and damage of characters not in the party are dropped, and a carried
- * hp above the member's max hp now (a build or content that lowered it since) is brought down to it.
+ * RunState); hp, gauges, 히트 and damage of characters not in the party are dropped, and so is a body
+ * companion (`bodyOf`) not in it; a carried hp above the member's max hp now (a build or content that
+ * lowered it since) is brought down to it.
  * An event hub the pack does not have is dropped (the result then goes to the lobby).
  * @example const saved = savedRun(ctx.progress, ctx.pack, ctx.tuning);
  */
@@ -100,6 +101,7 @@ export function savedRun(p: Progress, pack: ContentPack, tuning: Tuning = defaul
     rs.tally = { rounds: t.rounds, fallen: t.fallen, rallies: t.rallies, breaks: t.breaks, blocks: t.blocks };
   }
   if (isCount(r.rerolls)) rs.rerolls = r.rerolls;
+  if (typeof r.bodyOf === 'string' && party.includes(r.bodyOf)) rs.bodyOf = r.bodyOf;
   const dealt = numRecord(raw.dealt, (n) => n >= 0);
   const out: SavedRun = { rs, auto: raw.auto === true, fast: raw.fast === true, dealt: dealt ? only(dealt, party) : {} };
   const back = raw.back;

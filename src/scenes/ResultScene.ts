@@ -8,6 +8,11 @@
 //             board) — and the new progress is committed (saved) at once; the run in progress is
 //             cleared, so nothing is paid twice. What it paid is read off the two progresses.
 //   banner    "토벌 완료" (ember slash) or "토벌 실패" (blood slash).
+//   body      right of the banner (통합 할 일 12; spec 2026-12-30-augment-body-design §1): "이번 토벌에서
+//             강태호가 얻은 몸" and the pictures of the augments that changed his body (core run.ts
+//             bodyOwner), in the order taken, at most three ("+n" after them for more). Not for a run
+//             with no augment or no such companion, nor one given up before its first battle. The
+//             히트 they left (config augmentHeat each) is in his row's "히트 n (+m)".
 //   party     the members side by side in leaning panels, the one who dealt the most damage in the
 //             middle, larger, under an MVP slab with his damage; the others a shade darker.
 //   medals    under the party, the run's three medals (core/grade.ts): lit with the currency each
@@ -79,12 +84,13 @@ import { LOSS_CAUSE_NAMES, lossHelp, lossTip, type LossHelp } from '../core/loss
 import { fixedMembers } from '../core/party';
 import { huntRunId } from '../core/rematch';
 import { lostInRow, type Progress } from '../core/progress';
-import { finishRun } from '../core/run';
+import { bodyHeat, bodyOwner, finishRun } from '../core/run';
 import { playable } from '../core/standIn';
 import { effectiveStats } from '../core/stats';
 import type { EpisodeType } from '../core/types';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
+import { augmentPicture, rarityColor } from './augmentLook';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
@@ -112,6 +118,12 @@ const SIDE_SCALE = 0.8;
 /** The multiply tint on the members beside the MVP, so the MVP reads first. */
 const SIDE_TINT = 0xa8a8a8;
 const MEDALS = { x: 72, y: 920, w: 312, h: 104, gap: 16 } as const;
+/**
+ * 「이번 토벌에서 ○○가 얻은 몸」: a plate right of the banner ending at the party art's right edge,
+ * clear of the run's title under the slash: its head line's middle, then a row of augment pictures
+ * (16:9 with the rarity's edge), at most `max`.
+ */
+const BODY = { right: ART.x + ART.w, y: 28, w: 512, h: 130, pad: 20, headY: 24, tileY: 46, tile: { w: 120, h: 68, gap: 10, edge: 2 }, max: 3 } as const;
 /** The board stands on `bottom` and grows up to `y` with what is on it: head, exp rows, tally, coin, 다음 결속 or 진 까닭 and the help, unlock card, note. */
 const BOARD = { x: 1128, y: 104, w: 720, bottom: 904, head: 68, foot: 24, gap: 16 } as const;
 /**
@@ -166,6 +178,12 @@ type Rewards = {
   episode: { id: string; title: string; type: EpisodeType } | null;
   /** True for a run given up before its first battle: it paid nothing (core finishRun). */
   forfeit: boolean;
+  /**
+   * 통합 할 일 12: the companion whose body the run's augments changed (core bodyOwner), the augments
+   * in the order taken and the 히트 they left him (core bodyHeat, before the overheat cap); null with
+   * no augment or no such companion, and for a forfeit.
+   */
+  body: { char: string; augments: string[]; heat: number } | null;
   /** Each member's exp before the run, and what the new exp taught him. */
   expBefore: Record<string, number>;
   learned: Record<string, LearnView[]>;
@@ -282,6 +300,7 @@ export class ResultScene extends Phaser.Scene {
     ]), true);
     addText(this, t, 'caption', runTitle(ctx.pack, rewards.runId), col.textDim).setOrigin(0, 1).setPosition(SLASH.x + SLASH.w + lean + sp[5], SLASH.y + SLASH.h);
     this.paintParty(ctx);
+    const body = this.makeBody(ctx);
     const medals = this.makeMedals();
 
     // The primary first, so the event's title can be measured on it: a won run with a `next` scene
@@ -396,7 +415,7 @@ export class ResultScene extends Phaser.Scene {
     if (rewards.help?.kind === 'party') (this.partyBtn ?? (rewards.retry.to === 'Party' ? this.retry : null))?.setSelected(true);
     if (rewards.retry.note) board.add(addText(this, t, 'caption', rewards.retry.note, rewards.retry.to === null ? col.textDim : col.danger).setOrigin(0, 0.5).setPosition(c.x, y + HOT_NOTE_H / 2));
 
-    this.reveal({ banner, slash, board, expRows, medals, coinRow, coinNum, bond: bondBlock, tip: tipBlock, help: helpBlock, unlock });
+    this.reveal({ banner, slash, body, board, expRows, medals, coinRow, coinNum, bond: bondBlock, tip: tipBlock, help: helpBlock, unlock });
     this.startedAt = this.time.now;
     this.input.on('pointerdown', () => {
       if (!this.revealed && this.time.now - this.startedAt >= t.motion.skipGuard.ms) this.skip();
@@ -442,10 +461,13 @@ export class ResultScene extends Phaser.Scene {
     const epType = epId ? ctx.pack.scenes[epId]?.episode?.type : undefined;
     const episode = epId && epType ? { id: epId, title: sceneTitle(ctx.pack, epId), type: epType } : null;
     const retry = this.retryWay(ctx, after, rs.runId);
+    const forfeit = rs.status === 'lost' && (rs.fought ?? 0) === 0;
+    const owner = rs.augments.length > 0 && !forfeit ? bodyOwner(rs) : null;
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story, episode,
-      forfeit: rs.status === 'lost' && (rs.fought ?? 0) === 0,
+      forfeit,
+      body: owner === null ? null : { char: owner, augments: [...rs.augments], heat: bodyHeat(rs, ctx.tuning)[owner] ?? 0 },
       expBefore: Object.fromEntries(rs.party.map(id => [id, before.exp[id] ?? 0])),
       learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
       medals: medalsOf(rs, ctx.pack, ctx.tuning), medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
@@ -619,6 +641,35 @@ export class ResultScene extends Phaser.Scene {
     return box;
   }
 
+  /**
+   * 「이번 토벌에서 ○○가 얻은 몸」 (Rewards.body) on its plate right of the banner: the head line, then
+   * the augments' pictures in the order taken, at most BODY.max ("+n" after them for the rest).
+   * Null when the run has no body companion to show.
+   */
+  private makeBody(ctx: GameCtx): Phaser.GameObjects.Container | null {
+    const b = this.rewards.body;
+    if (!b) return null;
+    const t = this.theme, col = t.colors, tile = BODY.tile;
+    const box = this.add.container(BODY.right - BODY.w, BODY.y), g = this.add.graphics();
+    g.fillStyle(hexToInt(col.bg), 0.72).fillRect(0, 0, BODY.w, BODY.h).fillStyle(hexToInt(col.gold)).fillRect(0, 0, 4, BODY.h);
+    const head = addText(this, t, 'caption', '', col.text).setOrigin(0, 0.5).setPosition(BODY.pad, BODY.headY);
+    fitText(head, `이번 토벌에서 ${josa(characterName(ctx.pack, b.char), '이가')} 얻은 몸`, { w: BODY.w - 2 * BODY.pad, h: 30 }, 0.8);
+    box.add([g, head]);
+    const shown = b.augments.slice(0, BODY.max);
+    shown.forEach((id, i) => {
+      const a = ctx.pack.augments[id], x = BODY.pad + i * (tile.w + tile.gap);
+      if (!a) return;
+      const edge = this.add.graphics().fillStyle(hexToInt(rarityColor(t, a.rarity))).fillRect(x, BODY.tileY, tile.w, tile.h);
+      const pic = this.add.image(x + tile.edge, BODY.tileY + tile.edge, augmentPicture(this, t, a, tile.w - 2 * tile.edge, tile.h - 2 * tile.edge)).setOrigin(0).setScale(1 / BAKE);
+      box.add([edge, pic]);
+    });
+    if (shown.length < b.augments.length) {
+      const x = BODY.pad + shown.length * (tile.w + tile.gap);
+      box.add(addText(this, t, 'numberStat', `+${b.augments.length - shown.length}`, col.gold).setOrigin(0, 0.5).setPosition(x, BODY.tileY + tile.h / 2));
+    }
+    return box;
+  }
+
   /** The run's medals under the party, lit when earned (none for a lost run). */
   private makeMedals(): Phaser.GameObjects.Container[] {
     const t = this.theme, col = t.colors, sp = t.space, w = this.rewards;
@@ -680,7 +731,7 @@ export class ResultScene extends Phaser.Scene {
    * the currency and the unlock card. Each step also records its end state for a skip.
    */
   private reveal(o: {
-    banner: Phaser.GameObjects.Text; slash: Phaser.GameObjects.Graphics; board: Panel; expRows: ExpRow[]; medals: Phaser.GameObjects.Container[];
+    banner: Phaser.GameObjects.Text; slash: Phaser.GameObjects.Graphics; body: Phaser.GameObjects.Container | null; board: Panel; expRows: ExpRow[]; medals: Phaser.GameObjects.Container[];
     coinRow: Phaser.GameObjects.Container; coinNum: Phaser.GameObjects.Text; bond: BondBlock | null;
     tip: Phaser.GameObjects.Container | null; help: Phaser.GameObjects.Container | null; unlock: Phaser.GameObjects.Container | null;
   }): void {
@@ -706,6 +757,8 @@ export class ResultScene extends Phaser.Scene {
     step([o.banner, o.slash], () => { o.banner.setAlpha(0).setX(bx - sp[8]); o.slash.setAlpha(0); }, { alpha: 1 }, mo.bannerSlash,
       () => { o.banner.setAlpha(1).setX(bx); o.slash.setAlpha(1); });
     this.revealTweens.push(this.tweens.add({ targets: o.banner, x: bx, duration: mo.bannerSlash.ms, ease: mo.bannerSlash.ease }));
+    const body = o.body;
+    if (body) step([body], () => body.setAlpha(0), { alpha: 1 }, mo.panelIn, () => body.setAlpha(1));
     at += mo.bannerSlash.ms;
     step([o.board], () => o.board.setAlpha(0), { alpha: 1 }, mo.panelIn, () => o.board.setAlpha(1));
     at += mo.panelIn.ms;
@@ -905,6 +958,8 @@ export class ResultScene extends Phaser.Scene {
       episode: r.episode ? { id: r.episode.id, type: r.episode.type, title: r.episode.title } : null,
       episodeNote: this.episodeNote,
       forfeit: r.forfeit,
+      // 통합 할 일 12: whose body the run's augments changed, on the plate right of the banner.
+      body: r.body ? { char: r.body.char, augments: [...r.body.augments], heat: r.body.heat, rect: { x: BODY.right - BODY.w, y: BODY.y, w: BODY.w, h: BODY.h } } : null,
       retry: { ...btn(this.retry), label: r.retry.label, to: r.retry.to, note: r.retry.note },
       unlockPlay: this.unlockPlay ? btn(this.unlockPlay) : null,
       bond: this.bondShown ? {

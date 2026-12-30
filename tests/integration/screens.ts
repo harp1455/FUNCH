@@ -410,6 +410,8 @@ export type RunView = {
   battles: number;
   status: 'battle' | 'pick' | 'won' | 'lost';
   augments: string[];
+  /** 통합 할 일 12: whose body the augments changed (the augment row's caption names him), once the run holds one; else null. */
+  body: string | null;
   party: { id: string; hp: number; max: number }[];
   /** The battle figure on each party card (null: the placeholder or no member). */
   art: (string | null)[];
@@ -523,6 +525,15 @@ export type AugmentView = {
   /** The scene drawn under the scrim (the paused battle, §3.9), or null (the pick before the first battle). */
   over: string | null;
   cta: Btn;
+  /** 보유 증강 보기, and its popup when open. */
+  ownedButton: Btn;
+  modal: 'owned' | null;
+  /**
+   * 「누구의 몸에」 (통합 할 일 12): its companions (the party before the run's first card, the settled one
+   * after it), the one the body change goes to, whether the first card fixed it, each one's button and
+   * the line under it ("히트 24", or "지금까지 2개"); null for a run with no body companion.
+   */
+  body: { chars: string[]; chosen: string | null; locked: boolean; chips: Rect[]; subs: string[] } | null;
 };
 
 /** The run's result (Task 14b). */
@@ -552,6 +563,12 @@ export type ResultView = {
   retry: Btn & { label: string; to: 'Run' | 'Party' | 'Care' | null; note: string | null };
   /** A run given up before its first battle: it paid nothing. */
   forfeit: boolean;
+  /**
+   * 통합 할 일 12: 「이번 토벌에서 ○○가 얻은 몸」 right of the banner: the companion, the augments in the
+   * order taken, the 히트 they left him (augmentHeat each, before the cap) and the plate; null with no
+   * augment or no such companion, and for a forfeit.
+   */
+  body: { char: string; augments: string[]; heat: number; rect: Rect } | null;
   /** 히트 (save field fatigue) the run added per member, where it stands, whether he overheated, and his 히트 level (core/care.ts heatLevel), which colours the row. */
   fatigue: Record<string, { gain: number; now: number; hot: boolean; level: 'calm' | 'warm' | 'over' }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null: the CTA plays `episode`, else goes back to the lobby or the event hub. */

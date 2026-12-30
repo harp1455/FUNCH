@@ -4,6 +4,13 @@
 //   title     "증강 선택" with the ember slash, which battle was just won (출격 준비 before the
 //             first) and what the pick does.
 //   보유 증강   a ghost top right opens the descriptions of the augments taken so far.
+//   body      「누구의 몸에」 left of it (통합 할 일 12; spec 2026-12-30-augment-body-design §1): the
+//             effects reach the whole party, the body change (and the 히트 it leaves, config
+//             augmentHeat per augment) one companion. Before the run's first card, a button per party
+//             member, the chosen one lit (at first the party's first member, core run.ts bodyOwner),
+//             his 히트 under each as the run would leave it now; a tap chooses (chooseBody, saved at
+//             once). From the first card on, the settled one alone with how many he holds. The note
+//             under the title says which way each goes.
 //   sets      bottom left, the body regions the run's augments add up to, a diamond per augment.
 //   다시 뽑기   left of 획득: deals other cards, as often as the run has rerolls (config augmentRerolls).
 //   over      after a won battle the screen is drawn over it (§3.9: the scrim over the battle):
@@ -28,15 +35,16 @@
 // pick in progress (a dev address) it goes to the run hub.
 import * as Phaser from 'phaser';
 import { PACK_LIMITS } from '../core/content';
-import { effectRows } from '../core/labels';
+import { fatigueOf, heatLevel } from '../core/care';
+import { characterName, effectRows } from '../core/labels';
 import { AUGMENT_SETS, setViews, tagCount } from '../core/perks';
-import { pickAugment, rerollOffer, rerollsLeft } from '../core/run';
+import { bodyOwner, chooseBody, pickAugment, rerollOffer, rerollsLeft } from '../core/run';
 import { BAKE } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, rowXs, SAFE, slots, viewArea, type Rect } from '../ui/layout';
-import { drawDiamond } from '../ui/marks';
+import { drawDiamond, HEAT_TONE } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints } from '../ui/shapes';
 import { addVeiledStage } from '../ui/stage';
@@ -55,6 +63,11 @@ import { uiBounds } from './uiBounds';
 const TITLE = { x: 72, y: 52 } as const;
 const EMBER = { w: 56, h: 8 } as const;
 const OWNED = { x: 1576, y: 64, w: 272, h: 64 } as const;
+/**
+ * 「누구의 몸에」: its label, then a button per companion ending at `right`, `chipW` wide at most
+ * (narrower so they fit from `left`), the line under each (his 히트, or how many he holds) at `subY`.
+ */
+const BODY = { left: 560, right: OWNED.x - 32, y: 60, h: 56, chipW: 168, gap: 12, labelGap: 20, subY: 136 } as const;
 const CARD = { y: 208, w: 480, h: 692, gap: 72 } as const;
 /** The cards' cut corner. */
 const CUT = 6;
@@ -81,6 +94,9 @@ const DIM = 0.62;
  */
 type CardView = { id: string; box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect };
 
+/** One companion's button in 「누구의 몸에」 and the line under it. */
+type BodyChip = { id: string; button: Button; sub: string };
+
 /** The augment pick. */
 export class AugmentScene extends Phaser.Scene {
   private theme!: Theme;
@@ -94,6 +110,8 @@ export class AugmentScene extends Phaser.Scene {
   private cta!: Button;
   private owned!: Button;
   private reroll: Button | null = null;
+  /** 「누구의 몸에」: a button per companion before the first card, the settled one after it; none without one. */
+  private bodyChips: BodyChip[] = [];
   private modal: Modal | null = null;
   /** The scene drawn underneath (the paused battle), stopped when this screen leaves; null alone. */
   private over: string | null = null;
@@ -123,6 +141,7 @@ export class AugmentScene extends Phaser.Scene {
     this.cards = [];
     this.modal = null;
     this.reroll = null;
+    this.bodyChips = [];
     this.held = false;
     this.restFrame = false;
     this.queue = new BuildQueue(() => performance.now());
@@ -248,8 +267,9 @@ export class AugmentScene extends Phaser.Scene {
     }, 'title');
     this.queue.add(() => box.add(addText(this, t, 'caption', battleIndex === 0 ? '출격 준비' : `${battleIndex}번째 전투 승리`, col.gold).setOrigin(0, 0.5)
       .setPosition(TITLE.x + EMBER.w + lean + sp[4], barY + EMBER.h / 2)), 'title');
-    this.queue.add(() => box.add(addText(this, t, 'caption', '하나를 고르면 이번 토벌이 끝날 때까지 이어집니다', col.textDim)
+    this.queue.add(() => box.add(addText(this, t, 'caption', this.noteText(), col.textDim)
       .setPosition(TITLE.x, barY + EMBER.h + sp[3])), 'title');
+    this.queue.add(() => this.makeBody(), 'title');
     this.queue.add(() => {
       // The run's sets: the region's name over a diamond per augment its last step asks for.
       const g = this.add.graphics(), views = setViews(this.session.rs.augments, ctx.pack);
@@ -277,6 +297,53 @@ export class AugmentScene extends Phaser.Scene {
       const r = slots(t).cta;
       this.cta = new Button(this, r.x, r.y, { label: '획득', variant: 'primary', disabled: true, theme: t, onTap: () => this.take() }).setName('cta');
     }, 'title');
+  }
+
+  /**
+   * The note under the title: what a card does and for how long, and (once the run has a body
+   * companion, bodyOwner) that its effects reach everyone and its body change, with the 히트 it leaves
+   * (config augmentHeat), the chosen companion.
+   */
+  private noteText(): string {
+    const ctx = getCtx(this), rs = this.session.rs, who = bodyOwner(rs);
+    if (who === null) return '하나를 고르면 이번 토벌이 끝날 때까지 이어집니다';
+    const to = rs.augments.length > 0 ? characterName(ctx.pack, who) : '고른 동료';
+    const heat = ctx.tuning.augmentHeat > 0 ? ` · 증강마다 히트 +${ctx.tuning.augmentHeat}` : '';
+    return `효과는 모두에게, 몸 변화는 ${to}에게${heat}`;
+  }
+
+  /**
+   * 「누구의 몸에」 (a build step of the title group): the label, then before the run's first card a
+   * button per party member, the chosen one lit and his 히트 under each as it would stand if the run
+   * ended now (the save's, plus what the run has left so far, up to overheatAt), the tone of its
+   * level; from the first card on the settled companion alone, with how many augments he holds.
+   * Nothing for a run with no body companion (bodyOwner null).
+   */
+  private makeBody(): void {
+    const ctx = getCtx(this), t = this.theme, col = t.colors, rs = this.session.rs, who = bodyOwner(rs);
+    if (who === null) return;
+    const locked = rs.augments.length > 0, chars = locked ? [who] : rs.party, n = chars.length;
+    const label = addText(this, t, 'labelSmall', '누구의 몸에', col.text).setOrigin(1, 0.5);
+    const w = Math.min(BODY.chipW, Math.floor((BODY.right - BODY.left - label.width - BODY.labelGap - (n - 1) * BODY.gap) / n));
+    const x0 = BODY.right - n * w - (n - 1) * BODY.gap;
+    this.titleBox.add(label.setPosition(x0 - BODY.labelGap, BODY.y + BODY.h / 2));
+    chars.forEach((id, i) => {
+      const x = x0 + i * (w + BODY.gap);
+      const button = new Button(this, x, BODY.y, {
+        label: characterName(ctx.pack, id), variant: 'secondary', width: w, height: BODY.h, theme: t, onTap: () => this.pickBody(id),
+      }).setName(`body-${id}`).setSelected(id === who);
+      let sub: string, tone: string;
+      if (locked) {
+        sub = `지금까지 ${rs.augments.length}개`;
+        tone = col.textDim;
+      } else {
+        const now = Math.min(ctx.tuning.overheatAt, fatigueOf(ctx.progress, id) + (rs.fatigue?.[id] ?? 0));
+        sub = `히트 ${now}`;
+        tone = col[HEAT_TONE[heatLevel({ ...ctx.progress, fatigue: { ...ctx.progress.fatigue, [id]: now } }, id, ctx.tuning)]];
+      }
+      this.titleBox.add(addText(this, t, 'caption', sub, tone).setOrigin(0.5).setPosition(x + w / 2, BODY.subY));
+      this.bodyChips.push({ id, button, sub });
+    });
   }
 
   /**
@@ -373,6 +440,17 @@ export class AugmentScene extends Phaser.Scene {
     this.publish();
   }
 
+  /** A companion's button in 「누구의 몸에」: before the first card he takes the body change (core chooseBody, saved at once). */
+  private pickBody(id: string): void {
+    if (!this.armed || this.leaving || this.modal) return;
+    const rs = chooseBody(this.session.rs, id);
+    if (rs === this.session.rs) return;
+    this.session = { ...this.session, rs };
+    setRun(this, this.session);
+    for (const c of this.bodyChips) c.button.setSelected(c.id === id);
+    this.publish();
+  }
+
   /** 다시 뽑기: the cards drop away and others are dealt (core rerollOffer), while the run has rerolls. */
   private dealAgain(): void {
     const ctx = getCtx(this);
@@ -447,6 +525,13 @@ export class AugmentScene extends Phaser.Scene {
       cta: btn(this.cta),
       ownedButton: btn(this.owned),
       modal: this.modal ? 'owned' : null,
+      body: this.bodyChips.length === 0 ? null : {
+        chars: this.bodyChips.map(c => c.id),
+        chosen: bodyOwner(rs),
+        locked: rs.augments.length > 0,
+        chips: this.bodyChips.map(c => c.button.bounds()),
+        subs: this.bodyChips.map(c => c.sub),
+      },
     });
     publishState(this, 'bounds', uiBounds(this));
   }
