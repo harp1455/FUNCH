@@ -188,16 +188,22 @@ test('@sound going away stops the music and coming back starts it again', async 
   const errors = await lobbyWithMusic(page);
   await expect.poll(async () => (await media(page)).playing).toBe(1);
 
-  // Act: the page is paused (as when the phone's screen goes off).
-  await page.evaluate(() => document.dispatchEvent(new Event('pause')));
+  // Act: the page is hidden (another app or tab in front, the screen off).
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
 
   // Assert
   await expect.poll(async () => (await sound(page)).device).toBe('suspended');
   expect(await sound(page)).toMatchObject({ away: true, music: 'bgm_lobby' });
   expect((await media(page)).playing).toBe(0);
 
-  // Act
-  await page.evaluate(() => document.dispatchEvent(new Event('resume')));
+  // Act: it shows again.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
 
   // Assert
   await expect.poll(async () => (await sound(page)).device).toBe('running');

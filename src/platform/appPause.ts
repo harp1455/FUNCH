@@ -1,8 +1,8 @@
 // The Android app going to the back and coming to the front (@capacitor/app pause and resume),
 // which inside the shell is the one sure sign: the page's own visibilitychange may not come, and
 // the document's `pause`/`resume` events never do there (spec 2026-12-30-sound-design rule 6).
-// Inside the shell only: on the web @capacitor/app makes its own from visibilitychange, which would
-// answer a hidden page with a resume.
+// Inside the shell only: on the web @capacitor/app only repeats visibilitychange (pause while
+// document.hidden, else resume), which the player already watches.
 import { App } from '@capacitor/app';
 
 /**
