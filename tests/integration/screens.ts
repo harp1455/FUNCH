@@ -329,6 +329,12 @@ export type StoryView = {
   };
   /** How opaque the dialogue window's night is: theme dialogueAlpha, or cgVeilAlpha while a CG is up. */
   veil: number;
+  /** How many times the script's `[화면: 흔들림]` shook and `[화면: 번쩍]` flashed the screen (통합 할 일 13). */
+  effects: { shake: number; flash: number };
+  /** The music the story last asked for: the script's last `[음악: …]` read ('' 끄기), else the table's `story`. */
+  music: string | null;
+  /** How many times the story asked for music (it asks only for another piece; none while skipping). */
+  musicAsks: number;
   /** The dialogue's type (메뉴 › 설정 대사 글자 크기): large or not, its lines' size, the text block and how many lines the line on screen wraps to. */
   type: { large: boolean; fontSize: number; text: Rect; lines: number };
   targets: { dialogue: Rect; log: Rect; auto: Rect; skip: Rect; hide: Rect; menu: Btn };

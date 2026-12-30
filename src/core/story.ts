@@ -1,6 +1,7 @@
 import { addFatigue, fatigueOf } from './care';
 import { evaluate } from './conditions';
 import { completeScene, type Progress } from './progress';
+import { SOUND_NAME } from './scriptMd';
 import { playable } from './standIn';
 import { effectiveStats } from './stats';
 import { defaultTuning, type Tuning } from './tuning';
@@ -242,6 +243,49 @@ export function atEnd(cur: StoryCursor, pack: ContentPack): boolean {
   const line = current(cur, pack);
   if (line.choice && line.choice.length > 0) return false;
   return line.end === true || (line.goto === undefined && cur.i >= lines(cur, pack).length - 1);
+}
+
+// The story's cues (통합 할 일 13, spec docs/superpowers/specs/2026-12-30-sound-design.md rules 8-11).
+// A pack's script lines are not checked for them (content.ts validatePack): a value that is not a
+// sound name, or a field of the wrong kind, is passed over here, so a bad cue costs the pack nothing.
+
+const isSound = (v: unknown): v is string => typeof v === 'string' && SOUND_NAME.test(v);
+const SCREEN_FX: ReadonlySet<unknown> = new Set(['shake', 'flash']);
+
+/**
+ * The music the story plays at the cursor: the last line along the lines read so far (the cursor's
+ * history, as stageAt, so a branch not taken never counts) that names one; '' is `[음악: 끄기]`, no
+ * music. Undefined when none of them does: the story then plays the table's own (data/sounds.json
+ * `story`). So a skip, a replay or a branch plays what reading there would.
+ * @example ctx.sound.music(musicAt(cur, pack) ?? SOUND_TABLE.music.story)
+ */
+export function musicAt(cur: StoryCursor, pack: ContentPack): string | undefined {
+  const all = lines(cur, pack), path = [...cur.history, cur.i];
+  for (let k = path.length - 1; k >= 0; k--) {
+    const m = all[path[k]]?.music;
+    if (m === '' || isSound(m)) return m;
+  }
+  return undefined;
+}
+
+/** The effects `line` sounds once as it shows (its `sfx`), by sound name. */
+export function lineSfx(line: ScriptLine): string[] {
+  return Array.isArray(line.sfx) ? line.sfx.filter(isSound) : [];
+}
+
+/** What `line` does to the screen as it shows (its `screen`): shake, flash. */
+export function lineScreen(line: ScriptLine): ('shake' | 'flash')[] {
+  return Array.isArray(line.screen) ? line.screen.filter((x) => SCREEN_FX.has(x)) : [];
+}
+
+/**
+ * Every effect `script` sounds, once each in order of first use: what the story reads ahead when it
+ * opens (SoundPlayer.prepare), so its cues sound at once.
+ */
+export function scriptSfx(script: readonly ScriptLine[] | undefined): string[] {
+  const out = new Set<string>();
+  for (const line of script ?? []) for (const name of lineSfx(line)) out.add(name);
+  return [...out];
 }
 
 /**

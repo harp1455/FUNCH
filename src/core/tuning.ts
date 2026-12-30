@@ -111,6 +111,15 @@ export type Tuning = {
   skipIntervalMs: number;
   /** CG 감상 under auto: ms the window stays lowered over a new CG before it comes back by itself. */
   cgViewMs: number;
+  /** A script's `[화면: 흔들림]` (통합 할 일 13): how long in ms the story's screen shakes. */
+  storyShakeMs: number;
+  /**
+   * How far it shakes, as a share of the screen (Phaser's camera shake intensity); 0 under 메뉴 ›
+   * 화면 흔들림 끄기 (settings.ts applySettings), when the story does not shake.
+   */
+  storyShakeIntensity: number;
+  /** A script's `[화면: 번쩍]`: how long in ms the story's white flash takes to fade. */
+  storyFlashMs: number;
   /**
    * CG 감상 (메뉴 › 설정, settings.ts applySettings; spec 2026-12-28-cg-viewing-design §2): the story lowers
    * its window when a new CG comes in. Not from config: false until the settings turn it on.
@@ -340,7 +349,7 @@ type ConfigLike = {
   brokenTurns?: Entry; blockGood?: Entry; blockPerfect?: Entry; blockBreaks?: Entry; blockHeat?: Entry;
   blockGoodMs?: Entry; blockPerfectMs?: Entry; blockWindupMs?: Entry; blockPracticeSlow?: Entry; blockPracticeRetries?: Entry; guideToastMs?: Entry; lossHelpAt?: Entry;
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; levelGrowthMin?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
-  textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry; cgViewMs?: Entry;
+  textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry; cgViewMs?: Entry; storyShakeMs?: Entry; storyShakeIntensity?: Entry; storyFlashMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry; bigFileKb?: Entry;
   volume?: Entry; volumeLow?: Entry; musicVolume?: Entry; sfxVolume?: Entry; musicFadeMs?: Entry; musicCacheMb?: Entry; sfxCacheMb?: Entry; sfxMaxKb?: Entry; sfxGapMs?: Entry; sfxVoices?: Entry;
@@ -412,6 +421,9 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     autoWaitPerCharMs: (cfg.autoWaitPerCharMs ?? config.autoWaitPerCharMs).value,
     skipIntervalMs: (cfg.skipIntervalMs ?? config.skipIntervalMs).value,
     cgViewMs: (cfg.cgViewMs ?? config.cgViewMs).value,
+    storyShakeMs: (cfg.storyShakeMs ?? config.storyShakeMs).value,
+    storyShakeIntensity: (cfg.storyShakeIntensity ?? config.storyShakeIntensity).value,
+    storyFlashMs: (cfg.storyFlashMs ?? config.storyFlashMs).value,
     cgView: false,
     largeDialogue: false,
     dangerHoldMs: (cfg.dangerHoldMs ?? config.dangerHoldMs).value,

@@ -198,6 +198,39 @@ describe('SoundPlayer: the device', () => {
     expect(r.player.state()).toMatchObject({ level: 'low', wanted: 'bgm_lobby', music: 'bgm_lobby' });
   });
 
+  it('decodes, when 소리 comes on, the effects the screen prepared under 끄기, so its next cue sounds at once', async () => {
+    // Arrange: a screen (the story) opened under 끄기 prepares its effects.
+    const r = rig({ installed: LOBBY, level: 'off' });
+    r.player.prepare(['sfx_hit', 'sfx_door']);
+    await flush();
+    const before = [...r.reads];
+
+    // Act: 소리 is turned on from that screen's menu, then the screen cues an effect.
+    r.player.setLevel('normal');
+    await flush();
+    const cue = r.player.sfx('sfx_door');
+
+    // Assert
+    expect(before).toEqual([]);
+    expect(r.reads.sort()).toEqual(['sfx_door', 'sfx_hit']);
+    expect(cue).not.toBeNull();
+    expect(r.ctx()!.log).toEqual(['sfx:door']);
+  });
+
+  it('decodes again, when 소리 comes on, only what the last screen prepared', async () => {
+    // Arrange: two screens prepare under 끄기, one after the other.
+    const r = rig({ installed: LOBBY, level: 'off' });
+    r.player.prepare(['sfx_hit']);
+    r.player.prepare(['sfx_door']);
+
+    // Act
+    r.player.setLevel('low');
+    await flush();
+
+    // Assert
+    expect(r.reads).toEqual(['sfx_door']);
+  });
+
   it('under 끄기 suspends the device it has (never closes it), stops a playing effect and sounds no new one; 켜기 starts it again', async () => {
     // Arrange: the lobby's piece plays and an effect is sounding.
     const r = rig({ installed: LOBBY });

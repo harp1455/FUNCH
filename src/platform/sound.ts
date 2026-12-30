@@ -10,7 +10,8 @@
 //   are kept up to knobs.musicCacheMb for a screen to come back to.
 // - Effects are decoded ahead (`prepare`), kept up to knobs.sfxCacheMb of samples, and an effect
 //   not decoded yet is dropped, never played late. A file over knobs.sfxMaxKb is no effect.
-// - 끄기 suspends the device (never closes it) and drops effects; the wanted music is remembered.
+// - 끄기 suspends the device (never closes it) and drops effects; the wanted music and the last
+//   screen's prepared effects are remembered for when 소리 comes back.
 // - Going away (visibilitychange, the document's pause, the app's pause) stops every sound, and
 //   coming back starts them again unless 끄기; each reason is kept apart.
 // - On the web a device made before any gesture starts suspended: the first pointerup, touchend,
@@ -98,6 +99,8 @@ export class SoundPlayer {
   private musicBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private wanted: string | null = null;
+  /** The effects the last screen prepared, decoded again when 소리 comes back from 끄기. */
+  private ahead: readonly string[] = [];
   private track: Track | null = null;
   /** Pieces fading out, still pinned in the music cache. */
   private readonly fading = new Set<Track>();
@@ -162,6 +165,8 @@ export class SoundPlayer {
         if (this.track && this.track.name !== this.wanted) this.fadeOut();
         this.wake();
         if (!this.track && this.wanted !== null) this.music(this.wanted);
+        // the screen's effects, which its prepare under 끄기 left unread
+        this.preload(this.ahead);
       }
     }
     this.publish();
@@ -202,8 +207,18 @@ export class SoundPlayer {
     }, (e: unknown) => this.warnOnce(`read:${want}`, `sound: could not read ${want}`, e));
   }
 
-  /** Reads and decodes effects `names` ahead, so they sound at once when cued. Names not installed are passed over. */
+  /**
+   * Reads and decodes effects `names` ahead, so they sound at once when cued. Names not installed
+   * are passed over. A screen's list replaces the last one's; under 끄기 it is remembered and
+   * decoded when 소리 comes back.
+   */
   prepare(names: readonly string[]): void {
+    this.ahead = [...names];
+    this.preload(names);
+  }
+
+  /** Reads and decodes those of `names` not decoded, loading or bad; nothing under 끄기 or with no device. */
+  private preload(names: readonly string[]): void {
     for (const name of names) {
       if (!this.d.installed.has(name) || this.bad.has(name) || this.decoded.has(name) || this.loading.has(name)) continue;
       if (this.level === 'off' || !this.device()) return;
@@ -219,7 +234,7 @@ export class SoundPlayer {
     if (this.level === 'off' || !this.d.installed.has(name) || this.bad.has(name)) return null;
     const buffer = this.decoded.get(name);
     if (!buffer) {
-      this.prepare([name]);
+      this.preload([name]);
       return null;
     }
     const ctx = this.ctx;

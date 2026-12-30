@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ScriptMdError, parseScriptMd, parseScriptsMd, scriptIdOf, scriptIdsOf } from '../../../src/core/scriptMd';
+import { MUSIC_OFF, SOUND_NAME, ScriptMdError, parseScriptMd, parseScriptsMd, scriptIdOf, scriptIdsOf, soundKey } from '../../../src/core/scriptMd';
 
 // The exact-text tests read frozen copies of the shipped md (tests/unit/fixtures/scripts), so the
 // writer revising a script in design/narrative/scripts/ never turns CI red. Only the README is live.
@@ -459,7 +459,7 @@ describe('notes the screen never shows: [메모: …], [효과음: …] and [음
     expect(parse('[효과음:]\n첫째.').lines).toEqual([{ text: '첫째.' }]);
   });
 
-  it('a sound cue is not a caption: the game has no sound yet, so it stays silent and hidden', () => {
+  it('a sound cue whose value is no sound name (Korean words) is not a caption: it stays silent and hidden', () => {
     expect(parse('[효과음: 경보음]\n[음악: 긴박한 곡]\n[연출: 경보음]\n첫째.').lines).toEqual([{ text: '첫째.', direction: '경보음' }]);
   });
 
@@ -485,6 +485,105 @@ describe('notes the screen never shows: [메모: …], [효과음: …] and [음
     let message = '';
     try { parseScriptsMd(md('첫째.') + '\n---\n\n[메모: 다음 대본]\n\n## 「둘」 (`u`)\n\n둘째.\n', { file: 'x.md', cast: CAST }); } catch (e) { message = (e as Error).message; }
     expect(message).toMatch(/a `---` line in the body/);
+  });
+});
+
+describe('sound cues and screen effects (통합 할 일 13, spec 2026-12-30-sound-design rules 8, 9, 11)', () => {
+  const CHOICE = '질문?\n> **선택지**\n> 1. 가\n> 2. 나';
+
+  it('a sound name is the picture rule, and a cue takes its value\'s first word when it is one', () => {
+    expect('sfx_door_2').toMatch(SOUND_NAME);
+    expect('Sfx_door').not.toMatch(SOUND_NAME);
+    expect(soundKey('sfx_door 문 여는 소리')).toBe('sfx_door');
+    expect(soundKey('  bgm_rain  ')).toBe('bgm_rain');
+    expect([soundKey(''), soundKey('문 여는 소리'), soundKey('✎ sfx_door'), soundKey('sfx_door✎'), soundKey(MUSIC_OFF)]).toEqual([null, null, null, null, null]);
+  });
+
+  it('[효과음: 이름] goes on the next line, the words after the name being a note', () => {
+    expect(parse('[효과음: sfx_door 문 여는 소리]\n첫째.\n둘째.').lines).toEqual([{ text: '첫째.', sfx: ['sfx_door'] }, { text: '둘째.' }]);
+  });
+
+  it('[음악: 이름] goes on the next line, and [음악: 끄기] is music off', () => {
+    expect(parse('[음악: bgm_rain 빗소리 곡]\n첫째.\n[음악: 끄기 여기서 조용히]\n둘째.').lines).toEqual([
+      { text: '첫째.', music: 'bgm_rain' }, { text: '둘째.', music: '' },
+    ]);
+  });
+
+  it('cues before one line add up: every effect in order, the last music', () => {
+    expect(parse('[효과음: sfx_a]\n[음악: bgm_x]\n[효과음: sfx_b]\n[음악: bgm_y]\n첫째.').lines).toEqual([
+      { text: '첫째.', sfx: ['sfx_a', 'sfx_b'], music: 'bgm_y' },
+    ]);
+  });
+
+  it('an empty cue, Korean words or a ✎ note makes no field, as before', () => {
+    expect(parse('[효과음: ]\n[효과음: 문 소리]\n[효과음: ✎ sfx_door]\n[음악: ✎]\n[음악: 긴박한 곡]\n[음악: Bgm_Rain]\n첫째.').lines).toEqual([{ text: '첫째.' }]);
+  });
+
+  it('a cue waits through the directives of its line and holds nothing up', () => {
+    expect(parse('[효과음: sfx_wind]\n[배경: 옥상]\n[연출: 바람]\n첫째.').lines).toEqual([{ text: '첫째.', bg: '옥상', direction: '바람', sfx: ['sfx_wind'] }]);
+    expect(parse('[효과음: sfx_beep]\n[시스템: 경보]\n첫째.').lines).toEqual([{ text: '경보', sfx: ['sfx_beep'] }, { text: '첫째.' }]);
+  });
+
+  it('a cue before a choice block goes on the line that carries the choices, adding to its own', () => {
+    const p = parse('[효과음: sfx_a]\n질문?\n[효과음: sfx_q]\n[음악: bgm_q]\n> **선택지**\n> 1. 가\n> 2. 나\n끝.');
+    expect(p.lines[0]).toMatchObject({ text: '질문?', sfx: ['sfx_a', 'sfx_q'], music: 'bgm_q' });
+    expect(p.lines[1]).toEqual({ text: '끝.' });
+  });
+
+  it('a cue before a scene end that closes one line goes on that line', () => {
+    expect(parse('첫째.\n[효과음: sfx_end]\n[장면 끝]').lines).toEqual([{ text: '첫째.', end: true, sfx: ['sfx_end'] }]);
+    const p = parse(`${CHOICE}\n**(1 선택)**\n일\n[음악: 끄기]\n[장면 끝]\n**(2 선택)**\n이\n**(합류)**\n끝.`);
+    expect(p.lines[1]).toEqual({ text: '일', end: true, music: '' });
+    // after a (합류) that only one path reached (the other ended before it): that path's end line
+    const one = parse(`${CHOICE}\n**(1 선택)**\n일\n[장면 끝]\n**(2 선택)**\n이\n**(합류)**\n[효과음: sfx_x]\n[장면 끝]`);
+    expect(one.lines.slice(1)).toEqual([{ text: '일', end: true }, { text: '이', end: true, sfx: ['sfx_x'] }]);
+    // the same when the path that reached it is not the last one written
+    const first = parse(`${CHOICE}\n**(1 선택)**\n일\n**(2 선택)**\n이\n[장면 끝]\n**(합류)**\n[효과음: sfx_x]\n[장면 끝]`);
+    expect(first.lines.slice(1)).toEqual([{ text: '일', end: true, sfx: ['sfx_x'] }, { text: '이', end: true }]);
+  });
+
+  it('a cue after (N 선택) or (합류) goes on the first line of that path', () => {
+    const p = parse(`${CHOICE}\n**(1 선택)**\n[효과음: sfx_one]\n일\n**(2 선택)**\n이\n**(합류)**\n[음악: bgm_join]\n끝.`);
+    expect(p.lines.map((l) => [l.text, l.sfx, l.music])).toEqual([
+      ['질문?', undefined, undefined], ['일', ['sfx_one'], undefined], ['이', undefined, undefined], ['끝.', undefined, 'bgm_join'],
+    ]);
+  });
+
+  it('a cue with no line of its path to go on is dropped, never an error', () => {
+    // before (N 선택) and (합류): the line before is another path's
+    let p = parse(`${CHOICE}\n[효과음: sfx_a]\n**(1 선택)**\n일\n[효과음: sfx_b]\n**(2 선택)**\n이\n[음악: bgm_c]\n**(합류)**\n끝.`);
+    expect(p.lines.some((l) => l.sfx || l.music !== undefined)).toBe(false);
+    // before a scene end where several paths end at once
+    p = parse(`${CHOICE}\n**(1 선택)**\n일\n**(2 선택)**\n이\n**(합류)**\n[효과음: sfx_j]\n[장면 끝]`);
+    expect(p.lines).toEqual([{ text: '질문?', choice: [{ text: '가', goto: 1 }, { text: '나', goto: 2 }] }, { text: '일', end: true }, { text: '이', end: true }]);
+    // after the scene end, and at the end of a script with no line after it
+    expect(parse('첫째.\n[장면 끝]\n[효과음: sfx_after]\n[음악: bgm_after]').lines).toEqual([{ text: '첫째.', end: true }]);
+    expect(parse('첫째.\n[효과음: sfx_tail]').lines).toEqual([{ text: '첫째.' }]);
+  });
+
+  it('a cue at the end of a script is not carried into the next script of the file', () => {
+    const both = parseScriptsMd(md('첫째.\n[효과음: sfx_tail]') + '\n---\n\n## 「둘」 (`u`)\n\n둘째.\n', { file: 'x.md', cast: CAST });
+    expect(both.map((s) => s.lines)).toEqual([[{ text: '첫째.' }], [{ text: '둘째.' }]]);
+  });
+
+  it('[화면: 흔들림] and [화면: 번쩍] are screen effects of the next line, not captions', () => {
+    expect(parse('[화면: 흔들림]\n첫째.').lines).toEqual([{ text: '첫째.', screen: ['shake'] }]);
+    expect(parse('[화면: 번쩍]\n[화면: 흔들림]\n[화면: 번쩍]\n[연출: 쿵]\n첫째.').lines).toEqual([{ text: '첫째.', screen: ['flash', 'shake'], direction: '쿵' }]);
+  });
+
+  it('[화면: …] with any other words is still a caption', () => {
+    expect(parse('[화면: 어두워짐]\n첫째.').lines).toEqual([{ text: '첫째.', direction: '화면: 어두워짐' }]);
+    expect(parse('[화면: 흔들림 크게]\n첫째.').lines).toEqual([{ text: '첫째.', direction: '화면: 흔들림 크게' }]);
+    // the names every object has are no screen effect either
+    for (const word of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+      expect(parse(`[화면: ${word}]\n첫째.`).lines).toEqual([{ text: '첫째.', direction: `화면: ${word}` }]);
+    }
+  });
+
+  it('[화면: 흔들림] keeps the place rules of a caption, so no script is read more strictly', () => {
+    expect(err(`${CHOICE}\n[화면: 흔들림]\n**(1 선택)**\n일\n**(2 선택)**\n이\n**(합류)**\n끝.`)).toMatch(/지시문이 다음 줄 없이 \(1 선택\) 앞에 있음/);
+    expect(err('첫째.\n[화면: 번쩍]')).toMatch(/a directive with no line after it/);
+    expect(err('첫째.\n[화면: 흔들림]\n[장면 끝]')).toMatch(/the scene end with no line before it/);
   });
 });
 

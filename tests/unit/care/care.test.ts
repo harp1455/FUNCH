@@ -386,6 +386,21 @@ describe('settings', () => {
     expect(still.largeDialogue).toBe(false);
   });
 
+  it('shake off stills the story\'s [화면: 흔들림] too, but not its [화면: 번쩍] (통합 할 일 13)', () => {
+    // Arrange
+    const plain = { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' } as const;
+
+    // Act
+    const still = applySettings(T, { ...plain, shake: 'off' });
+
+    // Assert
+    expect(T.storyShakeMs).toBeGreaterThan(0);
+    expect(T.storyShakeIntensity).toBeGreaterThan(0);
+    expect(still.storyShakeIntensity).toBe(0);
+    expect([still.storyShakeMs, still.storyFlashMs]).toEqual([T.storyShakeMs, T.storyFlashMs]);
+    expect(T.storyFlashMs).toBeGreaterThan(0);
+  });
+
   it('scales text speed and the auto waits; normal changes nothing', () => {
     expect(applySettings(T, { textSpeed: 'normal', autoSpeed: 'normal', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off' })).toEqual(T);
     const fast = applySettings(T, { textSpeed: 'fast', autoSpeed: 'fast', block: 'tap', lockedPreview: 'on', textSize: 'normal', shake: 'on', cgView: 'off', cover: 'off', sound: 'normal' });
