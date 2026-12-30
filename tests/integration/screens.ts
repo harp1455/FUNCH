@@ -533,9 +533,10 @@ export type AugmentView = {
   /**
    * 「누구의 몸에」 (통합 할 일 12): its companions (the party before the run's first card, the settled one
    * after it), the one the body change goes to, whether the first card fixed it, each one's button (a
-   * tag that takes no taps once fixed) and the line under it ("히트 24", or "지금까지 2개"); null for a run with no body companion.
+   * tag that takes no taps once fixed) and the line under it ("히트 24", or "지금까지 2개"), and which are
+   * drawn as the chosen one (a button's gold edge, the fixed one's gold tag); null for a run with no body companion.
    */
-  body: { chars: string[]; chosen: string | null; locked: boolean; chips: Rect[]; subs: string[] } | null;
+  body: { chars: string[]; chosen: string | null; locked: boolean; chips: Rect[]; subs: string[]; lit: boolean[] } | null;
 };
 
 /** The run's result (Task 14b). */

@@ -541,6 +541,8 @@ export class AugmentScene extends Phaser.Scene {
         locked: rs.augments.length > 0,
         chips: this.bodyChips.map(c => c.rect),
         subs: this.bodyChips.map(c => c.sub),
+        // Drawn as the chosen one: a button's gold edge, or the settled one's gold tag.
+        lit: this.bodyChips.map(c => c.button?.selected ?? true),
       },
     });
     publishState(this, 'bounds', uiBounds(this));

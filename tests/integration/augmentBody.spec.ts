@@ -58,7 +58,7 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
 
   // Assert 1: a button per member, the first lit, each one's 히트 under it, the rule in the note.
   expect(s.augment!.over).toBeNull();
-  expect(s.augment!.body).toMatchObject({ chars: ['taeho', 'ijun'], chosen: 'taeho', locked: false, subs: ['히트 12', '히트 30'] });
+  expect(s.augment!.body).toMatchObject({ chars: ['taeho', 'ijun'], chosen: 'taeho', locked: false, subs: ['히트 12', '히트 30'], lit: [true, false] });
   expect(texts(s)).toContain('누구의 몸에');
   expect((s.bounds ?? []).some(b => b.name === 'button:body-ijun')).toBe(true);
   expect(s.augment!.note).toBe(`효과는 모두에게, 몸 변화는 고른 동료에게 · 증강마다 히트 +${HEAT}`);
@@ -67,6 +67,7 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
   // Act 2: 이준 instead, saved at once.
   await tap(page, s.augment!.body!.chips[1]);
   await expect.poll(async () => (await state(page)).augment!.body!.chosen).toBe('ijun');
+  expect((await state(page)).augment!.body!.lit).toEqual([false, true]);
   await expect.poll(async () => (await keptRun(page))?.bodyOf).toBe('ijun');
   await tap(page, (await state(page)).augment!.cards[1]);
   await page.waitForTimeout(400); // the lift has settled
@@ -89,7 +90,7 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
 
   // Assert 3: he alone, fixed (a tag, no button), with how many he holds; the note names him.
   expect(s.augment!.over).toBe('Battle');
-  expect(s.augment!.body).toMatchObject({ chars: ['ijun'], chosen: 'ijun', locked: true, subs: ['지금까지 1개'] });
+  expect(s.augment!.body).toMatchObject({ chars: ['ijun'], chosen: 'ijun', locked: true, subs: ['지금까지 1개'], lit: [true] });
   expect(s.augment!.body!.chips).toHaveLength(1);
   expect(texts(s)).toContain('백이준');
   expect((s.bounds ?? []).some(b => b.name === 'button:body-ijun')).toBe(false);
@@ -136,7 +137,7 @@ test('@body a companion chosen before the first card is still chosen when the hu
   s = await arrive(page, 'Augment');
 
   // Assert: still the opening pick, 이준 still chosen and not yet fixed; the first card fixes him.
-  expect(s.augment!.body).toMatchObject({ chars: ['taeho', 'ijun'], chosen: 'ijun', locked: false });
+  expect(s.augment!.body).toMatchObject({ chars: ['taeho', 'ijun'], chosen: 'ijun', locked: false, lit: [false, true] });
   s = await takeCard(page, 0);
   expect(s.run!.body).toBe('ijun');
 });
