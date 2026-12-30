@@ -282,7 +282,9 @@ describe("chapter 1's events and fixed companions in the base pack", () => {
   const base = loadBasePack();
   const PLACES = { gym: 'gym', redev: 'redevelopment', sauna: 'sauna', ballpark: 'ballpark' } as const;
   const ATTACKED = { gym: 'ijun', redev: 'taeho', sauna: 'taeho', ballpark: 'mujin' } as const;
-  const ch1Runs = base.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => base.runs[n.ref]);
+  /** Chapter 1's hunts on its path, less the 전담 의뢰 at the end of its list (통합 14). */
+  const ch1Runs = base.chapters.ch1.nodes.filter((n) => n.type === 'run').map((n) => base.runs[n.ref]).filter((r) => r.commission === undefined);
+  const COMMISSIONS = { taeho_commission: 'taeho', ijun_commission: 'ijun', mujin_commission: 'mujin' } as const;
   /** The base pack as an installed boot sees it: the content server gives every script, or every one but the episodes'. */
   const installed = (episodes: boolean): ContentPack => markStandIns(base, standIns({
     pack: base, source: 'installed', serverScripts: new Map(),
@@ -338,6 +340,21 @@ describe("chapter 1's events and fixed companions in the base pack", () => {
     for (const r of ch1Runs) expect(fixedMembers(base, p, r.id, 3), r.id).toEqual(['taeho', 'ijun']);
     expect(fixedMembers(base, p, 'ch1_mujin_rematch', 3)).toEqual(['taeho', 'ijun']);
     expect(fixedMembers(base, p, null, 3)).toEqual(['taeho', 'ijun']);
+  });
+
+  it('fixes only its own companion on each 전담 의뢰, and follows none with an event (통합 14)', () => {
+    // Arrange: everyone joined and every bond scene up to stage 2 seen, so every event of chapter 1 is open
+    const p = seen(joined(), ...['taeho', 'ijun', 'mujin'].flatMap((c) => [`${c}_adult_1`, `${c}_adult_2`]));
+    const pack = installed(true), party = ['taeho', 'ijun', 'mujin'];
+
+    // Act / Assert
+    expect(base.chapters.ch1.nodes.filter((n) => n.type === 'run' && Object.hasOwn(COMMISSIONS, n.ref)).map((n) => n.id)).toEqual(['n18', 'n19', 'n20']);
+    for (const [run, char] of Object.entries(COMMISSIONS)) {
+      expect(fixedMembers(base, p, run, 3), run).toEqual([char]);
+      for (const outcome of ['won', 'lost'] as const) expect(huntEpisode(pack, p, statsFor(pack, p), run, party, outcome), `${run} ${outcome}`).toBeNull();
+    }
+    // the control: the same progress offers 찜질방's events
+    expect(huntEpisode(pack, p, statsFor(pack, p), 'ch1_sauna', party, 'lost')).toBe('ch1_ep_sauna_attack');
   });
 
   it('offers no event after a hunt while the content server has not given its script', () => {

@@ -6,7 +6,7 @@ import { hexToInt } from './color';
 import { artScale, foeSource, SHEET_CELLS } from './foeArt';
 import { FOE_MARGIN, foeSize, paintFoe } from './foePaint';
 import { SAFE, viewArea, type Rect } from './layout';
-import { paintStage } from './stagePaint';
+import { paintStage, stageLook } from './stagePaint';
 import { loadTheme, type Theme } from './theme';
 
 /** The painted backdrop's size: a 20:9 phone's view, the safe area in its middle. */
@@ -22,12 +22,18 @@ function painted(scene: Phaser.Scene, key: string, w: number, h: number, paint: 
   return key;
 }
 
-/** The texture of place `name`: the loaded picture `bg_<name>`, else its drawing, painted once per game. */
+/**
+ * The texture of place `name`: the loaded picture `bg_<name>`, else the bundled picture of the
+ * place it is drawn as (its own, or stagePaint.ts stageLook's: 닫힌 체육관 the gym's, any name with
+ * no drawing 재개발 구역's street), else its drawing, painted once per game.
+ */
 export function stageTexture(scene: Phaser.Scene, name: string): string {
   const art = `bg_${name}`;
   const places: Record<string, string> = { garage: 'city_bay', dorm: 'city_lounge', gym: 'city_gym', redevelopment: 'city_run' };
   if (scene.textures.exists(art)) return art;
-  if (places[name] && scene.textures.exists(places[name])) return places[name];
+  // garage has a picture but no drawing, so a name with a picture of its own keeps it before stageLook.
+  const look = Object.hasOwn(places, name) ? name : stageLook(name);
+  if (Object.hasOwn(places, look) && scene.textures.exists(places[look])) return places[look];
   return painted(scene, `stage-${name}`, STAGE.w, STAGE.h, c => paintStage(c, name, STAGE.w, STAGE.h));
 }
 

@@ -303,6 +303,13 @@ export function validatePack(p: ContentPack): string[] {
       if (!isCount((r.rewards as Partial<typeof r.rewards> | undefined)?.[k])) errs.push(`runs.${r.id}.rewards.${k}: not a number 0 or more`);
     }
     if (r.next) need(`runs.${r.id}.next`, 'scene', r.next.scene, p.scenes);
+    // A 전담 의뢰 (통합 14) is his: he has to go out on it, so the party screen fixes him.
+    if (r.commission !== undefined) {
+      const who: unknown = r.commission;
+      if (typeof who !== 'string') errs.push(`runs.${r.id}.commission: not a character id`);
+      else if (!Object.hasOwn(p.characters, who)) unknown(`runs.${r.id}.commission`, 'character', who);
+      else if (!(Array.isArray(r.fixed) && r.fixed.includes(who))) errs.push(`runs.${r.id}.commission: '${who}' is not in its fixed`);
+    }
     // The party screen plays it as a story before the run (story.ts runIntro): an adult scene there
     // would open past its own conditions. Its end goes straight into the run, so a 히트 it adds could
     // overheat a member there (a fixed one stops the run; another drops out of the party unseen).

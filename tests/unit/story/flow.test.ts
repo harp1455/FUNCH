@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { loadBasePack, validatePack } from '../../../src/core/content';
-import { completeScene, newProgress, type Progress } from '../../../src/core/progress';
+import { bondScene } from '../../../src/core/care';
+import { completeScene, newProgress, withJoined, type Progress } from '../../../src/core/progress';
 import { markStandIns } from '../../../src/core/standIn';
-import { afterScene, chainTarget, finishStory, openingDue, runIntro, startStory } from '../../../src/core/story';
+import { afterScene, chainTarget, commissionAfter, finishStory, openingDue, runIntro, startStory } from '../../../src/core/story';
+import { effectiveStats } from '../../../src/core/stats';
 import { defaultTuning, tuningFrom } from '../../../src/core/tuning';
 import type { ContentPack, SceneDef } from '../../../src/core/types';
 
@@ -68,6 +70,76 @@ describe('shipped first-run chain', () => {
     expect(played(pack, hunted, 'ch1_firstheat').fatigue).toEqual({ taeho: defaultTuning.overheatAt, ijun: 0 });
     // 무진's story and its run come after; his chain into the run is unchanged
     expect(chainTarget(pack, heat, pack.scenes.ch1_mujin, false)).toEqual({ run: 'ch1_mujin' });
+  });
+});
+
+describe('전담 의뢰 chain (통합 14)', () => {
+  const pack = loadBasePack();
+  const BONUS = { taeho: { def: 2 }, ijun: { spd: 1 }, mujin: { atk: 4 } } as const;
+  const statsOf = (p: Progress) => (char: string) => effectiveStats(char, p, pack);
+  /** A game that has seen `char`'s bond scenes 1 and 2, with 무진 joined, and `char` at 히트 50 from the hunt. */
+  const bonded = (char: string): Progress => {
+    const p = withJoined({ ...newProgress(pack, defaultTuning), flags: ['join_mujin'] }, pack);
+    return { ...p, seenScenes: [`${char}_adult_1`, `${char}_adult_2`], fatigue: { ...p.fatigue, [char]: 50 } };
+  };
+
+  for (const [char, mods] of Object.entries(BONUS)) {
+    const run = `${char}_commission`;
+    it(`plays ${run}'s story before its first sortie, the one after on a win, and goes on into ${char}'s 3단계`, () => {
+      // Arrange
+      const p = bonded(char);
+
+      // Act / Assert: 출격 plays the story before once
+      expect(runIntro(pack, p, run)).toBe(`${run}_before`);
+      const before = played(pack, p, `${run}_before`);
+      expect(runIntro(pack, before, run)).toBeNull();
+      // the win goes on to the story after, and its end into the 3단계
+      expect(pack.runs[run].next).toEqual({ scene: `${run}_after` });
+      const won = { ...before, questsDone: [`q_${run}`] };
+      const after = played(pack, won, `${run}_after`);
+      expect(chainTarget(pack, after, pack.scenes[`${run}_after`], false)).toEqual({ scene: `${char}_adult_3` });
+      // the 3단계 seen to its end releases the 히트 and raises the stat once
+      const bond3 = played(pack, after, `${char}_adult_3`);
+      expect(bond3.fatigue[char]).toBe(0);
+      expect(after.sceneBonuses[char]).toBeUndefined();
+      expect(bond3.sceneBonuses[char]).toEqual(mods);
+    });
+
+    it(`keeps ${char}'s 3단계 shut to 과열 진정 until the story after ${run} is seen, though the 의뢰 is won`, () => {
+      // Arrange: won, the story after not seen (the result screen left before 「이야기 계속」)
+      const won = { ...bonded(char), questsDone: [`q_${run}`] };
+      const after = completeScene(won, pack.scenes[`${run}_after`]);
+
+      // Act / Assert
+      expect(bondScene(pack, won, statsOf(won), char, 0)).toBeNull();
+      expect(bondScene(pack, after, statsOf(after), char, 0)?.id).toBe(`${char}_adult_3`);
+      // …nor before the 의뢰 is won, the story after seen or not
+      const unwon = completeScene(bonded(char), pack.scenes[`${run}_after`]);
+      expect(bondScene(pack, unwon, statsOf(unwon), char, 0)).toBeNull();
+    });
+
+    it(`offers ${run}'s story after again from its row once won, until it is seen`, () => {
+      // Arrange: won, and the result screen left before 「이야기 계속」
+      const p = bonded(char), won = { ...p, questsDone: [`q_${run}`] };
+
+      // Act / Assert
+      expect(commissionAfter(pack, p, run)).toBeNull();
+      expect(commissionAfter(pack, won, run)).toBe(`${run}_after`);
+      expect(commissionAfter(pack, completeScene(won, pack.scenes[`${run}_after`]), run)).toBeNull();
+    });
+  }
+
+  it('offers no story after for a main-path hunt (its story has its own row), a stand-in or an unknown run', () => {
+    // Arrange: 머슬팩토리 won, its 「첫 과열」 not yet seen
+    const p = { ...newProgress(pack, defaultTuning), questsDone: ['q_ch1_hunt1'] };
+    const won = { ...bonded('taeho'), questsDone: ['q_taeho_commission'] };
+    const fallback = markStandIns(pack, new Map([['taeho_commission_after', 'unloaded' as const]]));
+
+    // Act / Assert
+    expect(pack.runs.ch1_hunt1.next).toEqual({ scene: 'ch1_firstheat' });
+    expect(commissionAfter(pack, p, 'ch1_hunt1')).toBeNull();
+    expect(commissionAfter(fallback, won, 'taeho_commission')).toBeNull();
+    expect(commissionAfter(pack, won, 'no_such_run')).toBeNull();
   });
 });
 

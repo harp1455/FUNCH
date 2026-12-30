@@ -203,8 +203,8 @@ export type LobbyView = {
   update: UpdateView | null;
   /** The content popup while it is open (src/scenes/contentPopup.ts ContentPopupView). */
   content: ContentPopupView | null;
-  /** Each node row's button in view while the chapter list is open (an empty object when it is closed); rows paged out of view have none. */
-  nodeActions: Record<string, Btn>;
+  /** Each node row's button in view while the chapter list is open (an empty object when it is closed), with its label; rows paged out of view have none. */
+  nodeActions: Record<string, Btn & { label: string }>;
   /**
    * The chapter list while it is open (src/scenes/ChapterList.ts ChapterListView): the counts under
    * its title ('본편 3 / 7', then '결속 장면 1 / 2' when it has any; none for a chapter with no node),

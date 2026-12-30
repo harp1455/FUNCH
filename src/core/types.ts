@@ -173,7 +173,7 @@ export type RunDef = {
   augmentChoices: number;
   /** The run opens with an augment pick, before its first battle. */
   openingPick?: boolean;
-  /** The battle background, by name (src/scenes/battleStage.ts); an unknown or absent name shows the street. */
+  /** The battle background, by name (src/ui/stage.ts stageTexture, src/ui/stagePaint.ts stageLook); an unknown or absent name shows the street (old_ring: the gym). */
   stage?: string;
   /** Rounds, over all its battles, within which a won run earns the speed medal (core/grade.ts). */
   par?: number;
@@ -205,6 +205,16 @@ export type RunDef = {
    * own (content.ts). Optional: an old build ignores it and sends this run out again.
    */
   rematch?: string;
+  /**
+   * 전담 의뢰 (통합 할 일 14): this run is the personal commission of the companion of this
+   * character id, who sorties on it (he must be in `fixed`, content.ts). It is off the main path:
+   * the lobby's main button, its 출격 run and replay and the 본편 count leave it out, and in the lobby
+   * it is picked only from its chapter row (kind 의뢰, runTitle "<name> 의뢰", of a companion on the
+   * roster); once out, the result screen's 다시 토벌 / 다시 소탕 / 편성으로 send it out again as for
+   * any run (spec 2026-12-30-commissions-design).
+   * Optional: an old build ignores it and counts the run as a hunt of the main path.
+   */
+  commission?: string;
 };
 
 /**

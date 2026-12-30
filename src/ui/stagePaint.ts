@@ -686,7 +686,23 @@ export function isDark(text: string): boolean {
 /** The places there are drawings of. */
 export const STAGE_NAMES: readonly string[] = Object.keys(STAGES);
 
-/** Paints place `name` over `w` x `h` world px, the safe area in the middle (an unknown name: the street). */
+/**
+ * Stages drawn as another place until their own picture `bg_<stage>` comes: the 전담 의뢰 (통합 14)
+ * at the old ring is fought in a gym.
+ */
+export const STAGE_LOOKS: Readonly<Record<string, string>> = { old_ring: 'gym' };
+
+/**
+ * The drawn place (STAGE_NAMES) that shows stage `name`: itself when there is a drawing of it, a
+ * STAGE_LOOKS stand-in, else the street.
+ * @example stageLook('old_ring') // 'gym'
+ */
+export function stageLook(name: string): string {
+  if (Object.hasOwn(STAGES, name)) return name;
+  return Object.hasOwn(STAGE_LOOKS, name) ? STAGE_LOOKS[name] : 'redevelopment';
+}
+
+/** Paints place `name` over `w` x `h` world px, the safe area in the middle (an unknown name: the street; stageLook). */
 export function paintStage(c: Ctx, name: string, w: number, h: number): void {
-  (STAGES[name] ?? redevelopment)(c, w, h);
+  STAGES[stageLook(name)](c, w, h);
 }

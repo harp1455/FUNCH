@@ -92,3 +92,24 @@ node tools/balance/battle-sim.mjs --run ch1_mujin_rematch --levels taeho=3,ijun=
 - 구장의 주인: atk 42 → 41. 무진 레벨 1 줄의 tap이 93%로 목표의 끝에 걸려 있어서다(41에서 95%). 셋 파티 auto는 82% 그대로다.
 
 시드 201-400으로 다시 돌려 본 값(목표는 1-200 기준): 찜질방 셋 10% / 95% / 100% / 100%, 둘 0% / 65% / 94% / 92%, 야구장 무진 2 0% / 79% / 95% / 98%, 무진 1 0% / 78% / 95% / 94%. 무진 1 줄의 필살기 6.9번은 §3의 4~6을 넘지만, 그 목표는 무진 2 줄의 것이다.
+
+## 기록 (2026-12-30, 통합 14 전담 의뢰, 시드 1-200)
+
+새 토벌 셋(전담 의뢰: 옛 구조 현장, 닫힌 체육관, 가문의 숲). 목표: `docs/superpowers/specs/2026-12-30-commissions-design.md` §균형. 의뢰는 그 동료 결속 2단계 뒤에 열려서, 그때쯤이면 무진이 합류해 있고 셋 파티가 기본이다. 목표는 셋이 나가면 AUTO로도 깬다(auto 95 이상), 첫 스킬만 누르면 진다(basic 30 이하). 시뮬레이터에는 강화와 결속 능력치가 없어서 실제 파티보다 약하게 잡힌다. 무진의 의뢰는 무진이 고정이라 태호+이준 둘 파티로는 나갈 수 없다.
+
+| 토벌 | 레벨 | basic | auto | tap | good | 필살기(tap, 한 토벌) |
+|---|---|---:|---:|---:|---:|---:|
+| **taeho_commission** | **태호 3, 이준 3, 무진 2** | **4%** | **100%** | **100%** | **100%** | **3.12 (0.15 / 2.96)** |
+| **ijun_commission** | **태호 3, 이준 3, 무진 2** | **0%** | **100%** | **100%** | **100%** | **3.07 (1.00 / 2.07)** |
+| **mujin_commission** | **태호 3, 이준 3, 무진 2** | **0%** | **99%** | **100%** | **100%** | **6.15 (0.23 / 0.88 / 5.04)** |
+| taeho_commission | 태호 4, 이준 4, 무진 3 | 14% | 100% | 100% | 100% | 2.85 |
+| ijun_commission | 태호 4, 이준 4, 무진 3 | 0% | 100% | 100% | 100% | 3.10 |
+| mujin_commission | 태호 4, 이준 4, 무진 3 | 0% | 100% | 100% | 100% | 4.74 |
+| taeho_commission | 태호 4, 이준 4 (무진 없음) | 0% | 48% | 84% | 81% | 4.84 |
+| ijun_commission | 태호 4, 이준 4 (무진 없음) | 0% | 21% | 78% | 76% | 5.33 |
+
+```sh
+node tools/balance/battle-sim.mjs --run taeho_commission,ijun_commission,mujin_commission --levels taeho=3,ijun=3,mujin=2 --players basic,auto,tap,good --seeds 1-200
+node tools/balance/battle-sim.mjs --run taeho_commission,ijun_commission,mujin_commission --levels taeho=4,ijun=4,mujin=3 --players basic,auto,tap,good --seeds 1-200
+node tools/balance/battle-sim.mjs --run taeho_commission,ijun_commission --levels taeho=4,ijun=4 --players basic,auto,tap,good --seeds 1-200
+```

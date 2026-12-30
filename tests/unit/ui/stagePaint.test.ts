@@ -1,7 +1,8 @@
 // Vitest: which drawn place stands behind a story page (src/ui/stagePaint.ts placeOf): the words of
 // the script's background note pick it, and a place there is no drawing of gets none.
 import { describe, expect, it } from 'vitest';
-import { STAGE_NAMES, isDark, placeOf } from '../../../src/ui/stagePaint';
+import { STAGE_NAMES, isDark, placeOf, stageLook } from '../../../src/ui/stagePaint';
+import { loadBasePack } from '../../../src/core/content';
 
 describe('placeOf', () => {
   it('reads the place out of the note', () => {
@@ -70,5 +71,20 @@ describe('placeOf', () => {
   it('tells darkness from a place', () => {
     for (const words of ['검은 화면', '검은 화면, 빗소리', '암전']) expect(isDark(words)).toBe(true);
     for (const words of ['재개발 구역', '검은 정장의 남자들이 선 복도', 'bg_village']) expect(isDark(words)).toBe(false);
+  });
+});
+
+describe('stageLook', () => {
+  it('draws a hunt stage as itself, the 전담 의뢰 ring as the gym, and any other place as the street', () => {
+    expect(stageLook('gym')).toBe('gym');
+    expect(stageLook('sauna')).toBe('sauna');
+    expect(stageLook('old_ring')).toBe('gym');
+    expect(stageLook('rescue_site')).toBe('redevelopment');
+    expect(stageLook('nowhere')).toBe('redevelopment');
+  });
+
+  it('has a drawing for the stage of every base pack hunt', () => {
+    const stages = Object.values(loadBasePack().runs).map((r) => r.stage ?? 'redevelopment');
+    for (const s of stages) expect(STAGE_NAMES, s).toContain(stageLook(s));
   });
 });

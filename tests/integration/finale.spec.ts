@@ -17,7 +17,7 @@ import { leave, playToResult, settle, skipThroughChoices, type HuntDef } from '.
 import type { Screen, Screens } from './screens';
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(resolve(path), 'utf8')) as T;
-const runs = read<Record<string, HuntDef & { name?: string; completesQuest?: string; next?: { scene: string }; rewards: { currency: number } }>>('data/base/runs.json');
+const runs = read<Record<string, HuntDef & { name?: string; completesQuest?: string; next?: { scene: string }; rewards: { currency: number }; commission?: string }>>('data/base/runs.json');
 const scenes = read<Record<string, { kind: string; next?: { run: string } }>>('data/base/scenes.json');
 const chapters = read<Record<string, { id: string; title: string; nodes: { id: string; type: string; ref: string }[] }>>('data/base/chapters.json');
 
@@ -108,7 +108,7 @@ test('@chapter the end of chapter 1 plays from the primary through 「결산」,
   s = await state(page);
 
   // Assert: the 준비 중 lobby. The primary replays 야구장, chapter 1's last hunt.
-  const lastHunt = CH1.filter(n => n.type === 'run').at(-1)!.ref;
+  const lastHunt = CH1.filter(n => n.type === 'run' && runs[n.ref].commission === undefined).at(-1)!.ref;
   expect(s.lobby!.chapter).toEqual({ id: CH2_ID, soon: true });
   expect(s.lobby!.nodes).toEqual([]);
   expect(s.lobby!.goalNext).toBe(CHAPTER_SOON);
@@ -161,7 +161,8 @@ test('@chapter the end of chapter 1 plays from the primary through 「결산」,
   // Every main-path node done, so no next node: the list opens with the first scene or run that can
   // still be played for the first time in view (태호's first 결속 장면, on the last page), its button on.
   const rows = CH1.filter(n => n.type !== 'minigame');
-  const main = rows.filter(n => n.type === 'run' || (n.type === 'scene' && scenes[n.ref].kind === 'story')).length;
+  // The main path: its stories and hunts, less the 전담 의뢰 at the end of the list (통합 14).
+  const main = rows.filter(n => (n.type === 'run' && runs[n.ref].commission === undefined) || (n.type === 'scene' && scenes[n.ref].kind === 'story')).length;
   const bond = rows.filter(n => n.type === 'scene' && scenes[n.ref].kind === 'adult').length;
   const firstBond = rows.findIndex(n => n.type === 'scene' && scenes[n.ref].kind === 'adult');
   expect(list.counts).toEqual([`본편 ${main} / ${main}`, `결속 장면 0 / ${bond}`]);

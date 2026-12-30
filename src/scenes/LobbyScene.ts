@@ -60,7 +60,8 @@ import { nextBond, statsFor, type BondGoal } from '../core/bond';
 import { fatigueOf, heatLevel, hotFixed, isOverheated, overheatedIds } from '../core/care';
 import { levelOf } from '../core/growth';
 import { abandonRun } from '../core/run';
-import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary } from '../core/labels';
+import { commissionAfter } from '../core/story';
+import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runRowText } from '../core/labels';
 import { linePool, wordOf } from '../core/lines';
 import { fixedMembers, runFoes } from '../core/party';
 import { huntRunId } from '../core/rematch';
@@ -1060,7 +1061,9 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   /**
    * A node row's button: scenes go to Story, runs to Party, care works here, minigames wait. A seen
    * scene that stands in for content this boot does not have gets none (standIn.ts): its replay
-   * would show the stand-in's text.
+   * would show the stand-in's text. A won 전담 의뢰 whose story after is still unseen plays that
+   * story first (뒤 이야기, core story.ts commissionAfter; `due`, so the list opens on it): no other
+   * row leads to it.
    */
   private actionFor(n: NodeView): NodeAction | null {
     if (n.state === 'locked' || (n.type === 'scene' && !playable(getCtx(this).pack, n.ref))) return null;
@@ -1068,7 +1071,11 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const done = n.state === 'done';
     switch (n.type) {
       case 'scene': return isImplemented('Story') ? { label: done ? '다시 보기' : '보기', enabled: true, run: () => this.go('Story', { sceneId: n.ref }) } : soon;
-      case 'run': return isImplemented('Party') ? { label: done ? '다시 토벌' : '출격', enabled: true, run: () => this.departFor(n.ref) } : soon;
+      case 'run': {
+        const after = done && isImplemented('Story') ? commissionAfter(getCtx(this).pack, getCtx(this).progress, n.ref) : null;
+        if (after) return { label: '뒤 이야기', enabled: true, due: true, run: () => this.go('Story', { sceneId: after }) };
+        return isImplemented('Party') ? { label: done ? '다시 토벌' : '출격', enabled: true, run: () => this.departFor(n.ref) } : soon;
+      }
       case 'interact': return { label: '케어', enabled: true, run: () => this.go('Care', { char: n.ref }) };
       case 'minigame': return soon;
     }
@@ -1091,7 +1098,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   private openText(n: NodeView): string {
     switch (n.type) {
       case 'scene': return n.kind === SCENE_KIND_NAMES.adult ? SCENE_KIND_NAMES.adult : '이야기 장면';
-      case 'run': return runSummary(getCtx(this).pack.runs[n.ref]);
+      case 'run': return runRowText(getCtx(this).pack, n.ref);
       case 'interact': return '케어 · 호감도와 과열 진정';
       case 'minigame': return '준비 중';
     }
@@ -1306,7 +1313,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
         chipRect: this.plate.parts.chip ? { ...this.plate.parts.chip, x: PLAYER_PLATE.x + this.plate.parts.chip.x, y: PLAYER_PLATE.y + this.plate.parts.chip.y } : null,
       } : null,
       titlePicker: this.picker?.view() ?? null,
-      nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, btn(b)])) : {},
+      nodeActions: this.list ? Object.fromEntries([...this.list.actions].map(([id, b]) => [id, { ...btn(b), label: b.labelText }])) : {},
       chapterList: this.list ? this.list.view() : null,
       chapter: { id: chapterIdOf(ctx.pack, ctx.progress), soon: ctx.pack.chapters[chapterIdOf(ctx.pack, ctx.progress)] !== undefined && this.nodes(ctx).length === 0 },
       goalNext: this.goal.next.text,

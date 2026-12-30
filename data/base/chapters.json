@@ -158,6 +158,39 @@
         "type": "scene",
         "ref": "taeho_adult_2",
         "requires": []
+      },
+      {
+        "id": "n18",
+        "type": "run",
+        "ref": "taeho_commission",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "taeho_adult_2"
+          }
+        ]
+      },
+      {
+        "id": "n19",
+        "type": "run",
+        "ref": "ijun_commission",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "ijun_adult_2"
+          }
+        ]
+      },
+      {
+        "id": "n20",
+        "type": "run",
+        "ref": "mujin_commission",
+        "requires": [
+          {
+            "kind": "sceneSeen",
+            "id": "mujin_adult_2"
+          }
+        ]
       }
     ],
     "nextRequires": [

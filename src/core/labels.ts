@@ -120,13 +120,18 @@ export function inChapter(title: string, chapterTitle: string | undefined): stri
 
 /**
  * A run's title: "<name> 토벌" when the run has a `name`, else "<chapter title> 토벌", numbered when
- * the chapter has more than one run. Falls back to the run id when no chapter lists it.
+ * the chapter has more than one such run (a 전담 의뢰 not counted). Falls back to the run id when no
+ * chapter lists it. A 전담 의뢰
+ * (RunDef `commission`) is "<name> 의뢰", else "<his name> 의뢰".
  * @example runTitle(pack, 'ch1_hunt1') // '머슬팩토리 토벌'
+ * @example runTitle(pack, 'taeho_commission') // '옛 구조 현장 의뢰'
  */
 export function runTitle(pack: ContentPack, runId: string): string {
-  const named = pack.runs[runId]?.name;
+  const run = Object.hasOwn(pack.runs, runId) ? pack.runs[runId] : undefined;
+  const named = run?.name;
+  if (typeof run?.commission === 'string') return `${named || characterName(pack, run.commission)} 의뢰`;
   if (named) return `${named} 토벌`;
-  const slot = chapterSlot(pack, 'run', runId);
+  const slot = chapterSlot(pack, 'run', runId, (r) => !(Object.hasOwn(pack.runs, r) && typeof pack.runs[r].commission === 'string'));
   if (!slot) return runId;
   return slot.of > 1 ? `${slot.title} 토벌 ${slot.n}` : `${slot.title} 토벌`;
 }
@@ -147,6 +152,17 @@ export function runName(pack: ContentPack, runId: string): string {
 export function runSummary(run: Pick<RunDef, 'battles' | 'augmentChoices'>): string {
   const n = run.battles.length;
   return n > 1 && run.augmentChoices > 0 ? `토벌 ${n}판 · 판 사이 증강` : `토벌 ${n}판`;
+}
+
+/**
+ * What an open run row of the chapter list says it is: runSummary, after "<his name> 전담 · " for
+ * a 전담 의뢰 (RunDef `commission`). The run id when the pack has no such run.
+ * @example runRowText(pack, 'taeho_commission') // '강태호 전담 · 토벌 2판 · 판 사이 증강'
+ */
+export function runRowText(pack: ContentPack, runId: string): string {
+  if (!Object.hasOwn(pack.runs, runId)) return runId;
+  const run = pack.runs[runId], what = runSummary(run);
+  return typeof run.commission === 'string' ? `${characterName(pack, run.commission)} 전담 · ${what}` : what;
 }
 
 /**

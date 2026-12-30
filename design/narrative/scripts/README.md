@@ -5,7 +5,7 @@
 - 대본이나 대사 묶음을 쓰거나 고치기 전에 세계관 규칙 `design/world-rules.md`(히트, 과열, 결속, 케어, 담당관, 포지션)를 먼저 읽는다. 이 폴더의 옛 대본과 어긋나면 그 문서가 맞다. 특히 히트는 힘을 쓰거나 다치면 쌓이고, 식히거나 먹이거나 재우거나 곁에 있어 주는 것만으로는 빠지지 않으며, 풀어 줘야 빠진다. 담당관은 싸우지 않는다.
 - 수위 있는 대본은 이 저장소에 두지 않는다(깃허브 밖 별도 보관).
 - 틀(아직 쓰지 않은 줄에 `✎`을 단 대본)도 이 폴더에 두지 않는다. README와 보류 대본(`ch1-02-*`, `ch1-04-*`, 아래)을 뺀 이 폴더의 md는 모두 앱에 묶여 나가 플레이어가 `✎` 줄을 보게 되므로, 단위 시험(`tests/unit/story/bundledFrames.test.ts`)이 그 md의 `✎`을 거절한다. 틀과 수위 있는 대본은 편집 앱으로 콘텐츠 서버에 올린다(`tools/script-editor/FORMAT.md` §7 「틀(✎) 줄」).
-- 파일명: `ch<챕터>-<순번>-<영문 제목>-draft.md`. 다리 장면(장 사이에서 기능을 알려 주는 짧은 장면)은 `ch<챕터>-bridge-<순번>-<영문 제목>.md`.
+- 파일명: `ch<챕터>-<순번>-<영문 제목>-draft.md`. 다리 장면(장 사이에서 기능을 알려 주는 짧은 장면)은 `ch<챕터>-bridge-<순번>-<영문 제목>.md`. 전담 의뢰의 앞뒤 이야기는 동료마다 한 파일 `ch<챕터>-commission-<동료 id>-draft.md`(앞 이야기가 머리말의 스크립트 ID, 뒤 이야기가 `##` 다음 대본).
 - 형식: `[배경: …]` `[연출: …]` 지시문(`[연출]`은 화면에 뜨는 짧은 자막) / `[메모: …]` 화면에 안 나오는 메모 / `**화자:** 대사` / 이름 없는 줄 = 담당관의 지문 / `"…"` = 담당관의 대사 / `> **선택지**` 블록과 `**(N 선택)**`·`**(합류)**` 분기 / `{{user}}` = 플레이어 이름.
 
 | 파일 | 스크립트 ID | 상태 |
@@ -21,6 +21,9 @@
 | `ch1-06-sauna-after-draft.md` | `ch1_sauna_after` | 7화 「김 서린 휴게실」 (토벌 뒤 찜질방, 서비스 CG 자리, 실적 세 건), 임시 대사, 게임에 들어감 |
 | `ch1-07-ballpark-draft.md` | `ch1_ballpark` | 8화 「구장의 주인」 (마감 직전, 폐장한 야구장, 웃음기 없는 출동), 임시 대사, 게임에 들어감 |
 | `ch1-08-finale-draft.md` | `ch1_finale` | 9화 「결산」 (태호 부상, 지부 존속, 숙소 회식, 본부 문장 장치 떡밥, 다음 장 예고), 임시 대사, 게임에 들어감 |
+| `ch1-commission-taeho-draft.md` | `taeho_commission_before`, `taeho_commission_after` | 태호 전담 의뢰 「옛 구조 현장」의 앞 이야기 「남은 신고 한 건」과 뒤 이야기 「꺼진 사이렌」 (통합 14, 결속 2단계 뒤 1장 목록의 의뢰 줄, 뒤 이야기 끝에서 태호 결속 3단계로), 임시 대사, 게임에 들어감 |
+| `ch1-commission-ijun-draft.md` | `ijun_commission_before`, `ijun_commission_after` | 이준 전담 의뢰 「닫힌 체육관」의 「첫 링, 마지막 링」과 「아무도 안 다친 밤」 (뒤 이야기 끝에서 이준 결속 3단계로), 임시 대사, 게임에 들어감 |
+| `ch1-commission-mujin-draft.md` | `mujin_commission_before`, `mujin_commission_after` | 무진 전담 의뢰 「가문의 숲」의 「금박 문장」과 「숲의 끝」 (뒤 이야기 끝에서 무진 결속 3단계로, 3단계의 무진 모습은 사용자가 정함), 임시 대사, 게임에 들어감 |
 | `lines-care-guide.md` | `guide_lobby_care`, `guide_care` | 케어 안내 대사 풀, 임시 대사, 게임에 들어감 (PR 55: 「첫 과열」 뒤 로비에서 태호가 케어 방으로 부르는 말 칸의 한 줄, 그 뒤 케어 방을 처음 열 때 안내 판의 한 줄. 판의 규칙 한 줄은 코드가 `data/care_actions.json`으로 만든다) |
 | `lines-taeho.md` 외 `lines-ijun/mujin/doyun/giseok.md` | `greet_<id>`, `heat_<id>`, `care_<케어>_<id>`, `calm_<id>` | 대사 풀 초안 (접속 인사 20줄, 과열, 케어 반응, 과열 진정) |
 | `lines-battle-guide.md` | `guide_weak`, `guide_rally`, `guide_ult`, `guide_heat`, `guide_block`, `guide_auto` | 전투 안내 대사 풀, 임시 대사 (규칙이 처음 나올 때 뜨는 안내 판의 한마디) |

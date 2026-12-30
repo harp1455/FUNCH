@@ -470,7 +470,7 @@ describe('the base pack\'s chapter 1 events and 히트', () => {
     }
   });
 
-  it('validates, and no run intro raises 히트: the first hunt\'s 「첫 출동」, 무진\'s rematch and the fixed sorties included', () => {
+  it('validates, and no run intro raises 히트: the first hunt\'s 「첫 출동」, the three 전담 의뢰, 무진\'s rematch and the fixed sorties included', () => {
     // Arrange: every run, and what each intro scene would do to 히트
     const intros = Object.values(base.runs).filter(r => r.intro).map(r => [r.id, sceneHeat(base.scenes[r.intro!.scene])] as const);
 
@@ -479,7 +479,7 @@ describe('the base pack\'s chapter 1 events and 히트', () => {
     expect(base.runs.ch1_mujin.rematch).toBe('ch1_mujin_rematch');
     expect(base.runs.ch1_mujin_rematch).toBeDefined();
     expect(base.chapters.ch1.fixed).toEqual(['taeho', 'ijun']);
-    expect(intros.map(([id]) => id)).toEqual(['ch1_hunt1']);
+    expect(intros.map(([id]) => id)).toEqual(['ch1_hunt1', 'taeho_commission', 'ijun_commission', 'mujin_commission']);
     for (const [id, heat] of intros) expect(heat.filter(h => h.delta > 0), id).toEqual([]);
   });
 
