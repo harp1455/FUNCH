@@ -204,12 +204,13 @@ export function nextNode(nodes: readonly NodeView[]): NodeView | null {
   return blockedNode(nodes);
 }
 
-/** How far a chapter has come: its main path (본편: stories and runs) and its 결속 장면, each done of all. */
+/** How far a chapter has come: its main path (본편: stories and runs other than a 전담 의뢰, NodeView `main`) and its 결속 장면, each done of all. */
 export type ChapterCounts = { main: { done: number; total: number }; bond: { done: number; total: number } };
 
 /**
- * The chapter's main-path nodes and its 결속 장면 (adult scene nodes), each counted done of all;
- * care nodes and scenes of any other kind count in neither.
+ * The chapter's main-path nodes (NodeView `main`) and its 결속 장면 (adult scene nodes), each counted
+ * done of all; care nodes, 전담 의뢰 runs (RunDef `commission`) and scenes of any other kind count in
+ * neither.
  * @example const c = chapterCounts(nodes); `제1장 · ${c.main.done} / ${c.main.total}`
  */
 export function chapterCounts(nodes: readonly NodeView[]): ChapterCounts {
