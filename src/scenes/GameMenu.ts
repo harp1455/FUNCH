@@ -15,6 +15,7 @@ import * as Phaser from 'phaser';
 import { CARE_ACTIONS } from '../core/care';
 import { careHelpText } from '../core/careLead';
 import { BLOCK_ASSISTS, CG_VIEWS, COVERS, LOCKED_PREVIEWS, SHAKES, SPEEDS, TEXT_SIZES, type Settings } from '../core/settings';
+import type { Tuning } from '../core/tuning';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import type { Rect } from '../ui/layout';
@@ -49,11 +50,18 @@ const RESET_TEXT = {
   failed: '초기화하지 못했어요. 잠시 뒤 다시 해 주세요.',
 } as const;
 
-/** The help text: one heading and its lines per system. */
-const HELP_TEXT: readonly { head: string; body: string }[] = [
+/**
+ * The 히트 entry's lines: every way 히트 builds up, the augments' body change only while config
+ * augmentHeat gives it some (core run.ts bodyHeat).
+ */
+const heatHelpText = (tuning: Pick<Tuning, 'augmentHeat'>): string =>
+  `동료는 힘을 쓰거나 다치면 히트가 쌓입니다. 출격하면 전투마다 쌓이고, 필살기를 쓰거나 쓰러지${tuning.augmentHeat > 0 ? '거나 증강으로 몸이 바뀌' : ''}면 더 쌓이며, 함께 훈련해도 오릅니다. 식히거나 쉬게 해서는 빠지지 않고, 풀어 줘야만 빠집니다.`;
+
+/** The help text: one heading and its lines per system (a function of the tuning where numbers decide them). */
+const HELP_TEXT: readonly { head: string; body: string | ((tuning: Tuning) => string) }[] = [
   { head: '약점과 협공', body: '적 이름 옆의 표시가 약점입니다. 같은 표시의 스킬로 때리면 체력 아래의 자세가 깎이고, 모두 깎으면 무너져 전원 협공을 부를 수 있습니다.' },
   { head: '열기와 막기', body: '열기는 전투 안에서 팀이 함께 모으고 쓰는 힘입니다. 기본 공격은 열기를 모으고 강한 스킬은 열기를 씁니다. 적이 힘을 모으면 다음 공격이 크니, 그 전에 무너뜨리거나 고리가 겹칠 때 화면을 눌러 막기 신호를 주세요.' },
-  { head: '히트', body: '동료는 힘을 쓰거나 다치면 히트가 쌓입니다. 출격하면 전투마다 쌓이고, 필살기를 쓰거나 쓰러지면 더 쌓이며, 함께 훈련해도 오릅니다. 식히거나 쉬게 해서는 빠지지 않고, 풀어 줘야만 빠집니다.' },
+  { head: '히트', body: heatHelpText },
   { head: '과열', body: '히트가 가득 차면 과열되어 출격할 수 없고, 케어의 「과열 진정」으로 풀어 줘야 합니다. 안 본 결속 장면은 끝까지 보고, 본 장면은 다시 보거나 스킵할 수 있습니다. 결속 장면이나 습격 이벤트를 처음 끝까지 보면 그 동료의 히트도 0이 됩니다.' },
   // Built from data/care_actions.json (core/careLead.ts careHelpText), so it stays true when the numbers change.
   { head: '케어', body: careHelpText(CARE_ACTIONS) },
@@ -286,9 +294,10 @@ export class GameMenu {
     const m = this.help = new Modal(scene, { ...HELP }, { title: '도움말', theme: t, onClose: () => { this.help = null; this.opts.onChange?.(); } });
     const c = m.contentRect();
     let y = c.y;
+    const tuning = getCtx(scene).tuning;
     for (const h of HELP_TEXT) {
       const head = addText(scene, t, 'label', h.head, col.gold).setPosition(c.x, y);
-      const body = addText(scene, t, 'body', h.body, col.text, { wrapWidth: c.w }).setPosition(c.x, head.y + head.height + sp[2]);
+      const body = addText(scene, t, 'body', typeof h.body === 'string' ? h.body : h.body(tuning), col.text, { wrapWidth: c.w }).setPosition(c.x, head.y + head.height + sp[2]);
       m.panel.add([head, body]);
       this.helpFits = body.y + body.height <= c.y + c.h;
       y = body.y + body.height + sp[5];

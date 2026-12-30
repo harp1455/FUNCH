@@ -12,7 +12,9 @@
 //             blinks; the last carries the crown and 우두머리. Between two plates a diamond fills once
 //             an augment was taken there.
 //   augments  the augments taken so far, each with the body part it grows; a tap opens their
-//             descriptions. Beside them, the sets they add up to (core/perks.ts setViews).
+//             descriptions. Beside them, the sets they add up to (core/perks.ts setViews). Their
+//             caption names whose body they change (통합 할 일 12, core run.ts bodyOwner): "강태호의
+//             몸 · 이번 토벌의 변화 2".
 //   party     the members' battle cards: hp and gauge as carried from the last battle.
 //   primary   전투 시작, then 다음 전투 → Battle.
 // Started with { runId } (the party screen's 출격, the result's 다시 토벌) it begins that run with
@@ -24,7 +26,7 @@ import { characterName, runTitle } from '../core/labels';
 import { medalGoals } from '../core/grade';
 import { attackTypesOf } from '../core/party';
 import { setViews } from '../core/perks';
-import { onBattleEnd } from '../core/run';
+import { bodyOwner, onBattleEnd } from '../core/run';
 import { effectiveStats } from '../core/stats';
 import { battleArt, textureResolver } from '../ui/art';
 import { bake, BAKE, pictureOf, drawCover } from '../ui/bake';
@@ -258,8 +260,9 @@ export class RunScene extends Phaser.Scene {
   /** The augments taken so far, a card each; a tap opens their descriptions. */
   private makeAugments(): Phaser.GameObjects.Container {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space;
-    const box = this.add.container(0, 0), owned = this.session.rs.augments;
-    box.add(addText(this, t, 'caption', owned.length > 0 ? `이번 토벌의 변화 ${owned.length}` : '이번 토벌의 변화', col.text).setPosition(AUG_ROW.x, AUG_ROW.y - t.text.caption.size - sp[3]));
+    const box = this.add.container(0, 0), owned = this.session.rs.augments, who = this.bodyOf();
+    const head = owned.length === 0 ? '이번 토벌의 변화' : who === null ? `이번 토벌의 변화 ${owned.length}` : `${characterName(ctx.pack, who)}의 몸 · 이번 토벌의 변화 ${owned.length}`;
+    box.add(addText(this, t, 'caption', head, col.text).setPosition(AUG_ROW.x, AUG_ROW.y - t.text.caption.size - sp[3]));
     if (owned.length === 0) {
       box.add(addText(this, t, 'body', '아직 얻은 증강이 없습니다', col.textDim).setOrigin(0, 0.5).setPosition(AUG_ROW.x, AUG_ROW.y + AUG_ROW.h / 2));
       return box;
@@ -273,6 +276,12 @@ export class RunScene extends Phaser.Scene {
       box.add([addAugmentCard(this, t, ctx.pack.augments[id], r), hit]);
     });
     return box;
+  }
+
+  /** Whose body the run's augments changed (core bodyOwner), once it holds one; else null. */
+  private bodyOf(): string | null {
+    const rs = (getRun(this) ?? this.session).rs;
+    return rs.augments.length > 0 ? bodyOwner(rs) : null;
   }
 
   /** The sets the augments add up to, on a panel over the primary button. */
@@ -353,6 +362,7 @@ export class RunScene extends Phaser.Scene {
       battles: ctx.pack.runs[rs.runId].battles.length,
       status: rs.status,
       augments: [...rs.augments],
+      body: this.bodyOf(),
       party: this.partyView(),
       art: Array.from({ length: ctx.tuning.partyMax }, (_, i) => this.cards[i]?.art ?? null),
       sets: setViews(rs.augments, ctx.pack).map(v => ({ tag: v.tag, have: v.have, on: v.steps.filter(x => x.on).length })),
