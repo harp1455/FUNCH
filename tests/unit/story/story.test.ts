@@ -277,6 +277,17 @@ describe('the story\'s sound and screen cues (통합 할 일 13, spec 2026-12-30
   it('a branch not taken never counts, and [음악: 끄기] is no music', () => {
     expect(musicAt(walk(pack, 't', [null, null, 0]), pack)).toBe('');
     expect(musicAt(walk(pack, 't', [null, null, 1]), pack)).toBe('bgm_b');
+    // 0 music a / 1 choice -> 2 (music off, then on to 4) or 3 / 3 plain -> 4 / 4 end: by 3, line 2 was never read
+    const forked = packWithScript([
+      { text: '0', music: 'bgm_a' },
+      { text: '1', choice: [{ text: 'quiet', goto: 2 }, { text: 'on', goto: 3 }] },
+      { text: '2', music: '', goto: 4 },
+      { text: '3', goto: 4 },
+      { text: '4', end: true },
+    ]);
+    expect(musicAt(walk(forked, 't', [null, 1]), forked)).toBe('bgm_a');
+    expect(musicAt(walk(forked, 't', [null, 1, null]), forked)).toBe('bgm_a');
+    expect(musicAt(walk(forked, 't', [null, 0, null]), forked)).toBe('');
   });
 
   it('a script with no music names none, so the story plays the table\'s own', () => {

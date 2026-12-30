@@ -50,8 +50,9 @@ const LOOKS: Readonly<Record<string, string>> = { 기본: 'default_neutral', 수
  * 2026-12-30-sound-design rules 8-9). They make no line and hold none up, may stand anywhere in the
  * body but inside a choice block (between its `>` rows) and between a `---` and the next script's
  * heading (where the script editor's own reading would part from the game's), and may be empty
- * (`[효과음: ]`, a place kept for a cue to come). A sound cue whose value starts with a sound name
- * goes on the line it sounds on (parseBody `cue`); any other value (empty, Korean words, a ✎ note)
+ * (`[효과음: ]`, a place kept for a cue to come). A sound cue whose value starts with a sound name,
+ * or `[음악: 끄기 …]` (MUSIC_OFF: music off), waits for the line it sounds on (parseBody `cue`,
+ * which drops it where its path has none); any other value (empty, other Korean words, a ✎ note)
  * does nothing.
  */
 const UNSHOWN: ReadonlySet<string> = new Set(['메모', '효과음', '음악']);
@@ -68,7 +69,7 @@ export const MUSIC_OFF = '끄기';
 
 /**
  * The sound a cue's value names: its first word when that is a sound name (the words after it are a
- * note), else null (empty, Korean words, a ✎ note: the cue does nothing).
+ * note), else null (empty, Korean words, a ✎ note). The parser reads `[음악: 끄기]` (MUSIC_OFF) before it asks.
  * @example soundKey('sfx_door 문 여는 소리') // 'sfx_door'
  */
 export function soundKey(value: string): string | null {
@@ -436,7 +437,8 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
           if (loose) fail(row, `the scene ends where option ${loose.opt! + 1} of the choice at line ${choiceRows.get(loose.at)} would rejoin`);
           for (const e of top.pending) lines[e.at].end = true;
           stack.pop();
-          cue(null); // several paths end here: no one line to sound on
+          // one path reached the (합류) (the others ended before it): its end line; several: no one line to sound on
+          cue(top.pending.length === 1 ? lines[top.pending[0].at] : null);
         } else if (top && top.seen.size === 0) {
           fail(row, `the scene ends right after the choice block of line ${top.row}, which has nothing after it`);
         } else {
@@ -479,7 +481,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
         }
       }
       else if (name.trim() === '연출') directions.push(value.trim());
-      else if (name.trim() === '화면' && SCREEN[value.trim()] !== undefined) {
+      else if (name.trim() === '화면' && Object.hasOwn(SCREEN, value.trim())) {
         const fx = SCREEN[value.trim()];
         if (!screen.includes(fx)) screen.push(fx);
       }

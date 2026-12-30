@@ -30,7 +30,9 @@ import { addText, fitText } from '../ui/text';
 //             asked as the scene opens and as a page brings a new one; a page plays its
 //             `[효과음: …]` once and its `[화면: 흔들림|번쩍]` (a camera shake, under 화면 흔들림 끄기
 //             none; a white flash). Not while skipping, nor on the page skip stops on: once skip
-//             ends, the music is the one of the page it stopped on. The effects are read ahead.
+//             ends, the music is the one of the page it stopped on. A page that comes in under the
+//             menu, the backlog or the skip question plays its cues when they close. The effects are
+//             read ahead.
 //   auto/skip auto waits at choices; skip stops at choices and on the scene's last page. Skip runs
 //             through every line ("read lines only" needs read tracking: a later task). `fast`
 //             (과열 진정's 빨리 보기) opens the scene with skip on. On a scene not seen yet the
@@ -174,6 +176,13 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
   private artRetry: 0 | 1 = 0;
   /** The music the story last asked for (null: none yet), so a page asks again only for another. */
   private music: string | null = null;
+  /** How many times the story asked for music, for the checks. */
+  private musicAsks = 0;
+  /**
+   * A page's cues waiting for the window: the page came in under the menu, the backlog or the skip
+   * question (a choice's fade lets them open), so its sound and screen effects wait until they close.
+   */
+  private held: ScriptLine | null = null;
   /** The window's skip as watch() last saw it: its end brings the music up to the page. */
   private skipWas = false;
   /** How many times the story shook and flashed the screen (`[화면: …]`), for the checks. */
@@ -219,6 +228,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.def = def;
     this.cur = cur;
     this.music = null;
+    this.musicAsks = 0;
+    this.held = null;
     this.skipWas = false;
     this.effects = { shake: 0, flash: 0 };
     // The music of the first page (or the table's), and the script's effects read ahead.
@@ -389,6 +400,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
   private showLine(): void {
     const pack = getCtx(this).pack;
     this.clearChoices();
+    this.held = null;
     this.raw = current(this.cur, pack);
     this.shown = personalizeLine(this.raw, this.names);
     this.stage.set(this.stageView(), !this.box.skip);
@@ -397,8 +409,10 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     // Read before show(): a choice page stops skip inside show(), and a page skip reached stays up.
     const skipping = this.box.skip;
     this.box.show(this.shown);
-    // The page's cues; skip passes them by, and the music catches up once it ends (watch).
-    if (!skipping) this.cue(this.raw);
+    // The page's cues; skip passes them by, and the music catches up once it ends (watch). Under an
+    // overlay they wait for it to close (watch), so they are not spent where the page cannot be read.
+    if (!skipping && this.box.paused) this.held = this.raw;
+    else if (!skipping) this.cue(this.raw);
     // CG 감상: a new CG first, whole, with the window down (not while skipping).
     const cg = this.stage.view!.cg;
     if (cg !== null && cg !== this.lastCg && getCtx(this).tuning.cgView && !skipping) this.box.lower();
@@ -417,6 +431,9 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
         cam.shake(k.storyShakeMs, k.storyShakeIntensity, true);
         this.effects.shake += 1;
       } else if (fx === 'flash' && k.storyFlashMs > 0) {
+        // Phaser's forced restart starts from the strength it has now: a flash still fading would
+        // leave this one, and every later one, that faint
+        cam.flashEffect.alpha = 1;
         cam.flash(k.storyFlashMs, 255, 255, 255, true);
         this.effects.flash += 1;
       }
@@ -432,6 +449,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     const name = musicAt(this.cur, getCtx(this).pack) ?? SOUND_TABLE.music.story;
     if (name === this.music) return false;
     this.music = name;
+    this.musicAsks += 1;
     getCtx(this).sound.music(name);
     return true;
   }
@@ -699,6 +717,12 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     // skip has ended (on the page it stopped on, already published): the music catches up
     if (this.skipWas && !skip && this.syncMusic()) this.publish();
     this.skipWas = skip;
+    // the overlay over a page that came in under it has closed: its cues now (none if skip went on)
+    if (this.held && !this.box.paused) {
+      const line = this.held;
+      this.held = null;
+      if (!skip) { this.cue(line); this.publish(); }
+    }
     const hidden = this.box.hidden;
     this.sceneLabel.setVisible(!hidden);
     this.placeLabel.setVisible(!hidden);
@@ -758,6 +782,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       veil: st.veil,
       effects: { ...this.effects },
       music: this.music,
+      musicAsks: this.musicAsks,
       type: { large: st.large, fontSize: st.fontSize, text: st.textRect, lines: st.lines },
       targets: {
         dialogue: slots(t).dialogue,

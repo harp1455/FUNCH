@@ -10,9 +10,9 @@
 // The device and the media element are stand-ins (window.GAME_AUDIO, src/hook.ts; the element's src,
 // play and pause), so nothing really decodes or plays: what is checked is what the player asks of them.
 import { expect, test, type Page } from '@playwright/test';
-import { EVIDENCE, arrive, open, seed, seedPack, seedSave, state, tap } from './game';
+import { EVIDENCE, arrive, open, seed, seedPack, seedSave, state, tap, tapsAtOnce } from './game';
 import { contentLog, emptyPack, loads, mp3, release, serve } from './contentServer';
-import { complete, next, settle, skipOn, story } from './play';
+import { choicesUp, complete, next, settle, skipOn, story } from './play';
 import type { GameMenuView, Screens } from './screens';
 
 /** What the stand-in media element keeps on the page: every src it was given and the elements playing now. */
@@ -241,7 +241,7 @@ test('@sound a release that brings the title\'s music fetches it, and the next s
   expect(errors).toEqual([]);
 });
 
-/** A test-only story with cues: 0 music, 1 an effect + shake + flash, 2 music off, 3 other music + the effect, 4 a shake. */
+/** A test-only story with cues: 0 music, 1 an effect + shake + flash, 2 music off, 3 other music + the effect, 4 a shake + flash. */
 const CUE = 'test_sound_cue';
 const CUE_PACK = {
   id: 'test_sound_cue', version: '0.1.4',
@@ -252,18 +252,40 @@ const CUE_PACK = {
     { text: '[소리 시험 1]', sfx: ['sfx_cue'], screen: ['shake', 'flash'] },
     { text: '[소리 시험 2]', music: '' },
     { text: '[소리 시험 3]', music: 'bgm_cue_b', sfx: ['sfx_cue'] },
-    { text: '[소리 시험 끝]', screen: ['shake'] },
+    { text: '[소리 시험 끝]', screen: ['shake', 'flash'] },
   ] },
 };
+
+/** A test-only story whose choice leads to a page with an effect and a shake. */
+const CUE_PICK = 'test_sound_pick';
+const CUE_PICK_PACK = {
+  ...CUE_PACK, id: 'test_sound_pick',
+  scenes: { [CUE_PICK]: { id: CUE_PICK, kind: 'story', requires: [], script: CUE_PICK, onComplete: {} } },
+  scripts: { [CUE_PICK]: [
+    { text: '[소리 고르기]', bg: '지부 1층 사무실, 아침', choice: [{ text: '[고르기]', goto: 1 }] },
+    { text: '[소리 고른 뒤]', sfx: ['sfx_cue'], screen: ['shake'] },
+    { text: '[소리 고르기 끝]' },
+  ] },
+};
+
+/** The story camera's flash: `alpha` now, and `_alpha`, the strength the flash running (or last run) started from. */
+const flashOf = (page: Page): Promise<{ alpha: number; base: number }> => page.evaluate(() => {
+  const f = window.__phaserGame!.scene.getScene('Story').cameras.main.flashEffect as unknown as { alpha: number; _alpha: number };
+  return { alpha: f.alpha, base: f._alpha };
+});
 const CUE_SOUNDS = { 'bgm_cue.mp3': mp3(11), 'bgm_cue_b.mp3': mp3(12), 'sfx_cue.mp3': mp3(13) };
 
-/** Opens the cue story with its sounds installed; `seen`: it was seen (skip asks nothing), `settings` stored first. */
-async function cueStory(page: Page, opts: { seen?: boolean; settings?: object } = {}): Promise<string[]> {
+/**
+ * Opens the cue story (or `pack`'s scene `id`) with its sounds installed; `seen`: it was seen (skip
+ * asks nothing), `settings` stored first.
+ */
+async function cueStory(page: Page, opts: { seen?: boolean; settings?: object; pack?: { version: string }; id?: string } = {}): Promise<string[]> {
+  const id = opts.id ?? CUE;
   await fakeAudio(page);
-  await seedPack(page, CUE_PACK, {}, CUE_SOUNDS);
-  await seed(page, seedSave({ seenScenes: opts.seen ? [CUE] : [] }));
+  await seedPack(page, opts.pack ?? CUE_PACK, {}, CUE_SOUNDS);
+  await seed(page, seedSave({ seenScenes: opts.seen ? [id] : [] }));
   if (opts.settings) await page.evaluate(v => localStorage.setItem('funch.settings', JSON.stringify(v)), opts.settings);
-  const errors = await open(page, `scene=Story&script=${CUE}`);
+  const errors = await open(page, `scene=Story&script=${id}`);
   await arrive<Screens>(page, 'Story');
   return errors;
 }
@@ -295,9 +317,14 @@ test('@sound a story plays its script\'s cues: music from its line on, an effect
   await expect.poll(async () => (await sound(page)).music).toBe('bgm_cue_b');
   await expect.poll(async () => (await sound(page)).plays.sfx_cue).toBe(2);
 
-  // Act + Assert: the last page's shake.
+  // Act: the last page's shake and flash, while the last flash still fades (here: as if it were
+  // at a quarter); a flash restarted mid-fade must not keep the faded strength for later ones.
+  await page.evaluate(() => { window.__phaserGame!.scene.getScene('Story').cameras.main.flashEffect.alpha = 0.25; });
   await next(page);
-  expect((await story(page)).effects).toEqual({ shake: 2, flash: 1 });
+
+  // Assert
+  expect((await story(page)).effects).toEqual({ shake: 2, flash: 2 });
+  expect((await flashOf(page)).base).toBe(1);
   expect((await sound(page)).plays).toEqual({ bgm_cue: 1, sfx_cue: 2, bgm_cue_b: 1 });
   expect(errors).toEqual([]);
 });
@@ -313,9 +340,10 @@ test('@sound skip passes the cues by, and the music catches up with the page ski
   await expect.poll(async () => { const s = await story(page); return s.line === 4 && !s.skip; }, { timeout: 15_000 }).toBe(true);
 
   // Assert: no effect sounded and the screen never moved, even on the page skip stopped on; the
-  // music is the last one along the lines skipped.
+  // music is the last one along the lines skipped, asked once skip ended (none asked on the way:
+  // the opening's and that one).
   await expect.poll(async () => (await sound(page)).music).toBe('bgm_cue_b');
-  expect(await story(page)).toMatchObject({ music: 'bgm_cue_b', effects: { shake: 0, flash: 0 } });
+  expect(await story(page)).toMatchObject({ music: 'bgm_cue_b', musicAsks: 2, effects: { shake: 0, flash: 0 } });
   expect((await sound(page)).plays.sfx_cue).toBeUndefined();
   expect(errors).toEqual([]);
 });
@@ -331,5 +359,29 @@ test('@sound under 화면 흔들림 끄기 the story does not shake, but it stil
   // Assert
   await expect.poll(async () => (await sound(page)).plays.sfx_cue).toBe(1);
   expect((await story(page)).effects).toEqual({ shake: 0, flash: 1 });
+  expect(errors).toEqual([]);
+});
+
+test('@sound a page shown under the menu keeps its cues until the menu closes', async ({ page }) => {
+  // Arrange
+  const errors = await cueStory(page, { pack: CUE_PICK_PACK, id: CUE_PICK });
+  const s = await choicesUp(page);
+
+  // Act: the choice and 메뉴 in one go: the next page comes in behind the menu.
+  await tapsAtOnce(page, [s.choices![0].rect, s.targets.menu.rect]);
+  await expect.poll(async () => { const v = await story(page); return v.line === 1 && v.gameMenu !== null; }).toBe(true);
+  await settle(page);
+
+  // Assert: nothing sounded or shook under the menu.
+  expect((await story(page)).effects).toEqual({ shake: 0, flash: 0 });
+  expect((await sound(page)).plays.sfx_cue).toBeUndefined();
+
+  // Act: the menu closes.
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await story(page)).gameMenu).toBeNull();
+
+  // Assert: the page's cues, once.
+  await expect.poll(async () => (await sound(page)).plays.sfx_cue).toBe(1);
+  expect((await story(page)).effects).toEqual({ shake: 1, flash: 0 });
   expect(errors).toEqual([]);
 });

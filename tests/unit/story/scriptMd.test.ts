@@ -534,6 +534,9 @@ describe('sound cues and screen effects (통합 할 일 13, spec 2026-12-30-soun
     expect(parse('첫째.\n[효과음: sfx_end]\n[장면 끝]').lines).toEqual([{ text: '첫째.', end: true, sfx: ['sfx_end'] }]);
     const p = parse(`${CHOICE}\n**(1 선택)**\n일\n[음악: 끄기]\n[장면 끝]\n**(2 선택)**\n이\n**(합류)**\n끝.`);
     expect(p.lines[1]).toEqual({ text: '일', end: true, music: '' });
+    // after a (합류) that only one path reached (the other ended before it): that path's end line
+    const one = parse(`${CHOICE}\n**(1 선택)**\n일\n[장면 끝]\n**(2 선택)**\n이\n**(합류)**\n[효과음: sfx_x]\n[장면 끝]`);
+    expect(one.lines.slice(1)).toEqual([{ text: '일', end: true }, { text: '이', end: true, sfx: ['sfx_x'] }]);
   });
 
   it('a cue after (N 선택) or (합류) goes on the first line of that path', () => {
@@ -568,6 +571,10 @@ describe('sound cues and screen effects (통합 할 일 13, spec 2026-12-30-soun
   it('[화면: …] with any other words is still a caption', () => {
     expect(parse('[화면: 어두워짐]\n첫째.').lines).toEqual([{ text: '첫째.', direction: '화면: 어두워짐' }]);
     expect(parse('[화면: 흔들림 크게]\n첫째.').lines).toEqual([{ text: '첫째.', direction: '화면: 흔들림 크게' }]);
+    // the names every object has are no screen effect either
+    for (const word of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+      expect(parse(`[화면: ${word}]\n첫째.`).lines).toEqual([{ text: '첫째.', direction: `화면: ${word}` }]);
+    }
   });
 
   it('[화면: 흔들림] keeps the place rules of a caption, so no script is read more strictly', () => {
