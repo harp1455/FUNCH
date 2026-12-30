@@ -67,7 +67,15 @@ class Ctx {
 }
 
 class Media {
-  src = '';
+  private source = '';
+  /** The last source the player gave it (kept after the player takes the source away). */
+  given = '';
+  /** How many times load() ran (with no source: the browser drops the element's player). */
+  loads = 0;
+  get src(): string { return this.source; }
+  set src(v: string) { this.source = v; if (v) this.given = v; }
+  removeAttribute(name: string): void { if (name === 'src') this.source = ''; }
+  load(): void { this.loads++; }
   loop = false;
   preload = '';
   paused = true;
@@ -249,7 +257,7 @@ describe('SoundPlayer: 끄기 and back (review of PR 72)', () => {
 
     // Assert: the battle's piece plays, the lobby's does not.
     expect(r.player.state()).toMatchObject({ wanted: 'bgm_battle', music: 'bgm_battle', device: 'running' });
-    expect(r.media.map((m) => [m.src, m.paused])).toEqual([['blob:lobby', true], ['blob:battle', false]]);
+    expect(r.media.map((m) => [m.given, m.paused])).toEqual([['blob:lobby', true], ['blob:battle', false]]);
   });
 
   it('turning 소리 back on starts the device again when the screen changed under 끄기', async () => {
@@ -290,6 +298,45 @@ describe('SoundPlayer: 끄기 and back (review of PR 72)', () => {
     expect(r.revoked).toEqual([]);
     expect(r.player.state()).toMatchObject({ music: 'bgm_lobby', plays: { bgm_lobby: 1 } });
   });
+
+  it('lets go of a faded-out piece\'s element: its source is taken away, and a late error from it bans nothing', async () => {
+    // Arrange: the lobby's piece, then the battle's; the fade ends.
+    const r = rig({ installed: LOBBY });
+    r.player.music('bgm_lobby');
+    await flush();
+    r.player.music('bgm_battle');
+    await flush();
+
+    // Act
+    r.timers.splice(0).forEach((f) => f());
+    r.media[0].listeners.error?.();
+    r.player.music('bgm_lobby');
+    await flush();
+
+    // Assert: the released element has no source left and was loaded empty (the browser frees its
+    // player); the playing one keeps its own; the lobby's piece still plays again, with no warning.
+    expect(r.media.map((m) => [m.given, m.src, m.loads])).toEqual([['blob:lobby', '', 1], ['blob:battle', 'blob:battle', 0], ['blob:lobby', 'blob:lobby', 0]]);
+    expect(r.player.state()).toMatchObject({ music: 'bgm_lobby' });
+    expect(r.warns).toEqual([]);
+  });
+
+  it('an effect whose decoded samples would not fit the effects\' cache is left out with one warning, not decoded again', async () => {
+    // Arrange: a cache too small for any decoded effect.
+    const r = rig({ installed: LOBBY, knobs: { sfxCacheMb: 0 } });
+
+    // Act: prepared, then cued three times.
+    r.player.prepare(['sfx_hit']);
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      r.player.sfx('sfx_hit');
+      await flush();
+    }
+
+    // Assert
+    expect(r.ctx()!.decodes).toBe(1);
+    expect(r.warns).toHaveLength(1);
+    expect(r.ctx()!.sources).toHaveLength(0);
+  });
 });
 
 describe('SoundPlayer: music', () => {
@@ -308,7 +355,7 @@ describe('SoundPlayer: music', () => {
 
     // Assert
     expect(sameElements).toBe(1);
-    expect(r.media.map((m) => m.src)).toEqual(['blob:lobby', 'blob:battle']);
+    expect(r.media.map((m) => m.given)).toEqual(['blob:lobby', 'blob:battle']);
     expect(r.media[0].paused).toBe(false); // still fading out
     r.timers.forEach((f) => f());
     expect(r.media[0].paused).toBe(true);
@@ -332,7 +379,7 @@ describe('SoundPlayer: music', () => {
       await flush();
     }
     expect(r.reads).toEqual(['bgm_lobby', 'bgm_battle']);
-    expect(r.media.map((m) => m.src)).toEqual(['blob:lobby', 'blob:battle', 'blob:lobby']);
+    expect(r.media.map((m) => m.given)).toEqual(['blob:lobby', 'blob:battle', 'blob:lobby']);
   });
 
   it('frees the file of a piece no longer kept, but never the one starting, playing or fading out', async () => {
@@ -352,7 +399,7 @@ describe('SoundPlayer: music', () => {
     // Assert
     expect(whileFading).toEqual([]);
     expect(r.revoked).toEqual(['blob:aaaaa']);
-    expect(r.media.map((m) => m.src)).toEqual(['blob:aaaaa', 'blob:bbbbbb', 'blob:ccccc']);
+    expect(r.media.map((m) => m.given)).toEqual(['blob:aaaaa', 'blob:bbbbbb', 'blob:ccccc']);
     expect(r.player.state().music).toBe('bgm_c');
   });
 
@@ -375,7 +422,7 @@ describe('SoundPlayer: music', () => {
     await flush();
 
     // Assert
-    expect(r.media.map((m) => m.src)).toEqual(['blob:battle']);
+    expect(r.media.map((m) => m.given)).toEqual(['blob:battle']);
     expect(r.player.state().music).toBe('bgm_battle');
   });
 

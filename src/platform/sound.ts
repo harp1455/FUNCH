@@ -77,7 +77,7 @@ const MIME: Readonly<Record<string, string>> = { mp3: 'audio/mpeg', m4a: 'audio/
 const GESTURES = ['pointerup', 'touchend', 'mousedown', 'keydown'] as const;
 
 /** One piece of music on its media element. */
-type Track = { name: string; el: HTMLAudioElement; node: MediaElementAudioSourceNode; gain: GainNode };
+type Track = { name: string; el: HTMLAudioElement; node: MediaElementAudioSourceNode; gain: GainNode; released: boolean };
 
 /** Why the game is away: each is set and cleared by its own event. */
 type Away = { hidden: boolean; paused: boolean; app: boolean };
@@ -325,7 +325,7 @@ export class SoundPlayer {
       gain.gain.value = 0;
       node.connect(gain);
       gain.connect(this.musicBus);
-      track = { name, el, node, gain };
+      track = { name, el, node, gain, released: false };
       el.addEventListener('error', () => this.broken(track));
     } catch (e) {
       this.bad.add(name);
@@ -342,6 +342,8 @@ export class SoundPlayer {
 
   /** A piece whose file the element could not play: it goes, and is not asked for again. */
   private broken(track: Track): void {
+    // a released element's own late trouble (its source taken away) says nothing of the file
+    if (track.released) return;
     this.bad.add(track.name);
     this.warnOnce(`media:${track.name}`, `sound: ${track.name} could not be played; it is left out this launch`);
     if (this.track === track) {
@@ -364,14 +366,27 @@ export class SoundPlayer {
     }, this.d.knobs.musicFadeMs);
   }
 
-  /** Stops a piece and unhooks it (its file stays kept for a screen to come back to). */
+  /**
+   * Stops a piece, unhooks it and takes its element's source away (its file stays kept for a
+   * screen to come back to). Without a source, load() makes the browser drop the element's media
+   * player and what it buffered, even while its source node keeps the element alive (Chromium keeps
+   * such a node, and so its element, while the device runs). `src = ''` would fire an error instead.
+   */
   private release(track: Track): void {
+    if (track.released) return;
+    track.released = true;
     track.el.pause();
     try {
       track.node.disconnect();
       track.gain.disconnect();
     } catch {
       // already unhooked
+    }
+    try {
+      track.el.removeAttribute('src');
+      track.el.load();
+    } catch (e) {
+      this.warnOnce(`unload:${track.name}`, `sound: could not let go of ${track.name}`, e);
     }
   }
 
@@ -486,7 +501,14 @@ export class SoundPlayer {
         return ctx.decodeAudioData(bytes.slice().buffer as ArrayBuffer);
       })
       .then((buffer) => {
-        this.decoded.put(name, buffer, buffer.length * buffer.numberOfChannels * 4, () => false);
+        const bytes = buffer.length * buffer.numberOfChannels * 4;
+        if (bytes > this.d.knobs.sfxCacheMb * 1024 * 1024) {
+          // the cache would drop it at once, and every cue would decode it again
+          this.bad.add(name);
+          this.warnOnce(`big:${name}`, `sound: ${name} is too long for a sound effect; it is left out`);
+          return;
+        }
+        this.decoded.put(name, buffer, bytes, () => false);
       })
       .catch((e: unknown) => {
         this.bad.add(name);

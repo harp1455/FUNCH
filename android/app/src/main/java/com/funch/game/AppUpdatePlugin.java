@@ -175,7 +175,9 @@ public class AppUpdatePlugin extends Plugin {
             } catch (Throwable e) {
                 // Throwable, not Exception: a big file (a sound, src/core/distribution.ts SOUND_MAX_BYTES)
                 // copied to base64 can run out of memory, and an OutOfMemoryError left uncaught on this
-                // thread would close the app. Caught, the download fails and tries again next start.
+                // thread would close the app. Caught, the call is rejected and the release counts a
+                // failed try: a later check in this launch fetches it again (src/core/contentApply.ts
+                // maxTries), then it waits for the next start.
                 call.reject("could not fetch " + address + ": " + e, e instanceof Exception ? (Exception) e : null);
             } finally {
                 if (c != null) c.disconnect();
