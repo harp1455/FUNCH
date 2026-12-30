@@ -7,12 +7,14 @@
 import table from '../../data/sounds.json';
 import type { Sound } from './settings';
 
-/** A sound's name: its file name in funch/upload/sound/ without the type, lower-case words joined by `_` (the picture rule). */
-export const SOUND_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+// A sound's name, and the word that stops the music: kept in the script parser, which the script
+// editor copies whole (it may import nothing but types), so the game and the editor read them alike.
+export { MUSIC_OFF, SOUND_NAME, soundKey } from './scriptMd';
 
 /**
  * The screens, each with its music (spec rule 7): every screen asks for its own on entry, so what
  * plays never depends on the way there. The augment pick (over the battle) and UiKit ask for none.
+ * The story's (`story`) plays while the lines read name none (rule 10, core/story.ts musicAt).
  */
 export type MusicScreen = 'title' | 'greet' | 'lobby' | 'party' | 'gallery' | 'album' | 'event' | 'care' | 'run' | 'battle' | 'result' | 'story';
 

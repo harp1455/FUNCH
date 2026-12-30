@@ -3,7 +3,7 @@
 // locked 결속 장면's blurred picture and teaser (통합 할 일 5), and who stands in the lobby (the 대표
 // 동료 a team chip picks, critique 66), and the battle's AUTO and 2× as last left (critique 42, 통합
 // 할 일 10: applied from a save's second hunt, battleStart), the dialogue's type size and whether a battle's
-// field shakes (critique 31, 53; 통합 할 일 10), and whether the story lowers its window over a new CG
+// field (and a story's `[화면: 흔들림]`) shakes (critique 31, 53; 통합 할 일 10, 13), and whether the story lowers its window over a new CG
 // (CG 감상, critique 새2, 통합 할 일 9), whether CGs and scene thumbnails stay hidden (공공장소 가리기,
 // critique 45), which seen CG stands behind the lobby and the care room (통합 할 일 9 §4) and how loud
 // the music and the sound effects play (소리, 통합 할 일 13). Kept under their own key beside the save, so
@@ -26,7 +26,7 @@ export type LockedPreview = 'on' | 'off';
 /** The dialogue window's type: the usual size, or large (theme text dialogueLarge, the window grown upward). */
 export type TextSize = 'normal' | 'large';
 
-/** Whether a battle's field shakes on a landed hit. */
+/** Whether a battle's field shakes on a landed hit, and a story's screen on `[화면: 흔들림]`. */
 export type Shake = 'on' | 'off';
 
 /** CG 감상: whether the story lowers its window when a new CG comes in (off: the window goes sheer over it). */
@@ -46,7 +46,7 @@ export type Settings = {
   lockedPreview: LockedPreview;
   /** The dialogue window's type size (대사 글자 크기). */
   textSize: TextSize;
-  /** The battle field's shake on a landed hit (화면 흔들림); off, the field stands still. */
+  /** The battle field's shake on a landed hit, and the story's on `[화면: 흔들림]` (화면 흔들림); off, they stand still. */
   shake: Shake;
   /** CG 감상; off (the default), the window only goes sheer over a CG, as before. */
   cgView: CgView;
@@ -183,7 +183,7 @@ export function battleStart(s: Pick<Settings, 'battleAuto' | 'battleFast'>, carr
 /**
  * The tuning the game plays with under `s`: config's text speed, auto waits and 막기 windows scaled per
  * step; the dialogue window large or not; CG 감상 on or off; with shake off, every shake of the battle field (a hit's, a
- * crit's, an ultimate's) at no amplitude, so it never moves.
+ * crit's, an ultimate's) and the story's `[화면: 흔들림]` at no amplitude, so it never moves (its `[화면: 번쩍]` still flashes).
  * @example ctx.tuning = applySettings(baseTuning, settings)
  */
 export function applySettings(base: Tuning, s: Settings): Tuning {
@@ -194,6 +194,7 @@ export function applySettings(base: Tuning, s: Settings): Tuning {
     largeDialogue: s.textSize === 'large',
     cgView: s.cgView === 'on',
     battle: still ? { ...base.battle, shakePx: 0, shakeCritPx: 0, cutinShakePx: 0 } : base.battle,
+    storyShakeIntensity: still ? 0 : base.storyShakeIntensity,
     textSpeed: base.textSpeed * TEXT_FACTOR[s.textSpeed],
     autoWaitBaseMs: Math.round(base.autoWaitBaseMs * a),
     autoWaitPerCharMs: Math.round(base.autoWaitPerCharMs * a),

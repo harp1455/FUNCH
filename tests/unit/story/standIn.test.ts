@@ -10,7 +10,7 @@ import { eventNodes } from '../../../src/core/events';
 import { STAND_IN_REPAIR, STAND_IN_TEXT, doneStandInText, markStandIns, playable, repairOnBoot, repairStandIns, scriptHash, standIns } from '../../../src/core/standIn';
 import { nextEventNode } from '../../../src/core/eventHub';
 import { effectiveStats } from '../../../src/core/stats';
-import type { ContentPack } from '../../../src/core/types';
+import type { ContentPack, ScriptLine } from '../../../src/core/types';
 import { loadTestPack } from '../fixtures/pack';
 
 const pack = loadTestPack();
@@ -20,6 +20,12 @@ const adultIds = Object.values(pack.scenes).filter((s) => s.kind === 'adult').ma
 const storyIds = Object.values(pack.scenes).filter((s) => s.kind === 'story').map((s) => s.id);
 const none = new Set<string>();
 const nothing = new Map<string, string>();
+/** FNV-1a of `text` as 8 hex digits: what scriptHash gave before the cues (an old build's fingerprint). */
+const fnv = (text: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+};
 
 /** Every condition of every scene met: the fixture's adult scenes are all unlocked. */
 function everythingMet(pk: ContentPack): Progress {
@@ -100,6 +106,15 @@ describe('scriptHash', () => {
     expect(scriptHash(structuredClone(lines))).toBe(scriptHash(lines));
     expect(scriptHash([{ text: '첫째!' }, { text: '둘째.', end: true }])).not.toBe(scriptHash(lines));
     expect(scriptHash(lines)).toMatch(/^[0-9a-f]{8}$/);
+  });
+
+  it('leaves the sound and screen cues out, so cues filled in on the server keep a script\'s fingerprint (통합 할 일 13)', () => {
+    const lines: ScriptLine[] = [{ text: '첫째.' }, { text: '둘째.', end: true }];
+    const cued: ScriptLine[] = [{ text: '첫째.', music: 'bgm_rain', sfx: ['sfx_door'] }, { text: '둘째.', end: true, screen: ['shake'], music: '' }];
+    expect(scriptHash(cued)).toBe(scriptHash(lines));
+    // the value it had before cues: FNV-1a of the lines' JSON, unchanged for lines without them
+    expect(scriptHash(lines)).toBe(fnv(JSON.stringify(lines)));
+    expect(scriptHash([{ text: '첫째.', direction: '화면: 흔들림' }])).not.toBe(scriptHash([{ text: '첫째.' }]));
   });
 });
 

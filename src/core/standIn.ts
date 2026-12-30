@@ -43,11 +43,21 @@ export type StandInInput = {
 
 /**
  * A short fingerprint of a script's lines (FNV-1a over their JSON), so that a fallback boot can tell
- * a repository copy that is the same as the server's from one that is not.
+ * a repository copy that is the same as the server's from one that is not. The sound and screen
+ * cues (`music`, `sfx`, `screen`; 통합 할 일 13) are left out, so a script whose cues alone were
+ * filled in on the server still plays from the repository's copy, and lines without them hash as
+ * they did before the cues.
  * @example scriptHash(pack.scripts.ch1_intro) // e.g. '9f3a61c2'
  */
 export function scriptHash(lines: readonly ScriptLine[] | undefined): string {
-  const text = JSON.stringify(lines ?? null);
+  const bare = Array.isArray(lines)
+    ? lines.map((l) => {
+      if (l === null || typeof l !== 'object') return l;
+      const { music: _m, sfx: _s, screen: _f, ...rest } = l;
+      return rest;
+    })
+    : lines;
+  const text = JSON.stringify(bare ?? null);
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);

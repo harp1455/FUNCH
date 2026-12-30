@@ -46,13 +46,38 @@ const POSE_KEY = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
 const LOOKS: Readonly<Record<string, string>> = { 기본: 'default_neutral', 수인: 'beast_neutral' };
 /**
  * Directives the screen never shows (critique 6): `[메모: …]` is a note for the writer or the artist
- * (a picture order, a reminder); `[효과음: …]` and `[음악: …]` are sound cues, silent until the game
- * has sound. They make no line and wait for none, may stand anywhere in the body but inside a
- * choice block (between its `>` rows) and between a `---` and the next script's heading (where the
- * script editor's own reading would part from the game's), and may be empty (`[효과음: ]`, a place
- * kept for a cue to come).
+ * (a picture order, a reminder); `[효과음: …]` and `[음악: …]` are sound cues (통합 할 일 13, spec
+ * 2026-12-30-sound-design rules 8-9). They make no line and hold none up, may stand anywhere in the
+ * body but inside a choice block (between its `>` rows) and between a `---` and the next script's
+ * heading (where the script editor's own reading would part from the game's), and may be empty
+ * (`[효과음: ]`, a place kept for a cue to come). A sound cue whose value starts with a sound name
+ * goes on the line it sounds on (parseBody `cue`); any other value (empty, Korean words, a ✎ note)
+ * does nothing.
  */
 const UNSHOWN: ReadonlySet<string> = new Set(['메모', '효과음', '음악']);
+
+/**
+ * A sound's name: its file name in R2 funch/upload/sound/ without the type, lower-case words
+ * joined by `_` (the picture rule, distribution.ts ART_NAME). Here, not in core/sound.ts (which
+ * takes it from here), because the script editor copies this file and nothing it imports.
+ */
+export const SOUND_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+
+/** The word of `[음악: 끄기]`: the music stops from that line on (ScriptLine `music` ''). */
+export const MUSIC_OFF = '끄기';
+
+/**
+ * The sound a cue's value names: its first word when that is a sound name (the words after it are a
+ * note), else null (empty, Korean words, a ✎ note: the cue does nothing).
+ * @example soundKey('sfx_door 문 여는 소리') // 'sfx_door'
+ */
+export function soundKey(value: string): string | null {
+  const first = value.trim().split(/\s+/)[0];
+  return SOUND_NAME.test(first) ? first : null;
+}
+
+/** The words of `[화면: …]` that are a screen effect (ScriptLine `screen`); any other stays a caption. */
+const SCREEN: Readonly<Record<string, 'shake' | 'flash'>> = { 흔들림: 'shake', 번쩍: 'flash' };
 
 /** The header's first `---` line (0-based), or -1. */
 function bodyStart(rows: string[]): number {
@@ -167,10 +192,30 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
   /** What `[CG: …]` opens ('' closes) and `[모습: …]` changes at the next line. */
   let cg: string | undefined;
   let looks: { char: string; pose: string }[] = [];
+  /** What `[화면: 흔들림|번쩍]` plays at the next line: a caption's place, so it waits as one. */
+  let screen: NonNullable<ScriptLine['screen']> = [];
+  /**
+   * The sound cues waiting for the line they sound on (spec rule 9): outside waiting(), so they
+   * hold nothing up and no script is read more strictly for them; `cue` puts them on a line or drops them.
+   */
+  let music: string | undefined;
+  let sfx: string[] = [];
   let pendingRow = 0;
   /** True while a directive waits for the line it belongs to. */
-  const waiting = (): boolean => bg !== undefined || cg !== undefined
+  const waiting = (): boolean => bg !== undefined || cg !== undefined || screen.length > 0
     || directions.length > 0 || entering.length > 0 || exiting.length > 0 || looks.length > 0;
+  /**
+   * Puts the waiting sound cues on `line` (a later music wins over the line's own, effects add up),
+   * or drops them when their path has no line for them (null).
+   */
+  const cue = (line: ScriptLine | null): void => {
+    if (line) {
+      if (music !== undefined) line.music = music;
+      if (sfx.length > 0) line.sfx = [...(line.sfx ?? []), ...sfx];
+    }
+    music = undefined;
+    sfx = [];
+  };
   const stack: Frame[] = [];
   /** File line of the `> **선택지**` header of each line that carries choices. */
   const choiceRows = new Map<number, number>();
@@ -184,6 +229,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     if (bg !== undefined) line.bg = bg;
     if (cg !== undefined) line.cg = cg;
     if (directions.length > 0) line.direction = directions.join(' / ');
+    if (screen.length > 0) line.screen = screen;
     if (exiting.length > 0) line.exit = exiting;
     if (entering.length > 0) {
       // in the order the `[등장: …]` names them; a speaker among them keeps his place (M-11), one
@@ -203,9 +249,11 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     bg = undefined;
     cg = undefined;
     directions = [];
+    screen = [];
     entering = [];
     exiting = [];
     looks = [];
+    cue(line);
     const idx = lines.length;
     lines.push(line);
     const top = stack[stack.length - 1];
@@ -294,6 +342,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       if (startOf || stack[stack.length - 1]?.joined) fail(row, 'a choice block with no line before it in its branch');
       if (lines.length === 0) fail(row, 'a choice block with no line before it');
       if (lines[lines.length - 1].choice) fail(row, 'two choice blocks on one line');
+      cue(lines[lines.length - 1]); // the line that carries the choices
       const options: NonNullable<ScriptLine['choice']> = [];
       while (i + 1 < to && rows[i + 1].trim().startsWith('>')) {
         i++;
@@ -332,6 +381,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
     if (b) {
       const n = Number(b[1]);
       noPendingBefore(`(${n} 선택)`);
+      cue(null); // the line before is another path's
       const f = target(row, n);
       if (n < 1 || n > f.options) fail(row, `(${n} 선택) but the choice has ${f.options} options`);
       if (f.seen.has(n)) fail(row, `(${n} 선택) twice`);
@@ -345,6 +395,7 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
 
     if (s === '**(합류)**') {
       noPendingBefore('(합류)');
+      cue(null);
       const f = target(row);
       if (f.seen.size === 0) fail(row, '갈래 없는 선택지 뒤 (합류): a choice block with no (N 선택) branches needs no (합류)');
       closeBranch(f);
@@ -359,10 +410,15 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
       continue;
     }
 
-    // a note or a sound cue may stand anywhere, after the scene end too: it makes nothing
+    // a note or a sound cue may stand anywhere, after the scene end too: it makes no line
     const note = DIRECTIVE.exec(s);
     if (note && UNSHOWN.has(note[1].trim())) {
       if (SECOND.test(note[2])) fail(row, `two directives on one line: ${s}`);
+      const kind = note[1].trim(), value = note[2].trim();
+      if (ended || kind === '메모') continue; // after the end a cue has no line to sound on
+      if (kind === '음악' && value.split(/\s+/)[0] === MUSIC_OFF) music = '';
+      else if (kind === '음악') music = soundKey(value) ?? music;
+      else { const key = soundKey(value); if (key !== null) sfx.push(key); }
       continue;
     }
 
@@ -380,10 +436,12 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
           if (loose) fail(row, `the scene ends where option ${loose.opt! + 1} of the choice at line ${choiceRows.get(loose.at)} would rejoin`);
           for (const e of top.pending) lines[e.at].end = true;
           stack.pop();
+          cue(null); // several paths end here: no one line to sound on
         } else if (top && top.seen.size === 0) {
           fail(row, `the scene ends right after the choice block of line ${top.row}, which has nothing after it`);
         } else {
           lines[lines.length - 1].end = true;
+          cue(lines[lines.length - 1]);
         }
         ended = true;
         continue;
@@ -421,6 +479,10 @@ function parseBody(rows: string[], from: number, to: number, opts: ParseOptions,
         }
       }
       else if (name.trim() === '연출') directions.push(value.trim());
+      else if (name.trim() === '화면' && SCREEN[value.trim()] !== undefined) {
+        const fx = SCREEN[value.trim()];
+        if (!screen.includes(fx)) screen.push(fx);
+      }
       else directions.push(`${name.trim()}: ${value.trim()}`);
       continue;
     }

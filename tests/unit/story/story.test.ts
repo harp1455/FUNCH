@@ -8,7 +8,8 @@ import { castOf, loadBasePack, mdScripts, validatePack } from '../../../src/core
 import { loadTestPack } from '../fixtures/pack';
 import { newProgress, type Progress } from '../../../src/core/progress';
 import {
-  advance, applyStory, atEnd, backlog, current, finishStory, firstViewHeat, releasedBy, sceneHeat, stageAt, startStory, type StoryCursor,
+  advance, applyStory, atEnd, backlog, current, finishStory, firstViewHeat, lineScreen, lineSfx, musicAt, releasedBy, sceneHeat, scriptSfx, stageAt,
+  startStory, type StoryCursor,
 } from '../../../src/core/story';
 import { defaultTuning, type Tuning } from '../../../src/core/tuning';
 import type { ContentPack, EpisodeType, SceneDef, ScriptLine } from '../../../src/core/types';
@@ -254,6 +255,56 @@ describe('atEnd', () => {
     expect(atEnd({ ...startStory('t', last), i: 1 }, last)).toBe(true);
     const lastChoice = packWithScript([{ text: 'x', choice: [{ text: 'again', goto: 0 }] }]);
     expect(atEnd(startStory('t', lastChoice), lastChoice)).toBe(false);
+  });
+});
+
+describe('the story\'s sound and screen cues (통합 할 일 13, spec 2026-12-30-sound-design rules 10-11)', () => {
+  // 0 music a / 1 sfx / 2 choice -> 3 (music off) or 4 / 3 end / 4 music b, end
+  const SOUNDED: ScriptLine[] = [
+    { text: '0', music: 'bgm_a' },
+    { text: '1', sfx: ['sfx_door'], screen: ['shake'] },
+    { text: '2', choice: [{ text: 'quiet', goto: 3 }, { text: 'loud', goto: 4 }] },
+    { text: '3', music: '', end: true },
+    { text: '4', music: 'bgm_b', sfx: ['sfx_door', 'sfx_bell'], end: true },
+  ];
+  const pack = packWithScript(SOUNDED);
+
+  it('the music is the last one along the lines read, and holds until another', () => {
+    expect(musicAt(startStory('t', pack), pack)).toBe('bgm_a');
+    expect(musicAt(walk(pack, 't', [null, null]), pack)).toBe('bgm_a');
+  });
+
+  it('a branch not taken never counts, and [음악: 끄기] is no music', () => {
+    expect(musicAt(walk(pack, 't', [null, null, 0]), pack)).toBe('');
+    expect(musicAt(walk(pack, 't', [null, null, 1]), pack)).toBe('bgm_b');
+  });
+
+  it('a script with no music names none, so the story plays the table\'s own', () => {
+    const quiet = packWithScript([{ text: 'a' }, { text: 'b' }]);
+    expect(musicAt(walk(quiet, 't', [null]), quiet)).toBeUndefined();
+  });
+
+  it('a line\'s effects and screen effects, and every effect of a script once each', () => {
+    expect(lineSfx(SOUNDED[4])).toEqual(['sfx_door', 'sfx_bell']);
+    expect(lineScreen(SOUNDED[1])).toEqual(['shake']);
+    expect([lineSfx(SOUNDED[0]), lineScreen(SOUNDED[0])]).toEqual([[], []]);
+    expect(scriptSfx(SOUNDED)).toEqual(['sfx_door', 'sfx_bell']);
+    expect(scriptSfx(undefined)).toEqual([]);
+  });
+
+  it('a pack\'s bad cue fields are passed over, and do not cost the pack', () => {
+    const bad = [
+      { text: '0', music: 'bgm_a' },
+      { text: '1', music: 7, sfx: 'sfx_door', screen: 'shake' },
+      { text: '2', music: 'Not A Name', sfx: ['sfx_ok', 3, 'Bad Name', null], screen: ['shake', 'spin', 1] },
+      { text: '3', end: true },
+    ] as unknown as ScriptLine[];
+    const p = packWithScript(bad);
+    expect(validatePack(p)).toEqual([]);
+    expect(musicAt(walk(p, 't', [null, null, null]), p)).toBe('bgm_a');
+    expect([lineSfx(bad[1]), lineScreen(bad[1])]).toEqual([[], []]);
+    expect([lineSfx(bad[2]), lineScreen(bad[2])]).toEqual([['sfx_ok'], ['shake']]);
+    expect(scriptSfx(bad)).toEqual(['sfx_ok']);
   });
 });
 
