@@ -371,8 +371,10 @@ export type PartyView = {
   count: string;
   note: string;
   cta: Btn & { label: string; sub: string };
-  /** The popup up: the 강화 confirm, "새 결속 장면" (a bought 강화 opened one), or the menu. */
-  modal: 'upgrade' | 'bond' | 'menu' | null;
+  /** 소탕 (통합 할 일 15의 2): null when the run was never won; `open` once the record holds every medal; the open popup's overheat warning. */
+  sweep: (Btn & { open: boolean; warn: string | null }) | null;
+  /** The open popup: the 강화 confirm, 새 결속 장면, 소탕's confirm or its locked medal list, or the menu. */
+  modal: 'upgrade' | 'bond' | 'sweep' | 'sweepLocked' | 'menu' | null;
   confirm: Btn | null;
   /**
    * The shown member's next 결속 장면 (null: none left; the panel then says 다음 결속 준비 중) and the
@@ -544,6 +546,8 @@ export type ResultView = {
   ready: boolean;
   outcome: 'won' | 'lost';
   title: string;
+  /** True for a 소탕 (통합 할 일 15의 2): won without its battles. */
+  sweep: boolean;
   exp: Record<string, number>;
   currency: number;
   /** Each member's level before and after, and the ids of what it taught him. */
@@ -556,7 +560,7 @@ export type ResultView = {
    * "최고 기록 · n라운드" for a new best below an earlier one); null for a lost run.
    */
   record: { text: string; best: boolean } | null;
-  /** The affection the run added to each member ("호감도 +1" in his row; 0 for a lost run). */
+  /** The affection the run added to each member ("호감도 +1" in his row; 0 for a lost run or a 소탕). */
   affection: Record<string, number>;
   unlocked: string[];
   /** Each member's picture in the party art (null: the placeholder bust). */
@@ -567,7 +571,8 @@ export type ResultView = {
    */
   cta: Btn & { label: string; sub?: string | null };
   /**
-   * The secondary: 다시 토벌; 케어로 on an overheated 고정 출격 member (the run cannot start while he is);
+   * The secondary: 다시 토벌 (다시 소탕 after a 소탕 while the record still holds every medal); 케어로 on
+   * an overheated 고정 출격 member (the run cannot start while he is);
    * or 편성으로 / 케어로 when nobody can go (no fixed member, the saved party all overheated). Where it
    * goes (null: off, a season hunt whose event is over), and the note at the board's foot.
    */

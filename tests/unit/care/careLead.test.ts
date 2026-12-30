@@ -218,7 +218,7 @@ describe('careRuleLine', () => {
 
 describe('careHelpText', () => {
   /** The 도움말's 케어 item's first sentence. */
-  const REFILL = '케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다.';
+  const REFILL = '케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다(소탕 제외).';
 
   it('reads the help of the heat change with the shipped data/care_actions.json', () => {
     // Act

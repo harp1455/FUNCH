@@ -100,8 +100,8 @@ export function careCardRule(actions: readonly CareRuleAction[], opts: { overhea
   return calmSaid ? actionsSentence(actions) : careRuleLine(actions);
 }
 
-/** The 도움말's 케어 item's first sentence: when the care chances come back (core/run.ts finishRun refills none for a hunt given up before its first battle). */
-const REFILL_SENTENCE = '케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다.';
+/** The 도움말's 케어 item's first sentence: when the care chances come back (core/run.ts finishRun refills none for a hunt given up before its first battle, nor for a 소탕). */
+const REFILL_SENTENCE = '케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다(소탕 제외).';
 
 /**
  * The 도움말's 케어 item (scenes/GameMenu.ts HELP_TEXT), from the care actions as the data has them,
@@ -109,7 +109,7 @@ const REFILL_SENTENCE = '케어 기회는 토벌에서 한 번이라도 싸우�
  * when the care chances refill, then the actions that leave 히트 as it is (`fatigue` 0 or below:
  * applyCare never lowers it) and the ones that raise it (`fatigue` above 0), each group named with
  * a middle dot. With the shipped data/care_actions.json it reads
- * "케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다. 상담·식사 챙기기·휴식 지시는 호감도만 올리고 히트는 그대로, 함께 훈련은 히트도 올립니다.".
+ * "케어 기회는 토벌에서 한 번이라도 싸우고 돌아오면 다시 채워집니다(소탕 제외). 상담·식사 챙기기·휴식 지시는 호감도만 올리고 히트는 그대로, 함께 훈련은 히트도 올립니다.".
  * A group with an action that adds no affection says only what happens to 히트 ("히트를 바꾸지 않고",
  * "히트를 올립니다"); with every action in one group the sentence ends there; with no actions only
  * the refill sentence is left.

@@ -801,6 +801,87 @@ test('@events a party screen opened before the event closed does not start its h
   expect(errors).toEqual([]);
 });
 
+/** A record of the event's hunt holding every medal, so its party screen offers 소탕 (core/sweep.ts canSweep). */
+const SWEEPABLE = { seenScenes: ['winter_story_1'], hunts: { winter_hunt: { clears: 1, best: 6, medals: ['safe', 'swift', 'rally'] } } };
+
+/** From the hub, the party screen of the event's hunt, at rest. */
+async function huntParty(page: Page): Promise<NonNullable<Screens['party']>> {
+  await tap(page, (await arrive(page, 'Event')).event!.nodes[1].button!.rect);
+  await expect.poll(async () => (await state(page)).party?.ready ?? false).toBe(true);
+  return (await state(page)).party!;
+}
+
+/** Opens the 소탕 popup from `p` and gives its 소탕 button. */
+async function sweepConfirm(page: Page, p: NonNullable<Screens['party']>): Promise<NonNullable<NonNullable<Screens['party']>['confirm']>> {
+  expect(p.sweep).toMatchObject({ enabled: true, open: true });
+  await tap(page, p.sweep!.rect);
+  await expect.poll(async () => (await state(page)).party?.modal ?? null).toBe('sweep');
+  await page.waitForTimeout(400);
+  return (await state(page)).party!.confirm!;
+}
+
+test('@events 출격 tapped after the event closed turns 소탕 off with it', async ({ page }) => {
+  // Arrange: the party screen of a hunt that can be swept, opened while the event is open.
+  const errors = await start(page, AT.open, { scene: 'Event', save: SWEEPABLE });
+  const p = await huntParty(page);
+  expect(p.sweep).toMatchObject({ enabled: true, open: true });
+
+  // Act: the event closes, then 출격.
+  await moveClock(page, AT.closed);
+  await tap(page, p.cta.rect);
+
+  // Assert: 출격 reads 기간 종료, and both buttons are off.
+  await expect.poll(async () => (await state(page)).party?.cta.label ?? null).toBe('기간 종료');
+  const s = await state(page);
+  expect(s.scene).toBe('Party');
+  expect(s.party!.cta.enabled).toBe(false);
+  expect(s.party!.sweep!.enabled).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('@events a 소탕 confirmed after the event closed does not sweep', async ({ page }) => {
+  // Arrange: the 소탕 popup of the event's hunt, opened while the event is open.
+  const errors = await start(page, AT.open, { scene: 'Event', save: SWEEPABLE });
+  const confirm = await sweepConfirm(page, await huntParty(page));
+
+  // Act: the event closes, then 소탕.
+  await moveClock(page, AT.closed);
+  await tap(page, confirm.rect);
+
+  // Assert: the popup closes on the party screen, 출격 and 소탕 are off, and nothing was settled.
+  await expect.poll(async () => (await state(page)).party?.cta.label ?? null).toBe('기간 종료');
+  await expect.poll(async () => (await state(page)).party?.modal ?? null).toBe(null);
+  await page.waitForTimeout(600);
+  const s = await state(page);
+  expect(s.scene).toBe('Party');
+  expect(s.party!.cta.enabled).toBe(false);
+  expect(s.party!.sweep!.enabled).toBe(false);
+  const save = await page.evaluate(() => JSON.parse(localStorage.getItem('funch.save') ?? '{}') as { hunts?: Record<string, { clears: number }> });
+  expect(save.hunts?.winter_hunt?.clears).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('@events 다시 소탕 after the event closed stays 다시 소탕, off, and says why', async ({ page }) => {
+  // Arrange: a 소탕 of the event's hunt while the event is open.
+  const errors = await start(page, AT.open, { scene: 'Event', save: SWEEPABLE });
+  await tap(page, (await sweepConfirm(page, await huntParty(page))).rect);
+  await arrive(page, 'Result');
+  await expect.poll(async () => (await state(page)).result?.ready ?? false, { timeout: 30_000 }).toBe(true);
+  const r = (await state(page)).result!;
+  expect(r).toMatchObject({ sweep: true, retry: { label: '다시 소탕', to: 'Run' } });
+
+  // Act: the event closes while the result is up, then 다시 소탕.
+  await moveClock(page, AT.grace);
+  await tap(page, r.retry.rect);
+
+  // Assert: still the result; the button keeps its 다시 소탕, turns off, and its note says 소탕.
+  await expect.poll(async () => (await state(page)).result?.retry.enabled ?? null).toBe(false);
+  const s = await state(page);
+  expect(s.scene).toBe('Result');
+  expect(s.result!.retry).toMatchObject({ label: '다시 소탕', to: null, note: '이벤트 기간이 끝나 다시 소탕할 수 없어요' });
+  expect(errors).toEqual([]);
+});
+
 test('@events the hub turns to the reward days on its own timer, with no word from the app', async ({ page }) => {
   test.setTimeout(150_000);
   // Arrange

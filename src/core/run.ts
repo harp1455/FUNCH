@@ -50,6 +50,11 @@ export type RunState = {
    * means the party's first member; after it, a run kept by an older build that has no such companion.
    */
   bodyOf?: string;
+  /**
+   * A 소탕 (통합 할 일 15의 2; core/sweep.ts sweepRun): won without its battles. finishRun pays it no
+   * affection and refills no 케어 기회. A missing field means a run that was played.
+   */
+  sweep?: true;
   status: 'battle' | 'pick' | 'won' | 'lost';
 };
 
@@ -262,7 +267,8 @@ export function restBetween(rs: RunState, p: Progress, pack: ContentPack, tuning
  * sets `lost` to 0, counts a clear, keeps the fewer rounds (a run with no tally leaves `best` as it
  * was) and adds the medals it earned, making the record when there is none (통합 할 일 15). A won
  * run also brings each of its party closer: `tuning.winAffection` affection, `winAffectionMedals`
- * when it earned every one of its medals.
+ * when it earned every one of its medals. A 소탕 (`sweep`, core/sweep.ts) is paid as a win but adds
+ * no affection and leaves the 케어 기회 as they were.
  * The run the save kept (Progress.run, core/runSave.ts) is taken out, also for a run that pays nothing.
  * @throws Error unless status is 'won' or 'lost'.
  */
@@ -295,11 +301,13 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
     out.currency += currencyWithMedals(rs, pack, tuning);
     if (completesQuest && !out.questsDone.includes(completesQuest)) out.questsDone.push(completesQuest);
     const closer = medals.length > 0 && medals.every((m) => m.earned) ? tuning.winAffectionMedals : tuning.winAffection;
-    for (const c of rs.party) out.affection[c] = (out.affection[c] ?? 0) + closer;
+    if (!rs.sweep) for (const c of rs.party) out.affection[c] = (out.affection[c] ?? 0) + closer;
   }
   const heat = { ...(rs.fatigue ?? {}) };
   for (const [c, g] of Object.entries(bodyHeat(rs, tuning))) heat[c] = (heat[c] ?? 0) + g;
-  return { ...addFatigue(out, heat, tuning), careLeft: tuning.careMax };
+  const settled = addFatigue(out, heat, tuning);
+  // A sweep refills no 케어 기회 (spec 2026-12-30-sweep-design §4): sweeping again and again cannot buy care.
+  return rs.sweep ? settled : { ...settled, careLeft: tuning.careMax };
 }
 
 /**

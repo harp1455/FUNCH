@@ -38,6 +38,9 @@ export type Medal = { id: 'safe' | 'swift' | 'rally'; name: string; text: string
 /** The medals in the order a run lists them (medalsOf), the order a hunt's record keeps them in. */
 export const MEDAL_ORDER: readonly Medal['id'][] = ['safe', 'swift', 'rally'];
 
+/** Each medal's name, as medalsOf and the 소탕 popup (scenes/SweepPopup.ts) write it. */
+export const MEDAL_NAMES: Readonly<Record<Medal['id'], string>> = { safe: '무사 귀환', swift: '속전속결', rally: '총공세' };
+
 /**
  * The medals of record `had` together with `earned`, each once, in MEDAL_ORDER; an id this build
  * does not know (a later build's) stays, after them, in the order it had.
@@ -65,9 +68,9 @@ export function medalsOf(rs: RunState, pack: ContentPack, tuning: Pick<Tuning, '
   const { par } = pack.runs[rs.runId];
   const t = rs.tally;
   const won = rs.status === 'won' && t !== undefined;
-  const out: Medal[] = [{ id: 'safe', name: '무사 귀환', text: '아무도 쓰러지지 않고 승리', earned: won && t.fallen === 0 }];
-  if (par !== undefined) out.push({ id: 'swift', name: '속전속결', text: `모두 합쳐 ${par}라운드 안에 승리`, earned: won && t.rounds <= par });
-  out.push({ id: 'rally', name: '총공세', text: `전원 협공 ${tuning.medalRallies}번 이상`, earned: won && t.rallies >= tuning.medalRallies });
+  const out: Medal[] = [{ id: 'safe', name: MEDAL_NAMES.safe, text: '아무도 쓰러지지 않고 승리', earned: won && t.fallen === 0 }];
+  if (par !== undefined) out.push({ id: 'swift', name: MEDAL_NAMES.swift, text: `모두 합쳐 ${par}라운드 안에 승리`, earned: won && t.rounds <= par });
+  out.push({ id: 'rally', name: MEDAL_NAMES.rally, text: `전원 협공 ${tuning.medalRallies}번 이상`, earned: won && t.rallies >= tuning.medalRallies });
   return out;
 }
 

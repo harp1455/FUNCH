@@ -38,7 +38,8 @@ import { FIXED_LABEL, openRoster, roleOf, rosterOpen } from './RosterPicker';
 //   summary   total 전투력 (core combatPower, weights from config), "편성 n / partyMax", the attack
 //             types the party covers and a note line: why 편성 완료 is off, that the party is full,
 //             that a 고정 출격 member cannot leave, or which fixed member must be calmed first (먼저 진정).
-//   primary   the draft party is saved as progress.party only here, never with 0 members
+//   primary   the draft party is saved as progress.party only here and by the 소탕 popup's 소탕
+//             (sweep below), never with 0 members
 //             (disabled, and the note says why). Opened from the lobby's 출격 the screen carries
 //             { runId }: then the primary reads 출격 and saves and starts the Run scene with
 //             { runId } — once Run exists (isImplemented); a run with an intro story it has not
@@ -52,6 +53,14 @@ import { FIXED_LABEL, openRoster, roleOf, rosterOpen } from './RosterPicker';
 //             Opened from the event hub (a season hunt whose RunDef fixes him) it stays 출격 but off,
 //             with that note: the care room leads back only to the lobby and the way back to the hub
 //             would be lost, so the player goes back to the hub himself.
+//   sweep     소탕 (통합 할 일 15의 2; spec 2026-12-30-sweep-design): headed for a run the player has won
+//             at least once (its record's clears), a narrow secondary 소탕 left of the primary, in the
+//             gap between the band and it. What keeps 출격 off (no one in the party, a hot 고정 출격
+//             member, the season over, held at the event hub) keeps it off too. A tap opens its popup
+//             (SweepPopup.ts): with every medal of the run in the record, 「소탕할까요?」 with what one
+//             sweep pays and who it would overheat, whose 소탕 saves the draft as the primary does
+//             and settles the run without its battles on the result screen (runSession.ts
+//             beginSweep); else 「아직 소탕할 수 없어요」 with the medals the record holds and lacks.
 //   address   ?scene=Party&run=<id> (a test or dev address) opens the screen headed for that run, on
 //             its first start only.
 //   back      the back plate returns to the lobby and drops the unsaved draft; upgrades bought
@@ -63,15 +72,18 @@ import * as Phaser from 'phaser';
 import { bondsOpened, nextBond, type BondGoal } from '../core/bond';
 import { statsAsked, upgradeBond, type UpgradeBond } from '../core/bondChange';
 import { callGains } from '../core/bondView';
-import { hotFixed, isOverheated } from '../core/care';
+import { fatigueOf, hotFixed, isOverheated } from '../core/care';
 import { josa } from '../core/format';
 import { TYPE_NAMES, characterName, formatStat, runTitle } from '../core/labels';
 import { EVENT_LIMITED_TEXT, seasonShut } from '../core/events';
 import { charactersToCome, type CharacterToCome } from '../core/eventViews';
+import { MEDAL_NAMES } from '../core/grade';
 import { levelOf, newlyLearned } from '../core/growth';
 import { ATTACK_TYPES, attackTypesOf, combatPower, fixedMembers, isPartyValid, partyPower, runFoes, statRows, toggleMember, withFixed } from '../core/party';
+import { huntRecord } from '../core/records';
 import { STAT_KEYS, buyUpgrade, effectiveStats } from '../core/stats';
 import { runIntro } from '../core/story';
+import { canSweep, sweepMedals, sweepPay } from '../core/sweep';
 import type { AttackType, StatBlock } from '../core/types';
 import { params } from '../hook';
 import { isImplemented, startSceneFromAddress } from '../startup';
@@ -98,6 +110,8 @@ import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { PartyDetail, openUpgrade } from './PartyDetail';
+import { beginSweep } from './runSession';
+import { openSweep, openSweepLocked } from './SweepPopup';
 import type { CareData } from './CareScene';
 import type { StoryData } from './StoryScene';
 import { uiBounds } from './uiBounds';
@@ -128,6 +142,8 @@ const BAND = { x: 72, y: 900, w: 1060, h: 140 } as const;
 const FOES = { w: 616, cellW: 280, pic: 74 } as const;
 /** The note line between the owned row and the band. */
 const NOTE = { x: 72, cy: 871 } as const;
+/** 소탕: the secondary's width, so it stands in the gap between the band and the primary (space[5] either side). */
+const SWEEP_W = 188;
 /** The summary's type plates beside a run's enemies: smaller, with each name under its plate (band px). */
 const NARROW_PLATE = { size: 36, y: 80, nameY: 119 } as const;
 /** The state tags down a slot's left edge under its number (고정, 과열): size, first top, gap. */
@@ -175,7 +191,7 @@ export class PartyScene extends Phaser.Scene {
   private fixed: string[] = [];
   /** True once the screen has looked at the address for `?run=` (addressRun): only its first start may. */
   private addressRead = false;
-  /** The party being edited; saved as progress.party only by the primary button. */
+  /** The party being edited; saved as progress.party only by the primary button and the 소탕 popup's 소탕 (sweep()). */
   private draft: string[] = [];
   /** The character the detail panel shows. */
   private selected = '';
@@ -203,8 +219,15 @@ export class PartyScene extends Phaser.Scene {
   private rosterButton!: Button;
   private wallet!: ResourceBar;
   private modal: Modal | null = null;
-  /** Which popup `modal` is: the 강화 confirm, or the "새 결속 장면" a bought 강화 opened. */
-  private modalKind: 'upgrade' | 'bond' = 'upgrade';
+  /**
+   * Which popup `modal` is: the 강화 confirm, the "새 결속 장면" a bought 강화 opened, or 소탕's: its
+   * confirm (sweep) or the medals it still lacks (sweepLocked).
+   */
+  private modalKind: 'upgrade' | 'bond' | 'sweep' | 'sweepLocked' = 'upgrade';
+  /** 소탕 left of the primary, headed for a run already won once; null otherwise (see the file comment). */
+  private sweepBtn: Button | null = null;
+  /** The open 소탕 popup's warning ("강태호가 과열돼요"), '' when it has none. */
+  private sweepWarn = '';
   private gameMenu: GameMenu | null = null;
   private confirm: Button | null = null;
   /** The selected character's next 결속 장면 (null: none left), as the detail panel shows it. */
@@ -225,6 +248,8 @@ export class PartyScene extends Phaser.Scene {
     this.leaving = false;
     this.modal = null;
     this.modalKind = 'upgrade';
+    this.sweepBtn = null;
+    this.sweepWarn = '';
     this.gameMenu = null;
     this.confirm = null;
     this.bond = null;
@@ -288,6 +313,8 @@ export class PartyScene extends Phaser.Scene {
     entering.push(this.detail.panel, this.detail.head);
     entering.push(this.makeSummary());
     entering.push(this.makeCta());
+    const sweep = this.makeSweep();
+    if (sweep) entering.push(sweep);
     this.refresh();
 
     // Rhythm: the slots come in left to right, then the row, the detail, the summary, the button.
@@ -300,7 +327,7 @@ export class PartyScene extends Phaser.Scene {
         onComplete: () => {
           // The fade-in ends at full strength: a primary that starts off (기간 종료, an empty party,
           // a hot 고정 member at the event hub) takes its dimmed look back.
-          if (c === this.cta) this.cta.setDisabled(this.cta.disabled);
+          if (c === this.cta || c === this.sweepBtn) (c as Button).setDisabled((c as Button).disabled);
           if (i === entering.length - 1) { this.ready = true; this.publish(); }
         },
       });
@@ -508,6 +535,20 @@ export class PartyScene extends Phaser.Scene {
     return this.cta;
   }
 
+  /**
+   * 소탕 left of the primary, for a run the player has won at least once (its record's clears) and
+   * that can be played here (Run and Result exist); null otherwise. Its popup says whether the
+   * record holds every medal yet (openSweepPopup).
+   */
+  private makeSweep(): Button | null {
+    const ctx = getCtx(this), t = this.theme, r = slots(t).cta;
+    if (this.runId === null || !isImplemented('Run') || !isImplemented('Result') || huntRecord(ctx.progress, this.runId).clears < 1) return null;
+    this.sweepBtn = new Button(this, r.x - t.space[5] - SWEEP_W, r.y + (r.h - t.sizes.secondaryH) / 2, {
+      label: '소탕', variant: 'secondary', width: SWEEP_W, theme: t, onTap: () => this.openSweepPopup(),
+    }).setName('sweep');
+    return this.sweepBtn;
+  }
+
   // --- state ---------------------------------------------------------------------------------
 
   /** Re-reads the draft and progress into every readout. */
@@ -549,6 +590,8 @@ export class PartyScene extends Phaser.Scene {
       s.dot.fillStyle(hexToInt(warn ? col.danger : col.textDim)).fillCircle(NOTE.x + d / 2, NOTE.cy, d / 2);
     }
     this.cta.setDisabled(this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub(ctx));
+    // 소탕 is off whenever 출격 could not go: also while a hot 고정 member waits for 먼저 진정.
+    this.sweepBtn?.setDisabled(!this.canGo(ctx));
     this.wallet.setCurrency(ctx.progress.currency);
   }
 
@@ -580,6 +623,11 @@ export class PartyScene extends Phaser.Scene {
     const who = names.length === 1 ? names[0]
       : `${names.slice(0, -2).map(n => `${n}, `).join('')}${josa(names[names.length - 2], '과와')} ${names[names.length - 1]}`;
     return `${josa(who, '이가')} 과열이라 ${this.hub === null ? '진정해야' : '로비의 케어에서 진정한 뒤'} 출격할 수 있어요`;
+  }
+
+  /** True when the draft could go out now: a valid party, no hot 고정 member, the season still open. */
+  private canGo(ctx: GameCtx = getCtx(this)): boolean {
+    return !this.shut && isPartyValid(this.draft, this.max) && this.calmFirst(ctx).length === 0;
   }
 
   /** True when `id` is overheated (he cannot be put in the party). */
@@ -788,14 +836,7 @@ export class PartyScene extends Phaser.Scene {
    */
   private complete(): void {
     if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub()) return;
-    if (this.runShut()) {
-      // The season closed while the screen was up: no new hunt.
-      this.shut = true;
-      this.ctaLabel = SHUT_LABEL;
-      this.cta.setLabel(SHUT_LABEL).setDisabled(true);
-      this.publish();
-      return;
-    }
+    if (this.runShut()) { this.closeSeason(); return; }
     const ctx = getCtx(this), next = { ...ctx.progress, party: [...this.draft] };
     void commitProgress(this, next);
     // heldAtHub returned above, so a hot 고정 member here came from the lobby: his care room.
@@ -806,6 +847,58 @@ export class PartyScene extends Phaser.Scene {
     const intro = isImplemented('Story') ? runIntro(ctx.pack, next, this.runId) : null;
     if (intro) this.go('Story', { sceneId: intro, run: this.runId, ...carry(this.hub) } satisfies StoryData);
     else this.go('Run', { runId: this.runId, ...carry(this.hub) });
+  }
+
+  /**
+   * 소탕's popup: 「소탕할까요?」 when the record holds every medal of the run (core/sweep.ts canSweep),
+   * with what one sweep pays and who in the draft it would leave overheated; else 「아직 소탕할 수
+   * 없어요」 with the run's medals. A season that closed while the screen was up turns 출격 and 소탕 off
+   * instead, as complete() does.
+   */
+  private openSweepPopup(): void {
+    if (this.leaving || this.modal || this.gameMenu || this.runId === null || !this.canGo()) return;
+    if (this.runShut()) { this.closeSeason(); return; }
+    const ctx = getCtx(this), runId = this.runId, title = runTitle(ctx.pack, runId);
+    const closed = (): void => { this.modal = null; this.confirm = null; this.sweepWarn = ''; this.callBondWhenFree(); this.publish(); };
+    if (canSweep(ctx.progress, ctx.pack, runId)) {
+      const pay = sweepPay(ctx.pack, runId, ctx.tuning);
+      const overheat = this.draft.filter(id => fatigueOf(ctx.progress, id) + pay.heat >= ctx.tuning.overheatAt).map(id => characterName(ctx.pack, id));
+      const { modal, confirm, warn } = openSweep(this, this.theme, { title, pay, overheat }, () => this.sweep(), closed);
+      this.modal = modal;
+      this.modalKind = 'sweep';
+      this.confirm = confirm;
+      this.sweepWarn = warn;
+    } else {
+      const medals = sweepMedals(ctx.progress, ctx.pack, runId).map(m => ({ name: MEDAL_NAMES[m.id], has: m.has }));
+      this.modal = openSweepLocked(this, this.theme, title, medals, closed);
+      this.modalKind = 'sweepLocked';
+    }
+    this.modal.once(Modal.OPENED, () => this.publish());
+    this.publish();
+  }
+
+  /**
+   * The popup's 소탕: saves the draft as progress.party (as 출격 does) and settles the run without its
+   * battles on the result screen (runSession.ts beginSweep). The way back to the event hub goes along.
+   */
+  private sweep(): void {
+    if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'sweep' || this.runId === null || !this.canGo()) return;
+    // The season may have closed while the popup was up: no sweep then either.
+    if (this.runShut()) { this.modal.close(); this.closeSeason(); return; }
+    const ctx = getCtx(this);
+    this.confirm?.setDisabled(true);
+    void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
+    if (!beginSweep(this, this.runId, this.draft, this.hub)) { this.modal.close(); return; }
+    this.go('Result');
+  }
+
+  /** The season of this screen's hunt closed while it was up: 출격 reads 기간 종료, and it and 소탕 turn off. */
+  private closeSeason(): void {
+    this.shut = true;
+    this.ctaLabel = SHUT_LABEL;
+    this.cta.setLabel(SHUT_LABEL).setDisabled(true);
+    this.sweepBtn?.setDisabled(true);
+    this.publish();
   }
 
   /** Back where the screen came from: the event hub for an event's hunt, else the lobby. */
@@ -822,7 +915,7 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Story' | 'Event' | 'Care', data?: object): void {
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Event' | 'Care' | 'Result', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.modal?.close();
@@ -865,6 +958,8 @@ export class PartyScene extends Phaser.Scene {
       count: this.summary.count.text,
       note: this.summary.note.text,
       cta: { ...btn(this.cta), label: this.ctaLabel, sub: this.ctaSub },
+      // 소탕 (통합 할 일 15의 2): its button (null when the run was never won) and the open popup's warning.
+      sweep: this.sweepBtn ? { ...btn(this.sweepBtn), open: this.runId !== null && canSweep(ctx.progress, ctx.pack, this.runId), warn: this.sweepWarn || null } : null,
       modal: this.modal ? this.modalKind : this.gameMenu ? 'menu' : null,
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
       confirm: this.confirm ? btn(this.confirm) : null,
