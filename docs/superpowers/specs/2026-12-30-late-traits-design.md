@@ -18,7 +18,7 @@
 |---|---|---|---|---|
 | 태호 | 선봉: 전투마다 막는 자세로 시작 (`openGuard` 1) | 되받아치기: 막는 중에 맞으면 공격력 40%로 되받아침 (`counter` 0.4) | 든든한 등: 서 있는 동안 적 공격 8% 약해짐, 팀 (`aura` 0.08) | 불씨: 행동마다 필살기 게이지 +10 (`ultGain` 10) |
 | 이준 | 콤비네이션: 연타 피해 +20% (`rushDmg` 0.2) | 한 방: 강타 피해 +25% (`strikeDmg` 0.25) | 링의 왕: 필살기 피해 +40% (`ultDmg` 0.4) | 챔피언: 전원 협공 피해 +40% (`rallyDmg` 0.4) |
-| 무진 | 무리 사냥: 적을 무너뜨리면 열기 +1, 팀 (`heatOnBreak` 1) | 피 맛: 무너진 적에게 준 피해 20%를 체력으로 (`leech` 0.2) | 야성의 피: 필살기 게이지 30으로 시작 (`ultStart` 30) | 우두머리: 열기 한도 +1, 열기 +1로 시작, 팀 (`heatMax` 1, `heatStart` 1) |
+| 무진 | 무리 사냥: 서 있는 동안 적을 무너뜨리면 열기 +1, 팀 (`heatOnBreak` 1) | 피 맛: 무너진 적에게 준 피해 20%를 체력으로 (`leech` 0.2) | 야성의 피: 필살기 게이지 30으로 시작 (`ultStart` 30) | 우두머리: 열기 한도 +1, 열기 +1로 시작, 팀 (`heatMax` 1, `heatStart` 1) |
 
 값은 같은 효과의 증강(팀 전체에 붙는다)과 비슷하거나 작게 잡았다: 연타·강타 피해 증강 +25%, 협공 +40%, 필살기 게이지 증강 +15, 흡수 +30%.
 
@@ -38,12 +38,13 @@
 
 ## 시험
 
-- 단위: 새 특성을 배우는 때(레벨 10, 15, 강화 15, 25, 그 바로 아래에서는 아직), 치명·반사 강화가 강화 단계에 들어감, 강화 표의 값과 가격, 전투에 가져가는 효과(`battleKit`).
+- 단위: 새 특성을 배우는 때(레벨 10, 15, 강화 15, 25, 그 바로 아래에서는 아직), 치명·반사 강화가 강화 단계에 들어감, 강화 표의 오르는 값과 단계 수(가격은 데이터가 정하고 시험은 그 값을 읽는다), 전투에 가져가는 효과(`battleKit`), 서 있는 동안만 팀에 닿는 특성은 설명에 그렇게 적힘, 전투가 말할 수 있는 특성 이름만 미리 만듦.
 - 화면: 상세 탭 셋(스킬 판 5줄, 특성 판 7줄), 치명타율 강화 사기, 증거 화면(능력치 여섯 줄, 스킬, 특성).
 
 ## 만든 것
 
 - 데이터: `data/base/characters.json`(태호 `taeho_vanguard`·`taeho_return`·`taeho_back`·`taeho_ember`, 이준 `ijun_combo`·`ijun_power`·`ijun_king`·`ijun_champ`, 무진 `mujin_pack`·`mujin_blood`·`mujin_wild`·`mujin_alpha`), `data/base/upgrades.json`(`crit`, `reflect`).
 - 화면: `src/scenes/PartyDetail.ts`(탭 셋, 탭 폭 `min(222, 셋이 드는 폭)`, 여섯 강화 줄은 줄 간격이 88보다 좁아 강화 버튼의 누르는 범위를 줄 높이로 줄임: `src/ui/Button.ts` `touchH`), `src/scenes/LearnBoard.ts`(`LearnPart`, `setPart`, 검사용 `partView`). 특성 그림 시트(`src/ui/skillIcons.ts` trait_ink)는 동료마다 처음 특성 셋과 필살기 칸뿐이라 새 특성은 임시 표시로 나온다.
+- 전투: `src/core/battleView.ts` `sayableTraits`(저항 말풍선이 부를 수 있는 특성만). 전투 화면은 이 특성 이름만 미리 만들어 둔다(특성이 셋에서 일곱으로 늘어 쓰지 않을 말을 전투마다 만들지 않도록).
 - 도구: `tools/ui-shots/shots.mjs` traits가 스킬과 특성 탭을 따로 찍는다(`40-skills-<인물>`, `40-traits-<인물>`).
 - 시험: `tests/unit/progress/growth.test.ts`(새 특성 셋, 배우는 때와 바로 아래, 치명·반사 강화), `tests/integration/lateTraits.spec.ts`(탭 셋, 특성 판 7줄, 치명타율 강화로 강화 15 특성 배우기, 증거 `production/qa/evidence/late-traits-{skills,board,stats}.png`).

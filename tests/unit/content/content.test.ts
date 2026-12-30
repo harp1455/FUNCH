@@ -947,3 +947,15 @@ describe('mergePacks', () => {
     expect(base).toEqual(snapshot);
   });
 });
+
+describe('base pack traits that reach the team', () => {
+  // core/battle.ts teamPerk counts only standing allies, and reads aura and heatOnBreak in the
+  // middle of a battle (heatMax and heatStart only at its start), so those two stop when he falls.
+  it('say 서 있는 동안 on every trait whose team perk stops when he falls', () => {
+    const base = loadBasePack();
+    const live = Object.values(base.characters).flatMap((c) => c.traits ?? [])
+      .filter((t) => (t.perks?.aura ?? 0) > 0 || (t.perks?.heatOnBreak ?? 0) > 0);
+    expect(live.map((t) => t.name)).toEqual(expect.arrayContaining(['든든한 등', '무리 사냥']));
+    for (const t of live) expect(t.text, t.name).toContain('서 있는 동안');
+  });
+});

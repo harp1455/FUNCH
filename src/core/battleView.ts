@@ -4,7 +4,7 @@
 // the one who dealt the most in the middle). Pure: no Phaser; the rules stay in battle.ts.
 import { gathering, intentOf, previewDamage, unitOf, type BattleEvent, type BattleState, type Unit } from './battle';
 import { defaultTuning, type Tuning } from './tuning';
-import type { ContentPack, Element } from './types';
+import type { ContentPack, Element, TraitDef } from './types';
 
 /** What an enemy's next action looks like on its badge: an attack, a shield, a cross, or strength being gathered. */
 export type IntentKind = 'attack' | 'guard' | 'heal' | 'charge';
@@ -119,9 +119,19 @@ function resistWord(e: BattleEvent, units: readonly Unit[], pack: ContentPack): 
   const unit = units.find((u) => u.uid === e.dst);
   const learned = e.element ? (unit?.resist[e.element] ?? 0) > 0 : (unit?.perks.firstHit ?? 0) > 0;
   const trait = learned
-    ? pack.characters[unit!.defId]?.traits?.find((t) => (e.element ? (t.resist?.[e.element] ?? 0) > 0 : (t.perks?.firstHit ?? 0) > 0))
+    ? sayableTraits(pack, unit!.defId).find((t) => (e.element ? (t.resist?.[e.element] ?? 0) > 0 : (t.perks?.firstHit ?? 0) > 0))
     : undefined;
   return trait?.name ?? '저항';
+}
+
+/**
+ * The traits of character `defId` whose name a battle can say: only a resist word names a trait
+ * (an element resistance or firstHit), so the battle screen builds words for these alone.
+ * @example sayableTraits(pack, 'taeho').map(t => t.name) // ['내화']
+ */
+export function sayableTraits(pack: ContentPack, defId: string): TraitDef[] {
+  return (pack.characters[defId]?.traits ?? [])
+    .filter((t) => Object.values(t.resist ?? {}).some((v) => (v ?? 0) > 0) || (t.perks?.firstHit ?? 0) > 0);
 }
 
 /**
