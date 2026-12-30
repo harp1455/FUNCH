@@ -102,6 +102,7 @@ export function savedRun(p: Progress, pack: ContentPack, tuning: Tuning = defaul
   }
   if (isCount(r.rerolls)) rs.rerolls = r.rerolls;
   if (typeof r.bodyOf === 'string' && party.includes(r.bodyOf)) rs.bodyOf = r.bodyOf;
+  if (r.sweep === true) rs.sweep = true;
   const dealt = numRecord(raw.dealt, (n) => n >= 0);
   const out: SavedRun = { rs, auto: raw.auto === true, fast: raw.fast === true, dealt: dealt ? only(dealt, party) : {} };
   const back = raw.back;

@@ -8,7 +8,12 @@
 //             only, a run given up before its first battle nothing ("전투 전 포기 · 보상 없음" on the
 //             board) — and the new progress is committed (saved) at once; the run in progress is
 //             cleared, so nothing is paid twice. What it paid is read off the two progresses.
-//   banner    "토벌 완료" (ember slash) or "토벌 실패" (blood slash).
+//   banner    "토벌 완료" (ember slash) or "토벌 실패" (blood slash); "소탕 완료" for a 소탕.
+//   sweep     a 소탕 (통합 할 일 15의 2; spec 2026-12-30-sweep-design; RunState.sweep, core/sweep.ts) is
+//             settled as a won run that paid no affection and refilled no 케어 기회: no MVP slab (the
+//             party's first member stands in the middle), its medals lit as the hunt's record holds
+//             them but with no currency and no NEW, no tally; the secondary is 다시 소탕 (another sweep
+//             at once, runSession.ts beginSweep) while the record still holds every medal.
 //   body      right of the banner (통합 할 일 12; spec 2026-12-30-augment-body-design §1): "이번 토벌에서
 //             강태호가 얻은 몸" and the pictures of the augments that changed his body (core run.ts
 //             bodyOwner), in the order taken, at most three ("+n" after them for more). Not for a run
@@ -82,6 +87,7 @@ import { galleryVisible } from '../core/eventViews';
 import { galleryEntries, newlyUnlocked } from '../core/gallery';
 import type { RunTally, Medal } from '../core/grade';
 import { medalsOf } from '../core/grade';
+import { canSweep } from '../core/sweep';
 import { levelView, newlyLearned, type LearnView } from '../core/growth';
 import { josa } from '../core/format';
 import { characterName, runTitle, sceneTitle } from '../core/labels';
@@ -112,7 +118,7 @@ import { commitProgress, commitSettings, getCtx, type GameCtx } from './ctx';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
 import { carry, hubData, type EventReturn } from './eventRoute';
-import { getRun, setRun, type RunLoss } from './runSession';
+import { beginSweep, getRun, setRun, type RunLoss } from './runSession';
 import { uiBounds } from './uiBounds';
 
 // §3.10 layout (world px).
@@ -186,6 +192,8 @@ type Rewards = {
   episode: { id: string; title: string; type: EpisodeType } | null;
   /** True for a run given up before its first battle: it paid nothing (core finishRun). */
   forfeit: boolean;
+  /** True for a 소탕 (RunState.sweep): won without its battles (see the file comment). */
+  sweep: boolean;
   /**
    * 통합 할 일 12: the companion whose body the run's augments changed (core bodyOwner), the augments
    * in the order taken and the 히트 they left him (core bodyHeat, before the overheat cap), and the
@@ -234,7 +242,7 @@ type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained:
  * The secondary button: the same run again; 케어로 on an overheated 고정 출격 member (`char`), who
  * keeps the run from starting; or (nobody can go) the party screen or the care room. `to` null keeps it off.
  */
-type RetryWay = { to: 'Run' | 'Party' | 'Care' | null; label: string; note: string | null; char: string | null };
+type RetryWay = { to: 'Run' | 'Party' | 'Care' | null; label: string; note: string | null; char: string | null; sweep?: true };
 
 /** The height of one line of text style `token` (its line box: size x lineHeight, ui/text.ts textMetrics). */
 const lineBox = (t: Theme, token: TextStyleToken): number => textMetrics(t.text[token]).fontSize;
@@ -244,6 +252,9 @@ const huntShut = (ctx: GameCtx, runId: string): boolean => seasonShut(ctx.pack, 
 
 /** 다시 토벌 for a season hunt whose events have all closed: off, and the note says why. */
 const SHUT_RETRY: RetryWay = { to: null, label: '다시 토벌', note: '이벤트 기간이 끝나 다시 토벌할 수 없어요', char: null };
+
+/** The banner's words: 소탕 완료 for a sweep, else 토벌 완료 or 토벌 실패. */
+const resultTitle = (r: Pick<Rewards, 'won' | 'sweep'>): string => (r.sweep ? '소탕 완료' : r.won ? '토벌 완료' : '토벌 실패');
 
 /** The result screen. */
 export class ResultScene extends Phaser.Scene {
@@ -310,7 +321,7 @@ export class ResultScene extends Phaser.Scene {
     if (rewards.won) addEmbers(this, ctx.tuning.battle.embers, hexToInt(mix(col.accent, col.gold, 0.4)));
 
     // Banner and its slash.
-    const title = rewards.won ? '토벌 완료' : '토벌 실패';
+    const title = resultTitle(rewards);
     const banner = addText(this, t, 'title', title, col.text).setOrigin(0, 0.5).setPosition(BANNER.x, BANNER.y + BANNER.h / 2);
     const lean = slantOffset(SLASH.h, t.shape.slantDeg);
     const slash = this.add.graphics().fillStyle(hexToInt(rewards.won ? col.accent : col.danger)).fillPoints(vecs([
@@ -480,21 +491,24 @@ export class ResultScene extends Phaser.Scene {
       ? huntEpisode(ctx.pack, after, stats(after), rs.runId, rs.party, rs.status === 'won' ? 'won' : 'lost') : null;
     const epType = epId ? ctx.pack.scenes[epId]?.episode?.type : undefined;
     const episode = epId && epType ? { id: epId, title: sceneTitle(ctx.pack, epId), type: epType } : null;
-    const retry = this.retryWay(ctx, after, rs.runId);
+    const sweep = rs.sweep === true;
+    const retry = this.retryWay(ctx, after, rs.runId, sweep);
     const forfeit = rs.status === 'lost' && (rs.fought ?? 0) === 0;
     const owner = rs.augments.length > 0 && !forfeit ? bodyOwner(rs) : null;
-    const medals = medalsOf(rs, ctx.pack, ctx.tuning), had = huntRecord(before, rs.runId), has = huntRecord(after, rs.runId);
+    const had = huntRecord(before, rs.runId), has = huntRecord(after, rs.runId);
+    // A sweep earned no medal: its plates show the record's instead (none new, nothing paid).
+    const medals = medalsOf(rs, ctx.pack, ctx.tuning).map(m => (sweep ? { ...m, earned: has.medals.includes(m.id) } : m));
     const lower = rs.status === 'won' && had.best !== null && has.best !== null && has.best < had.best;
     const recordLine = rs.status === 'won' ? recordText(has) : null;
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story, episode,
-      forfeit,
+      forfeit, sweep,
       body: owner === null ? null : { char: owner, augments: [...rs.augments], heat: bodyHeat(rs, ctx.tuning)[owner] ?? 0, battles: rs.fatigue?.[owner] ?? 0 },
       expBefore: Object.fromEntries(rs.party.map(id => [id, before.exp[id] ?? 0])),
       learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
-      medals, medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
-      medalsNew: medals.filter(m => m.earned && !had.medals.includes(m.id)).map(m => m.id),
+      medals, medalPay: sweep ? 0 : Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
+      medalsNew: sweep ? [] : medals.filter(m => m.earned && !had.medals.includes(m.id)).map(m => m.id),
       record: lower ? { text: `최고 기록 · ${has.best}라운드`, best: true } : recordLine === null ? null : { text: recordLine, best: false },
       affection: Object.fromEntries(rs.party.map(id => [id, (after.affection[id] ?? 0) - (before.affection[id] ?? 0)])),
       tally: rs.tally ?? null, dealt: { ...dealt },
@@ -518,9 +532,10 @@ export class ResultScene extends Phaser.Scene {
    * in `p` (core/rematch.ts huntRunId: the first win over 폭주한 무진 is not fought again), so its
    * fixed members decide.
    */
-  private retryWay(ctx: GameCtx, p: Progress, runId: string): RetryWay {
-    if (huntShut(ctx, runId)) return SHUT_RETRY;
-    const fixed = fixedMembers(ctx.pack, p, huntRunId(ctx.pack, p, runId), ctx.tuning.partyMax);
+  private retryWay(ctx: GameCtx, p: Progress, runId: string, sweep = false): RetryWay {
+    if (huntShut(ctx, runId)) return sweep ? { ...SHUT_RETRY, label: '다시 소탕' } : SHUT_RETRY;
+    const next = huntRunId(ctx.pack, p, runId);
+    const fixed = fixedMembers(ctx.pack, p, next, ctx.tuning.partyMax);
     const hotFix = hotFixed(p, fixed, ctx.tuning)[0];
     if (hotFix !== undefined) {
       return { to: 'Care', label: '케어로', note: `${josa(characterName(ctx.pack, hotFix), '이가')} 과열이라 먼저 진정해야 출격할 수 있어요`, char: hotFix };
@@ -529,6 +544,10 @@ export class ResultScene extends Phaser.Scene {
     const hot = party.filter(id => isOverheated(p, id, ctx.tuning));
     const names = hot.map(id => characterName(ctx.pack, id)).join(' · ');
     if (sortieParty(p, ctx.pack, ctx.tuning, fixed).length > 0) {
+      // After a sweep, another one while the record still holds every medal of the run that would go out.
+      if (sweep && canSweep(p, ctx.pack, next)) {
+        return { to: 'Run', label: '다시 소탕', note: hot.length > 0 ? `${names} 과열 — 다음 소탕에서 빠집니다` : null, char: null, sweep: true };
+      }
       return { to: 'Run', label: '다시 토벌', note: hot.length > 0 ? `${names} 과열 — 다음 토벌에서 빠집니다` : null, char: null };
     }
     const others = p.roster.some(id => id in ctx.pack.characters && !isOverheated(p, id, ctx.tuning));
@@ -723,7 +742,7 @@ export class ResultScene extends Phaser.Scene {
 
   /** The party's panels, leaning like the blade: the MVP in the middle at full height, the others smaller either side. */
   private paintParty(ctx: GameCtx): void {
-    const t = this.theme, col = t.colors, sp = t.space, { party, mvp, dealt, won } = this.rewards;
+    const t = this.theme, col = t.colors, sp = t.space, { party, mvp, dealt, won, sweep } = this.rewards;
     const others = party.filter(id => id !== mvp);
     // Alternate the others left and right of the centre figure, nearest first.
     const lineup: string[] = [mvp];
@@ -746,8 +765,8 @@ export class ResultScene extends Phaser.Scene {
       fitText(name, characterName(ctx.pack, id), { w: base - sp[3], h: 60 });
       if (big) {
         if ((dealt[id] ?? 0) > 0) addText(this, t, 'numberSmall', `${formatNumber(dealt[id])} DMG`, col.gold).setOrigin(0.5, 1).setPosition(cx, foot - 20);
-        if (won) {
-          // The MVP slab on his panel's top edge.
+        if (won && !sweep) {
+          // The MVP slab on his panel's top edge (a sweep dealt no damage: none).
           const word = addText(this, t, 'cue', 'MVP', col.ink).setOrigin(0.5), sw = word.width + 2 * sp[5], sh = 48, sx = x + lean(h) - lean(sh) / 2, sy = y - sh / 2;
           this.add.graphics().fillStyle(hexToInt(col.gold)).fillPoints(vecs(slab(sw + lean(sh), sh).map(q => ({ x: q.x + sx, y: q.y + sy }))), true);
           this.children.bringToTop(word.setPosition(sx + (sw + lean(sh)) / 2, sy + sh / 2));
@@ -914,7 +933,12 @@ export class ResultScene extends Phaser.Scene {
     }
     const ctx = getCtx(this), { to, char } = this.rewards.retry, back = carry(this.rewards.back);
     const runId = huntRunId(ctx.pack, ctx.progress, this.rewards.runId);
-    if (to === 'Run') this.go('Run', { runId, ...back });
+    if (to === 'Run' && this.rewards.retry.sweep) {
+      // 다시 소탕: the same party as 다시 토벌 would take, settled on this screen again.
+      const party = sortieParty(ctx.progress, ctx.pack, ctx.tuning, fixedMembers(ctx.pack, ctx.progress, runId, ctx.tuning.partyMax));
+      if (beginSweep(this, runId, party, this.rewards.back)) this.go('Result');
+      else this.go('Party', { runId, ...back });
+    } else if (to === 'Run') this.go('Run', { runId, ...back });
     else if (to === 'Party') this.go('Party', { runId, ...back });
     else if (to === 'Care') this.go('Care', char ? { char } : undefined);
   }
@@ -957,7 +981,7 @@ export class ResultScene extends Phaser.Scene {
     return r.story ? '이야기 계속' : r.episode ? '이벤트 보기' : r.back ? '이벤트로' : '로비로';
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event', data?: object): void {
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event' | 'Result', data?: object): void {
     if (this.leaving) return;
     this.leaving = true;
     this.publish();
@@ -972,7 +996,8 @@ export class ResultScene extends Phaser.Scene {
     publishState(this, 'result', {
       ready: this.ready && !this.leaving,
       outcome: r.won ? 'won' : 'lost',
-      title: r.won ? '토벌 완료' : '토벌 실패',
+      title: resultTitle(r),
+      sweep: r.sweep,
       runId: r.runId,
       exp: { ...r.exp },
       currency: r.currency,

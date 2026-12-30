@@ -371,8 +371,10 @@ export type PartyView = {
   count: string;
   note: string;
   cta: Btn & { label: string; sub: string };
+  /** 소탕 (통합 할 일 15의 2): null when the run was never won; `open` once the record holds every medal; the open popup's overheat warning. */
+  sweep: (Btn & { open: boolean; warn: string | null }) | null;
   /** The popup up: the 강화 confirm, "새 결속 장면" (a bought 강화 opened one), or the menu. */
-  modal: 'upgrade' | 'bond' | 'menu' | null;
+  modal: 'upgrade' | 'bond' | 'sweep' | 'sweepLocked' | 'menu' | null;
   confirm: Btn | null;
   /**
    * The shown member's next 결속 장면 (null: none left; the panel then says 다음 결속 준비 중) and the
@@ -544,6 +546,8 @@ export type ResultView = {
   ready: boolean;
   outcome: 'won' | 'lost';
   title: string;
+  /** True for a 소탕 (통합 할 일 15의 2): won without its battles. */
+  sweep: boolean;
   exp: Record<string, number>;
   currency: number;
   /** Each member's level before and after, and the ids of what it taught him. */

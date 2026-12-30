@@ -14,6 +14,7 @@ import { fixedMembers } from '../core/party';
 import { foughtBefore, pickAugment, startRun, type RunState } from '../core/run';
 import { savedRun, type SavedRun } from '../core/runSave';
 import { battleStart } from '../core/settings';
+import { canSweep, sweepRun } from '../core/sweep';
 import { params } from '../hook';
 import { commitRun, getCtx, statsOf, type GameCtx } from './ctx';
 import type { EventReturn } from './eventRoute';
@@ -114,6 +115,38 @@ export function beginRun(scene: Phaser.Scene, runId: string, back: EventReturn |
   }
   // AUTO and 2× as the last run of this launch left them, else as the settings remember them from
   // the save's second hunt on (critique 42).
+  const start = battleStart(ctx.settings, prev ?? null, foughtBefore(ctx.progress, ctx.pack));
+  const session: RunSession = { rs, ...start, dealt: {}, ...(back ? { back } : {}) };
+  setRun(scene, session);
+  return session;
+}
+
+/**
+ * Makes a 소탕 of run `runId` by `party` the run in progress (core/sweep.ts sweepRun: already won,
+ * so the result screen settles it next), with AUTO and 2× as beginRun carries them and `back` the
+ * event hub to return to. Null (with a console warning) when the run cannot be swept: its record
+ * lacks a medal (canSweep), a party member is overheated (the screens send him to 과열 진정 or leave
+ * him out first), or sweepRun refuses the run or the party.
+ * @example const session = beginSweep(this, 'ch1_hunt1', this.draft); if (session) wipeTo(this, theme, 'Result');
+ */
+export function beginSweep(scene: Phaser.Scene, runId: string, party: readonly string[], back: EventReturn | null = null): RunSession | null {
+  const ctx = getCtx(scene), prev = getRun(scene);
+  if (!canSweep(ctx.progress, ctx.pack, runId)) {
+    console.warn(`run: cannot sweep '${runId}': its record lacks a medal`);
+    return null;
+  }
+  const hot = hotFixed(ctx.progress, party, ctx.tuning);
+  if (hot.length > 0) {
+    console.warn(`run: cannot sweep '${runId}': '${hot[0]}' is overheated`);
+    return null;
+  }
+  let rs: RunState;
+  try {
+    rs = sweepRun(runId, party, ctx.pack, ctx.tuning);
+  } catch (e) {
+    console.warn(`run: cannot sweep '${runId}': ${(e as Error).message}`);
+    return null;
+  }
   const start = battleStart(ctx.settings, prev ?? null, foughtBefore(ctx.progress, ctx.pack));
   const session: RunSession = { rs, ...start, dealt: {}, ...(back ? { back } : {}) };
   setRun(scene, session);
