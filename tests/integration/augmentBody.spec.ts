@@ -60,6 +60,7 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
   expect(s.augment!.over).toBeNull();
   expect(s.augment!.body).toMatchObject({ chars: ['taeho', 'ijun'], chosen: 'taeho', locked: false, subs: ['히트 12', '히트 30'] });
   expect(texts(s)).toContain('누구의 몸에');
+  expect((s.bounds ?? []).some(b => b.name === 'button:body-ijun')).toBe(true);
   expect(texts(s).some(t => t.startsWith('효과는 모두에게'))).toBe(true);
   expectInsideSafe(s);
 
@@ -86,12 +87,13 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
   await autoToEnd(page);
   s = await arrive(page, 'Augment');
 
-  // Assert 3: he alone, fixed, with how many he holds; a tap on him changes nothing.
+  // Assert 3: he alone, fixed (a tag, no button), with how many he holds; the note names him.
   expect(s.augment!.over).toBe('Battle');
   expect(s.augment!.body).toMatchObject({ chars: ['ijun'], chosen: 'ijun', locked: true, subs: ['지금까지 1개'] });
+  expect(s.augment!.body!.chips).toHaveLength(1);
+  expect(texts(s)).toContain('백이준');
+  expect((s.bounds ?? []).some(b => b.name === 'button:body-ijun')).toBe(false);
   expect(texts(s).some(t => t.startsWith('효과는 모두에게'))).toBe(true);
-  await tap(page, s.augment!.body!.chips[0]);
-  expect((await state(page)).augment!.body!.chosen).toBe('ijun');
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/augment-body-locked.png` });
   s = await takeCard(page, 0);
@@ -102,12 +104,14 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
   await playToResult(page, HUNT);
   s = await arrive(page, 'Result');
 
-  // Assert 4: 「이번 토벌에서 백이준이 얻은 몸」 with the three augments, and the 히트 they left on him.
+  // Assert 4: 「이번 토벌에서 백이준이 얻은 몸」 with the three augments; his 히트 rose by what the
+  // battles left him and the body change's on top (under the cap from 30), 태호's by his battles' alone.
   const r = s.result!;
   expect(r.outcome).toBe('won');
   expect(r.body).toMatchObject({ char: 'ijun', heat: 3 * HEAT });
   expect(r.body!.augments).toHaveLength(3);
-  expect(r.fatigue.ijun.gain).toBeGreaterThanOrEqual(3 * HEAT);
+  expect(r.body!.battles).toBeGreaterThan(0);
+  expect(r.fatigue.ijun.gain).toBe(Math.min(100 - 30, r.body!.battles + 3 * HEAT));
   expect(texts(s)).toContain('이번 토벌에서 백이준이 얻은 몸'.slice(0, 16));
   expectInsideSafe(s);
   await settle(page);

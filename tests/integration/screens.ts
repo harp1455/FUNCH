@@ -530,8 +530,8 @@ export type AugmentView = {
   modal: 'owned' | null;
   /**
    * 「누구의 몸에」 (통합 할 일 12): its companions (the party before the run's first card, the settled one
-   * after it), the one the body change goes to, whether the first card fixed it, each one's button and
-   * the line under it ("히트 24", or "지금까지 2개"); null for a run with no body companion.
+   * after it), the one the body change goes to, whether the first card fixed it, each one's button (a
+   * tag that takes no taps once fixed) and the line under it ("히트 24", or "지금까지 2개"); null for a run with no body companion.
    */
   body: { chars: string[]; chosen: string | null; locked: boolean; chips: Rect[]; subs: string[] } | null;
 };
@@ -565,10 +565,10 @@ export type ResultView = {
   forfeit: boolean;
   /**
    * 통합 할 일 12: 「이번 토벌에서 ○○가 얻은 몸」 right of the banner: the companion, the augments in the
-   * order taken, the 히트 they left him (augmentHeat each, before the cap) and the plate; null with no
-   * augment or no such companion, and for a forfeit.
+   * order taken, the 히트 they left him (augmentHeat each, before the cap), the 히트 the run's battles
+   * left him, and the plate; null with no augment or no such companion, and for a forfeit.
    */
-  body: { char: string; augments: string[]; heat: number; rect: Rect } | null;
+  body: { char: string; augments: string[]; heat: number; battles: number; rect: Rect } | null;
   /** 히트 (save field fatigue) the run added per member, where it stands, whether he overheated, and his 히트 level (core/care.ts heatLevel), which colours the row. */
   fatigue: Record<string, { gain: number; now: number; hot: boolean; level: 'calm' | 'warm' | 'over' }>;
   /** The story scene the CTA plays (a won run's unseen `next`), or null: the CTA plays `episode`, else goes back to the lobby or the event hub. */

@@ -180,10 +180,11 @@ type Rewards = {
   forfeit: boolean;
   /**
    * 통합 할 일 12: the companion whose body the run's augments changed (core bodyOwner), the augments
-   * in the order taken and the 히트 they left him (core bodyHeat, before the overheat cap); null with
-   * no augment or no such companion, and for a forfeit.
+   * in the order taken and the 히트 they left him (core bodyHeat, before the overheat cap), and the
+   * 히트 the run's battles left him (RunState.fatigue; shown summed in his 히트 row); null with no
+   * augment or no such companion, and for a forfeit.
    */
-  body: { char: string; augments: string[]; heat: number } | null;
+  body: { char: string; augments: string[]; heat: number; battles: number } | null;
   /** Each member's exp before the run, and what the new exp taught him. */
   expBefore: Record<string, number>;
   learned: Record<string, LearnView[]>;
@@ -467,7 +468,7 @@ export class ResultScene extends Phaser.Scene {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story, episode,
       forfeit,
-      body: owner === null ? null : { char: owner, augments: [...rs.augments], heat: bodyHeat(rs, ctx.tuning)[owner] ?? 0 },
+      body: owner === null ? null : { char: owner, augments: [...rs.augments], heat: bodyHeat(rs, ctx.tuning)[owner] ?? 0, battles: rs.fatigue?.[owner] ?? 0 },
       expBefore: Object.fromEntries(rs.party.map(id => [id, before.exp[id] ?? 0])),
       learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
       medals: medalsOf(rs, ctx.pack, ctx.tuning), medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
@@ -959,7 +960,7 @@ export class ResultScene extends Phaser.Scene {
       episodeNote: this.episodeNote,
       forfeit: r.forfeit,
       // 통합 할 일 12: whose body the run's augments changed, on the plate right of the banner.
-      body: r.body ? { char: r.body.char, augments: [...r.body.augments], heat: r.body.heat, rect: { x: BODY.right - BODY.w, y: BODY.y, w: BODY.w, h: BODY.h } } : null,
+      body: r.body ? { char: r.body.char, augments: [...r.body.augments], heat: r.body.heat, battles: r.body.battles, rect: { x: BODY.right - BODY.w, y: BODY.y, w: BODY.w, h: BODY.h } } : null,
       retry: { ...btn(this.retry), label: r.retry.label, to: r.retry.to, note: r.retry.note },
       unlockPlay: this.unlockPlay ? btn(this.unlockPlay) : null,
       bond: this.bondShown ? {

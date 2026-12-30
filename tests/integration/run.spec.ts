@@ -922,7 +922,9 @@ test('@run the augment screen lays out as many cards as the run offers; the same
 test('@run the augment pick is built while the 승리 band plays and opens whole once it has passed', async ({ page }) => {
   test.setTimeout(120_000);
   await seedPack(page, testPack);
-  await seed(page, seedSave({ party: [roster[0]] }));
+  // A little 히트 saved already, so the body button's line shows it summed with the battle's.
+  const saved = 10;
+  await seed(page, seedSave({ party: [roster[0]], fatigue: { [roster[0]]: saved } }));
   const errors = await open(page, 'scene=Run&run=test_two&seed=1');
   let s = await arrive(page, 'Run');
   await tap(page, s.run!.cta.rect);
@@ -937,12 +939,19 @@ test('@run the augment pick is built while the 승리 band plays and opens whole
   s = await arrive(page, 'Augment');
   expectAugmentOverBattle(s);
   const a = s.augment!;
-  // The run's first pick (it has no opening one) asks whose body, the one member already chosen (통합 할 일 12).
+  // The run's first pick (it has no opening one) asks whose body, the one member already chosen (통합 할 일 12),
+  // his 히트 under it as the run would leave it: the save's and what this battle left (the run as kept at the pick).
   expect(a.body).toMatchObject({ chars: [roster[0]], chosen: roster[0], locked: false });
+  const keptHeat = (): Promise<number> => page.evaluate(id => (JSON.parse(localStorage.getItem('funch.save') ?? '{}') as { run?: { rs: { fatigue?: Record<string, number> } } }).run?.rs.fatigue?.[id] ?? 0, roster[0]);
+  await expect.poll(keptHeat).toBeGreaterThan(0);
+  const fought = await keptHeat();
+  expect(a.body!.subs).toEqual([`히트 ${Math.min(config.overheatAt.value, saved + fought)}`]);
   a.candidates.forEach((id, i) => {
     const def = augmentDefs[id], c = a.cards[i];
     const mid = (r: Rect): { x: number; y: number } => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
-    const inCard = s.bounds!.filter(b => b.name.startsWith('text:') && mid(b.rect).x > c.x && mid(b.rect).x < c.x + c.w && mid(b.rect).y > c.y && mid(b.rect).y < c.y + c.h);
+    // Below the title band (「누구의 몸에」 and its lines sit above the right card), with no floor: a card
+    // still dealing up from below carries its texts under its resting rect.
+    const inCard = s.bounds!.filter(b => b.name.startsWith('text:') && mid(b.rect).x > c.x && mid(b.rect).x < c.x + c.w && mid(b.rect).y > c.y);
     expect(inCard.map(b => b.name), id).toContain(`text:${def.name.slice(0, 16)}`);
     // the rarity word, name and text; a label and an amount per effect; a name and words per set
     expect(inCard, id).toHaveLength(3 + 2 * (Object.keys(def.mods).length + Object.keys(def.perks ?? {}).length) + 2 * def.tags.length);

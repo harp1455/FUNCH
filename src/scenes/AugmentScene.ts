@@ -9,7 +9,8 @@
 //             augmentHeat per augment) one companion. Before the run's first card, a button per party
 //             member, the chosen one lit (at first the party's first member, core run.ts bodyOwner),
 //             his 히트 under each as the run would leave it now; a tap chooses (chooseBody, saved at
-//             once). From the first card on, the settled one alone with how many he holds. The note
+//             once). From the first card on, the settled one alone, a gold tag that takes no taps,
+//             with how many he holds. The note
 //             under the title says which way each goes.
 //   sets      bottom left, the body regions the run's augments add up to, a diamond per augment.
 //   다시 뽑기   left of 획득: deals other cards, as often as the run has rerolls (config augmentRerolls).
@@ -44,7 +45,7 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, rowXs, SAFE, slots, viewArea, type Rect } from '../ui/layout';
-import { drawDiamond, HEAT_TONE } from '../ui/marks';
+import { addStateTag, drawDiamond, HEAT_TONE } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints } from '../ui/shapes';
 import { addVeiledStage } from '../ui/stage';
@@ -94,8 +95,11 @@ const DIM = 0.62;
  */
 type CardView = { id: string; box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Container; edge: Phaser.GameObjects.Graphics; rect: Rect };
 
-/** One companion's button in 「누구의 몸에」 and the line under it. */
-type BodyChip = { id: string; button: Button; sub: string };
+/**
+ * One companion in 「누구의 몸에」 and the line under it: a button before the run's first card, a
+ * gold tag (no taps) once that card has settled him.
+ */
+type BodyChip = { id: string; button: Button | null; rect: Rect; sub: string };
 
 /** The augment pick. */
 export class AugmentScene extends Phaser.Scene {
@@ -316,7 +320,8 @@ export class AugmentScene extends Phaser.Scene {
    * 「누구의 몸에」 (a build step of the title group): the label, then before the run's first card a
    * button per party member, the chosen one lit and his 히트 under each as it would stand if the run
    * ended now (the save's, plus what the run has left so far, up to overheatAt), the tone of its
-   * level; from the first card on the settled companion alone, with how many augments he holds.
+   * level; from the first card on the settled companion alone, as a gold tag that takes no taps,
+   * with how many augments he holds.
    * Nothing for a run with no body companion (bodyOwner null).
    */
   private makeBody(): void {
@@ -328,21 +333,22 @@ export class AugmentScene extends Phaser.Scene {
     const x0 = BODY.right - n * w - (n - 1) * BODY.gap;
     this.titleBox.add(label.setPosition(x0 - BODY.labelGap, BODY.y + BODY.h / 2));
     chars.forEach((id, i) => {
-      const x = x0 + i * (w + BODY.gap);
-      const button = new Button(this, x, BODY.y, {
-        label: characterName(ctx.pack, id), variant: 'secondary', width: w, height: BODY.h, theme: t, onTap: () => this.pickBody(id),
-      }).setName(`body-${id}`).setSelected(id === who);
-      let sub: string, tone: string;
+      const x = x0 + i * (w + BODY.gap), rect = { x, y: BODY.y, w, h: BODY.h };
+      let sub: string, tone: string, button: Button | null = null;
       if (locked) {
+        this.titleBox.add(addStateTag(this, t, rect, characterName(ctx.pack, id), col.gold).setName(`body-${id}`));
         sub = `지금까지 ${rs.augments.length}개`;
         tone = col.textDim;
       } else {
+        button = new Button(this, x, BODY.y, {
+          label: characterName(ctx.pack, id), variant: 'secondary', width: w, height: BODY.h, theme: t, onTap: () => this.pickBody(id),
+        }).setName(`body-${id}`).setSelected(id === who);
         const now = Math.min(ctx.tuning.overheatAt, fatigueOf(ctx.progress, id) + (rs.fatigue?.[id] ?? 0));
         sub = `히트 ${now}`;
         tone = col[HEAT_TONE[heatLevel({ ...ctx.progress, fatigue: { ...ctx.progress.fatigue, [id]: now } }, id, ctx.tuning)]];
       }
       this.titleBox.add(addText(this, t, 'caption', sub, tone).setOrigin(0.5).setPosition(x + w / 2, BODY.subY));
-      this.bodyChips.push({ id, button, sub });
+      this.bodyChips.push({ id, button, rect, sub });
     });
   }
 
@@ -447,7 +453,7 @@ export class AugmentScene extends Phaser.Scene {
     if (rs === this.session.rs) return;
     this.session = { ...this.session, rs };
     setRun(this, this.session);
-    for (const c of this.bodyChips) c.button.setSelected(c.id === id);
+    for (const c of this.bodyChips) c.button?.setSelected(c.id === id);
     this.publish();
   }
 
@@ -529,7 +535,7 @@ export class AugmentScene extends Phaser.Scene {
         chars: this.bodyChips.map(c => c.id),
         chosen: bodyOwner(rs),
         locked: rs.augments.length > 0,
-        chips: this.bodyChips.map(c => c.button.bounds()),
+        chips: this.bodyChips.map(c => c.rect),
         subs: this.bodyChips.map(c => c.sub),
       },
     });
