@@ -211,8 +211,8 @@ export type Tuning = {
   overheatAffection: number;
   /**
    * Affection a won run adds to each of its party, fallen or not (통합 할 일 15; spec
-   * 2026-12-30-hunt-records-design §1: fighting the 염 together brings them closer, less than a care
-   * talk). core/run.ts finishRun. 0 turns it off.
+   * 2026-12-30-hunt-records-design §1: a hunt won under the player's command brings them closer,
+   * less than a care talk). core/run.ts finishRun. Set it and winAffectionMedals to 0 to turn it off.
    */
   winAffection: number;
   /** What winAffection becomes for a won run that earned every one of its medals (core/grade.ts medalsOf). */
