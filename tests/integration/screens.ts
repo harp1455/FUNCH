@@ -527,6 +527,8 @@ export type AugmentView = {
   cta: Btn;
   /** 보유 증강 보기, and its popup when open. */
   ownedButton: Btn;
+  /** The whole note under the title as drawn (통합 할 일 12: whose body, and the 히트 each augment leaves him); null before it is built. */
+  note: string | null;
   modal: 'owned' | null;
   /**
    * 「누구의 몸에」 (통합 할 일 12): its companions (the party before the run's first card, the settled one

@@ -61,7 +61,7 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
   expect(s.augment!.body).toMatchObject({ chars: ['taeho', 'ijun'], chosen: 'taeho', locked: false, subs: ['히트 12', '히트 30'] });
   expect(texts(s)).toContain('누구의 몸에');
   expect((s.bounds ?? []).some(b => b.name === 'button:body-ijun')).toBe(true);
-  expect(texts(s).some(t => t.startsWith('효과는 모두에게'))).toBe(true);
+  expect(s.augment!.note).toBe(`효과는 모두에게, 몸 변화는 고른 동료에게 · 증강마다 히트 +${HEAT}`);
   expectInsideSafe(s);
 
   // Act 2: 이준 instead, saved at once.
@@ -93,7 +93,7 @@ test('@body the first pick asks whose body, the first card fixes him, and the hu
   expect(s.augment!.body!.chips).toHaveLength(1);
   expect(texts(s)).toContain('백이준');
   expect((s.bounds ?? []).some(b => b.name === 'button:body-ijun')).toBe(false);
-  expect(texts(s).some(t => t.startsWith('효과는 모두에게'))).toBe(true);
+  expect(s.augment!.note).toBe(`효과는 모두에게, 몸 변화는 백이준에게 · 증강마다 히트 +${HEAT}`);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/augment-body-locked.png` });
   s = await takeCard(page, 0);

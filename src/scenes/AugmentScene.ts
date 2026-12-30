@@ -116,6 +116,8 @@ export class AugmentScene extends Phaser.Scene {
   private reroll: Button | null = null;
   /** 「누구의 몸에」: a button per companion before the first card, the settled one after it; none without one. */
   private bodyChips: BodyChip[] = [];
+  /** The note under the title, once built (published as drawn). */
+  private note: Phaser.GameObjects.Text | null = null;
   private modal: Modal | null = null;
   /** The scene drawn underneath (the paused battle), stopped when this screen leaves; null alone. */
   private over: string | null = null;
@@ -146,6 +148,7 @@ export class AugmentScene extends Phaser.Scene {
     this.modal = null;
     this.reroll = null;
     this.bodyChips = [];
+    this.note = null;
     this.held = false;
     this.restFrame = false;
     this.queue = new BuildQueue(() => performance.now());
@@ -271,7 +274,7 @@ export class AugmentScene extends Phaser.Scene {
     }, 'title');
     this.queue.add(() => box.add(addText(this, t, 'caption', battleIndex === 0 ? '출격 준비' : `${battleIndex}번째 전투 승리`, col.gold).setOrigin(0, 0.5)
       .setPosition(TITLE.x + EMBER.w + lean + sp[4], barY + EMBER.h / 2)), 'title');
-    this.queue.add(() => box.add(addText(this, t, 'caption', this.noteText(), col.textDim)
+    this.queue.add(() => box.add(this.note = addText(this, t, 'caption', this.noteText(), col.textDim)
       .setPosition(TITLE.x, barY + EMBER.h + sp[3])), 'title');
     this.queue.add(() => this.makeBody(), 'title');
     this.queue.add(() => {
@@ -530,6 +533,7 @@ export class AugmentScene extends Phaser.Scene {
       over: this.over,
       cta: btn(this.cta),
       ownedButton: btn(this.owned),
+      note: this.note?.text ?? null,
       modal: this.modal ? 'owned' : null,
       body: this.bodyChips.length === 0 ? null : {
         chars: this.bodyChips.map(c => c.id),
