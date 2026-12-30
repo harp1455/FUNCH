@@ -212,7 +212,7 @@ type Rewards = {
    * when the run took the best below an earlier one, that ("최고 기록 · n라운드", gold); else null.
    */
   record: { text: string; best: boolean } | null;
-  /** The affection the run added to each member (a won run's tuning.winAffection, core finishRun). */
+  /** The affection the run added to each member (a won run's tuning.winAffection, core finishRun; 0 for a lost run or a 소탕). */
   affection: Record<string, number>;
   /** The currency one medal added. */
   medalPay: number;
@@ -252,6 +252,8 @@ const huntShut = (ctx: GameCtx, runId: string): boolean => seasonShut(ctx.pack, 
 
 /** 다시 토벌 for a season hunt whose events have all closed: off, and the note says why. */
 const SHUT_RETRY: RetryWay = { to: null, label: '다시 토벌', note: '이벤트 기간이 끝나 다시 토벌할 수 없어요', char: null };
+/** The same after a 소탕: 다시 소탕, off. */
+const SHUT_SWEEP_RETRY: RetryWay = { to: null, label: '다시 소탕', note: '이벤트 기간이 끝나 다시 소탕할 수 없어요', char: null, sweep: true };
 
 /** The banner's words: 소탕 완료 for a sweep, else 토벌 완료 or 토벌 실패. */
 const resultTitle = (r: Pick<Rewards, 'won' | 'sweep'>): string => (r.sweep ? '소탕 완료' : r.won ? '토벌 완료' : '토벌 실패');
@@ -530,10 +532,11 @@ export class ResultScene extends Phaser.Scene {
    * care room (his overheated first member). A season hunt no open event leads to any more is not
    * started again (SHUT_RETRY). The run that would go out is `runId`'s rematch once its quest is done
    * in `p` (core/rematch.ts huntRunId: the first win over 폭주한 무진 is not fought again), so its
-   * fixed members decide.
+   * fixed members decide. After a 소탕 (`sweep`) the button is 다시 소탕 instead while the record of
+   * that run still holds every medal (core/sweep.ts canSweep), its notes saying 소탕.
    */
   private retryWay(ctx: GameCtx, p: Progress, runId: string, sweep = false): RetryWay {
-    if (huntShut(ctx, runId)) return sweep ? { ...SHUT_RETRY, label: '다시 소탕' } : SHUT_RETRY;
+    if (huntShut(ctx, runId)) return sweep ? SHUT_SWEEP_RETRY : SHUT_RETRY;
     const next = huntRunId(ctx.pack, p, runId);
     const fixed = fixedMembers(ctx.pack, p, next, ctx.tuning.partyMax);
     const hotFix = hotFixed(p, fixed, ctx.tuning)[0];
@@ -923,10 +926,12 @@ export class ResultScene extends Phaser.Scene {
    * way back to the event hub; the care room does not take it (both 케어로 go there alone).
    * A season hunt whose event closed while this screen was up is not started: the button turns off.
    * The run started is this one's rematch once its quest is done (core/rematch.ts huntRunId).
+   * 다시 소탕 settles another 소탕 of it with the party 다시 토벌 would take, on this screen again
+   * (runSession.ts beginSweep); the party screen for it if that cannot start.
    */
   private again(): void {
     if (this.rewards.retry.to !== null && huntShut(getCtx(this), this.rewards.runId)) {
-      this.rewards.retry = SHUT_RETRY;
+      this.rewards.retry = this.rewards.retry.sweep ? SHUT_SWEEP_RETRY : SHUT_RETRY;
       this.retry.setDisabled(true);
       this.publish();
       return;

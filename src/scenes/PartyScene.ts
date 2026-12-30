@@ -218,7 +218,10 @@ export class PartyScene extends Phaser.Scene {
   private rosterButton!: Button;
   private wallet!: ResourceBar;
   private modal: Modal | null = null;
-  /** Which popup `modal` is: the 강화 confirm, or the "새 결속 장면" a bought 강화 opened. */
+  /**
+   * Which popup `modal` is: the 강화 confirm, the "새 결속 장면" a bought 강화 opened, or 소탕's: its
+   * confirm (sweep) or the medals it still lacks (sweepLocked).
+   */
   private modalKind: 'upgrade' | 'bond' | 'sweep' | 'sweepLocked' = 'upgrade';
   /** 소탕 left of the primary, headed for a run already won once; null otherwise (see the file comment). */
   private sweepBtn: Button | null = null;
@@ -832,14 +835,7 @@ export class PartyScene extends Phaser.Scene {
    */
   private complete(): void {
     if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub()) return;
-    if (this.runShut()) {
-      // The season closed while the screen was up: no new hunt.
-      this.shut = true;
-      this.ctaLabel = SHUT_LABEL;
-      this.cta.setLabel(SHUT_LABEL).setDisabled(true);
-      this.publish();
-      return;
-    }
+    if (this.runShut()) { this.closeSeason(); return; }
     const ctx = getCtx(this), next = { ...ctx.progress, party: [...this.draft] };
     void commitProgress(this, next);
     // heldAtHub returned above, so a hot 고정 member here came from the lobby: his care room.
@@ -860,14 +856,7 @@ export class PartyScene extends Phaser.Scene {
    */
   private openSweepPopup(): void {
     if (this.leaving || this.modal || this.gameMenu || this.runId === null || !this.canGo()) return;
-    if (this.runShut()) {
-      this.shut = true;
-      this.ctaLabel = SHUT_LABEL;
-      this.cta.setLabel(SHUT_LABEL).setDisabled(true);
-      this.sweepBtn?.setDisabled(true);
-      this.publish();
-      return;
-    }
+    if (this.runShut()) { this.closeSeason(); return; }
     const ctx = getCtx(this), runId = this.runId, title = runTitle(ctx.pack, runId);
     const closed = (): void => { this.modal = null; this.confirm = null; this.sweepWarn = ''; this.callBondWhenFree(); this.publish(); };
     if (canSweep(ctx.progress, ctx.pack, runId)) {
@@ -893,11 +882,22 @@ export class PartyScene extends Phaser.Scene {
    */
   private sweep(): void {
     if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'sweep' || this.runId === null || !this.canGo()) return;
+    // The season may have closed while the popup was up: no sweep then either.
+    if (this.runShut()) { this.modal.close(); this.closeSeason(); return; }
     const ctx = getCtx(this);
     this.confirm?.setDisabled(true);
     void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
     if (!beginSweep(this, this.runId, this.draft, this.hub)) { this.modal.close(); return; }
     this.go('Result');
+  }
+
+  /** The season of this screen's hunt closed while it was up: 출격 reads 기간 종료, and it and 소탕 turn off. */
+  private closeSeason(): void {
+    this.shut = true;
+    this.ctaLabel = SHUT_LABEL;
+    this.cta.setLabel(SHUT_LABEL).setDisabled(true);
+    this.sweepBtn?.setDisabled(true);
+    this.publish();
   }
 
   /** Back where the screen came from: the event hub for an event's hunt, else the lobby. */

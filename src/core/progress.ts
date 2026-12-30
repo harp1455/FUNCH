@@ -36,7 +36,7 @@ export type Progress = {
    * finishStory). At overheatAt the character is 과열 (overheated). Not the battle's team 열기.
    */
   fatigue: Record<string, number>;
-  /** 케어 기회: care actions left until the next finished run refills them to tuning.careMax. */
+  /** 케어 기회: care actions left until the next finished run that fought (not a 소탕) refills them to tuning.careMax. */
   careLeft: number;
   /**
    * Season rewards claimed, as "<eventId>:<rewardId>" (core/events.ts); a rerun's claims are saved

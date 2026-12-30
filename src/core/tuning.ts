@@ -205,7 +205,7 @@ export type Tuning = {
    * 달아오름 (and his bar turns warm), at overheatAt 과열. Display only.
    */
   heatWarm: number;
-  /** 케어 기회: care actions a finished run refills to (a new game starts with them). */
+  /** 케어 기회: care actions a finished run that fought refills to, not a 소탕 (a new game starts with them). */
   careMax: number;
   /** Affection calming an overheated character (과열 진정) adds, with or without a scene. */
   overheatAffection: number;

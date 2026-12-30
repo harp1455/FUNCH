@@ -60,7 +60,7 @@ test('@sweep a hunt never won has no 소탕 button', async ({ page }) => {
   expect(errors).toEqual([]);
   expect(s.party!.mode).toBe('sortie');
   expect(s.party!.sweep).toBeNull();
-  expect(texts(s)).not.toContain('소탕');
+  expect((s.bounds ?? []).map(b => b.name)).not.toContain('button:sweep');
 });
 
 test('@sweep a hunt won without every medal opens a popup that lists the medals it still lacks', async ({ page }) => {

@@ -382,7 +382,7 @@ export class CareScene extends Phaser.Scene {
     const noChance = !hot && lock === null && p.careLeft < 1;
     this.note.setText(hot
       ? `${josa(characterName(ctx.pack, id), '은는')} 과열 상태입니다. 진정시키기 전에는 출격할 수 없습니다.\n과열 진정은 케어 기회를 쓰지 않습니다.`
-      : noChance ? '케어 기회를 다 썼습니다. 토벌을 다녀오면 다시 채워집니다.' : '')
+      : noChance ? '케어 기회를 다 썼습니다. 토벌을 다녀오면 다시 채워집니다(소탕 제외).' : '')
       .setY((hot ? ACTION.y : ACTION.y + CARE_ACTIONS.length * ACTION.pitch) + sp[4]);
     this.backing.clear().fillStyle(hexToInt(col.bg), t.shape.scrimAlpha);
     if (!hot) CARE_ACTIONS.forEach((_, i) => this.backing.fillRect(ACTION.x, ACTION.y + i * ACTION.pitch, ACTION.w, ACTION.h));

@@ -8,7 +8,8 @@
 //   overheat  at overheatAt a character is 과열 (overheated): he cannot sortie (sortieParty) and the
 //             ordinary care actions are closed to him until he is calmed (calmOverheat).
 //   care      the care actions of data/care_actions.json, each spending one 케어 기회 (careLeft; a
-//             finished run refills it to tuning.careMax): affection up; 함께 훈련 also raises 히트.
+//             finished run that fought refills it to tuning.careMax, a 소탕 does not): affection up;
+//             함께 훈련 also raises 히트.
 //             No care action lowers it (food, rest, talk or cooling never calm it; applyCare
 //             guards it).
 //   calm      과열 진정 spends no chance: 히트 released to 0, overheatAffection more affection, and

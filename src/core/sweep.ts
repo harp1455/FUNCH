@@ -1,8 +1,9 @@
 // 소탕 (통합 할 일 15의 2; spec 2026-12-30-sweep-design): a hunt whose record holds every one of its
 // medals can be ended without its battles. It pays the run's exp and its base currency (no medal
 // share) and leaves battles × fatigueBattle 히트 on each member, but no affection and no 케어 기회
-// (core/run.ts finishRun reads RunState.sweep): sweeping alone cannot build a bond. Its record counts
-// the clear; the best rounds and the medals stay as they were.
+// (core/run.ts finishRun reads RunState.sweep). The 히트 is its price: a member it overheats must be
+// calmed (과열 진정), which pays its usual affection. Its record counts the clear; the best rounds
+// and the medals stay as they were.
 import type { ContentPack } from './types';
 import type { Progress } from './progress';
 import { medalIds, type Medal } from './grade';
