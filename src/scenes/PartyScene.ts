@@ -38,7 +38,8 @@ import { FIXED_LABEL, openRoster, roleOf, rosterOpen } from './RosterPicker';
 //   summary   total 전투력 (core combatPower, weights from config), "편성 n / partyMax", the attack
 //             types the party covers and a note line: why 편성 완료 is off, that the party is full,
 //             that a 고정 출격 member cannot leave, or which fixed member must be calmed first (먼저 진정).
-//   primary   the draft party is saved as progress.party only here, never with 0 members
+//   primary   the draft party is saved as progress.party only here and by the 소탕 popup's 소탕
+//             (sweep below), never with 0 members
 //             (disabled, and the note says why). Opened from the lobby's 출격 the screen carries
 //             { runId }: then the primary reads 출격 and saves and starts the Run scene with
 //             { runId } — once Run exists (isImplemented); a run with an intro story it has not
@@ -190,7 +191,7 @@ export class PartyScene extends Phaser.Scene {
   private fixed: string[] = [];
   /** True once the screen has looked at the address for `?run=` (addressRun): only its first start may. */
   private addressRead = false;
-  /** The party being edited; saved as progress.party only by the primary button. */
+  /** The party being edited; saved as progress.party only by the primary button and the 소탕 popup's 소탕 (sweep()). */
   private draft: string[] = [];
   /** The character the detail panel shows. */
   private selected = '';

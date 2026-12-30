@@ -135,19 +135,19 @@ test('@sweep 소탕 settles the hunt without its battles: exp, base currency and
   expect(errors).toEqual([]);
 });
 
-test('@sweep 다시 소탕 sweeps again at once with the party 다시 토벌 would take', async ({ page }) => {
-  // Arrange: every medal in the record, nobody warm.
+test('@sweep 다시 소탕 sweeps again at once with the party 다시 토벌 would take, leaving out the overheated', async ({ page }) => {
+  // Arrange: every medal in the record; the first sweep overheats 강태호.
   await seedPack(page, sweepPack);
-  await seed(page, seedSave({ party: PARTY, careLeft: 2, hunts: { [RUN]: { clears: 1, best: 4, medals: ALL } } }));
+  await seed(page, seedSave({ party: PARTY, careLeft: 2, fatigue: { taeho: config.overheatAt.value - 10, ijun: 0 }, hunts: { [RUN]: { clears: 1, best: 4, medals: ALL } } }));
   const { s: first, errors } = await openParty(page);
   let s = first;
   await tap(page, s.party!.sweep!.rect);
   s = await popup(page, 'sweep');
-  expect(s.party!.sweep!.warn).toBeNull();
+  expect(s.party!.sweep!.warn).toBe('강태호가 과열돼요');
   await tap(page, s.party!.confirm!.rect);
   await expect.poll(async () => (await state(page)).result?.ready ?? false, { timeout: 30_000 }).toBe(true);
   s = await state(page);
-  expect(s.result!.retry).toMatchObject({ label: '다시 소탕', to: 'Run', enabled: true, note: null });
+  expect(s.result!.retry).toMatchObject({ label: '다시 소탕', to: 'Run', enabled: true, note: '강태호 과열 — 다음 소탕에서 빠집니다' });
 
   // Act
   await tap(page, s.result!.retry.rect);
@@ -157,12 +157,14 @@ test('@sweep 다시 소탕 sweeps again at once with the party 다시 토벌 wou
   }, { timeout: 30_000 }).toBe('클리어 3회 · 최고 4라운드');
   s = await state(page);
 
-  // Assert: a second sweep, settled on the same screen.
+  // Assert: a second sweep, settled on the same screen, by 백이준 alone; the saved party is kept.
   expect(s.result).toMatchObject({ sweep: true, title: '소탕 완료' });
-  expect(s.result!.fatigue.taeho).toMatchObject({ gain: HEAT, now: 2 * HEAT });
+  expect(Object.keys(s.result!.fatigue)).toEqual(['ijun']);
+  expect(s.result!.fatigue.ijun).toMatchObject({ gain: HEAT, now: 2 * HEAT });
+  expect(s.result!.exp).toEqual({ ijun: EXP });
   const save = await saved(page);
-  expect(save).toMatchObject({ careLeft: 2, hunts: { [RUN]: { lost: 0, clears: 3, best: 4, medals: ALL } } });
-  expect(save.fatigue).toMatchObject({ taeho: 2 * HEAT, ijun: 2 * HEAT });
+  expect(save).toMatchObject({ careLeft: 2, party: PARTY, hunts: { [RUN]: { lost: 0, clears: 3, best: 4, medals: ALL } } });
+  expect(save.fatigue).toMatchObject({ taeho: config.overheatAt.value, ijun: 2 * HEAT });
   expect(errors).toEqual([]);
 });
 
