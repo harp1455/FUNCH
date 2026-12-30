@@ -10,7 +10,7 @@ import type { Screen, Screens } from './screens';
 
 type Trait = { id: string; name: string; level?: number; trained?: number };
 const characters = JSON.parse(readFileSync(resolve('data/base/characters.json'), 'utf8')) as Record<string, { skills: string[]; ultimate: string; learns: { skill: string }[]; traits: Trait[] }>;
-const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number; maxLevel: number }[];
+const upgrades = JSON.parse(readFileSync(resolve('data/base/upgrades.json'), 'utf8')) as { stat: string; perLevel: number; costBase: number; costGrowth: number; maxLevel: number }[];
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
@@ -19,8 +19,14 @@ const TAEHO = characters.taeho;
 const CRIT = upgrades.find(u => u.stat === 'crit')!;
 /** The experience that reaches level 10 (60, then 30 more a level: 60 + 90 + … + 300). */
 const LEVEL_10 = 1620;
-/** 강화 14 steps, one 치명타율 step short of 강화 15. */
-const STEPS_14 = { hp: 10, crit: CRIT.maxLevel - 1 };
+const HP = upgrades.find(u => u.stat === 'hp')!;
+const trait = (id: string): Trait => TAEHO.traits.find(t => t.id === id)!;
+/** 태호's 강화 traits after level 6: 되받아치기 at 강화 15 and 불씨 at 강화 25 (by the data). */
+const RETURN = trait('taeho_return').trained!;
+const EMBER = trait('taeho_ember').trained!;
+/** 강화 steps one short of 되받아치기: 치명타율 one short of its top, the rest in 체력. */
+const STEPS_14 = { hp: RETURN - 1 - (CRIT.maxLevel - 1), crit: CRIT.maxLevel - 1 };
+if (STEPS_14.hp < 0 || STEPS_14.hp > HP.maxLevel) throw new Error(`no 체력 steps fill ${RETURN - 1} 강화 steps`);
 /** The board's order: by 강화 step first, then by level (core/growth.ts learnList). */
 const traitOrder = (ts: Trait[]): Trait[] => [...ts].sort((a, b) => ((a.level ?? 0) * 100 + (a.trained ?? 0)) - ((b.level ?? 0) * 100 + (b.trained ?? 0)));
 
@@ -77,7 +83,7 @@ test('@lateTraits the detail has three tabs: 스킬 lists the skills and the ult
   expect(order.map(t => [t.name, learned.get(t.id)])).toEqual(order.map(t => [t.name, (t.level ?? 0) <= 10 && (t.trained ?? 0) <= 5]));
   const [byLevel, byTrained] = s.party!.detail.next;
   expect(byLevel).toMatch(/^레벨 15 든든한 등 · 다음 \d+$/);
-  expect(byTrained).toBe('강화 15 되받아치기 · 14 / 15');
+  expect(byTrained).toBe(`강화 ${RETURN} 되받아치기 · ${RETURN - 1} / ${RETURN}`);
   expectInsideSafe(s);
   await page.screenshot({ path: `${EVIDENCE}/late-traits-board.png` });
   expect(errors).toEqual([]);
@@ -85,7 +91,7 @@ test('@lateTraits the detail has three tabs: 스킬 lists the skills and the ult
 
 test('@lateTraits 치명타율 is a 강화 row now: one step adds 2% and teaches 되받아치기 at 강화 15', async ({ page }) => {
   // Arrange: as above, with the price of the last 치명타율 step in the wallet.
-  const price = Math.round(CRIT.costBase * 1.4 ** (CRIT.maxLevel - 1));
+  const price = Math.round(CRIT.costBase * CRIT.costGrowth ** (CRIT.maxLevel - 1));
   await seed(page, seedSave({ seenScenes: ['prologue_world', 'ch1_intro'], party: ['taeho', 'ijun'], currency: price, exp: { taeho: LEVEL_10 }, upgradeLevels: { taeho: STEPS_14 } }));
   const { s, errors } = await openParty(page);
   const p = s.party!;
@@ -110,6 +116,6 @@ test('@lateTraits 치명타율 is a 강화 row now: one step adds 2% and teaches
   expect(after.party!.stats.crit).toMatchObject({ level: CRIT.maxLevel, cost: null });
   expect(after.progress!.currency).toBe(0);
   expect(after.party!.detail.learns.find(l => l.id === 'taeho_return')?.learned).toBe(true);
-  await expect.poll(async () => (await state(page)).party!.detail.next[1]).toBe('강화 25 불씨 · 15 / 25');
+  await expect.poll(async () => (await state(page)).party!.detail.next[1]).toBe(`강화 ${EMBER} 불씨 · ${RETURN} / ${EMBER}`);
   expect(errors).toEqual([]);
 });
