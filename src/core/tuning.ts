@@ -1,5 +1,6 @@
 import config from '../../data/config.json' with { type: 'json' };
 import type { CareLead } from './careLead';
+import type { SoundKnobs } from './sound';
 import type { StatBlock } from './types';
 
 /** Numeric/string knobs read from `data/config.json`. */
@@ -169,6 +170,10 @@ export type Tuning = {
   contentAskBytes: number;
   contentFirstCheckMs: number;
   contentParallel: number;
+  /** A release file bigger than this (bytes; config bigFileKb) is fetched alone, after the others (update.ts stageUpdate). */
+  bigFileBytes: number;
+  /** The sound's volumes, fades and limits (통합 할 일 13; core/sound.ts, platform/sound.ts). */
+  sound: SoundKnobs;
   /**
    * Season events (core/events.ts): how often (ms) a screen that shows them (the event hub, the
    * lobby's banner) works out their phases again while it is open, so a season that opens or
@@ -337,7 +342,8 @@ type ConfigLike = {
   levelMax?: Entry; levelExpBase?: Entry; levelExpStep?: Entry; levelGrowth?: Entry; levelGrowthMin?: Entry; restRatio?: Entry; reviveRatio?: Entry; augmentRerolls?: Entry; rarityCommon?: Entry; rarityRare?: Entry; rarityEpic?: Entry; tagPull?: Entry; medalRallies?: Entry; medalBonus?: Entry;
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry; cgViewMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
-  storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry;
+  storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry; bigFileKb?: Entry;
+  volume?: Entry; volumeLow?: Entry; musicVolume?: Entry; sfxVolume?: Entry; musicFadeMs?: Entry; musicCacheMb?: Entry; sfxCacheMb?: Entry; sfxMaxKb?: Entry; sfxGapMs?: Entry; sfxVoices?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
   overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; augmentHeat?: Entry; heatWarm?: Entry; careMax?: Entry; overheatAffection?: Entry; winAffection?: Entry; winAffectionMedals?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
@@ -423,6 +429,19 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
     contentAskBytes: (cfg.contentAskBytes ?? config.contentAskBytes).value,
     contentFirstCheckMs: (cfg.contentFirstCheckMs ?? config.contentFirstCheckMs).value,
     contentParallel: (cfg.contentParallel ?? config.contentParallel).value,
+    bigFileBytes: (cfg.bigFileKb ?? config.bigFileKb).value * 1024,
+    sound: {
+      volume: (cfg.volume ?? config.volume).value,
+      volumeLow: (cfg.volumeLow ?? config.volumeLow).value,
+      musicVolume: (cfg.musicVolume ?? config.musicVolume).value,
+      sfxVolume: (cfg.sfxVolume ?? config.sfxVolume).value,
+      musicFadeMs: (cfg.musicFadeMs ?? config.musicFadeMs).value,
+      musicCacheMb: (cfg.musicCacheMb ?? config.musicCacheMb).value,
+      sfxCacheMb: (cfg.sfxCacheMb ?? config.sfxCacheMb).value,
+      sfxMaxKb: (cfg.sfxMaxKb ?? config.sfxMaxKb).value,
+      sfxGapMs: (cfg.sfxGapMs ?? config.sfxGapMs).value,
+      sfxVoices: (cfg.sfxVoices ?? config.sfxVoices).value,
+    },
     eventRefreshMs: (cfg.eventRefreshMs ?? config.eventRefreshMs).value,
     eventToastMs: (cfg.eventToastMs ?? config.eventToastMs).value,
     clockSaveDriftMs: (cfg.clockSaveDriftMs ?? config.clockSaveDriftMs).value,

@@ -104,6 +104,7 @@ import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { addPill, pillWidth } from './eventLook';
 import { carry, eventReturnOf, hubData, type EventReturn } from './eventRoute';
 import { GameMenu } from './GameMenu';
@@ -244,6 +245,7 @@ export class PartyScene extends Phaser.Scene {
 
   create(data?: PartyData): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors;
+    screenMusic(this, 'party');
     this.ready = false;
     this.leaving = false;
     this.modal = null;

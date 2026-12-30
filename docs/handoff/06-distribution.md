@@ -1,11 +1,11 @@
 # 06 배포 서버 (Cloudflare R2)
 
-게임 그림과 성인 팩은 GitHub에 올리지 않고 Cloudflare R2 버킷에서 플레이어에게 간다.
+게임 그림, 소리, 성인 팩은 GitHub에 올리지 않고 Cloudflare R2 버킷에서 플레이어에게 간다.
 이 문서는 버킷에 무엇을 어디에 올리는지, 배포가 어떻게 이루어지는지, 게임이 언제 새 콘텐츠를 쓰는지 적는다.
 
 ## 1. 한눈에
 
-1. **사용자**가 버킷의 `funch/upload/` 폴더에 그림(과 나중에 `pack.json`)을 올린다. Cloudflare 대시보드에서 직접 올린다.
+1. **사용자**가 버킷의 `funch/upload/` 폴더에 그림과 소리(와 나중에 `pack.json`)를 올린다. Cloudflare 대시보드에서 직접 올린다.
 2. **Claude**가 GitHub의 배포 작업(`.github/workflows/content.yml`)을 main에서 실행한다.
    - 작업은 `funch/upload/`을 복사해 배포본을 만들고 `funch/live/`에 올린다.
    - 사용자가 "배포해 줘"라고 하거나, 올렸다고 알리면 실행한다.
@@ -19,6 +19,7 @@
   funch/
     upload/                  ← 사용자가 올리는 곳 (원본)
       art/<그림 키>.webp       예: art/ijun_default_neutral.webp
+      sound/<소리 이름>.mp3     예: sound/bgm_lobby.mp3 (.m4a, .ogg도 됨)
       pack.json              성인 팩 (있을 때만, 03 지침서 6절)
       seasons/<이벤트 id>.json 시즌 이벤트 하나 (있을 때만, 09 지침서). 배포 때 pack.json에 더해진다
       scripts/<이름>.md       대본 원본. 편집 앱이 대본 서버로 쓴다 (7절)
@@ -26,10 +27,11 @@
       manifest.json          파일 목록과 sha256. 마지막에 올라간다
       pack.json              upload의 pack.json, 없으면 빈 팩
       art/<sha 12자리>/<그림 키>.webp
+      sound/<sha 12자리>/<소리 이름>.mp3
 ```
 
 - `funch/live/`는 배포 작업만 쓴다. 손으로 고치거나 지우면 게임이 받은 파일을 검사하다 새 배포본을 버린다.
-- 그림은 내용이 바뀔 때만 바뀌는 경로(`art/<sha>/`)에 올라가서, 예전 그림이 캐시에서 잘못 나오는 일이 없다.
+- 그림과 소리는 내용이 바뀔 때만 바뀌는 경로(`art/<sha>/`, `sound/<sha>/`)에 올라가서, 예전 파일이 캐시에서 잘못 나오는 일이 없다.
 - 버킷의 다른 폴더(캐릭터 채팅용 에셋 등)는 배포 작업이 읽지도 고치지도 않는다.
 
 ## 3. 올리는 법 (사용자)
@@ -41,7 +43,11 @@
 3. 같은 이름으로 다시 올리면 그 그림이 바뀐다. 지우면 다음 배포본에서 빠진다.
 4. 성인 팩은 `funch/upload/pack.json`에 올린다. 형식과 검사는 03 지침서 6–7절. `id`는 `"adult"`로 둔다.
 5. 시즌 이벤트는 `funch/upload/seasons/<이벤트 id>.json`에 올린다(폴더가 없으면 만든다). 만드는 법, 올리는 순서, 오류는 [09 지침서](09-season-events.md). 끝난 시즌의 파일도 지우지 않는다.
-6. 다 올렸으면 Claude에게 "올렸어요"라고 알린다.
+6. 소리는 `funch/upload/sound/<소리 이름>.mp3`에 올린다(폴더가 없으면 만든다). 소리 파일은 저장소에 두지 않는다.
+   - 이름 규칙은 그림과 같다(영문 소문자, 숫자, `_`). 확장자는 `.mp3`, `.m4a`, `.ogg`(소문자). 같은 이름이 둘이면 mp3 > m4a > ogg 하나만 들어간다.
+   - 화면마다 트는 음악의 이름은 `data/sounds.json`에 있다: 타이틀 `bgm_title`, 접속 인사·로비·편성·회상·앨범·이벤트 `bgm_lobby`, 케어 `bgm_care`, 토벌·전투 `bgm_battle`, 결과 `bgm_result`, 이야기 `bgm_story`. 없는 이름의 화면은 조용하다.
+   - 한 파일은 8 MiB까지다(`src/core/distribution.ts` `SOUND_MAX_BYTES`). 넘거나 머리(mp3의 ID3·프레임, ogg의 `OggS`, m4a의 `ftyp`)가 소리 파일이 아니면 배포본에서 빠지고 기록에 그 개수만 나온다. 음악은 3분 안팎으로 끊김 없이 반복되게, 128–192 kbps면 넉넉하다.
+7. 다 올렸으면 Claude에게 "올렸어요"라고 알린다.
 
 이름 규칙에 맞지 않는 파일과 `raw_`로 시작하는 파일(아직 규격에 맞추지 않은 원본)은 배포본에서 빠지고, 작업 기록에 "빠진 파일 N개"로만 나온다.
 
@@ -57,13 +63,13 @@ gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f 
 작업 순서:
 
 1. GitHub 비밀값 5개(`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_PUBLIC_URL`)가 있는지 본다.
-2. **연결 확인:** `funch/live/`에 시험 파일을 올리고, 공개 주소로 읽어 보고, 지운다. `funch/upload/`, `funch/upload/art/`, `funch/live/`의 파일 수를 적는다.
+2. **연결 확인:** `funch/live/`에 시험 파일을 올리고, 공개 주소로 읽어 보고, 지운다. `funch/upload/`, `funch/upload/art/`, `funch/upload/sound/`, `funch/live/`의 파일 수를 적는다.
 3. `funch/upload/`을 복사해 `tools/content/publish.mjs`로 배포본을 만든다.
    - 버전은 `1.0.<작업 실행 번호>`. 실행할 때마다 커진다.
    - `seasons/*.json`을 이름 순서로 `pack.json`에 더한다(`src/core/uploadSeasons.ts`). 읽을 수 없거나 이미 있는 id를 또 쓰면 멈춘다. 그다음 md 대본을 넣는다.
    - `pack.json`은 게임이 실제로 켜질 때와 같은 검사(기본 팩과 합친 `validatePack`)를 통과해야 한다. 시즌 이벤트도 하나하나 검사한다(`events.ts eventProblems`). 통과하지 못하면 아무것도 올리지 않고 멈춘다. 이 검사들은 `src/core/publishCheck.ts`에 차례로 있고 먼저 틀린 단계에서 멈춘다. 맨 먼저 `pack.json`이 JSON인지 본다(아니면 `pack.json is not JSON` 한 줄). 기록은 공개라 검사가 스스로 쓴 문장만 찍고, JSON 해석기 같은 엔진의 오류 문장(파일 조각을 옮겨 적을 수 있음)은 찍지 않는다. 오류 문장은 09 지침서 9절.
-4. 그림 → `pack.json` → `manifest.json` 순서로 올린다. 그림은 1년 캐시, 나머지 둘은 캐시하지 않는다.
-5. 공개 주소에서 `manifest.json`을 다시 읽어 새 버전인지 확인한다. 요약에 그림 수와 버전을 적는다.
+4. 그림 → 소리 → `pack.json` → `manifest.json` 순서로 올린다. 그림과 소리는 1년 캐시, 나머지 둘은 캐시하지 않는다.
+5. 공개 주소에서 `manifest.json`을 다시 읽어 새 버전인지 확인한다. 요약에 그림 수, 소리 수, 버전을 적는다. 크기나 머리 때문에 빠진 소리는 그 개수만 경고로 찍는다.
 
 **작업 기록은 공개다.** 그래서 파일 수, HTTP 코드, 버전만 적는다. 파일 내용, 버킷의 파일 이름, 서버 주소는 적지 않는다.
 
@@ -107,6 +113,7 @@ gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f 
   - **안 하는 때:** 받기나 검사(크기, sha256, 팩 검사)에 실패한 판은 한 실행에서 3번까지만 다시 받고, 팩 검사에 실패한 판은 그 실행에서 다시 받지 않는다. 쓰던 배포본은 그대로다. 저장이 잠겼거나(저장을 못 읽은 실행) 저장 쓰기가 실패하는 중이면 지금 적용이 새로고침하지 않고 "지금은 저장할 수 없어 적용하지 못했습니다"를 보여 준다. 받아 둔 판은 다음에 켤 때 교체된다.
 - 시즌 이벤트의 열림·닫힘은 이 확인(과 앱 업데이트 확인) 응답의 HTTP `Date`로 맞춘 시계를 따른다. 기기 시계를 뒤로 돌려도 끝난 시즌이 다시 열리지 않는다(09 지침서 10절).
 - 그림 키가 앱에 든 그림과 같으면 받은 그림이 이긴다. 받은 그림 중 검사에 실패한 것은 빠지고 경고만 남는다.
+- **소리**(통합 할 일 13, 설계 `docs/superpowers/specs/2026-12-30-sound-design.md`): 다른 파일과 함께 받되, `bigFileKb`(2 MiB)보다 큰 파일은 다른 파일을 다 받은 뒤 하나씩 받는다(안드로이드는 받은 파일을 base64로 넘겨 메모리를 몇 배 쓰므로). 게임이 켜질 때는 설치 목록에서 이름과 크기만 읽고, 화면이 그 음악을 부를 때 파일을 읽는다. 음악은 압축된 채로 틀고(읽은 파일은 `musicCacheMb`까지 둠), 효과음은 미리 풀어 둔다. 설치된 소리가 하나도 없으면 오디오 장치를 만들지 않는다. 처음 소리가 든 배포는 크기가 8 MB를 넘기 쉬워 한 번 **받기 / 나중에**를 물을 수 있다. 예전 APK는 소리 파일을 받아 두기만 하고 틀지 않는다.
 - 이야기에만 나오는 그림(`cg_…`, `data/backdrops.json`의 배경)은 게임이 켜질 때는 목록만 만들고, 그 이야기가 열릴 때 그 대본에 나오는 것만 읽어 화면에 올렸다가 끝나면 내린다(`src/ui/storyArt.ts`, `src/scenes/StoryScene.ts`). 2560×1440 한 장이 그래픽 메모리 약 15MB라, 장면이 늘어도 켜지는 시간과 메모리가 늘지 않게 하려는 것이다.
 - **이 기능이 든 APK가 폰에 있어야 한다.** `R2_PUBLIC_URL` 없이 만든 APK(예전 빌드, 포크)는 서버가 없어서 받지 않는다. 새 APK를 폰에 올리는 일은 05 문서(요청할 때만 최신판 올리기)를 따른다.
 - 웹판은 지금 서버에서 받지 않는다(주소가 빌드에 없음). 웹에서 받으려면 버킷에 CORS 설정이 필요하다.
@@ -129,5 +136,5 @@ gh api -X POST repos/harp1455/FUNCH/actions/workflows/content.yml/dispatches -f 
 ## 8. 아직 하지 않은 것
 
 - **배포 목록 서명 (검수 P-03).** 지금은 HTTPS와 파일별 sha256만 믿는다. 버킷 열쇠가 새면 남이 배포본을 바꿀 수 있다. 서명 키 관리와 함께 정한다.
-- **예전 그림 정리.** `funch/live/art/`에 예전 배포본의 그림이 남는다. 받는 중인 폰이 있을 수 있어 바로 지우지 않는다. 쌓이면 오래된 것을 지우는 단계를 더한다.
+- **예전 그림·소리 정리.** `funch/live/art/`와 `funch/live/sound/`에 예전 배포본의 파일이 남는다. 받는 중인 폰이 있을 수 있어 바로 지우지 않는다. 쌓이면 오래된 것을 지우는 단계를 더한다.
 - **Claude가 직접 올리기.** 지금 작업 환경은 R2에 닿지 않는다. R2 주소만 열린 새 작업 환경과 Claude 전용 R2 열쇠가 있으면, 새 대화에서 Claude가 `funch/upload/`에 바로 올릴 수 있다.

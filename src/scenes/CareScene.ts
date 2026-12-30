@@ -64,6 +64,7 @@ import { showToast, toastLines } from '../ui/Toast';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { CalmChoice, type CalmPick } from './calmChoice';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { GameMenu } from './GameMenu';
 import { GuideCard, type GuideView } from './GuideCard';
 import { publishState } from './hookState';
@@ -166,6 +167,7 @@ export class CareScene extends Phaser.Scene {
 
   create(data?: CareData): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors;
+    screenMusic(this, 'care');
     this.ready = false;
     this.leaving = false;
     this.cards = [];

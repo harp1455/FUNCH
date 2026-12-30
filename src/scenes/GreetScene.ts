@@ -23,6 +23,7 @@ import { StoryStage } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { getCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { publishState } from './hookState';
 import { LOBBY_CHAR_KEY, repGreeter } from './lobbyChar';
 import { uiBounds } from './uiBounds';
@@ -48,6 +49,7 @@ export class GreetScene extends Phaser.Scene {
 
   create(): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme;
+    screenMusic(this, 'greet');
     this.ready = false;
     this.leaving = false;
     this.complete = false;

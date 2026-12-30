@@ -42,6 +42,7 @@
 // 불러오는 중 on the navy; Boot hides it under its own card (src/scenes/bootCard.ts) and before the
 // first screen. If any of it throws, the error is logged and one plain line says the game could
 // not start: never a silent empty screen.
+import { Capacitor } from '@capacitor/core';
 import * as Phaser from 'phaser';
 import config from '../../data/config.json';
 import { checkForUpdate } from '../core/appUpdate';
@@ -50,13 +51,14 @@ import { loadBasePack } from '../core/content';
 import { adultConfirmed, confirmAdult } from '../core/adultCheck';
 import { createContentApply, type SessionStore } from '../core/contentApply';
 import { startFirstRun, type FirstRun, type FirstRunOutcome } from '../core/firstRun';
-import { contentBaseUrl, installedArt, packArt } from '../core/distribution';
+import { contentBaseUrl, installedArt, installedSound, packArt, packSound } from '../core/distribution';
 import { revealText } from '../core/obscure';
 import { makeRng } from '../core/rng';
 import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { repairOnBoot } from '../core/standIn';
-import { SETTINGS_KEY, applySettings, parseSettings } from '../core/settings';
+import { SETTINGS_KEY, applySettings, parseSettings, type Sound } from '../core/settings';
+import type { SoundKnobs } from '../core/sound';
 import { defaultTuning } from '../core/tuning';
 import {
   checkContent, commitStaged, loadInstalledPack, readLocalManifest, readStagedManifest, stageUpdate,
@@ -68,7 +70,9 @@ import { defaultFileStore } from '../platform/fileStore';
 import { resetDeviceData } from '../platform/resetData';
 import { loadServerClock } from '../platform/serverClock';
 import { defaultStore } from '../platform/storage';
-import { params } from '../hook';
+import { audioContext, params } from '../hook';
+import { watchAppPause } from '../platform/appPause';
+import { SoundPlayer, type InstalledSound } from '../platform/sound';
 import { startSceneFromAddress } from '../startup';
 import { BASE_ART } from '../ui/artFiles';
 import { loadArt } from '../ui/artLoad';
@@ -204,7 +208,8 @@ export class BootScene extends Phaser.Scene {
     const check: PackCheck = installed => packProblems(base, installed);
     const look = (): Promise<ContentCheck> => checkContent({ baseUrl: server, appVersion, fetchBytes: fetcher, store: files, localPackId: contentPackId });
     const stage = async (remote: Manifest, o: { onProgress: (done: number, total: number) => void; cancelled: () => boolean }, parallel: number): Promise<StageResult> => {
-      const result = await stageUpdate({ baseUrl: server, remote, fetchBytes: fetcher, store: files, check, parallel, ...o });
+      // A big file (a sound) goes alone, after the rest: two at once could pass the bridge's memory.
+      const result = await stageUpdate({ baseUrl: server, remote, fetchBytes: fetcher, store: files, check, parallel, bigBytes: tuning.bigFileBytes, ...o });
       console.info(`content download: ${result} ${remote.version}`);
       return result;
     };
@@ -325,14 +330,16 @@ export class BootScene extends Phaser.Scene {
     if (locked) setSaveNotice('locked', theme);
     if (BASE_ART.skipped.length) console.warn(`art: left out, their names are not lower-case words joined by _: ${BASE_ART.skipped.join(', ')}`);
     await this.loadArt(files, contentPackId, artWait);
-    const storyArt = await this.storyArt(files, contentPackId, packWait);
+    const installedList = await withTimeout(readLocalManifest(files, contentPackId).catch(() => null), packWait, null);
+    const storyArt = this.storyArt(files, contentPackId, installedList);
     // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
     // The player's settings (메뉴 › 설정) live beside the save; unreadable ones are the defaults.
     const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
+    const sound = this.soundPlayer(files, contentPackId, installedList, tuning.sound, settings.sound);
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
-      playerTitle, appVersion, recovered, saveLocked: locked, saveTrouble: () => (locked ? 'locked' : saveFailing ? 'failing' : null), seed, rng: makeRng(seed), appUpdate, content, storyArt, clock,
+      playerTitle, appVersion, recovered, saveLocked: locked, saveTrouble: () => (locked ? 'locked' : saveFailing ? 'failing' : null), seed, rng: makeRng(seed), appUpdate, content, storyArt, sound, clock,
       resetData: async () => {
         const ok = await resetDeviceData(store, () => save.seal(), warn);
         if (ok) window.location.reload();
@@ -405,8 +412,7 @@ export class BootScene extends Phaser.Scene {
    * asks. The installed list does not change while the game runs (a fetched release is switched in
    * at the next start, src/core/update.ts commitStaged), so they always come from this start's pack.
    */
-  private async storyArt(files: FileStore, packId: string, timeoutMs: number): Promise<StoryArt> {
-    const manifest = await withTimeout(readLocalManifest(files, packId).catch(() => null), timeoutMs, null);
+  private storyArt(files: FileStore, packId: string, manifest: Manifest | null): StoryArt {
     const keys = [...new Set([...Object.keys(BASE_ART.files), ...(manifest ? packArt(manifest).keys() : [])])].filter(isStoryPicture);
     return {
       keys,
@@ -417,6 +423,36 @@ export class BootScene extends Phaser.Scene {
         return { ...Object.fromEntries(bundled), ...blobUrls(pack.files) };
       },
     };
+  }
+
+  /**
+   * The game's sound player over the installed pack's sounds (their names and sizes now, their bytes
+   * when a screen asks), publishing its state as window.game.state.sound. With none installed it
+   * never makes an audio device. As with storyArt, the installed list holds for the whole launch.
+   */
+  private soundPlayer(files: FileStore, packId: string, manifest: Manifest | null, knobs: SoundKnobs, level: Sound): SoundPlayer {
+    const installed = new Map<string, InstalledSound>();
+    for (const [key, f] of manifest ? packSound(manifest) : []) installed.set(key, { size: f.size, type: f.path.slice(f.path.lastIndexOf('.') + 1) });
+    return new SoundPlayer({
+      makeContext: audioContext,
+      makeMedia: () => new Audio(),
+      installed,
+      read: async name => {
+        const got = await installedSound(files, packId, key => key === name);
+        if (got.failed.length) console.warn(`sound: these installed sounds did not match the pack's manifest and are left out: ${got.failed.join(', ')}`);
+        return got.files.get(name) ?? null;
+      },
+      url: (bytes, mime) => URL.createObjectURL(new Blob([bytes as BlobPart], mime === '' ? {} : { type: mime })),
+      revoke: url => URL.revokeObjectURL(url),
+      publish: state => publishGlobalState(this.registry, 'sound', state),
+      doc: document,
+      watchApp: Capacitor.isNativePlatform() ? watchAppPause : undefined,
+      knobs,
+      level,
+      now: () => performance.now(),
+      later: (fn, ms) => { window.setTimeout(fn, ms); },
+      warn: (...args) => console.warn(...args),
+    });
   }
 }
 

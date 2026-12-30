@@ -13,6 +13,7 @@ import type { TitlePickerView } from '../../src/scenes/titlePicker';
 import type { ContentPopupView } from '../../src/scenes/contentPopup';
 import type { RosterCardView } from '../../src/scenes/RosterPicker';
 import type { UpdateView } from '../../src/scenes/updatePopup';
+import type { SoundState } from '../../src/platform/sound';
 import type { BaseState, Btn, Rect } from './game';
 
 /** The title screen with the first-run name entry (Task 12). */
@@ -43,7 +44,7 @@ export type TitleView = {
 
 /**
  * The menu popup (src/scenes/GameMenu.ts view): the step buttons `<setting>-<id>` of the settings
- * rows in view (`textSpeed-`, `autoSpeed-`, `block-`, `lockedPreview-on`/`-off`), help, the screen's
+ * rows in view (`textSpeed-`, `autoSpeed-`, `block-`, `lockedPreview-on`/`-off`, …, `sound-off`/`-low`/`-normal`), help, the screen's
  * action, close, and `helpClose` while the help popup is up (then `helpOpen` is true).
  */
 export type GameMenuView = Record<string, Btn & { selected: boolean }>;
@@ -722,6 +723,8 @@ export type Screens = BaseState & {
   augment?: AugmentView;
   result?: ResultView;
   event?: EventView;
+  /** The sound player (src/platform/sound.ts SoundState), on every screen once the game has booted. */
+  sound?: SoundState;
 };
 
 /** A screen's scene key. */

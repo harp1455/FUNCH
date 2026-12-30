@@ -332,7 +332,7 @@ scenes.kai_adult_1.onComplete.heat[0]: its first view releases 'kai', so it adds
 
 ## 8. 배포 서버에 올리기
 
-> **지금은 06 문서의 방식을 쓴다.** 배포 서버는 Cloudflare R2이고, 사용자는 `pack.json`과 그림을 버킷의 `funch/upload/`에 올리기만 한다. `manifest.json`과 sha256은 배포 작업이 만든다(`.github/workflows/content.yml`). 아래 8.1–8.5는 배포 작업이 지키는 규칙이자, 다른 서버에 손으로 올릴 때의 방법이다.
+> **지금은 06 문서의 방식을 쓴다.** 배포 서버는 Cloudflare R2이고, 사용자는 `pack.json`, 그림, 소리를 버킷의 `funch/upload/`에 올리기만 한다. `manifest.json`과 sha256은 배포 작업이 만든다(`.github/workflows/content.yml`). 아래 8.1–8.5는 배포 작업이 지키는 규칙이자, 다른 서버에 손으로 올릴 때의 방법이다.
 
 ### 8.1 서버 구조
 
@@ -380,7 +380,9 @@ scenes.kai_adult_1.onComplete.heat[0]: its first view releases 'kai', so it adds
 - **파일을 하나라도 바꾸면 `version`을 올린다.** 같은 버전 번호를 다시 쓰지 않는다.
 - **파일을 먼저 올리고 `manifest.json`은 마지막에 올린다.**
 - FTP는 바이너리 모드로 올린다. 텍스트 모드는 줄바꿈을 바꿔 해시가 틀어진다.
-- 앱은 `pack.json`과 `art/<sha 12자리>/<그림 키>.webp|png` 경로의 그림을 쓴다. 그림은 그 키의 텍스처가 되어, 앱에 든 같은 키의 그림보다 먼저 쓰인다(`src/core/distribution.ts` `packArt`). 다른 경로의 파일은 받아서 검사하고 보관만 한다.
+- 앱은 `pack.json`과 `art/<sha 12자리>/<그림 키>.webp|png` 경로의 그림을 쓴다. 그림은 그 키의 텍스처가 되어, 앱에 든 같은 키의 그림보다 먼저 쓰인다(`src/core/distribution.ts` `packArt`).
+- 소리는 `sound/<sha 12자리>/<소리 이름>.mp3|m4a|ogg` 경로다(`packSound`). 한 파일은 8 MiB까지이고, 화면마다 트는 음악의 이름은 `data/sounds.json`에 있다(06 문서 3절). 이 경로를 모르는 예전 APK는 받아서 보관만 한다.
+- 다른 경로의 파일은 받아서 검사하고 보관만 한다.
 
 ### 8.4 sha256과 크기 구하기
 

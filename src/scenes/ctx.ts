@@ -16,6 +16,7 @@ import { effectiveStats } from '../core/stats';
 import type { Tuning } from '../core/tuning';
 import type { ContentPack, StatBlock } from '../core/types';
 import type { Updater } from '../platform/appUpdate';
+import type { SoundPlayer } from '../platform/sound';
 import type { SaveNoticeState } from '../platform/saveNotice';
 import type { ServerClock } from '../platform/serverClock';
 import type { Theme } from '../ui/theme';
@@ -90,6 +91,12 @@ export type GameCtx = {
   content: ContentApply;
   /** The pictures only stories show (ui/storyArt.ts isStoryPicture): StoryScene reads those its script needs as it opens. */
   storyArt: StoryArt;
+  /**
+   * The game's one sound player (platform/sound.ts, 통합 할 일 13): music and effects from the
+   * installed pack at the 소리 setting. Kept by reference across context replacements; a screen asks
+   * for its music on entry (scenes/screenMusic.ts). Silent, with no device, while no sound is installed.
+   */
+  sound: SoundPlayer;
   /**
    * The time season events go by (platform/serverClock.ts): `clock.now()` is ms since the epoch,
    * the device's clock checked against the content server's HTTP Date (core/clock.ts), so setting
@@ -185,14 +192,16 @@ export function commitRun(scene: Phaser.Scene, run: SavedRun | null): Promise<bo
 
 /**
  * Makes `next` the player's settings: the context's tuning follows at once (screens built after this
- * read it; an open dialogue window takes it through DialogueBox.setTuning) and the settings are
- * stored. A failed write is only warned: the settings still hold for this launch.
+ * read it; an open dialogue window takes it through DialogueBox.setTuning), the sound player takes
+ * the 소리 step, and the settings are stored. A failed write is only warned: the settings still hold
+ * for this launch.
  * @example commitSettings(this, { ...ctx.settings, textSpeed: 'fast' });
  */
 export function commitSettings(scene: Phaser.Scene, next: Settings): Tuning {
   const ctx = getCtx(scene);
   const tuning = applySettings(ctx.baseTuning, next);
   scene.registry.set(CTX_KEY, { ...ctx, settings: next, tuning });
+  ctx.sound.setLevel(next.sound);
   void ctx.store.set(SETTINGS_KEY, JSON.stringify(next)).catch((e: unknown) => console.warn('settings: could not store them', e));
   return tuning;
 }

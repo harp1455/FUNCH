@@ -116,11 +116,14 @@ export function freePartyPack(): { version: string } & Record<string, unknown> {
  * `packs/<contentPackId>/manifest.json` and the pack at `packs/<contentPackId>/<version>/pack.json`
  * (src/core/update.ts) in the web file store, IndexedDB `funch-files` / `files`
  * (src/platform/fileStore.ts). Boot merges it over the base pack when the merge validates, else
- * boots with the base pack alone. `art` adds pictures to it (file name `<key>.<ext>` to bytes).
+ * boots with the base pack alone. `art` adds pictures to it (file name `<key>.<ext>` to bytes),
+ * `sound` sounds (`<key>.mp3` to bytes).
  * Written from another page of the same origin, as seed() does.
  * The pack lives only in this browser context; nothing of it is in data/.
  */
-export async function seedPack(page: Page, pack: { version: string }, art: Record<string, { data: Buffer; listed?: Buffer }> = {}): Promise<void> {
+export async function seedPack(
+  page: Page, pack: { version: string }, art: Record<string, { data: Buffer; listed?: Buffer }> = {}, sound: Record<string, Buffer> = {},
+): Promise<void> {
   const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
   const bytes = Buffer.from(JSON.stringify(pack), 'utf8');
   const entries: { path: string; data: Buffer; listed: Buffer }[] = [{ path: 'pack.json', data: bytes, listed: bytes }];
@@ -129,6 +132,11 @@ export async function seedPack(page: Page, pack: { version: string }, art: Recor
   for (const [name, a] of Object.entries(art)) {
     const listed = a.listed ?? a.data, [key, ext] = name.split('.');
     entries.push({ path: `art/${sha(listed).slice(0, 12)}/${key}.${ext}`, data: a.data, listed });
+  }
+  // Sounds likewise: sound/<sha12>/<key>.<ext> (bytes made in the check, contentServer.ts mp3).
+  for (const [name, data] of Object.entries(sound)) {
+    const [key, ext] = name.split('.');
+    entries.push({ path: `sound/${sha(data).slice(0, 12)}/${key}.${ext}`, data, listed: data });
   }
   const manifest = {
     packId: meta.contentPackId, version: pack.version, minAppVersion: meta.appVersion,

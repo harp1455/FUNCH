@@ -47,6 +47,7 @@ import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { closeOnBack } from './backRoute';
 import { commitSettings, getCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { GameMenu } from './GameMenu';
 import { publishState } from './hookState';
 import { STAGE_COPY, bakeStageCopy } from './stageBackdrop';
@@ -159,6 +160,7 @@ export class AlbumScene extends Phaser.Scene {
 
   create(): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors, sp = t.space;
+    screenMusic(this, 'album');
     this.ready = false;
     this.leaving = false;
     this.page = 0;

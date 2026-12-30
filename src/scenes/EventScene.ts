@@ -59,6 +59,7 @@ import type { Theme } from '../ui/theme';
 import { showToast, toastBounds, toastLines } from '../ui/Toast';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, getCtx, statsOf, type GameCtx } from './ctx';
+import { screenMusic } from './screenMusic';
 import { EVENT_PLACE, addPill, eventPick, phaseColor, pillWidth } from './eventLook';
 import type { EventData } from './eventRoute';
 import { GameMenu } from './GameMenu';
@@ -157,6 +158,7 @@ export class EventScene extends Phaser.Scene {
 
   create(data?: EventData): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme, col = t.colors;
+    screenMusic(this, 'event');
     this.ready = false;
     this.leaving = false;
     this.gameMenu = null;

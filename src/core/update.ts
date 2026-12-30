@@ -379,7 +379,9 @@ export async function checkContent(opts: {
  *   (`total` is {@link checkContent}'s `bytes` unless a file the lists name turned out missing).
  *   Not called when there is nothing to fetch.
  * - `cancelled()` is asked before each file; true ends in 'cancelled'.
- * - `parallel` (default 1) files are fetched at a time, after `pack.json`.
+ * - `parallel` (default 1) files are fetched at a time, after `pack.json`; a file bigger than
+ *   `bigBytes` (a sound) is fetched alone, after the others, because a phone holds a fetched file
+ *   several times over in memory as it crosses the Android bridge.
  * - On 'failed', 'invalid' and 'cancelled' the verified files stay for the next run, and an earlier
  *   download of another version stays ready until this one is whole.
  * - `partial.json` names what the run may leave behind; files no list points at any more (of an
@@ -397,6 +399,7 @@ export async function stageUpdate(opts: {
   onProgress?: (done: number, total: number) => void;
   cancelled?: () => boolean;
   parallel?: number;
+  bigBytes?: number;
 }): Promise<StageResult> {
   const { store } = opts;
   if (!isManifest(opts.remote)) return 'failed';
@@ -478,11 +481,14 @@ export async function stageUpdate(opts: {
       done += e.size;
       opts.onProgress?.(done, total);
     };
-    const first = todo.filter((e) => e === packEntry), rest = todo.filter((e) => e !== packEntry);
+    const big = (e: ManifestFile): boolean => opts.bigBytes !== undefined && e.size > opts.bigBytes;
+    const first = todo.filter((e) => e === packEntry), rest = todo.filter((e) => e !== packEntry && !big(e));
+    const alone = todo.filter((e) => e !== packEntry && big(e));
     let stopped = false;
     const stop = (): boolean => (stopped ||= cancelled());
     await each(first, 1, secure, stop);
     if (!stopped) await each(rest, opts.parallel ?? 1, secure, stop);
+    if (!stopped) await each(alone, 1, secure, stop);
     if (stopped) return 'cancelled';
 
     // 4. Whole: the downloaded list. The installed list is not touched; commitStaged switches.

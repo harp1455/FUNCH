@@ -1,5 +1,6 @@
 package com.funch.game;
 
+import android.media.AudioManager;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import androidx.core.view.WindowCompat;
@@ -14,6 +15,8 @@ public class MainActivity extends BridgeActivity {
         // The app update (AppUpdatePlugin): plugins in this app are registered before the bridge starts.
         registerPlugin(AppUpdatePlugin.class);
         super.onCreate(savedInstanceState);
+        // The phone's volume keys change the game's sound (its music and effects), not the ringer.
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         EdgeToEdge.enable(this);
         hideSystemBars();
     }

@@ -134,7 +134,7 @@ function server(r: Release, fetched: string[] = []): (url: string) => Promise<Ui
   };
 }
 
-type StageExtra = Partial<Pick<Parameters<typeof stageUpdate>[0], 'check' | 'onProgress' | 'cancelled' | 'parallel' | 'fetchBytes'>>;
+type StageExtra = Partial<Pick<Parameters<typeof stageUpdate>[0], 'check' | 'onProgress' | 'cancelled' | 'parallel' | 'fetchBytes' | 'bigBytes'>>;
 
 /** Downloads `r` beside the installed release. */
 const stage = (store: FileStore, r: Release, fetched: string[] = [], extra: StageExtra = {}) =>
@@ -723,6 +723,37 @@ describe('stageUpdate', () => {
       expect([...fetched].sort()).toEqual(Object.keys(many).sort());
       expect(await commit(store)).toEqual({ kind: 'committed', version: '1.0.0' });
       expect(await orphans(store)).toEqual([]);
+    });
+
+    it('fetches a file bigger than `bigBytes` alone, after the small ones, however many go at a time', async () => {
+      // Arrange: three big sound files among small pictures.
+      const store = memStore();
+      const many = Object.fromEntries([
+        ['pack.json', packJson('p')],
+        ...Array.from({ length: 4 }, (_, i) => [`art/${i}/p${i}.png`, `picture ${i}`]),
+        ...Array.from({ length: 3 }, (_, i) => [`sound/${i}/s${i}.mp3`, `a long piece of music number ${i}`]),
+      ]);
+      const r = await build('1.0.0', many);
+      const fetched: string[] = [], give = server(r, fetched);
+      let open = 0, bigPeak = 0, peak = 0;
+      const slow = async (url: string): Promise<Uint8Array> => {
+        open += 1;
+        peak = Math.max(peak, open);
+        if (url.includes('/sound/')) bigPeak = Math.max(bigPeak, open);
+        await new Promise((done) => { setTimeout(done, 1); });
+        open -= 1;
+        return give(url);
+      };
+
+      // Act
+      const result = await stage(store, r, [], { fetchBytes: slow, parallel: 3, bigBytes: 20 });
+
+      // Assert
+      expect(result).toBe('staged');
+      expect(peak).toBe(3);
+      expect(bigPeak).toBe(1);
+      expect(fetched.slice(-3).every((p) => p.startsWith('sound/'))).toBe(true);
+      expect([...fetched].sort()).toEqual(Object.keys(many).sort());
     });
 
     it('with several at once, a failure waits for the fetches under way and starts no new one', async () => {
