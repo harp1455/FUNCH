@@ -3,13 +3,23 @@
 /** Six combat stats shared by characters, enemies, augments and upgrades. */
 export type StatBlock = { hp: number; atk: number; def: number; spd: number; crit: number; reflect: number };
 
-/** A gate on progression, evaluated against the player's progress. */
+/**
+ * A gate on progression, evaluated against the player's progress. `level`, `clear` and `medal`
+ * (통합 할 일 15; spec 2026-12-30-hunt-records-design §1.6) go in the APK's base data only: an older
+ * build does not know them and would drop a fetched pack that uses one.
+ * - `level`: the character's level from 토벌 experience (core/growth.ts levelOf) is gte or more.
+ * - `clear`: run `run` was won gte times or more (progress.ts HuntRecord.clears).
+ * - `medal`: gte or more of run `run`'s medals were ever earned on it (HuntRecord.medals).
+ */
 export type Condition =
   | { kind: 'quest'; id: string }
   | { kind: 'stat'; char: string; stat: keyof StatBlock; gte: number }
   | { kind: 'affection'; char: string; gte: number }
   | { kind: 'flag'; id: string }
-  | { kind: 'sceneSeen'; id: string };
+  | { kind: 'sceneSeen'; id: string }
+  | { kind: 'level'; char: string; gte: number }
+  | { kind: 'clear'; run: string; gte: number }
+  | { kind: 'medal'; run: string; gte: number };
 
 /**
  * What a character needs to learn a skill or a trait (core/growth.ts): his level from 토벌 experience,

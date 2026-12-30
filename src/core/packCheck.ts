@@ -12,7 +12,7 @@ const isStat = (v: unknown): boolean => (STAT_KEYS as readonly unknown[]).includ
 
 /**
  * A checker for conditions against pack `p`: a quest must be completed by some run, a flag set by
- * some scene's onComplete or some script choice, a character, scene and stat must exist, and
+ * some scene's onComplete or some script choice, a character, run, scene and stat must exist, and
  * `gte` must be a number. Any other kind is reported, because evaluate() would read a kind it does
  * not know as never met: a lock nobody can open. The pack's quests and flags are gathered once,
  * when the checker is made. Messages are `<where>: <problem>`, in condition order.
@@ -36,13 +36,21 @@ export function conditionChecker(p: ContentPack): (where: string, conds: readonl
     const need = (kind: string, ref: string, set: Record<string, unknown>) => {
       if (!(ref in set)) unknown(kind, ref);
     };
+    const number = (c: { kind: string; gte: unknown }) => {
+      if (!isNum(c.gte)) errs.push(`${where}: '${c.kind}' gte is not a number`);
+    };
     for (const c of conds) {
       switch (c.kind) {
         case 'quest': if (!quests.has(c.id)) unknown('quest', c.id); break;
-        case 'stat': case 'affection':
+        case 'stat': case 'affection': case 'level':
           need('character', c.char, p.characters);
-          if (!isNum(c.gte)) errs.push(`${where}: '${c.kind}' gte is not a number`);
+          number(c);
           if (c.kind === 'stat' && !isStat(c.stat)) errs.push(`${where}: unknown stat '${c.stat}'`);
+          break;
+        // A run, by its own id (a rematch has its own record); an own key only, so 'constructor' is none.
+        case 'clear': case 'medal':
+          if (typeof c.run !== 'string' || !Object.hasOwn(p.runs, c.run)) unknown('run', String(c.run));
+          number(c);
           break;
         case 'flag': if (!flags.has(c.id)) unknown('flag', c.id); break;
         case 'sceneSeen': need('scene', c.id, p.scenes); break;

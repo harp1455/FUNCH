@@ -64,6 +64,8 @@ import { SCENE_KIND_NAMES, characterName, formatCondition, inChapter, runSummary
 import { linePool, wordOf } from '../core/lines';
 import { fixedMembers, runFoes } from '../core/party';
 import { huntRunId } from '../core/rematch';
+import { medalIds } from '../core/grade';
+import { huntRecord, recordText } from '../core/records';
 import { sortieDraft } from '../core/sortie';
 import { canUpgrade } from '../core/stats';
 import { breakAfterLastSentence, personalizeLine, withSubject } from '../core/text';
@@ -87,7 +89,7 @@ import { dressStage, stageView } from './stageBackdrop';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
-import { CHAPTER_SOON, ChapterList, type NodeAction } from './ChapterList';
+import { CHAPTER_SOON, ChapterList, type NodeAction, type NodeRecord } from './ChapterList';
 import { ChapterOpenPopup } from './chapterOpenPopup';
 import { QuitPopup } from './quitPopup';
 import { ResumePopup } from './resumePopup';
@@ -1047,6 +1049,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       counts: id => chapterCounts(nodesOf(id)),
       actionFor: n => this.actionFor(n),
       openText: n => this.openText(n),
+      recordFor: n => this.recordFor(n),
       onClose: () => { this.list = null; this.publish(); },
       // Also once the panel has come to rest after its entrance (Modal.OPENED): its tabs' and rows' rects are final then.
       onChange: () => this.publish(),
@@ -1069,6 +1072,20 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       case 'interact': return { label: '케어', enabled: true, run: () => this.go('Care', { char: n.ref }) };
       case 'minigame': return soon;
     }
+  }
+
+  /**
+   * A done hunt row's record (통합 할 일 15): the hunt the row sends out now (core/rematch.ts
+   * huntRunId: the rematch once 폭주한 무진 is beaten), its wins and best rounds, and a star per medal
+   * of that hunt, lit for one ever earned. Null for any other row.
+   */
+  private recordFor(n: NodeView): NodeRecord | null {
+    const ctx = getCtx(this);
+    if (n.type !== 'run' || n.state !== 'done') return null;
+    const runId = huntRunId(ctx.pack, ctx.progress, n.ref), run = ctx.pack.runs[runId];
+    if (!run) return null;
+    const rec = huntRecord(ctx.progress, runId);
+    return { text: recordText(rec), stars: medalIds(run).map(id => rec.medals.includes(id)) };
   }
 
   private openText(n: NodeView): string {

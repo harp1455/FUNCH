@@ -99,7 +99,7 @@
 
 ### 4.5 조건과 한정 캐릭터
 
-- 조건은 기존 다섯 가지만 쓴다: `quest`, `stat`, `affection`, `flag`, `sceneSeen`(03 지침서 5절 표). 새 종류를 만들면 예전 APK가 팩 전체를 거절한다.
+- 조건은 기존 다섯 가지만 쓴다: `quest`, `stat`, `affection`, `flag`, `sceneSeen`(03 지침서 5절 표). 통합 15에 더한 `level`, `clear`, `medal`도 시즌 파일에는 쓰지 않는다. 새 종류를 쓰면 그 종류를 모르는 예전 APK가 팩 전체를 거절한다.
 - `flag` 조건의 플래그는 어떤 장면의 `onComplete.setFlags`나 대본 선택지가 켜야 한다. `quest`는 어떤 토벌의 `completesQuest`에 있어야 한다.
 - **한정 캐릭터로 보이는 조건**: `chars`에 있고, `joins`에 시즌만 채울 수 있는 조건이 있어야 한다. 가장 쉬운 방법은 `"joins": [{ "kind": "flag", "id": "join_<id>" }]`이고, 그 플래그를 이벤트에만 있는(어느 장에도 없는) 이야기 장면의 `onComplete.setFlags`가 켜는 것이다. 이벤트에만 있는 장면의 `sceneSeen`, 이벤트에만 있는 토벌의 퀘스트도 된다. 장이 데려오는 정규 동료는 `chars`에 넣어도 한정이 아니다(시즌 뒤에 숨지 않는다).
 

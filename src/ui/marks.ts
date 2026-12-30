@@ -1,5 +1,5 @@
 // Small drawn marks shared by the screens (docs/ui/ui-direction.md §3.5, §3.7-3.9, §3.12): the
-// ember NEW tag, the lock, the check, the progress diamond, the coin, a title's medal, the locked
+// ember NEW tag, the lock, the check, the progress diamond, a run medal's star, the coin, a title's medal, the locked
 // card's hatching, and the run's line icons — sword (attack), shield (guard), cross (heal), crown
 // (the boss node), the augment crest and the dashed targeting line.
 // They are flat shapes and 1-5px strokes, placeholders for the art kit's icon sheet (§7.3, Task
@@ -80,6 +80,24 @@ export function drawCheck(g: Phaser.GameObjects.Graphics, theme: Theme, x: numbe
  */
 export function drawDiamond(g: Phaser.GameObjects.Graphics, theme: Theme, cx: number, cy: number, r: number, color: string, filled: boolean): void {
   const pts = vecs([{ x: cx, y: cy - r }, { x: cx + r, y: cy }, { x: cx, y: cy + r }, { x: cx - r, y: cy }]);
+  if (filled) g.fillStyle(hexToInt(color)).fillPoints(pts, true);
+  else g.lineStyle(theme.shape.edge, hexToInt(color)).strokePoints(pts, true, true);
+}
+
+/** How far in a star's inner corners sit, as a share of its radius (drawStar). */
+const STAR_INNER = 0.45;
+
+/**
+ * A run medal's five-pointed star of radius `r` centred at (cx, cy), a point up: filled when the
+ * medal is earned, outlined otherwise. Only the medals use it (critique 41: a mark means one thing;
+ * the diamond stays the mark of progress steps).
+ * @example drawStar(g, theme, 52, 52, 28, theme.colors.gold, true)
+ */
+export function drawStar(g: Phaser.GameObjects.Graphics, theme: Theme, cx: number, cy: number, r: number, color: string, filled: boolean): void {
+  const pts = vecs(Array.from({ length: 10 }, (_, i) => {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 === 0 ? r : r * STAR_INNER;
+    return { x: cx + d * Math.cos(a), y: cy + d * Math.sin(a) };
+  }));
   if (filled) g.fillStyle(hexToInt(color)).fillPoints(pts, true);
   else g.lineStyle(theme.shape.edge, hexToInt(color)).strokePoints(pts, true, true);
 }

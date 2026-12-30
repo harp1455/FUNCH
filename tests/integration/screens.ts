@@ -549,7 +549,15 @@ export type ResultView = {
   /** Each member's level before and after, and the ids of what it taught him. */
   levels: Record<string, [number, number]>;
   learned: Record<string, string[]>;
-  medals: { id: 'safe' | 'swift' | 'rally'; earned: boolean }[];
+  /** The run's medals; `fresh`: earned for the first time on its hunt (a NEW tag on its plate, 통합 할 일 15). */
+  medals: { id: 'safe' | 'swift' | 'rally'; earned: boolean; fresh: boolean }[];
+  /**
+   * 통합 할 일 15: a won run's record on the board's head ("클리어 3회 · 최고 9라운드"; `best`, gold
+   * "최고 기록 · n라운드" for a new best below an earlier one); null for a lost run.
+   */
+  record: { text: string; best: boolean } | null;
+  /** The affection the run added to each member ("호감도 +1" in his row; 0 for a lost run). */
+  affection: Record<string, number>;
   unlocked: string[];
   /** Each member's picture in the party art (null: the placeholder bust). */
   art: Record<string, string | null>;

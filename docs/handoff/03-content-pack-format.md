@@ -168,8 +168,11 @@
 | `affection` | `{ "kind": "affection", "char": "kai", "gte": 10 }` | 호감도가 `gte` 이상 | 캐릭터가 있어야 한다. `gte`는 숫자 |
 | `flag` | `{ "kind": "flag", "id": "ch1_spar_more" }` | 그 플래그가 켜짐 | 어딘가(장면의 `onComplete.setFlags` 또는 선택지의 `set`)에서 켜는 플래그여야 한다 |
 | `sceneSeen` | `{ "kind": "sceneSeen", "id": "ch1_intro" }` | 그 장면을 봤음 | 그 장면이 있어야 한다 |
+| `level` | `{ "kind": "level", "char": "taeho", "gte": 10 }` | 캐릭터의 레벨(토벌 경험치, 기본 레벨 곡선)이 `gte` 이상 | 캐릭터가 있어야 한다. `gte`는 숫자. **APK 기본 데이터 전용** |
+| `clear` | `{ "kind": "clear", "run": "ch1_hunt1", "gte": 3 }` | 그 토벌을 `gte`번 이상 이김(재대결은 따로 센다) | 토벌이 있어야 한다. `gte`는 숫자. **APK 기본 데이터 전용** |
+| `medal` | `{ "kind": "medal", "run": "ch1_hunt1", "gte": 3 }` | 그 토벌에서 한 번이라도 딴 메달이 `gte`개 이상 | 토벌이 있어야 한다. `gte`는 숫자. **APK 기본 데이터 전용** |
 
-이 다섯 가지 말고 다른 `kind`는 오류다(영영 풀리지 않는 자물쇠가 되기 때문이다).
+이 여덟 가지 말고 다른 `kind`는 오류다(영영 풀리지 않는 자물쇠가 되기 때문이다). `level`, `clear`, `medal`은 통합 할 일 15(2026-12-30)에 더했다. 그 전 APK는 이 셋을 모르므로 R2에 올리는 팩(대본·시즌 파일)에 쓰면 그 APK가 팩 전체를 거절한다. 새 APK가 다 퍼질 때까지 APK에 들어가는 `data/base/`에만 쓴다.
 
 예: 4.2 대본을 쓰는 장면
 

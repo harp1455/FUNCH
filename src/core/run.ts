@@ -1,9 +1,10 @@
 import type { AugmentDef, ContentPack, StatBlock } from './types';
 import type { Progress } from './progress';
+import { huntRecord } from './records';
 import { defaultTuning, type Tuning } from './tuning';
 import { effectiveStats } from './stats';
 import { addFatigue } from './care';
-import { addTally, currencyWithMedals, type RunTally } from './grade';
+import { addTally, currencyWithMedals, medalsOf, mergeMedals, type RunTally } from './grade';
 import { battleKit, type BattleKit } from './growth';
 import { perksOf } from './perks';
 import { withRun } from './runSave';
@@ -257,7 +258,11 @@ export function restBetween(rs: RunState, p: Progress, pack: ContentPack, tuning
  * to tuning.careMax (spec 2026-12-21-lobby-care-overheat §2) — but a run given up
  * before it fought a battle (`fought` 0) pays and refills nothing, so 포기 → 다시 토벌
  * cannot farm exp or care chances (review 2026-12-22, 전투 전 포기 보상). The hunt's record
- * (progress.ts HuntRecord) counts the loss (`lost` + 1); a win sets an existing `lost` back to 0.
+ * (progress.ts HuntRecord, under the id of the run played) counts the loss (`lost` + 1); a win
+ * sets `lost` to 0, counts a clear, keeps the fewer rounds (a run with no tally leaves `best` as it
+ * was) and adds the medals it earned, making the record when there is none (통합 할 일 15). A won
+ * run also brings each of its party closer: `tuning.winAffection` affection, `winAffectionMedals`
+ * when it earned every one of its medals.
  * The run the save kept (Progress.run, core/runSave.ts) is taken out, also for a run that pays nothing.
  * @throws Error unless status is 'won' or 'lost'.
  */
@@ -268,16 +273,29 @@ export function finishRun(rs: RunState, p: Progress, pack: ContentPack, tuning: 
   const out = structuredClone(withRun(p, null));
   const won = rs.status === 'won';
   if (!won && (rs.fought ?? 0) === 0) return out;
-  // The hunt's record (HuntRecord.lost): a loss adds one, a win sets it back to 0. A save with no
-  // record gets none from a win, so a player who never lost keeps a save with no `hunts` at all.
+  // The hunt's record (HuntRecord): a loss adds one to `lost`; a win sets it back to 0 and adds the
+  // clear, the rounds and the medals. Keys this build does not know stay as they were.
   const record = out.hunts?.[rs.runId];
   if (!won) out.hunts = { ...out.hunts, [rs.runId]: { ...record, lost: (record?.lost ?? 0) + 1 } };
-  else if (record) out.hunts![rs.runId] = { ...record, lost: 0 };
+  const medals = won ? medalsOf(rs, pack, tuning) : [];
+  if (won) {
+    const had = huntRecord(out, rs.runId), rounds = rs.tally?.rounds;
+    const best = rounds === undefined ? had.best : Math.min(had.best ?? rounds, rounds);
+    out.hunts = {
+      ...out.hunts,
+      [rs.runId]: {
+        ...record, lost: 0, clears: had.clears + 1, ...(best === null ? {} : { best }),
+        medals: mergeMedals(had.medals, medals.filter((m) => m.earned).map((m) => m.id)),
+      },
+    };
+  }
   const exp = won ? rewards.exp : Math.floor(rewards.exp * tuning.loseExpRatio);
   for (const c of rs.party) out.exp[c] = (out.exp[c] ?? 0) + exp;
   if (won) {
     out.currency += currencyWithMedals(rs, pack, tuning);
     if (completesQuest && !out.questsDone.includes(completesQuest)) out.questsDone.push(completesQuest);
+    const closer = medals.length > 0 && medals.every((m) => m.earned) ? tuning.winAffectionMedals : tuning.winAffection;
+    for (const c of rs.party) out.affection[c] = (out.affection[c] ?? 0) + closer;
   }
   const heat = { ...(rs.fatigue ?? {}) };
   for (const [c, g] of Object.entries(bodyHeat(rs, tuning))) heat[c] = (heat[c] ?? 0) + g;

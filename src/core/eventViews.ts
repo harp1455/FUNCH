@@ -86,7 +86,8 @@ export function eventsWaiting(pack: ContentPack, p: Progress, now: number, stats
 /**
  * The characters a season brings to join: listed in some event's `chars`, with a `joins`
  * condition that only season content can meet — a flag that only season scenes set (by their
- * onComplete or a choice in their script), a season scene, or a quest only season runs complete.
+ * onComplete or a choice in their script), a season scene, a quest only season runs complete, or a
+ * win or medals on a season run.
  * Season scenes and runs are those only events lead to, with what they chain on to (events.ts
  * seasonContent). A regular character an event features (one that a chapter brings) is not one,
  * so he is never hidden when the season ends.
@@ -116,6 +117,8 @@ function seasonCharacters(pack: ContentPack): Set<string> {
         const runs = Object.values(pack.runs).filter((r) => r.completesQuest === c.id).map((r) => r.id);
         return runs.length > 0 && runs.every(only.run);
       }
+      // Won, or a medal earned, on a season hunt.
+      case 'clear': case 'medal': return only.run(c.run);
       default: return false;
     }
   };

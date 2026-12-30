@@ -1,5 +1,7 @@
 import type { Condition, StatBlock } from './types';
 import type { Progress } from './progress';
+import { huntRecord } from './records';
+import { levelOf } from './growth';
 
 /**
  * True when progress meets one condition. `statsOf` supplies a character's effective stats.
@@ -18,6 +20,9 @@ export function conditionMet(
     case 'sceneSeen': return p.seenScenes.includes(c.id);
     case 'affection': return (p.affection[c.char] ?? 0) >= c.gte;
     case 'stat': return statsOf(c.char)[c.stat] >= c.gte;
+    case 'level': return levelOf(p, c.char) >= c.gte;
+    case 'clear': return huntRecord(p, c.run).clears >= c.gte;
+    case 'medal': return huntRecord(p, c.run).medals.length >= c.gte;
   }
 }
 

@@ -507,10 +507,13 @@ test('@run a won hunt that takes a member closer to his next bond scene shows �
   expect(s.result!.levels[IJUN]).toEqual([1, 2]);
   const bond = s.result!.bond!;
   expect(bond).toMatchObject({ char: IJUN, sceneId: IJUN_ADULT, title: `${characters[IJUN].name} · 1단계`, met: 1, total: 3 });
-  // 「첫 과열」 met, the attack 21 → 22 of 23, affection 0: (1 + atk/23 + 0) / 3.
-  const atkRatio = (n: number): number => (1 + grownAt(IJUN, IJUN_ATK.stat!, n) / IJUN_ATK.gte!) / 3;
-  expect(bond.before).toBeCloseTo(atkRatio(1));
-  expect(bond.after).toBeCloseTo(atkRatio(2));
+  // 「첫 과열」 met, the attack 21 → 22 of 23, affection 0 → what the win added (통합 15, config
+  // winAffection): (1 + atk/23 + affection/6) / 3.
+  const won = s.result!.affection[IJUN];
+  expect(won).toBeGreaterThan(0);
+  const ratio = (n: number, affection: number): number => (1 + grownAt(IJUN, IJUN_ATK.stat!, n) / IJUN_ATK.gte! + affection / IJUN_AFFECTION) / 3;
+  expect(bond.before).toBeCloseTo(ratio(1, 0));
+  expect(bond.after).toBeCloseTo(ratio(2, won));
   await page.waitForTimeout(500);
   expectInsideSafe(await state(page));
   await page.screenshot({ path: `${EVIDENCE}/run-result-bond.png` });

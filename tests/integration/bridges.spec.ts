@@ -142,6 +142,9 @@ test('@story the first win of the hunt goes on into 「첫 과열」, and its en
   expect(s.result).toMatchObject({ outcome: 'won', story: FIRSTHEAT, unlocked: [], cta: { label: '이야기 계속', enabled: true } });
   // the hunt left 이준 some 히트, which 「첫 과열」 will release
   expect(s.result!.fatigue[RELEASED].now).toBeGreaterThan(0);
+  // the win brought each member closer (통합 15: config winAffection, more with every medal)
+  const won = s.result!.affection;
+  expect(Object.values(won).every(n => n > 0)).toBe(true);
   await tap(page, s.result!.cta.rect);
 
   // Assert: 「첫 과열」, the third story of chapter 1, with its choice.
@@ -180,7 +183,7 @@ test('@story the first win of the hunt goes on into 「첫 과열」, and its en
   const bonus = scenes[BOND].onComplete.statBonus!;
   expect(s.progress!.seenScenes).toEqual([...PAST_INTRO, AMP, FIRSTHEAT, BOND]);
   expect(s.progress!.sceneBonuses).toEqual({ [bonus.char]: bonus.mods });
-  expect(s.progress!.affection[pick.affection!.char]).toBe(pick.affection!.delta);
+  expect(s.progress!.affection[pick.affection!.char]).toBe(pick.affection!.delta + (won[pick.affection!.char] ?? 0));
   expect(s.progress!.questsDone).toEqual([HUNT.completesQuest]);
   // the bond scene, seen to its end the first time, released his 히트; 이준's stays at 0
   expect(s.progress!.fatigue[HEATED]).toBe(0);

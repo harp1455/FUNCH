@@ -3,7 +3,9 @@
 // Everything is derived from the pack, so a new pack's scenes and quests read right with no
 // extra text fields. Pure: no Phaser.
 import { conditionMet } from './conditions';
+import { levelOf } from './growth';
 import type { Progress } from './progress';
+import { huntRecord } from './records';
 import type { AttackType, AugmentDef, Condition, ContentPack, Element, PerkKey, RunDef, SceneDef, SkillDef, StatBlock } from './types';
 
 /**
@@ -130,6 +132,14 @@ export function runTitle(pack: ContentPack, runId: string): string {
 }
 
 /**
+ * A run's name as a condition names it: its `name` ("머슬팩토리"), else its title (runTitle).
+ * @example runName(pack, 'ch1_hunt1') // '머슬팩토리'
+ */
+export function runName(pack: ContentPack, runId: string): string {
+  return pack.runs[runId]?.name || runTitle(pack, runId);
+}
+
+/**
  * What a run is, for its chapter node: "토벌 <n>판", with " · 판 사이 증강" when an augment is
  * picked between its battles (more than one battle and augmentChoices > 0).
  * @example runSummary(pack.runs.ch1_hunt1) // '토벌 3판 · 판 사이 증강'
@@ -184,8 +194,8 @@ function numeric(current: number, target: number, stat: keyof StatBlock | null):
 }
 
 /**
- * One condition in plain Korean with whether it is met, and for affection and stat conditions
- * the progress toward it. Quest and scene names come from the pack (see questTitle, sceneTitle).
+ * One condition in plain Korean with whether it is met, and for affection, stat, level, clear and
+ * medal conditions the progress toward it. Quest and scene names come from the pack (see questTitle, sceneTitle).
  * `met` is conditionMet's verdict, so it always agrees with evaluate().
  * @example describeCondition({ kind: 'affection', char: 'taeho', gte: 10 }, pack, p, statsOf)
  *          // { text: '태호 호감도 10 이상', met: false, progress: { ratio: 0.5, current: '5', target: '10' } }
@@ -212,6 +222,12 @@ export function describeCondition(
         met,
         progress: numeric(statsOf(c.char)[c.stat], c.gte, c.stat),
       };
+    case 'level':
+      return { text: `${characterName(pack, c.char)} 레벨 ${c.gte} 이상`, met, progress: numeric(levelOf(p, c.char), c.gte, null) };
+    case 'clear':
+      return { text: `${runName(pack, c.run)} ${c.gte}번 클리어`, met, progress: numeric(huntRecord(p, c.run).clears, c.gte, null) };
+    case 'medal':
+      return { text: `${runName(pack, c.run)} 메달 ${c.gte}개`, met, progress: numeric(huntRecord(p, c.run).medals.length, c.gte, null) };
   }
 }
 

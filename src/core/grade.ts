@@ -1,10 +1,11 @@
 // The three medals of a won run (spec 2026-12-22-battle-break §7): 무사 귀환 (nobody fell),
 // 속전속결 (won within the run's par rounds) and 총공세 (전원 협공 called often enough). They pay a
-// little more currency and say what to try next time; nothing about them is saved. Pure: no Phaser.
+// little more currency and say what to try next time. The hunt's record keeps the ones ever earned
+// (progress.ts HuntRecord.medals, filled by finishRun: 통합 할 일 15). Pure: no Phaser.
 import type { BattleState } from './battle';
 import type { RunState } from './run';
 import { defaultTuning, type Tuning } from './tuning';
-import type { ContentPack } from './types';
+import type { ContentPack, RunDef } from './types';
 
 /** What a run's battles counted up. */
 export type RunTally = { rounds: number; fallen: number; rallies: number; breaks: number; blocks: number };
@@ -33,6 +34,28 @@ export function addTally(a: RunTally | undefined, b: RunTally): RunTally {
 
 /** A medal: whether the run earned it, and what it asks. */
 export type Medal = { id: 'safe' | 'swift' | 'rally'; name: string; text: string; earned: boolean };
+
+/** The medals in the order a run lists them (medalsOf), the order a hunt's record keeps them in. */
+export const MEDAL_ORDER: readonly Medal['id'][] = ['safe', 'swift', 'rally'];
+
+/**
+ * The medals of record `had` together with `earned`, each once, in MEDAL_ORDER; an id this build
+ * does not know (a later build's) stays, after them, in the order it had.
+ * @example mergeMedals(['rally'], ['safe']) // ['safe', 'rally']
+ */
+export function mergeMedals(had: readonly string[], earned: readonly string[]): string[] {
+  const all = new Set([...had, ...earned]);
+  const known: readonly string[] = MEDAL_ORDER;
+  return [...MEDAL_ORDER.filter((id) => all.has(id)), ...[...all].filter((id) => !known.includes(id))];
+}
+
+/**
+ * The medals run `run` has, in MEDAL_ORDER: 속전속결 only when its data has a par.
+ * @example medalIds(pack.runs.ch1_hunt1) // ['safe', 'swift', 'rally']
+ */
+export function medalIds(run: Pick<RunDef, 'par'>): Medal['id'][] {
+  return MEDAL_ORDER.filter((id) => id !== 'swift' || run.par !== undefined);
+}
 
 /**
  * The run's medals. A run that was not won earns none; one whose data has no par has no 속전속결.

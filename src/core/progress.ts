@@ -77,12 +77,17 @@ export type Progress = {
 };
 
 /**
- * One hunt's record in the save. Every key is optional, so later builds can add their own (통합
- * 15: clears, best rounds) and a build that does not know a key keeps the save readable.
+ * One hunt's record in the save, by the id of the run that was played (a rematch keeps its own).
+ * Every key is optional, so later builds can add their own and a build that does not know a key
+ * keeps the save readable (save.ts isHunt checks `lost` alone). finishRun (core/run.ts) keeps it.
  * - `lost`: runs of this hunt lost in a row (after at least one battle) since it was last won.
+ * - `clears`: runs of this hunt won (통합 할 일 15; spec 2026-12-30-hunt-records-design §1).
+ * - `best`: the fewest rounds, all battles together, of a won run that counted them.
+ * - `medals`: the ids of the medals ever earned on it (core/grade.ts Medal), in medal order.
+ * Read the last three through core/records.ts huntRecord, which takes a wrong type for none.
  * @example lostInRow(p, 'ch1_mujin') // p.hunts?.ch1_mujin?.lost ?? 0
  */
-export type HuntRecord = { lost?: number };
+export type HuntRecord = { lost?: number; clears?: number; best?: number; medals?: string[] };
 
 /** How many runs of hunt `runId` were lost in a row (HuntRecord.lost); 0 with no record. */
 export function lostInRow(p: Progress, runId: string): number {

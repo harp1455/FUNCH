@@ -2,8 +2,9 @@
 // the hunt was in. Eye path: the banner → the reward board top to bottom → what was learned → the
 // unlock card (largest, last) → 로비로.
 //   settle    on arrival the finished run is settled once by core finishRun — a won run pays the
-//             run's exp to every member, its currency (more with medals), and records its quest
-//             (completesQuest); a lost run (a lost battle or 토벌 포기) pays floor(exp × loseExpRatio)
+//             run's exp to every member, its currency (more with medals), affection to every member
+//             (config winAffection, more with every medal), and records its quest (completesQuest)
+//             and its hunt's clear, best rounds and medals (core/records.ts); a lost run (a lost battle or 토벌 포기) pays floor(exp × loseExpRatio)
 //             only, a run given up before its first battle nothing ("전투 전 포기 · 보상 없음" on the
 //             board) — and the new progress is committed (saved) at once; the run in progress is
 //             cleared, so nothing is paid twice. What it paid is read off the two progresses.
@@ -15,11 +16,15 @@
 //             히트 they left (config augmentHeat each) is in his row's "히트 n (+m)".
 //   party     the members side by side in leaning panels, the one who dealt the most damage in the
 //             middle, larger, under an MVP slab with his damage; the others a shade darker.
-//   medals    under the party, the run's three medals (core/grade.ts): lit with the currency each
-//             added, or unlit with what it asks.
-//   board     ① a row per member: face, level (→ the new one), the exp bar filling, "+60 EXP", the
+//   medals    under the party, the run's three medals (core/grade.ts), a star each (ui/marks.ts
+//             drawStar: the star is the medals' mark alone): lit with the currency each added, or
+//             unlit with what it asks; a NEW tag on its top edge for one this hunt never earned before.
+//   board     on its head right, a won run's record: "클리어 3회 · 최고 9라운드", or gold "최고 기록 · 8라운드"
+//             when the run took the best below an earlier one (통합 할 일 15).
+//             ① a row per member: face, level (→ the new one), the exp bar filling, "+60 EXP", the
 //             히트 the run left on him ("히트 64 (+36)", blood "과열" once it reached overheatAt; spec
-//             2026-12-21-lobby-care-overheat §2) and what the new level taught him; LearnCall then
+//             2026-12-21-lobby-care-overheat §2), "호감도 +1" left of it on a won run, and what the
+//             new level taught him; LearnCall then
 //             says so across the screen for the first of them, ② what the battles counted up (with
 //             room for it), ③ currency, ④ 다음 결속 (won runs, 통합 할 일 5): the member whose next
 //             결속 장면 the run took furthest (core/bondChange.ts bondRise; not one the unlock card
@@ -84,6 +89,7 @@ import { LOSS_CAUSE_NAMES, lossHelp, lossTip, type LossHelp } from '../core/loss
 import { fixedMembers } from '../core/party';
 import { huntRunId } from '../core/rematch';
 import { lostInRow, type Progress } from '../core/progress';
+import { huntRecord, recordText } from '../core/records';
 import { bodyHeat, bodyOwner, finishRun } from '../core/run';
 import { playable } from '../core/standIn';
 import { effectiveStats } from '../core/stats';
@@ -95,7 +101,7 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, slots, type Rect } from '../ui/layout';
-import { HEAT_TONE, addNewTag, drawBar, drawDiamond } from '../ui/marks';
+import { HEAT_TONE, addNewTag, drawBar, drawStar } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints, type Pt } from '../ui/shapes';
 import { addEmbers, addVeiledStage } from '../ui/stage';
@@ -156,6 +162,8 @@ const HOT_NOTE_H = 36;
  */
 const EPISODE_NOTE = { h: 40 } as const;
 const NEW_TAG = { w: 88, h: 34 } as const;
+/** A medal plate's NEW tag (first earned on its hunt): its left inset; it stands across the plate's top edge. */
+const MEDAL_NEW = { x: 16 } as const;
 /** How many learned things LearnCall says across the screen; the rows name them all. */
 const CALLS = 2;
 /** How dark the place behind the screen is. */
@@ -189,6 +197,15 @@ type Rewards = {
   expBefore: Record<string, number>;
   learned: Record<string, LearnView[]>;
   medals: Medal[];
+  /** The ids of the medals the run earned that its hunt's record did not have before (each gets a NEW tag). */
+  medalsNew: string[];
+  /**
+   * A won run's line on the board's head (core/records.ts): its hunt's wins and best rounds, or,
+   * when the run took the best below an earlier one, that ("최고 기록 · n라운드", gold); else null.
+   */
+  record: { text: string; best: boolean } | null;
+  /** The affection the run added to each member (a won run's tuning.winAffection, core finishRun). */
+  affection: Record<string, number>;
   /** The currency one medal added. */
   medalPay: number;
   tally: RunTally | null;
@@ -341,6 +358,8 @@ export class ResultScene extends Phaser.Scene {
     const capY = BOARD.head - t.text.caption.size - sp[3];
     board.add(addText(this, t, 'caption', '성장', col.textDim).setPosition(c.x, capY));
     if (rewards.forfeit) board.add(addText(this, t, 'caption', '전투 전 포기 · 보상 없음', col.textDim).setOrigin(1, 0).setPosition(c.x + c.w, capY));
+    // A won run's record where a forfeit's note stands (the two never meet): gold when it is a new best.
+    else if (rewards.record) board.add(addText(this, t, 'caption', rewards.record.text, rewards.record.best ? col.gold : col.textDim).setOrigin(1, 0).setPosition(c.x + c.w, capY));
     const expRows = rewards.party.map((id, i) => this.makeExpRow(ctx, board, id, { x: c.x, y: BOARD.head + i * rowH, w: c.w, h: rowH }));
     let y = BOARD.head + members * rowH + BOARD.gap;
     if (tally) {
@@ -464,6 +483,9 @@ export class ResultScene extends Phaser.Scene {
     const retry = this.retryWay(ctx, after, rs.runId);
     const forfeit = rs.status === 'lost' && (rs.fought ?? 0) === 0;
     const owner = rs.augments.length > 0 && !forfeit ? bodyOwner(rs) : null;
+    const medals = medalsOf(rs, ctx.pack, ctx.tuning), had = huntRecord(before, rs.runId), has = huntRecord(after, rs.runId);
+    const lower = rs.status === 'won' && had.best !== null && has.best !== null && has.best < had.best;
+    const recordLine = rs.status === 'won' ? recordText(has) : null;
     return {
       won: rs.status === 'won', runId: rs.runId, exp, currency: after.currency - before.currency,
       unlocked: unlocked.map(e => ({ id: e.id, title: e.title })), party: [...rs.party], mvp, fatigue, story, episode,
@@ -471,7 +493,10 @@ export class ResultScene extends Phaser.Scene {
       body: owner === null ? null : { char: owner, augments: [...rs.augments], heat: bodyHeat(rs, ctx.tuning)[owner] ?? 0, battles: rs.fatigue?.[owner] ?? 0 },
       expBefore: Object.fromEntries(rs.party.map(id => [id, before.exp[id] ?? 0])),
       learned: Object.fromEntries(rs.party.map(id => [id, newlyLearned(id, before, after, ctx.pack, ctx.tuning)])),
-      medals: medalsOf(rs, ctx.pack, ctx.tuning), medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
+      medals, medalPay: Math.floor(ctx.pack.runs[rs.runId].rewards.currency * ctx.tuning.medalBonus),
+      medalsNew: medals.filter(m => m.earned && !had.medals.includes(m.id)).map(m => m.id),
+      record: lower ? { text: `최고 기록 · ${has.best}라운드`, best: true } : recordLine === null ? null : { text: recordLine, best: false },
+      affection: Object.fromEntries(rs.party.map(id => [id, (after.affection[id] ?? 0) - (before.affection[id] ?? 0)])),
       tally: rs.tally ?? null, dealt: { ...dealt },
       retry,
       back: session.back ?? null,
@@ -523,11 +548,15 @@ export class ResultScene extends Phaser.Scene {
     const g = this.add.graphics();
     const tired = w.fatigue[id], text = tired ? (tired.hot ? `과열 · 히트 ${tired.now} (+${tired.gain})` : `히트 ${tired.now} (+${tired.gain})`) : '';
     const fatigue = addText(this, t, 'caption', text, tired ? col[HEAT_TONE[tired.level]] : col.textDim).setOrigin(1, 0.5).setPosition(right, low);
+    // What the won run added to his affection, left of his 히트 (통합 할 일 15).
+    const closer = w.affection[id] ?? 0;
+    const affection = addText(this, t, 'caption', closer > 0 ? `호감도 +${closer}` : '', col.gold).setOrigin(1, 0.5).setPosition(right - (fatigue.width > 0 ? fatigue.width + sp[4] : 0), low);
     const names = (w.learned[id] ?? []).map(l => l.name).join(' · ');
     const learned = addText(this, t, 'caption', '', col.gold).setOrigin(0, 0.5).setPosition(x, low).setAlpha(0);
-    if (names) fitText(learned, `배움 · ${names}`, { w: barW - fatigue.width - sp[4], h: 34 });
+    const taken = fatigue.width + (closer > 0 ? affection.width + sp[4] : 0);
+    if (names) fitText(learned, `배움 · ${names}`, { w: barW - taken - sp[4], h: 34 });
     const rule = this.add.graphics().fillStyle(hexToInt(col.panelEdge), t.shape.frameLineAlpha * 2).fillRect(r.x, r.y + r.h - HAIRLINE, r.w, HAIRLINE);
-    row.add([face, name, level, num, g, fatigue, learned, rule]);
+    row.add([face, name, level, num, g, fatigue, affection, learned, rule]);
     board.add(row);
     const before = w.expBefore[id] ?? 0, first = levelView(before, ctx.tuning).level;
     // The bar and the level as `gained` of the exp has gone in: a level-up starts the bar over.
@@ -671,7 +700,7 @@ export class ResultScene extends Phaser.Scene {
     return box;
   }
 
-  /** The run's medals under the party, lit when earned (none for a lost run). */
+  /** The run's medals under the party, a star each, lit when earned (none for a lost run); one earned for the first time on this hunt wears a NEW tag. */
   private makeMedals(): Phaser.GameObjects.Container[] {
     const t = this.theme, col = t.colors, sp = t.space, w = this.rewards;
     if (!w.won) return [];
@@ -679,14 +708,15 @@ export class ResultScene extends Phaser.Scene {
       const g = this.add.graphics(), cy = MEDALS.h / 2, pts = tagPoints(MEDALS.w, MEDALS.h, t.shape.tagCut);
       g.fillStyle(hexToInt(m.earned ? col.gold : col.panelEdge), m.earned ? 1 : 0.6).fillPoints(vecs(pts), true)
         .fillStyle(hexToInt(m.earned ? mix(col.bg, col.gold, 0.16) : col.bg), 1).fillPoints(vecs(insetPolygon(pts, t.shape.edge)), true);
-      drawDiamond(g, t, 52, cy, 28, m.earned ? col.gold : col.panelEdge, m.earned);
-      drawDiamond(g, t, 52, cy, 14, m.earned ? col.bg : col.panelEdge, m.earned);
+      drawStar(g, t, 52, cy, 30, m.earned ? col.gold : col.panelEdge, m.earned);
       const x = 96, name = addText(this, t, 'labelSmall', m.name, m.earned ? col.text : col.textDim).setOrigin(0, 0.5).setPosition(x, cy - 20);
       const parts: Phaser.GameObjects.GameObject[] = [g, name];
       const note = addText(this, t, 'caption', '', col.textDim).setOrigin(0, 0.5).setPosition(x, cy + 20);
       fitText(note, m.text, { w: MEDALS.w - x - sp[3], h: 34 }, 0.8);
       parts.push(note);
       if (m.earned && w.medalPay > 0) parts.push(addText(this, t, 'numberSmall', `+${w.medalPay}`, col.gold).setOrigin(1, 0.5).setPosition(MEDALS.w - sp[4], cy - 20));
+      // NEW over the plate's top edge, at its left.
+      if (w.medalsNew.includes(m.id)) parts.push(addNewTag(this, t, { x: MEDAL_NEW.x, y: -NEW_TAG.h / 2, w: NEW_TAG.w, h: NEW_TAG.h }).setName(`medal-new-${m.id}`));
       return this.add.container(MEDALS.x + i * (MEDALS.w + MEDALS.gap), MEDALS.y, parts);
     });
   }
@@ -948,7 +978,10 @@ export class ResultScene extends Phaser.Scene {
       currency: r.currency,
       levels: Object.fromEntries(r.party.map(id => { const at = (n: number): number => levelView(n, getCtx(this).tuning).level; return [id, [at(r.expBefore[id]), at(r.expBefore[id] + r.exp[id])]]; })),
       learned: Object.fromEntries(r.party.map(id => [id, r.learned[id].map(l => l.id)])),
-      medals: r.medals.map(m => ({ id: m.id, earned: m.earned })),
+      medals: r.medals.map(m => ({ id: m.id, earned: m.earned, fresh: r.medalsNew.includes(m.id) })),
+      // 통합 할 일 15: the hunt's record on the board's head and what the run added to each member's affection.
+      record: r.record ? { ...r.record } : null,
+      affection: { ...r.affection },
       unlocked: r.unlocked.map(u => u.id),
       fatigue: structuredClone(r.fatigue),
       mvp: r.mvp,

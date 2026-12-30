@@ -176,6 +176,12 @@ test('@loop a fresh save plays one turn of the loop: name, stories, hunt, bond s
     expect(s.result!.learned[id].length, id).toBeGreaterThan(0);
   }
   const purse = paid(HUNT, s.result!);
+  // The win brings each member closer (통합 15: config winAffection, more with every medal); 이준 still
+  // needs the care room for his scene.
+  const fromWin = s.result!.affection[IJUN];
+  expect(fromWin).toBeGreaterThan(0);
+  const ijunAfterHunt = IJUN_FROM_STORIES + fromWin;
+  expect(IJUN_AFFECTION_NEEDED).toBeGreaterThan(ijunAfterHunt);
   await shot(page, '3-result');
 
   // 4. 이야기 계속: 「첫 과열」 (its choice gives 이준 affection), then at its end taeho_adult_1 at
@@ -192,7 +198,7 @@ test('@loop a fresh save plays one turn of the loop: name, stories, hunt, bond s
   s = await arrive(page, 'Lobby');
   expect(s.progress).toMatchObject({ questsDone: [QUEST], currency: purse, sceneBonuses: { [BONUS.char]: BONUS.mods } });
   expect(s.progress!.seenScenes).toEqual([PROLOGUE, INTRO, AMP, FIRSTHEAT, ADULT]);
-  expect(s.progress!.affection[IJUN]).toBe(IJUN_FROM_STORIES);
+  expect(s.progress!.affection[IJUN]).toBe(ijunAfterHunt);
   expect(s.lobby!.nodes.find(n => n.ref === FIRSTHEAT)!.state).toBe('done');
   expect(s.lobby!.nodes.find(n => n.ref === ADULT)!.state).toBe('done');
   expect(s.lobby!.buttons.gallery.isNew).toBe(false);
@@ -228,7 +234,7 @@ test('@loop a fresh save plays one turn of the loop: name, stories, hunt, bond s
   await tap(page, s.care!.members.find(m => m.id === IJUN)!.rect);
   await expect.poll(async () => (await state(page)).care!.selected).toBe(IJUN);
   let affection = (await state(page)).care!.members.find(m => m.id === IJUN)!.affection;
-  expect(affection).toBe(IJUN_FROM_STORIES);
+  expect(affection).toBe(ijunAfterHunt);
   while (affection < IJUN_AFFECTION_NEEDED) {
     s = await careAction(page, 'talk');
     affection += TALK.affection;

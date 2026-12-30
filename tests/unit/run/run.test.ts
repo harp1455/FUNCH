@@ -143,27 +143,31 @@ describe('run flow', () => {
 });
 
 describe('finishRun', () => {
-  it('won: pays currency, exp to each party member, records the quest once', () => {
+  it('won: pays currency, exp and affection to each party member, records the quest once', () => {
     const p = newProgress(pack);
     const rs = playWin(1);
     const out = finishRun(rs, p, pack);
     expect(out.currency).toBe(p.currency + runDef.rewards.currency);
     for (const c of party) expect(out.exp[c]).toBe(p.exp[c] + runDef.rewards.exp);
+    for (const c of party) expect(out.affection[c]).toBe((p.affection[c] ?? 0) + defaultTuning.winAffection);
     expect(out.exp.haru).toBe(p.exp.haru);
+    expect(out.affection.haru).toBe(p.affection.haru);
     expect(out.questsDone).toEqual([runDef.completesQuest]);
     expect(finishRun(rs, out, pack).questsDone).toEqual([runDef.completesQuest]);
     expect(p.currency).toBe(0);
     expect(JSON.stringify(out)).not.toMatch(/augment/i);
-    expect(Object.keys(out).sort()).toEqual(Object.keys(p).sort());
+    // The hunt's record (통합 할 일 15) is the one key a win adds.
+    expect(Object.keys(out).sort()).toEqual([...Object.keys(p), 'hunts'].sort());
   });
 
-  it('lost: floor(exp * loseExpRatio), no currency, no quest', () => {
+  it('lost: floor(exp * loseExpRatio), no currency, no affection, no quest', () => {
     const p = newProgress(pack);
     const rng = makeRng(1);
     const rs = onBattleEnd(foughtBattle(startRun(RUN, party, pack, rng), {}), 'lose', {}, pack, rng);
     const out = finishRun(rs, p, pack);
     const gain = Math.floor(runDef.rewards.exp * defaultTuning.loseExpRatio);
     for (const c of party) expect(out.exp[c]).toBe(p.exp[c] + gain);
+    expect(out.affection).toEqual(p.affection);
     expect(out.currency).toBe(p.currency);
     expect(out.questsDone).toEqual([]);
     expect(out.careLeft).toBe(defaultTuning.careMax);
@@ -217,19 +221,19 @@ describe('finishRun', () => {
       expect('hunts' in p).toBe(false);
     });
 
-    it('sets the count back to 0 on a win, keeping the other hunts and keys it does not know', () => {
-      // Arrange
-      const p = { ...newProgress(pack), hunts: { [RUN]: { lost: 2, clears: 4 }, other: { lost: 1 } } };
+    it('sets the count back to 0 on a win and counts the clear, keeping the other hunts and keys it does not know', () => {
+      // Arrange: the run counted no rounds (no tally), so it earns no medal and sets no best.
+      const p = { ...newProgress(pack), hunts: { [RUN]: { lost: 2, clears: 4, later: 'x' }, other: { lost: 1 } } };
 
       // Act
       const out = finishRun(playWin(1), p, pack);
 
       // Assert
-      expect(out.hunts).toEqual({ [RUN]: { lost: 0, clears: 4 }, other: { lost: 1 } });
+      expect(out.hunts).toEqual({ [RUN]: { lost: 0, clears: 5, medals: [], later: 'x' }, other: { lost: 1 } });
       expect(p.hunts[RUN].lost).toBe(2);
     });
 
-    it('writes no record for a win when the hunt has none', () => {
+    it('makes the record for a win when the hunt has none', () => {
       // Arrange
       const p = newProgress(pack);
 
@@ -237,7 +241,7 @@ describe('finishRun', () => {
       const out = finishRun(playWin(1), p, pack);
 
       // Assert
-      expect('hunts' in out).toBe(false);
+      expect(out.hunts).toEqual({ [RUN]: { lost: 0, clears: 1, medals: [] } });
     });
 
     it('does not count a run given up before any battle', () => {
