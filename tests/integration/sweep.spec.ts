@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
 import type { Screen, Screens } from './screens';
 
-const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'fatigueBattle' | 'overheatAt', { value: number }>;
+const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'fatigueBattle' | 'overheatAt' | 'medalBonus', { value: number }>;
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
@@ -124,6 +124,8 @@ test('@sweep 소탕 settles the hunt without its battles: exp, base currency and
   expect(texts(s)).not.toContain('MVP');
   expect(texts(s).some(t => t.startsWith('호감도'))).toBe(false);
   expect(texts(s)).not.toContain('NEW');
+  // The lit medal plates carry no currency share (a played win's plate shows +n).
+  expect(texts(s)).not.toContain(`+${Math.floor(CURRENCY * config.medalBonus.value)}`);
   // The save: paid, the clear counted, best and medals kept, no care refill, no affection, the party kept.
   await expect.poll(async () => (await saved(page)).hunts).toEqual({ [RUN]: { lost: 0, clears: 4, best: 3, medals: ALL } });
   const save = await saved(page);

@@ -210,12 +210,13 @@ export type Tuning = {
   /** Affection calming an overheated character (과열 진정) adds, with or without a scene. */
   overheatAffection: number;
   /**
-   * Affection a won run adds to each of its party, fallen or not (통합 할 일 15; spec
-   * 2026-12-30-hunt-records-design §1: a hunt won under the player's command brings them closer,
-   * less than a care talk). core/run.ts finishRun. Set it and winAffectionMedals to 0 to turn it off.
+   * Affection a won run adds to each of its party, fallen or not, but not a 소탕 (RunState.sweep;
+   * core/sweep.ts) (통합 할 일 15; spec 2026-12-30-hunt-records-design §1: a hunt won under the
+   * player's command brings them closer, less than a care talk). core/run.ts finishRun. Set it and
+   * winAffectionMedals to 0 to turn it off.
    */
   winAffection: number;
-  /** What winAffection becomes for a won run that earned every one of its medals (core/grade.ts medalsOf). */
+  /** What winAffection becomes for a won run that earned every one of its medals (core/grade.ts medalsOf); none for a 소탕 either. */
   winAffectionMedals: number;
   /** Name entry: the longest player name, in UTF-16 code units (`string.length`). */
   playerNameMax: number;
