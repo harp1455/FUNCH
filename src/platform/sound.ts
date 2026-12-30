@@ -106,6 +106,8 @@ export class SoundPlayer {
   private readonly files: SoundCache<string>;
   private readonly decoded: SoundCache<AudioBuffer>;
   private readonly loading = new Map<string, Promise<void>>();
+  /** Music reads under way, so a second ask for the same piece waits for the first read. */
+  private readonly reading = new Map<string, Promise<string | null>>();
   /** Names that could not be read, decoded or played: never tried again this launch. */
   private readonly bad = new Set<string>();
   private readonly warned = new Set<string>();
@@ -154,8 +156,12 @@ export class SoundPlayer {
     } else {
       this.setGain(this.master, levelGain(level, this.d.knobs), 0);
       if (was === 'off') {
-        if (this.track) this.wake();
-        else if (this.wanted !== null) this.music(this.wanted);
+        // A piece held from before 끄기 that the screen no longer wants goes (its successor's read
+        // may have ended under 끄기 and been dropped); the device 끄기 suspended starts again, with
+        // or without a piece; then the wanted piece is asked for if none is held.
+        if (this.track && this.track.name !== this.wanted) this.fadeOut();
+        this.wake();
+        if (!this.track && this.wanted !== null) this.music(this.wanted);
       }
     }
     this.publish();
@@ -193,7 +199,7 @@ export class SoundPlayer {
         return;
       }
       this.start(want, url);
-    });
+    }, (e: unknown) => this.warnOnce(`read:${want}`, `sound: could not read ${want}`, e));
   }
 
   /** Reads and decodes effects `names` ahead, so they sound at once when cued. Names not installed are passed over. */
@@ -275,10 +281,19 @@ export class SoundPlayer {
     return ctx;
   }
 
-  /** The URL of music `name`, read now unless kept; null when it cannot be read. */
-  private async musicUrl(name: string): Promise<string | null> {
+  /** The URL of music `name`, read now unless kept or being read; null when it cannot be read. */
+  private musicUrl(name: string): Promise<string | null> {
     const kept = this.files.get(name);
-    if (kept !== undefined) return kept;
+    if (kept !== undefined) return Promise.resolve(kept);
+    const under = this.reading.get(name);
+    if (under) return under;
+    const job = this.readMusic(name).finally(() => this.reading.delete(name));
+    this.reading.set(name, job);
+    return job;
+  }
+
+  /** Reads music `name` and keeps its URL; null when it cannot be read. */
+  private async readMusic(name: string): Promise<string | null> {
     const bytes = await this.d.read(name).catch((e: unknown) => {
       this.warnOnce(`read:${name}`, `sound: could not read ${name}`, e);
       return null;

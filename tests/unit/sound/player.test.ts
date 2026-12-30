@@ -113,6 +113,8 @@ function rig(opts: {
   read?: (name: string) => Promise<Uint8Array | null>;
   knobs?: Partial<SoundDeps['knobs']>;
   sizes?: Record<string, number>;
+  /** The first media element refuses to play with this error name (a browser before any gesture). */
+  refuseFirst?: string;
 } = {}): Rig {
   const enc = new TextEncoder();
   const files = opts.installed ?? {};
@@ -130,7 +132,12 @@ function rig(opts: {
       ctx.failResume = opts.failResume ?? false;
       return ctx as unknown as AudioContext;
     },
-    makeMedia: () => { const m = new Media(); media.push(m); return m as unknown as HTMLAudioElement; },
+    makeMedia: () => {
+      const m = new Media();
+      if (media.length === 0 && opts.refuseFirst) m.refuse = opts.refuseFirst;
+      media.push(m);
+      return m as unknown as HTMLAudioElement;
+    },
     installed,
     read: opts.read ?? (async (name) => { reads.push(name); return files[name] === undefined ? null : enc.encode(files[name]); }),
     url: (bytes) => `blob:${new TextDecoder().decode(bytes)}`,
@@ -205,6 +212,83 @@ describe('SoundPlayer: the device', () => {
     expect(r.media[0].paused).toBe(false);
     expect(r.made()).toBe(1);
     expect(r.player.sfx('sfx_hit')).not.toBeNull();
+  });
+});
+
+describe('SoundPlayer: 끄기 and back (review of PR 72)', () => {
+  /** A read of `slow` that waits until `go()`; others answer at once. */
+  function slowRead(slow: string): { read: (name: string) => Promise<Uint8Array | null>; go: () => void; count: Record<string, number> } {
+    const enc = new TextEncoder(), count: Record<string, number> = {};
+    let go = (): void => undefined;
+    const held = new Promise<void>((done) => { go = done; });
+    return {
+      count,
+      go: () => go(),
+      read: async (name) => {
+        count[name] = (count[name] ?? 0) + 1;
+        if (name === slow) await held;
+        return enc.encode((LOBBY as Record<string, string>)[name]);
+      },
+    };
+  }
+
+  it('turning 소리 back on plays the piece the screen asked for while its read was under way, not the last screen\'s', async () => {
+    // Arrange: the lobby's piece plays; the battle's is still being read when 끄기 is picked.
+    const slow = slowRead('bgm_battle');
+    const r = rig({ installed: LOBBY, read: slow.read });
+    r.player.music('bgm_lobby');
+    await flush();
+    r.player.music('bgm_battle');
+    r.player.setLevel('off');
+    slow.go();
+    await flush();
+
+    // Act
+    r.player.setLevel('normal');
+    await flush();
+
+    // Assert: the battle's piece plays, the lobby's does not.
+    expect(r.player.state()).toMatchObject({ wanted: 'bgm_battle', music: 'bgm_battle', device: 'running' });
+    expect(r.media.map((m) => [m.src, m.paused])).toEqual([['blob:lobby', true], ['blob:battle', false]]);
+  });
+
+  it('turning 소리 back on starts the device again when the screen changed under 끄기', async () => {
+    // Arrange: 끄기 in the lobby, then a screen with another piece.
+    const r = rig({ installed: LOBBY });
+    r.player.music('bgm_lobby');
+    await flush();
+    r.player.setLevel('off');
+    r.player.music('bgm_battle');
+    await flush();
+
+    // Act
+    r.player.setLevel('normal');
+    await flush();
+
+    // Assert: the device runs again and the new piece plays (and effects can sound).
+    r.player.prepare(['sfx_hit']);
+    await flush();
+    expect(r.ctx()!.state).toBe('running');
+    expect(r.player.state()).toMatchObject({ device: 'running', music: 'bgm_battle' });
+    expect(r.player.sfx('sfx_hit')).not.toBeNull();
+  });
+
+  it('reads a piece once when two screens ask for it before its read ends (접속 인사 then the lobby)', async () => {
+    // Arrange
+    const slow = slowRead('bgm_lobby');
+    const r = rig({ installed: LOBBY, read: slow.read });
+
+    // Act
+    r.player.music('bgm_lobby');
+    r.player.music('bgm_lobby');
+    slow.go();
+    await flush();
+
+    // Assert: one read, one element, nothing freed.
+    expect(slow.count).toEqual({ bgm_lobby: 1 });
+    expect(r.media.map((m) => [m.src, m.paused])).toEqual([['blob:lobby', false]]);
+    expect(r.revoked).toEqual([]);
+    expect(r.player.state()).toMatchObject({ music: 'bgm_lobby', plays: { bgm_lobby: 1 } });
   });
 });
 
@@ -477,18 +561,24 @@ describe('SoundPlayer: the web before any gesture', () => {
   });
 
   it('plays music the browser refused before a gesture on the first gesture, without a warning', async () => {
-    const r = rig({ installed: LOBBY });
-    const refuse = (m: Media): void => { m.refuse = 'NotAllowedError'; };
+    // Arrange: the browser refuses the piece's first play (no gesture yet).
+    const r = rig({ installed: LOBBY, refuseFirst: 'NotAllowedError' });
     r.player.music('bgm_lobby');
-    refuse(r.media[0] ?? new Media());
     await flush();
-    r.media[0].refuse = 'NotAllowedError';
+    const refused = { paused: r.media[0].paused, plays: r.media[0].plays };
+
+    // Act: the first gesture (the browser now allows it), then another once it plays.
+    r.media[0].refuse = null;
     r.doc.dispatchEvent(new Event('pointerup'));
     await flush();
-    r.media[0].refuse = null;
-    r.doc.dispatchEvent(new Event('touchend'));
+    const played = { paused: r.media[0].paused, plays: r.media[0].plays };
+    r.doc.dispatchEvent(new Event('pointerup'));
     await flush();
-    expect(r.media[0].paused).toBe(false);
+
+    // Assert: refused quietly, played on the gesture, and no longer listening after it.
+    expect(refused).toEqual({ paused: true, plays: 0 });
+    expect(played).toEqual({ paused: false, plays: 1 });
+    expect(r.media[0].plays).toBe(1);
     expect(r.warns).toEqual([]);
   });
 
