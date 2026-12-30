@@ -29,8 +29,9 @@
 //             A tap selects a card (it lifts 24 with a gold edge; the others dim to 62%); a
 //             second tap on the selected card takes it, as 획득 does.
 //   rhythm    the scrim fades in (panelIn), the cards deal up from below one after another (cardDeal +
-//             stagger), taps are ignored for motion skipGuard, the taken card flies off toward
-//             the run's augment row (panelOut), then the run hub.
+//             stagger), taps are ignored until the last has landed (skipGuard at the least), timed
+//             on the tweens' clock the deals run on, the taken card flies off toward the run's
+//             augment row (panelOut), then the run hub.
 //   sound     (통합 할 일 13 PR 3, spec rule 12; data/sounds.json sfx) each card as its deal starts
 //             (augment.deal), the take (augment.take; 획득 sounds no tap of its own), and the button
 //             tap (ui.tap) on a tap the screen takes: the first on a card, 다시 뽑기, a 「누구의 몸에」
@@ -116,6 +117,13 @@ export class AugmentScene extends Phaser.Scene {
   private leaving = false;
   /** Taps are ignored until the cards have dealt and skipGuard has passed. */
   private armed = false;
+  /**
+   * The counter tween that arms the pick once the cards have dealt, while it runs (dealIn). It runs
+   * on the tweens' clock, as the deals do, not the scene's: the scene clock runs ahead of the
+   * lag-smoothed tweens on slow frames (config fxTweenMaxLagMs, main.ts), and a timer on it took
+   * taps and said ready before the last card had started dealing, its augment.deal not yet asked.
+   */
+  private arming: Phaser.Tweens.Tween | null = null;
   private selected: string | null = null;
   private cards: CardView[] = [];
   private cta!: Button;
@@ -150,6 +158,7 @@ export class AugmentScene extends Phaser.Scene {
     this.ready = false;
     this.leaving = false;
     this.armed = false;
+    this.arming = null;
     this.selected = null;
     this.cards = [];
     this.modal = null;
@@ -246,7 +255,8 @@ export class AugmentScene extends Phaser.Scene {
   /**
    * The cards deal up from below one after another, each sounding as it starts (augment.deal), after
    * it is drawn (queue.finish: drawing can take a slow phone's frame, and a sound starts at once, so
-   * the other way round it would come ahead of its card); taps count once the last has landed.
+   * the other way round it would come ahead of its card); taps count once the last has landed, by
+   * the tweens' clock (`arming`), so never before every card has started dealing.
    */
   private dealIn(): void {
     const mo = this.theme.motion, sp = this.theme.space;
@@ -262,11 +272,18 @@ export class AugmentScene extends Phaser.Scene {
       });
     });
     const dealt = mo.panelIn.ms + (this.cards.length - 1) * mo.stagger.ms + mo.cardDeal.ms;
-    this.time.delayedCall(Math.max(dealt, mo.skipGuard.ms), () => {
-      this.queue.finish();
-      this.armed = true;
-      this.ready = true;
-      this.publish();
+    // Added after the cards' tweens, so in the frame the last lands that one runs first. A scene
+    // that leaves destroys it with its tweens (no callback); a new deal comes only once armed.
+    this.arming?.stop();
+    this.arming = this.tweens.addCounter({
+      from: 0, to: 1, duration: Math.max(dealt, mo.skipGuard.ms),
+      onComplete: () => {
+        this.arming = null;
+        this.queue.finish();
+        this.armed = true;
+        this.ready = true;
+        this.publish();
+      },
     });
   }
 

@@ -82,6 +82,13 @@ const asked = (s: NonNullable<Screens['sound']>, key: SfxKey): number => s.cues[
 const askedAll = (s: NonNullable<Screens['sound']>, keys: readonly SfxKey[]): number => keys.reduce((n, k) => n + asked(s, k), 0);
 /** A spot on the field that is no button: the middle of the view. */
 const MIDDLE: Rect = { x: 959, y: 539, w: 2, h: 2 };
+/**
+ * How long the result's reveal may take to say ready. Each of its parts ends on the tween clock
+ * (ResultScene play()), and a frame longer than config fxTweenMaxLagMs moves the tweens only
+ * fxTweenLagSkipMs (33 ms): a lost run's 2.25 s reveal is about 70 frames, so 30 s holds up to a
+ * mean frame of 400 ms (sfxResult.spec.ts waits as long).
+ */
+const REVEAL_WAIT = 30_000;
 
 /** Installs every battle effect (with the base content and `pack` over it), seeds the save and opens `query`; waits for the effects to be decoded. */
 async function battleWithSounds(page: Page, query: string, save: string, pack: { version: string } = PACK, settings?: object): Promise<string[]> {
@@ -397,7 +404,7 @@ test('@sound under 막기 판정 자동 a mistimed tap on the ring ends it as a 
 });
 
 test('@sound 토벌 포기 while an action is under way: the fall it still plays out sounds nothing', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   // Arrange: one strike fells the dummy. The moment its blow sounds, the battle is paused and given
   // up (the pause plate's and 토벌 포기's own calls, made from the page: a real 토벌 포기 is held
   // config dangerHoldMs, longer than this action has left), so the fall after the hit-stop comes
@@ -419,9 +426,13 @@ test('@sound 토벌 포기 while an action is under way: the fall it still plays
     game.events.on('funch-sound-cue', off);
   });
 
-  // Act (the band, the strike and the wipe out can take longer than arrive's wait on a loaded machine)
+  // Act. On a loaded machine (frames of 50-110 ms in software WebGL) the tweens go by frames, so do
+  // the waits: the band, the strike and the wipe out (13 frames from the forfeit) up to 60 s; then
+  // the result's reveal (55-80 frames, up to 8.3 s measured with 4 workers: too near arrive's 10 s)
+  // up to REVEAL_WAIT.
   await auto(page);
   await leave(page, 'Battle', 60_000);
+  await expect.poll(async () => (await state<Screens>(page)).result?.ready ?? false, { timeout: REVEAL_WAIT }).toBe(true);
   const s = await arrive<Screens>(page, 'Result');
 
   // Assert: given up (토벌 실패); the fall, and the 승리 band it would have led to, sounded nothing:

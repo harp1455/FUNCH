@@ -3,7 +3,9 @@
 // data/sounds.json sfx, src/ui/soundCue.ts). The pick sounds each card as its deal starts
 // (augment.deal), the take (augment.take; 획득 sounds no tap as well) and the tap a card select, 다시
 // 뽑기, a 「누구의 몸에」 change or 보유 증강 보기 takes (ui.tap); a tap it ignores (the cards still
-// dealing, the companion chosen already, 보유 증강 보기 in the take's fly-off) is silent. A story's choice sounds
+// dealing, the companion chosen already, 보유 증강 보기 in the take's fly-off) is silent, and it takes taps and
+// says ready only once every card has started dealing, by the tweens' clock its cards deal on, even
+// with its scene clock running ahead (as a stalling phone's does). A story's choice sounds
 // the tap it takes, never one in the choices' fade-in or after the pick. The party screen's chips,
 // slots and detail tabs sound the tap they take, never a drag, an empty slot or the tab shown already.
 // What is checked is what each screen asks of the player (state.sound.cues, sounded or not) and
@@ -12,10 +14,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import { arrive as arriveAt, open, pagePoint, seed, seedPack, seedSave, state as stateOf, tap, tapsAtOnce, type Rect } from './game';
 import { emptyPack, mp3 } from './contentServer';
-import { choicesUp, settle, story } from './play';
+import { choicesUp, next, settle, story } from './play';
 import type { Screen, Screens } from './screens';
 import { fakeAudio, voices } from './audio';
 import { SOUND_TABLE } from '../../src/core/sound';
+import { SOUND_CUE } from '../../src/ui/soundCue';
+
+// Every check here opens the game, decodes the effects and walks two or three screens: four at once
+// on a loaded four-core machine took 25-30 s each, the game right and only slow (same times before
+// and after the pick's arming moved to the tweens' clock), so 30 s was too tight.
+test.describe.configure({ timeout: 60_000 });
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
@@ -33,14 +41,19 @@ const SOUNDS = { [`${TAP}.mp3`]: mp3(IDS.tap), [`${DEAL}.mp3`]: mp3(IDS.deal), [
 const PAST_INTRO = ['prologue_world', 'ch1_intro', 'ch1_amp'];
 const RUN = 'ch1_hunt1';
 
-/** A test-only story whose first page asks a choice of two. */
+/**
+ * A test-only story whose second page asks a choice of two (the first is a plain one, so a check
+ * can put its look on before the choices come: a loaded browser can carry a first page's short
+ * line and the choices' guard past in a few frames).
+ */
 const PICK = 'test_sfx_pick';
 const PICK_PACK = {
   id: 'test_sfx_pick', version: '0.1.6',
   characters: {}, skills: {}, enemies: {}, augments: {}, runs: {}, chapters: {}, upgrades: [],
   scenes: { [PICK]: { id: PICK, kind: 'story', requires: [], script: PICK, onComplete: {} } },
   scripts: { [PICK]: [
-    { text: '[탭 고르기]', bg: '지부 1층 사무실, 아침', choice: [{ text: '[하나]', goto: 1 }, { text: '[둘]', goto: 1 }] },
+    { text: '[탭 앞]', bg: '지부 1층 사무실, 아침' },
+    { text: '[탭 고르기]', choice: [{ text: '[하나]', goto: 2 }, { text: '[둘]', goto: 2 }] },
     { text: '[탭 고른 뒤]' },
   ] },
 };
@@ -59,38 +72,70 @@ async function withSounds(page: Page, query: string, save: string, pack: { versi
 }
 
 /**
- * Taps, in the page itself, the augment pick's first card (`augment`) or the story's first choice
- * (`story`) at the first frame it is drawn at more than a third while the screen still ignores
- * taps (the cards dealing in; the choices fading in, before skipGuard). The look and the tap share
- * one page task, so the screen cannot arm in between. Resolves true when it was still unarmed.
+ * Puts on, in the page itself, a tap on the augment pick's first card (`augment`) or the story's
+ * first choice (`story`) at the first frame it is drawn (alpha above 0: Phaser hands the tap to
+ * the screen) while the screen still ignores taps (the cards dealing in; the choices fading in,
+ * before skipGuard). Put it on before the tap that brings them. It looks after each of Phaser's
+ * own frames (postrender), not on animation frames: a loaded headless browser runs few of those,
+ * and the timer that steps the game in their place (main.ts) runs frames no animation frame sees.
+ * From the frame the screen first has them, the game is stepped by hand in one page task, each
+ * step a 60th of a second of the scene clock and at least as much of the tweens' (which time by the
+ * wall clock), so no stalled frame (the scene clock running ahead, the tweens' lag smoothing) can
+ * carry them past arming unseen. Returns a wait that says whether the screen was still unarmed at the tap.
  */
-function tapWhileUnarmed(page: Page, which: 'augment' | 'story'): Promise<boolean> {
-  return page.evaluate((w) => new Promise<boolean>((done, fail) => {
+async function tapWhileUnarmed(page: Page, which: 'augment' | 'story'): Promise<() => Promise<boolean>> {
+  await page.evaluate((w) => {
     type R = { x: number; y: number; w: number; h: number };
-    const t0 = performance.now();
-    const look = (): void => {
-      const game = window.__phaserGame!;
-      const st = window.game!.state as unknown as { view: R; augment?: { cards: R[] }; story?: { choices: { rect: R }[] | null } };
-      let r: R | null = null, armed = true;
+    type Seen = { r: R; alpha: number; armed: boolean };
+    const game = window.__phaserGame!;
+    /** Taps world rect `r`'s centre: synthetic mouse events on the canvas, which Phaser handles as they arrive. */
+    const tapAt = (r: R): void => {
+      const view = (window.game!.state as { view: R }).view;
+      const canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect(), k = box.width / view.w;
+      const x = box.x + (r.x + r.w / 2 - view.x) * k, y = box.y + (r.y + r.h / 2 - view.y) * k;
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+      }
+    };
+    /** The first card or choice as it stands, or null while the screen has none. */
+    const look = (): Seen | null => {
+      const st = window.game!.state as unknown as { augment?: { cards: R[] }; story?: { choices: { rect: R }[] | null } };
       if (w === 'augment') {
         const sc = game.scene.getScene('Augment') as unknown as { sys: { isActive(): boolean }; armed: boolean; cards: { box: { alpha: number } }[] };
-        if (sc.sys.isActive() && sc.cards.length > 0 && sc.cards[0].box.alpha > 0.34 && st.augment) { r = st.augment.cards[0]; armed = sc.armed; }
-      } else {
-        const sc = game.scene.getScene('Story') as unknown as { sys: { isActive(): boolean }; choicesReady: boolean; choiceButtons: { alpha: number }[] };
-        if (sc.sys.isActive() && sc.choiceButtons.length > 0 && sc.choiceButtons[0].alpha > 0.34 && st.story?.choices) { r = st.story.choices[0].rect; armed = sc.choicesReady; }
+        return sc.sys.isActive() && sc.cards.length > 0 && st.augment ? { r: st.augment.cards[0], alpha: sc.cards[0].box.alpha, armed: sc.armed } : null;
       }
-      if (r) {
-        const canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect(), k = box.width / st.view.w;
-        const x = box.x + (r.x + r.w / 2 - st.view.x) * k, y = box.y + (r.y + r.h / 2 - st.view.y) * k;
-        for (const type of ['mousemove', 'mousedown', 'mouseup']) {
-          canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
-        }
-        done(!armed);
-      } else if (performance.now() - t0 > 15_000) fail(new Error(`never saw the ${w} come in`));
-      else requestAnimationFrame(look);
+      const sc = game.scene.getScene('Story') as unknown as { sys: { isActive(): boolean }; choicesReady: boolean; choiceButtons: { alpha: number }[] };
+      return sc.sys.isActive() && sc.choiceButtons.length > 0 && st.story?.choices ? { r: st.story.choices[0].rect, alpha: sc.choiceButtons[0].alpha, armed: sc.choicesReady } : null;
     };
-    look();
-  }), which);
+    const STEP = 1000 / 60, t0 = performance.now();
+    (window as unknown as { __earlyTap: Promise<boolean> }).__earlyTap = new Promise<boolean>((done, fail) => {
+      const byHand = (): void => {
+        let seen = look(), at = performance.now();
+        for (let i = 0; i < 240 && seen && seen.alpha <= 0; i++) {
+          while (performance.now() < at + STEP) { /* the tweens' share of the step */ }
+          at = performance.now();
+          game.step(at, STEP);
+          seen = look();
+        }
+        if (!seen || seen.alpha <= 0) fail(new Error(`the ${w} did not come in: ${JSON.stringify(seen)}`));
+        else {
+          const unarmed = !seen.armed;
+          tapAt(seen.r);
+          done(unarmed);
+        }
+      };
+      const frame = (): void => {
+        if (!look()) {
+          if (performance.now() - t0 > 15_000) { game.events.off('postrender', frame); fail(new Error(`never saw the ${w} come in`)); }
+          return;
+        }
+        game.events.off('postrender', frame);
+        queueMicrotask(byHand); // once Phaser's own frame is over
+      };
+      game.events.on('postrender', frame);
+    });
+  }, which);
+  return () => page.evaluate(() => (window as unknown as { __earlyTap: Promise<boolean> }).__earlyTap);
 }
 
 /** Presses the centre of world rect `r`, slides `dx` world px along before letting go: a drag, not a tap. */
@@ -142,19 +187,78 @@ test('@sound the augment pick sounds each card as it deals, a tap once for the s
   expect(errors).toEqual([]);
 });
 
+test('@sound the augment pick takes no tap and says ready only once every card has started dealing, its scene clock running ahead', async ({ page }) => {
+  // Arrange: the party screen headed for the first hunt. The pick's scene clock runs eight times as
+  // fast as its tweens, as a stalling phone's runs ahead of the lag-smoothed tweens (config
+  // fxTweenMaxLagMs): the pick must count by the tweens' clock its cards deal on. After each of
+  // Phaser's frames until the pick says ready, the page notes an armed pick with a card still to
+  // deal, and taps the first card while it is drawn (Phaser hands it the tap) and one is still to deal.
+  const errors = await withSounds(page, `scene=Party&run=${RUN}&seed=1`, seedSave({ seenScenes: PAST_INTRO, party: ['taeho', 'ijun'] }));
+  let s = await arrive(page, 'Party');
+  await page.evaluate((cue) => {
+    type R = { x: number; y: number; w: number; h: number };
+    const game = window.__phaserGame!;
+    const sc = game.scene.getScene('Augment') as unknown as { sys: { isActive(): boolean }; time: { timeScale: number }; armed: boolean; cards: { box: { alpha: number } }[] };
+    sc.time.timeScale = 8;
+    const seen = { early: [] as string[], taps: 0, dealt: 0 };
+    (window as unknown as { __dealt: Promise<typeof seen> }).__dealt = new Promise(done => {
+      game.events.on(cue, (key: string) => { if (key === 'augment.deal') seen.dealt++; });
+      const frame = (): void => {
+        if (!sc.sys.isActive() || sc.cards.length === 0) return;
+        const st = window.game!.state as unknown as { view: R; augment?: { ready: boolean; cards: R[] } };
+        if (seen.dealt < sc.cards.length && (sc.armed || st.augment?.ready)) {
+          seen.early.push(`${seen.dealt} of ${sc.cards.length} dealt: armed ${sc.armed}, ready ${st.augment?.ready}`);
+        }
+        if (st.augment?.ready) {
+          game.events.off('postrender', frame);
+          done(seen);
+          return;
+        }
+        if (seen.dealt >= sc.cards.length || sc.cards[0].box.alpha <= 0 || !st.augment) return;
+        seen.taps++;
+        const r = st.augment.cards[0], canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect(), k = box.width / st.view.w;
+        const x = box.x + (r.x + r.w / 2 - st.view.x) * k, y = box.y + (r.y + r.h / 2 - st.view.y) * k;
+        queueMicrotask(() => { // once Phaser's own frame is over
+          for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+            canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+          }
+        });
+      };
+      game.events.on('postrender', frame);
+    });
+  }, SOUND_CUE);
+
+  // Act: 출격, and the pick deals its cards.
+  await tap(page, s.party!.cta.rect);
+  const seen = await page.evaluate(() => (window as unknown as { __dealt: Promise<{ early: string[]; taps: number; dealt: number }> }).__dealt);
+  s = await arrive(page, 'Augment');
+
+  // Assert: never armed nor ready before the last card's deal was asked (as it said ready, every
+  // card had asked its own); the first card was tapped while drawn, and the pick took none of those
+  // taps, silently.
+  const n = s.augment!.candidates.length;
+  expect(seen.early).toEqual([]);
+  expect(seen.dealt).toBe(n);
+  expect(seen.taps).toBeGreaterThan(0);
+  expect(s.augment!.selected).toBeNull();
+  expect(await cues(page, 'augment.deal')).toBe(n);
+  expect(await cues(page, 'ui.tap')).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test('@sound a card tap while the cards still deal is silent; 다시 뽑기 taps and deals again; a second tap on the card takes it', async ({ page }) => {
   // Arrange
   const errors = await withSounds(page, `scene=Party&run=${RUN}&seed=1`, seedSave({ seenScenes: PAST_INTRO, party: ['taeho', 'ijun'] }));
   let s = await arrive(page, 'Party');
-  await tap(page, s.party!.cta.rect);
   const before = 1; // 출격's tap
 
-  // Act: a tap on the first card as it deals in, before the pick takes taps.
+  // Act: 출격, and a tap on the first card as it deals in, before the pick takes taps.
   const early = await tapWhileUnarmed(page, 'augment');
+  await tap(page, s.party!.cta.rect);
   s = await arrive(page, 'Augment');
 
   // Assert: the screen ignored it, and nothing sounded for it.
-  expect(early).toBe(true);
+  expect(await early()).toBe(true);
   expect(s.augment!.selected).toBeNull();
   expect(await cues(page, 'ui.tap')).toBe(before);
   const n = s.augment!.candidates.length;
@@ -254,19 +358,20 @@ test('@sound a story choice sounds the tap it takes, none in the fade-in and non
   const errors = await withSounds(page, `scene=Story&script=${PICK}`, seedSave(), PICK_PACK);
   await arrive(page, 'Story');
 
-  // Act: a tap on the first choice while the choices fade in.
+  // Act: on to the choice page, and a tap on the first choice while the choices fade in.
   const early = await tapWhileUnarmed(page, 'story');
+  await next(page);
 
-  // Assert: the story ignored it, silently.
-  expect(early).toBe(true);
+  // Assert: the story ignored it, silently (the line's own tap sounds nothing either).
+  expect(await early()).toBe(true);
   const v = await choicesUp(page);
-  expect(v.line).toBe(0);
+  expect(v.line).toBe(1);
   expect(await cues(page, 'ui.tap')).toBe(0);
 
   // Act: the first choice, and again in the same moment (the pick is under way).
   const r = v.choices![0].rect;
   await tapsAtOnce(page, [r, r]);
-  await expect.poll(async () => (await story(page)).line).toBe(1);
+  await expect.poll(async () => (await story(page)).line).toBe(2);
 
   // Assert: one tap, sounded.
   expect(await cues(page, 'ui.tap')).toBe(1);

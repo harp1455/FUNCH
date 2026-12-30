@@ -13,13 +13,17 @@ export type Media = { srcs: string[]; playing: number };
  */
 export type Voices = { decoded: number[]; started: number[]; stopped: number[] };
 
-/** The n of an mp3(n) whose effect "lasts" five seconds (a cut-in's), so a skip can cut it short; lower ones last a tenth. */
+/**
+ * The n of an mp3(n) whose effect "lasts" thirty seconds (a cut-in's), so a skip can cut it short
+ * while it still rings; lower ones last a tenth. The voice ends by the page's wall clock, and a
+ * loaded box's game clock ran several times slower, so five seconds once ran out before a skip landed.
+ */
 export const LONG = 200;
 
 /**
  * A stand-in audio device (as window.GAME_AUDIO) and media element, on this and every later load.
  * The device starts suspended, as a browser's does before a gesture, and resume() starts it. An
- * effect "decodes" to a tenth of a second (five for mp3(n ≥ LONG)) and ends on its own after that,
+ * effect "decodes" to a tenth of a second (thirty for mp3(n ≥ LONG)) and ends on its own after that,
  * or soon after stop(), as a browser's does, so the player's voice limit frees again.
  */
 export async function fakeAudio(page: Page): Promise<void> {
@@ -49,7 +53,7 @@ export async function fakeAudio(page: Page): Promise<void> {
       decodeAudioData: (buf: ArrayBuffer): Promise<Buf> => {
         const id = new Uint8Array(buf)[10] ?? 0;
         voices.decoded.push(id);
-        return Promise.resolve({ id, length: 4410, numberOfChannels: 1, sampleRate: 44100, duration: id >= long ? 5 : 0.1 });
+        return Promise.resolve({ id, length: 4410, numberOfChannels: 1, sampleRate: 44100, duration: id >= long ? 30 : 0.1 });
       },
       createBufferSource: source,
       resume(): Promise<void> { ctx.state = 'running'; ctx.onstatechange?.(); return Promise.resolve(); },
