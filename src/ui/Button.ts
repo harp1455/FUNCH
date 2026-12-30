@@ -56,6 +56,12 @@ export type ButtonOptions = {
   width?: number;
   /** Height override. Defaults to the variant's theme size. */
   height?: number;
+  /**
+   * The touch target's height when buttons stand in rows closer than touchMin (the party detail's six
+   * 강화 rows), so a row's target never reaches over its neighbour's; never less than the face.
+   * Defaults to touchMin.
+   */
+  touchH?: number;
   /** Primary only: a short number-font note after the label, e.g. "머슬팩토리 토벌" (fitSub fits a longer one). */
   sub?: string;
   /** Secondary only: a caption line under the label; label and caption then sit left-aligned (menu tiles). */
@@ -161,9 +167,10 @@ export class Button extends Phaser.GameObjects.Container {
     this.inner.add([this.face, this.label, ...(this.sub ? [this.sub] : []), ...(this.caption ? [this.caption] : []), ...(this.price ? [this.coin!, this.price] : [])]);
     this.placeLabel();
 
-    // The touch target: the face, grown to at least touchMin each way (§3.1), centred on it.
+    // The touch target: the face, grown to at least touchMin each way (§3.1), centred on it; less tall
+    // where the caller's rows are closer than that (touchH).
     const touch = t.sizes.touchMin;
-    this.hit = scene.add.zone(this.faceW / 2, this.faceH / 2, Math.max(this.faceW, touch), Math.max(this.faceH, touch));
+    this.hit = scene.add.zone(this.faceW / 2, this.faceH / 2, Math.max(this.faceW, touch), Math.max(this.faceH, opts.touchH ?? touch));
     this.hit.setInteractive({ useHandCursor: true });
     this.hit.on('pointerdown', () => this.press());
     this.hit.on('pointerup', () => this.release(true));

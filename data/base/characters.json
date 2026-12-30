@@ -52,6 +52,42 @@
         "perks": {
           "endure": 1
         }
+      },
+      {
+        "id": "taeho_vanguard",
+        "name": "선봉",
+        "text": "누구보다 먼저 앞에 선다. 전투마다 막는 자세로 시작한다.",
+        "level": 10,
+        "perks": {
+          "openGuard": 1
+        }
+      },
+      {
+        "id": "taeho_return",
+        "name": "되받아치기",
+        "text": "막는 중에 맞으면 공격력의 40%로 되받아친다.",
+        "trained": 15,
+        "perks": {
+          "counter": 0.4
+        }
+      },
+      {
+        "id": "taeho_back",
+        "name": "든든한 등",
+        "text": "그가 버티면 팀이 겁먹지 않는다. 서 있는 동안 적의 공격이 8% 약해진다.",
+        "level": 15,
+        "perks": {
+          "aura": 0.08
+        }
+      },
+      {
+        "id": "taeho_ember",
+        "name": "불씨",
+        "text": "꺼지지 않는 불씨처럼 버틴다. 행동마다 필살기 게이지가 10 더 찬다.",
+        "trained": 25,
+        "perks": {
+          "ultGain": 10
+        }
       }
     ],
     "outfits": [
@@ -125,6 +161,42 @@
         "level": 6,
         "perks": {
           "killHeat": 1
+        }
+      },
+      {
+        "id": "ijun_combo",
+        "name": "콤비네이션",
+        "text": "주먹이 끊기지 않는다. 연타 피해가 20% 늘어난다.",
+        "level": 10,
+        "perks": {
+          "rushDmg": 0.2
+        }
+      },
+      {
+        "id": "ijun_power",
+        "name": "한 방",
+        "text": "강타 피해가 25% 늘어난다.",
+        "trained": 15,
+        "perks": {
+          "strikeDmg": 0.25
+        }
+      },
+      {
+        "id": "ijun_king",
+        "name": "링의 왕",
+        "text": "관중이 많을수록 신이 난다. 필살기 피해가 40% 늘어난다.",
+        "level": 15,
+        "perks": {
+          "ultDmg": 0.4
+        }
+      },
+      {
+        "id": "ijun_champ",
+        "name": "챔피언",
+        "text": "전원 협공에서 주는 피해가 40% 늘어난다.",
+        "trained": 25,
+        "perks": {
+          "rallyDmg": 0.4
         }
       }
     ],
@@ -260,6 +332,43 @@
         "level": 6,
         "resist": {
           "claw": 0.6
+        }
+      },
+      {
+        "id": "mujin_pack",
+        "name": "무리 사냥",
+        "text": "무리와 함께 몰아붙인다. 서 있는 동안 적을 무너뜨리면 열기를 1 더 얻는다.",
+        "level": 10,
+        "perks": {
+          "heatOnBreak": 1
+        }
+      },
+      {
+        "id": "mujin_blood",
+        "name": "피 맛",
+        "text": "무너진 적에게 준 피해의 20%를 체력으로 되돌린다.",
+        "trained": 15,
+        "perks": {
+          "leech": 0.2
+        }
+      },
+      {
+        "id": "mujin_wild",
+        "name": "야성의 피",
+        "text": "필살기 게이지를 30 채우고 시작한다.",
+        "level": 15,
+        "perks": {
+          "ultStart": 30
+        }
+      },
+      {
+        "id": "mujin_alpha",
+        "name": "우두머리",
+        "text": "그가 앞장서면 무리가 달아오른다. 팀의 열기 한도가 1 늘고, 열기를 1 더 갖고 시작한다.",
+        "trained": 25,
+        "perks": {
+          "heatMax": 1,
+          "heatStart": 1
         }
       }
     ],

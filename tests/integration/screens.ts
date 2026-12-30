@@ -361,7 +361,7 @@ export type PartyView = {
   selected: string;
   /** The shown member's level, and the detail panel: its tab, what he learns, and what comes next by level and by 강화. */
   level: number;
-  detail: { tab: string; tabs: Record<'stats' | 'learn', Rect>; learns: { id: string; learned: boolean }[]; level: string; next: string[] };
+  detail: { tab: string; tabs: Record<'stats' | 'learn' | 'traits', Rect>; learns: { id: string; learned: boolean }[]; list: string[]; level: string; next: string[] };
   /** The attack types the draft party covers, and (headed for a run) the enemies it will meet. */
   types: string[];
   foes: string[];

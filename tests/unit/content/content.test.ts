@@ -547,7 +547,8 @@ describe('base pack content', () => {
       'hot_stone', 'massage_chair', 'kiln', 'pitching_machine', 'roar_lump', 'ballpark_owner', 'heat_giant',
     ]);
     expect(Object.keys(base.augments)).toHaveLength(22);
-    expect(base.upgrades).toHaveLength(4);
+    // 체력, 공격, 방어, 속도, and from 통합 할 일 15의 3 치명타율 and 반사율.
+    expect(base.upgrades.map((u) => u.stat)).toEqual(['hp', 'atk', 'def', 'spd', 'crit', 'reflect']);
     expect(base.runs.ch1_hunt1.battles).toHaveLength(3);
     expect(base.runs.ch1_hunt1.completesQuest).toBe('q_ch1_hunt1');
     expect(base.scenes.ch1_intro.requires).toEqual([]);
@@ -572,7 +573,7 @@ describe('base pack content', () => {
     for (const ch of Object.values(c)) expect(ch.portrait).toBe(`${ch.id}_portrait`);
   });
 
-  it('gives every character three starting skills, one to learn, three traits and a damage ultimate', () => {
+  it('gives every character three starting skills, one to learn, three traits (seven for 태호, 이준 and 무진) and a damage ultimate', () => {
     // 방벽, 조율, 수화, 중압 are canonical (the cast doc); the other names are ours, still open to change.
     const names: Record<string, [string[], string, string]> = {
       taeho: [['어깨치기', '붙들기', '방벽'], '맞불', '방벽 돌진'],
@@ -585,7 +586,8 @@ describe('base pack content', () => {
       const ch = base.characters[id];
       expect(ch.skills.map((s) => base.skills[s].name), id).toEqual(start);
       expect((ch.learns ?? []).map((l) => base.skills[l.skill].name), id).toEqual([learned]);
-      expect(ch.traits, id).toHaveLength(3);
+      // 통합 할 일 15의 3 gave the three who can join four more, after level 6 (spec 2026-12-30-late-traits-design).
+      expect(ch.traits, id).toHaveLength(['taeho', 'ijun', 'mujin'].includes(id) ? 7 : 3);
       expect(base.skills[ch.ultimate ?? ''].name, id).toBe(ult);
       expect(base.skills[ch.ultimate ?? ''].kind, id).toBe('damage');
       expect(ch.skills[0], id).toBe(`${id}_strike`);
@@ -943,5 +945,17 @@ describe('mergePacks', () => {
     const snapshot = structuredClone(base);
     mergePacks([base, packWith((p) => { p.characters.kai.name = 'X'; })]);
     expect(base).toEqual(snapshot);
+  });
+});
+
+describe('base pack traits that reach the team', () => {
+  // core/battle.ts teamPerk counts only standing allies, and reads aura and heatOnBreak in the
+  // middle of a battle (heatMax and heatStart only at its start), so those two stop when he falls.
+  it('say 서 있는 동안 on every trait whose team perk stops when he falls', () => {
+    const base = loadBasePack();
+    const live = Object.values(base.characters).flatMap((c) => c.traits ?? [])
+      .filter((t) => (t.perks?.aura ?? 0) > 0 || (t.perks?.heatOnBreak ?? 0) > 0);
+    expect(live.map((t) => t.name)).toEqual(expect.arrayContaining(['든든한 등', '무리 사냥']));
+    for (const t of live) expect(t.text, t.name).toContain('서 있는 동안');
   });
 });

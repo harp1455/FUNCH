@@ -1,6 +1,9 @@
-import { skillIcon } from '../ui/skillIcons';
-// Shared skill symbols in a vertical list.
+// The party detail's 스킬 and 특성 boards (docs/ui/ui-direction.md §3.6): one list at a time, with
+// the battle's skill symbols. 스킬: his starting skills, the one he learns, his ultimate. 특성: his
+// traits (seven for 태호, 이준 and 무진 since 통합 할 일 15의 3). What he has not learned yet is dim
+// and says when he learns it.
 import type * as Phaser from 'phaser';
+import { skillIcon } from '../ui/skillIcons';
 import { effectLine, learnList, learnText } from '../core/growth';
 import { skillEffect } from '../core/labels';
 import type { Progress } from '../core/progress';
@@ -21,8 +24,11 @@ type Mark = { type: AttackType } | { icon: LineIcon } | { glyph: 'ultimate' | 't
 type LearnCell = { id: string; name: string; text: string; mark: Mark; hue: string; heat: number; at: string | null };
 
 
-/** The board's cells for `char` as the save has him: skills first, then the ultimate and the traits. */
-function cellsOf(theme: Theme, char: string, p: Progress, pack: ContentPack, tuning: Tuning): { skills: LearnCell[]; rest: LearnCell[] } {
+/** Which list the board shows: his skills and ultimate, or his traits. */
+export type LearnPart = 'skills' | 'traits';
+
+/** The board's cells for `char` as the save has him: his skills then his ultimate, and his traits. */
+function cellsOf(theme: Theme, char: string, p: Progress, pack: ContentPack, tuning: Tuning): Record<LearnPart, LearnCell[]> {
   const col = theme.colors, def = pack.characters[char], all = learnList(char, p, pack, tuning);
   const skill = (s: SkillDef, at: string | null, ult = false): LearnCell => ({
     id: s.id, name: s.name, text: skillEffect(s), heat: s.heat ?? 0, at,
@@ -33,30 +39,48 @@ function cellsOf(theme: Theme, char: string, p: Progress, pack: ContentPack, tun
   const traits = all.filter(l => l.kind === 'trait')
     .map((l): LearnCell => ({ id: l.id, name: l.name, text: effectLine(l.text), heat: 0, at: l.learned ? null : learnText(l.at), mark: { glyph: 'trait' }, hue: col.gold }));
   const ult = def.ultimate ? pack.skills[def.ultimate] : undefined;
-  return { skills: [...def.skills.map(id => skill(pack.skills[id], null)), ...taught], rest: [...(ult ? [skill(ult, null, true)] : []), ...traits] };
+  return { skills: [...def.skills.map(id => skill(pack.skills[id], null)), ...taught, ...(ult ? [skill(ult, null, true)] : [])], traits };
 }
 
-/** The board inside `rect` (the panel's own coordinates); show() fills it. */
+/** The board inside `rect` (the panel's own coordinates); show() fills it, setPart() picks the list. */
 export class LearnBoard {
   /** Everything the board draws: the panel holds it, and the tab shows or hides it. */
   readonly box: Phaser.GameObjects.Container;
   private shown: { id: string; learned: boolean }[] = [];
+  private cells: Record<LearnPart, LearnCell[]> = { skills: [], traits: [] };
+  private part: LearnPart = 'skills';
 
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, private readonly rect: Rect) {
     this.box = scene.add.container(0, 0);
   }
 
-  /** What the board shows, in order: each thing's id and whether he has learned it (for the checks). */
+  /** What the board holds, both lists in order (skills, ultimate, traits): each thing's id and whether he has learned it (for the checks). */
   view(): { id: string; learned: boolean }[] {
     return this.shown;
   }
 
+  /** The list it draws now and the ids in it, in order (for the checks). */
+  partView(): { part: LearnPart; ids: string[] } {
+    return { part: this.part, ids: this.cells[this.part].map(c => c.id) };
+  }
+
   /** Fills the board for `char` as `p` has him. */
   show(char: string, p: Progress, pack: ContentPack, tuning: Tuning): void {
+    this.cells = cellsOf(this.theme, char, p, pack, tuning);
+    this.shown = [...this.cells.skills, ...this.cells.traits].map(c => ({ id: c.id, learned: c.at === null }));
+    this.draw();
+  }
+
+  /** Shows `part`'s list. */
+  setPart(part: LearnPart): void {
+    if (part === this.part) return;
+    this.part = part;
+    this.draw();
+  }
+
+  private draw(): void {
     this.box.removeAll(true);
-    const { skills, rest } = cellsOf(this.theme, char, p, pack, tuning), r = this.rect;
-    this.shown = [...skills, ...rest].map(c => ({ id: c.id, learned: c.at === null }));
-    const rows = [...skills, ...rest], height = Math.min(86, r.h / Math.max(1, rows.length));
+    const r = this.rect, rows = this.cells[this.part], height = Math.min(86, r.h / Math.max(1, rows.length));
     rows.forEach((c, i) => this.cell(c, { x: r.x, y: r.y + i * height, w: r.w, h: height }, skillIcon(this.scene, c.id)));
   }
 

@@ -10,7 +10,10 @@ const SKILLS = [
   ['giseok_strike', 'giseok_press', 'giseok_slam', 'giseok_anchor'],
 ];
 
-/** The traits' sheet (guide 08): a character's three traits, then his ultimate. */
+/**
+ * The traits' sheet (guide 08): a character's first three traits, then his ultimate. The traits after
+ * level 6 (통합 할 일 15의 3) are not on it: the board shows them with the trait mark until a sheet does.
+ */
 const TRAITS = [
   ['taeho_fireproof', 'taeho_rescue', 'taeho_last', 'taeho_ult'],
   ['ijun_weave', 'ijun_finish', 'ijun_streak', 'ijun_ult'],

@@ -72,10 +72,71 @@ describe('learning', () => {
 
   it('lists what is ahead, and says what a hunt or a 강화 just taught', () => {
     const list = learnList('taeho', save(60), pack, tuning);
-    expect(list.map((l) => [l.name, l.learned])).toEqual([['구조 본능', false], ['내화', true], ['맞불', false], ['마지막까지', false]]);
-    expect(list.map((l) => learnText(l.at))).toEqual(['강화 5단계', '레벨 2', '레벨 3', '레벨 6']);
+    expect(list.map((l) => [l.name, l.learned])).toEqual([
+      ['구조 본능', false], ['되받아치기', false], ['불씨', false], ['내화', true], ['맞불', false], ['마지막까지', false], ['선봉', false], ['든든한 등', false],
+    ]);
+    expect(list.map((l) => learnText(l.at))).toEqual(['강화 5단계', '강화 15단계', '강화 25단계', '레벨 2', '레벨 3', '레벨 6', '레벨 10', '레벨 15']);
     expect(newlyLearned('taeho', save(0), save(60), pack, tuning).map((l) => l.name)).toEqual(['내화']);
     expect(newlyLearned('taeho', save(60), save(60), pack, tuning)).toEqual([]);
+  });
+});
+
+describe('learning after level 6 (통합 할 일 15의 3, spec 2026-12-30-late-traits-design)', () => {
+  /** The experience that first reaches `level` under the real tuning. */
+  const expFor = (level: number): number => {
+    let exp = 0;
+    while (levelOf({ exp: { taeho: exp } }, 'taeho', defaultTuning) < level) exp += 1;
+    return exp;
+  };
+  const at = (char: string, exp: number, upgrades: Record<string, number> = {}) => {
+    const p = newProgress(pack);
+    p.exp[char] = exp;
+    p.upgradeLevels[char] = upgrades;
+    return battleKit(char, p, pack, defaultTuning).perks;
+  };
+  /** 강화 steps spread over the stats, the new 치명·반사 rows among them. */
+  const steps = (n: number): Record<string, number> => {
+    const out: Record<string, number> = {}, order: [string, number][] = [['crit', 5], ['reflect', 5], ['hp', 10], ['atk', 10], ['def', 10], ['spd', 5]];
+    let left = n;
+    for (const [stat, max] of order) { const k = Math.min(max, left); if (k) out[stat] = k; left -= k; }
+    return out;
+  };
+  const LATE: [string, { level?: number; trained?: number }, Record<string, number>][] = [
+    ['taeho', { level: 10 }, { openGuard: 1 }], ['taeho', { trained: 15 }, { counter: 0.4 }], ['taeho', { level: 15 }, { aura: 0.08 }], ['taeho', { trained: 25 }, { ultGain: 10 }],
+    ['ijun', { level: 10 }, { rushDmg: 0.2 }], ['ijun', { trained: 15 }, { strikeDmg: 0.25 }], ['ijun', { level: 15 }, { ultDmg: 0.4 }], ['ijun', { trained: 25 }, { rallyDmg: 0.4 }],
+    ['mujin', { level: 10 }, { heatOnBreak: 1 }], ['mujin', { trained: 15 }, { leech: 0.2 }], ['mujin', { level: 15 }, { ultStart: 30 }], ['mujin', { trained: 25 }, { heatMax: 1, heatStart: 1 }],
+  ];
+
+  it('태호, 이준 and 무진 each have four more traits: at level 10 and 15, and at 강화 15 and 25', () => {
+    for (const char of ['taeho', 'ijun', 'mujin']) {
+      const late = pack.characters[char].traits!.filter((t) => (t.level ?? 0) > 6 || (t.trained ?? 0) > 5);
+      expect(late.map((t) => learnText(t)), char).toEqual(['레벨 10', '강화 15단계', '레벨 15', '강화 25단계']);
+      for (const t of late) expect(t.text.endsWith('.'), t.id).toBe(true);
+    }
+  });
+
+  it('each comes exactly at its level or 강화 step, not one before', () => {
+    for (const [char, when, perks] of LATE) {
+      const key = Object.keys(perks)[0];
+      // Everything learned before it, so the only difference is this trait.
+      const below = when.level ? at(char, expFor(when.level - 1), steps(10)) : at(char, expFor(6), steps(when.trained! - 1));
+      const reach = when.level ? at(char, expFor(when.level), steps(10)) : at(char, expFor(6), steps(when.trained!));
+      for (const [k, v] of Object.entries(perks)) expect((reach[k as keyof typeof reach] ?? 0) - (below[k as keyof typeof below] ?? 0), `${char} ${k}`).toBeCloseTo(v);
+      expect(below[key as keyof typeof below] ?? 0, `${char} ${key} before`).not.toBe(reach[key as keyof typeof reach]);
+    }
+  });
+
+  it('치명타율 and 반사율 are new 강화 rows, counted among the 강화 steps', () => {
+    const crit = pack.upgrades.find((u) => u.stat === 'crit'), reflect = pack.upgrades.find((u) => u.stat === 'reflect');
+    expect(crit).toMatchObject({ perLevel: 0.02, maxLevel: 5 });
+    expect(reflect).toMatchObject({ perLevel: 0.03, maxLevel: 5 });
+    const p = newProgress(pack);
+    p.upgradeLevels.taeho = { crit: 3, reflect: 2, hp: 1 };
+    expect(trainedOf(p, 'taeho')).toBe(6);
+    const s = effectiveStats('taeho', p, pack, {}, defaultTuning), base = pack.characters.taeho.base;
+    expect(s.crit).toBeCloseTo(base.crit + 3 * crit!.perLevel);
+    expect(s.reflect).toBeCloseTo(base.reflect + 2 * reflect!.perLevel);
+    expect(pack.upgrades.reduce((sum, u) => sum + u.maxLevel, 0)).toBe(45);
   });
 });
 

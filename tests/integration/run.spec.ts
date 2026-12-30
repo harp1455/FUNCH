@@ -149,7 +149,9 @@ test('@party buying an upgrade raises the shown stat, spends its cost and persis
   let p = await party(page);
   expect(p.stats.hp).toMatchObject({ value: base, level: 0, cost: hp.costBase, gain: hp.perLevel });
   expect(p.stats.hp.buy?.enabled).toBe(true);
-  expect(p.stats.reflect.buy).toBeNull(); // the base pack sells no reflect upgrade
+  // From 통합 할 일 15의 3 the base pack sells every stat, 반사율 too; the six 강화 targets do not overlap.
+  const buys = (['hp', 'atk', 'def', 'spd', 'crit', 'reflect'] as const).map(k => p.stats[k].buy!.rect);
+  for (let i = 1; i < buys.length; i++) expect(buys[i].y, `row ${i}`).toBeGreaterThanOrEqual(buys[i - 1].y + buys[i - 1].h - 0.5);
 
   await tap(page, p.stats.hp.buy!.rect);
   await expect.poll(async () => (await party(page)).confirm?.enabled).toBe(true);

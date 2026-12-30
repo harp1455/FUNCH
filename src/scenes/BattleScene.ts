@@ -71,7 +71,7 @@ import {
 } from '../core/battle';
 import { autoAct, autoMove, bestTarget, enemyTarget } from '../core/battleAuto';
 import { GUIDES, GUIDE_POOLS, allyMoment, dueGuide, guideOf, guidePool, lossCause, type GuideId } from '../core/battleGuide';
-import { damageBySource, intentView, popupsOf, splitHits, wordsOf, type IntentView, type WordView } from '../core/battleView';
+import { damageBySource, intentView, popupsOf, sayableTraits, splitHits, wordsOf, type IntentView, type WordView } from '../core/battleView';
 import { battleFatigue } from '../core/care';
 import { battleTally } from '../core/grade';
 import { learnText, levelOf } from '../core/growth';
@@ -492,7 +492,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     // is still leaving when the next enemy in line says the same.
     const copies = Math.max(2, allies.length, this.foes.size);
     for (const w of words) this.fx.prepareWord(w, w.big ? 2 : copies);
-    for (const u of allies) for (const trait of ctx.pack.characters[u.defId].traits ?? []) {
+    // Only a resist word names a trait, so only those traits get a pool (not the ones learned later).
+    for (const u of allies) for (const trait of sayableTraits(ctx.pack, u.defId)) {
       this.fx.prepareWord({ uid: u.uid, word: trait.name, tone: 'good', big: false }, copies);
     }
     this.ring = new BlockRing(this, this.theme, allies.length, DEPTH.ring, knobs.ringScale);

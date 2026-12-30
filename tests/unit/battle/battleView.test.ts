@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { autoAct } from '../../../src/core/battleAuto';
 import { previewDamage, startBattle, type BattleEvent, type BattleState } from '../../../src/core/battle';
-import { damageBySource, intentView, popupsOf, splitHits, wordsOf } from '../../../src/core/battleView';
+import { damageBySource, intentView, popupsOf, sayableTraits, splitHits, wordsOf } from '../../../src/core/battleView';
 import { loadBasePack } from '../../../src/core/content';
 import { loadTestPack } from '../fixtures/pack';
 import { makeRng } from '../../../src/core/rng';
@@ -136,6 +136,17 @@ describe('wordsOf', () => {
     )[0].word;
     expect(word({})).toBe('저항');
     expect(word({ firstHit: 0.8 })).toBe('위빙');
+  });
+
+  it('lists as sayable only the traits a resist word can name, not the ones learned after level 6', () => {
+    const base = loadBasePack();
+    const said = (id: string) => sayableTraits(base, id).map(t => t.name);
+    expect(said('taeho')).toEqual(['내화']);
+    expect(said('ijun')).toEqual(['위빙']);
+    expect(said('mujin')).toEqual(['두꺼운 털가죽']);
+    expect(said('giseok')).toEqual(['무게중심']);
+    expect(said('doyun')).toEqual([]);
+    expect(base.characters.taeho.traits).toHaveLength(7); // the other six are never said in a battle
   });
 });
 
