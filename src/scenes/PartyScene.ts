@@ -99,6 +99,7 @@ import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { addStateTag, drawLock } from '../ui/marks';
 import { HAIRLINE, framePoints, insetPolygon, tagPoints } from '../ui/shapes';
+import { soundCue } from '../ui/soundCue';
 import { addVeiledStage, foeLook } from '../ui/stage';
 import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -356,7 +357,7 @@ export class PartyScene extends Phaser.Scene {
     return ctx.progress.roster.filter(id => ctx.pack.characters[id]);
   }
 
-  /** partyMax slots across the party row, each with a tap zone; refresh() fills them. */
+  /** partyMax slots across the party row, each with a tap zone (one the screen takes sounds the button tap); refresh() fills them. */
   private makeSlots(): Phaser.GameObjects.Container[] {
     const t = this.theme, gap = t.space[3];
     const w = (SLOTS.w - (this.max - 1) * gap) / this.max;
@@ -367,7 +368,7 @@ export class PartyScene extends Phaser.Scene {
       const edge = this.add.graphics()
         .lineStyle(4, hexToInt(t.colors.surge)).strokePoints(vecs(insetPolygon(outer, 1)), true, true).setVisible(false);
       const hit = this.add.zone(0, 0, w, SLOTS.h).setOrigin(0).setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => this.tapSlot(i));
+      hit.on('pointerup', () => { if (this.tapSlot(i)) soundCue(this, 'ui.tap'); });
       box.add([content, edge, hit]);
       this.slotViews.push({ box, content, edge, rect, art: null });
       return box;
@@ -404,7 +405,7 @@ export class PartyScene extends Phaser.Scene {
       body.add([face, lv, name, tag, ...heat, edge, hit]);
       this.row.add(body);
       this.chips.set(id, { body, edge, tag, rect: { x, y, w: CHIP.w, h: CHIP.h }, art: pick?.key ?? null });
-      // Press: tapDown / tapUp from the chip's centre; a tap (not a drag) toggles membership.
+      // Press: tapDown / tapUp from the chip's centre; a tap (not a drag) toggles membership and sounds the button tap.
       const press = (scale: number, m: { ms: number; ease: string }): void => {
         this.tweens.killTweensOf(body);
         this.tweens.add({ targets: body, scale, duration: m.ms, ease: m.ease });
@@ -413,7 +414,7 @@ export class PartyScene extends Phaser.Scene {
       hit.on('pointerout', () => press(1, t.motion.tapUp));
       hit.on('pointerup', (p: Phaser.Input.Pointer) => {
         press(1, t.motion.tapUp);
-        if (p.getDistance() <= sp[4]) this.tapChip(id);
+        if (p.getDistance() <= sp[4] && this.tapChip(id)) soundCue(this, 'ui.tap');
       });
     });
     // Who is still to come: unlit frames, as many as fit the row (no name, no face: the story tells),
@@ -689,17 +690,18 @@ export class PartyScene extends Phaser.Scene {
   // --- actions -------------------------------------------------------------------------------
 
   /**
-   * A chip tap: in or out of the party (first empty slot); the detail panel shows that character. A
-   * 고정 출격 member stays, and the note line says so.
+   * A chip tap (or a pick in 전체 명단): in or out of the party (first empty slot); the detail panel
+   * shows that character. A 고정 출격 member stays, and the note line says so. False when the screen
+   * takes no tap now (leaving, a popup or the menu open): nothing happens.
    */
-  private tapChip(id: string): void {
-    if (this.leaving || this.modal || this.gameMenu) return;
+  private tapChip(id: string): boolean {
+    if (this.leaving || this.modal || this.gameMenu) return false;
     if (!this.draft.includes(id) && this.hot(id)) {
       this.selected = id;
       this.note = `${josa(characterName(getCtx(this).pack, id), '은는')} 과열 상태입니다 · 케어에서 진정시키세요`;
       this.refresh();
       this.publish();
-      return;
+      return true;
     }
     const r = toggleMember(this.draft, id, this.max, this.fixed);
     this.draft = r.party;
@@ -708,16 +710,18 @@ export class PartyScene extends Phaser.Scene {
     this.note = r.change === 'full' ? `편성은 최대 ${this.max}명입니다` : r.change === 'fixed' ? `${josa(name, '은는')} 고정 출격이라 뺄 수 없어요` : '';
     this.refresh();
     this.publish();
+    return true;
   }
 
-  /** A slot tap: the detail panel shows that member (an empty slot does nothing). */
-  private tapSlot(i: number): void {
+  /** A slot tap: the detail panel shows that member; false (nothing happens) on an empty slot or while the screen takes no tap. */
+  private tapSlot(i: number): boolean {
     const id = this.draft[i];
-    if (this.leaving || this.modal || this.gameMenu || !id) return;
+    if (this.leaving || this.modal || this.gameMenu || !id) return false;
     this.selected = id;
     this.note = '';
     this.refresh();
     this.publish();
+    return true;
   }
 
   /** 강화 on a cell: the confirm popup for the selected character's next level of `stat`. */

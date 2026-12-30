@@ -56,6 +56,7 @@ import { DialogueBox } from '../ui/DialogueBox';
 import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { HEAT_TONE, drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
+import { soundCue } from '../ui/soundCue';
 import { addVeiledStage } from '../ui/stage';
 import { dressStage, stageView } from './stageBackdrop';
 import { addText, fitText } from '../ui/text';
@@ -254,14 +255,18 @@ export class CareScene extends Phaser.Scene {
     void ctx;
   }
 
-  /** A member card: face, name, 호감도, 히트 bar and tag (painted by paintCard). */
+  /** A member card: face, name, 호감도, 히트 bar and tag (painted by paintCard); a tap the room takes selects him and sounds the button tap. */
   private makeCard(id: string, i: number): Card {
     const t = this.theme;
     const panel = new Panel(this, LIST.x, LIST.y + i * (LIST.h + LIST.gap), LIST.w, LIST.h, { variant: 'default', theme: t });
     const content = this.add.container(0, 0);
     panel.add(content);
     const hit = this.add.zone(0, 0, LIST.w, LIST.h).setOrigin(0).setInteractive({ useHandCursor: true });
-    hit.on('pointerup', () => { if (!this.blocked()) this.select(id, true); });
+    hit.on('pointerup', () => {
+      if (this.blocked()) return;
+      this.select(id, true);
+      soundCue(this, 'ui.tap');
+    });
     panel.add(hit);
     return { panel, content, id };
   }

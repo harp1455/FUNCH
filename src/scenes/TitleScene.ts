@@ -26,6 +26,7 @@ import { SAFE, centerCamera, type Rect } from '../ui/layout';
 import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { slantOffset } from '../ui/shapes';
+import { soundCue } from '../ui/soundCue';
 import { addText } from '../ui/text';
 import { TextField } from '../ui/TextField';
 import type { Theme } from '../ui/theme';
@@ -168,9 +169,10 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
       addText(this, t, 'caption', this.saveLine, col.danger, { wrapWidth: LOGO.w - sp[9] }).setPosition(PROMPT.x, PROMPT.y + PROMPT.h + sp[5]);
     }
 
-    // Tap anywhere: a zone over the whole safe area, below everything that can be pressed.
+    // Tap anywhere: a zone over the whole safe area, below everything that can be pressed; a tap
+    // the title takes sounds the button tap.
     const start = this.add.zone(SAFE.x, SAFE.y, SAFE.w, SAFE.h).setOrigin(0).setInteractive();
-    start.on('pointerup', () => this.onStart());
+    start.on('pointerup', () => { if (this.onStart()) soundCue(this, 'ui.tap'); });
     this.addMeterSwitch(version);
 
     // Rhythm: wipe in, the logo rises in (panelIn), then the prompt starts to blink.
@@ -256,13 +258,17 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     this.publish();
   }
 
-  /** A tap on the screen: open the name entry on a first run, else go to the Lobby. */
-  private onStart(): void {
-    if (!this.ready || this.leaving || this.modal || this.quit || this.diagOpen) return;
+  /**
+   * A tap on the screen: open the name entry on a first run, else go to the Lobby. False (nothing
+   * happens) before the title is up, while leaving or with a popup or the diagnostics panel open.
+   */
+  private onStart(): boolean {
+    if (!this.ready || this.leaving || this.modal || this.quit || this.diagOpen) return false;
     const t = this.theme;
     this.tweens.add({ targets: this.prompt, scale: t.shape.pressScale, duration: t.motion.tapDown.ms, ease: t.motion.tapDown.ease, yoyo: true });
     if (getCtx(this).progress.playerName === '') this.openNameEntry();
     else this.leave();
+    return true;
   }
 
   private leave(): void {

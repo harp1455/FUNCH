@@ -79,6 +79,7 @@ import { DialogueBox, type Choice } from '../ui/DialogueBox';
 import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { storyPictures } from '../ui/storyArt';
 import { loadStoryArt, wallClock } from '../ui/storyArtLoad';
+import { soundCue } from '../ui/soundCue';
 import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -520,7 +521,10 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
 
   // --- choices -------------------------------------------------------------------------------
 
-  /** Deals the line's choices in; they take taps once skipGuard has passed. */
+  /**
+   * Deals the line's choices in; they take taps once skipGuard has passed. Their buttons sound no
+   * tap of their own: choose() sounds the one it takes (a tap during the fade-in, or after a pick, is silent).
+   */
   private showChoices(choices: readonly Choice[]): void {
     this.clearChoices();
     const t = this.theme, m = t.motion;
@@ -529,7 +533,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.choiceButtons = choices.map((c, i) => {
       const y = CHOICE.y + i * CHOICE.pitch;
       const b = new Button(this, CHOICE.x, y, {
-        label: c.text, variant: 'secondary', width: CHOICE.w, height: CHOICE.h, align: 'left', theme: t, onTap: () => this.choose(i),
+        label: c.text, variant: 'secondary', width: CHOICE.w, height: CHOICE.h, align: 'left', theme: t, cue: null, onTap: () => this.choose(i),
       }).setName(`choice-${i}`);
       this.choiceLayer.add(b);
       b.setAlpha(0).setY(y + t.space[5]);
@@ -540,9 +544,10 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.publish();
   }
 
-  /** The player picks choice `i`: it shows gold, the others fade, then the story goes to its goto. */
+  /** The player picks choice `i`: the tap sounds, it shows gold, the others fade, then the story goes to its goto. */
   private choose(i: number): void {
     if (!this.choicesReady || this.picking || this.finished) return;
+    soundCue(this, 'ui.tap');
     this.picking = true;
     const out = this.theme.motion.panelOut;
     const picked = this.choiceButtons[i].setSelected(true);

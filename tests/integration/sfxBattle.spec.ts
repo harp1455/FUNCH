@@ -1,0 +1,346 @@
+// Playwright: the battle's effects (통합 할 일 13 PR 3, spec docs/superpowers/specs/2026-12-30-sound-design.md
+// rule 12 and its PR 3 table; src/scenes/BattleScene.ts, battleSound.ts, CutIn.ts, Rally.ts, BlockRing.ts).
+// A battle on AUTO at 1x sounds 전투 개시, its turn bands, its blows, the fall and 승리; a cut-in played
+// through rings out, and the screen's end cuts it; a cut-in or a 전원 협공 cut skipped by a tap cuts
+// its sound short while its blows still sound; the 막기 ring sounds as it closes, and its miss only
+// when it ends as one; 토벌 포기 while an action is under way leaves its later falls silent.
+// What the screens asked is state.sound.cues (asked, sounded or not); what sounded is state.sound.plays
+// (by file name) and the stand-in device's voices (audio.ts: by mp3(n)'s n). The sounds are bytes made
+// in the check (contentServer.ts mp3): no sound file is in the repository.
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { EVIDENCE, arrive, open, seed, seedPack, seedSave, state, tap } from './game';
+import type { Rect } from './game';
+import { emptyPack, mp3 } from './contentServer';
+import { battle, leave } from './play';
+import type { BattleView, Screens } from './screens';
+import { LONG, fakeAudio, voices } from './audio';
+import { SFX_KEYS, SOUND_TABLE, type SfxKey } from '../../src/core/sound';
+import { AUG_ROW } from '../../src/scenes/battleLayout';
+
+/** The battle's moments (data/sounds.json `battle.*`). */
+const BATTLE_KEYS = SFX_KEYS.filter(k => k.startsWith('battle.'));
+/** The moments whose effect rings long (a cut-in's), so a skip can cut it short while it sounds. */
+const RINGING = new Set<SfxKey>(['battle.ult', 'battle.ult.out', 'battle.rally']);
+/** The file name of each moment's effect. */
+const NAME = (key: SfxKey): string => SOUND_TABLE.sfx[key];
+/** Each battle effect's mp3(n) n, one each: the ringing ones from LONG up, the rest from 30. */
+const ID: Record<string, number> = (() => {
+  const out: Record<string, number> = {};
+  let short = 30, long = LONG;
+  for (const key of BATTLE_KEYS) {
+    const name = NAME(key);
+    if (out[name] === undefined) out[name] = RINGING.has(key) ? long++ : short++;
+  }
+  return out;
+})();
+/** Every battle effect installed, by file name. */
+const SOUNDS: Record<string, Buffer> = Object.fromEntries(Object.entries(ID).map(([name, n]) => [`${name}.mp3`, mp3(n)]));
+
+/** The landed blows' moments. */
+const HITS = BATTLE_KEYS.filter(k => k.startsWith('battle.hit.'));
+
+/**
+ * A test-only pack (seedPack): a slow post that bites back and stands a few strikes, so turns pass
+ * and taeho's gauge fills (config ultGainAct 12, ultGainHit 38: two strikes and two bites), and a
+ * one-hp dummy one strike fells. Dummy text only.
+ */
+const PACK = {
+  id: 'test_sfx', version: '0.1.6',
+  characters: {}, skills: {}, augments: {}, scenes: {}, scripts: {}, chapters: {}, upgrades: [],
+  enemies: {
+    // Stands two strikes even if both crit (2 x 21), falls to the ultimate after them (2 x 14 + 36).
+    test_sfx_post: { id: 'test_sfx_post', name: '[시험 기둥]', base: { hp: 45, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // Stands the strikes until the gauge is full and the ultimate after them, so the fight goes on past the cut-in.
+    test_sfx_wall: { id: 'test_sfx_wall', name: '[시험 벽]', base: { hp: 150, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    test_sfx_dummy: { id: 'test_sfx_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+  },
+  runs: {
+    test_sfx_win: { id: 'test_sfx_win', battles: [['test_sfx_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_sfx_long: { id: 'test_sfx_long', battles: [['test_sfx_wall']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_sfx_one: { id: 'test_sfx_one', battles: [['test_sfx_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+  },
+};
+
+const sound = async (page: Page): Promise<NonNullable<Screens['sound']>> => (await state<Screens>(page)).sound!;
+/** How many times the screens asked for moment `key`'s effect. */
+const asked = (s: NonNullable<Screens['sound']>, key: SfxKey): number => s.cues[key] ?? 0;
+/** How many times the screens asked for any of `keys`. */
+const askedAll = (s: NonNullable<Screens['sound']>, keys: readonly SfxKey[]): number => keys.reduce((n, k) => n + asked(s, k), 0);
+/** A spot on the field that is no button: the middle of the view. */
+const MIDDLE: Rect = { x: 959, y: 539, w: 2, h: 2 };
+
+/** Installs every battle effect (with the base content and `pack` over it), seeds the save and opens `query`; waits for the effects to be decoded. */
+async function battleWithSounds(page: Page, query: string, save: string, pack: { version: string } = PACK, settings?: object): Promise<string[]> {
+  await fakeAudio(page);
+  await seedPack(page, pack, {}, SOUNDS);
+  await seed(page, save);
+  if (settings) await page.evaluate(v => localStorage.setItem('funch.settings', JSON.stringify(v)), settings);
+  const errors = await open(page, query);
+  await arrive<Screens>(page, 'Battle');
+  await expect.poll(async () => (await voices(page)).decoded.length).toBeGreaterThanOrEqual(Object.keys(ID).length);
+  return errors;
+}
+
+/** Turns AUTO on (and 2x with `fast`). */
+async function auto(page: Page, fast = false): Promise<void> {
+  const b = await battle(page);
+  await tap(page, b.targets.auto.rect);
+  await expect.poll(async () => (await battle(page)).auto).toBe(true);
+  if (fast) {
+    await tap(page, b.targets.fast.rect);
+    await expect.poll(async () => (await battle(page)).speed).toBeGreaterThan(1);
+  }
+}
+
+/**
+ * Polls the battle every 16 ms until one published summary meets `pick` and returns that one, so the
+ * checks on it read the same frame.
+ */
+async function battleWhen(page: Page, pick: (b: BattleView) => boolean, timeout = 30_000): Promise<BattleView> {
+  const got: { b: BattleView | null } = { b: null };
+  await expect.poll(async () => {
+    const b = (await state<Screens>(page)).battle;
+    if (b && pick(b)) got.b = b;
+    return got.b !== null;
+  }, { intervals: [16], timeout }).toBe(true);
+  return got.b!;
+}
+
+/**
+ * Starts keeping, in the page, every moment the screens ask for, in order, and `stop:<key>` each
+ * time a screen cuts a started one short (heard after the game's own hearer, which hands back the
+ * started effect: its stop is wrapped). The stops are logged whether or not the effect still rang:
+ * the stand-in's effects end by the wall clock, and the game's can run slower than it here.
+ */
+async function logCues(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const log: string[] = [];
+    (window as unknown as { __cueLog: string[] }).__cueLog = log;
+    type Out = { handle: { stop: (fadeMs?: number) => void } | null };
+    window.__phaserGame!.events.on('funch-sound-cue', (key: string, out: Out) => {
+      log.push(key);
+      const h = out.handle;
+      if (!h) return;
+      const stop = h.stop;
+      h.stop = (fadeMs?: number) => {
+        log.push(`stop:${key}`);
+        stop(fadeMs);
+      };
+    });
+  });
+}
+const cueLog = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __cueLog: string[] }).__cueLog);
+
+test.beforeAll(() => mkdirSync(EVIDENCE, { recursive: true }));
+
+test('@sound a battle on AUTO at 1x sounds 전투 개시, its turn bands, its blows, the fall and 승리; its cut-in rings out until the screen ends', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_win&seed=1', seedSave({ party: ['taeho'] }));
+
+  // Act: AUTO at 1x plays it all (its full gauge's ultimate too, config ultAuto) to the result.
+  await logCues(page);
+  await auto(page);
+  const hit = await battleWhen(page, b => b.ultimate.hits === 1 && b.ultimate.cutin === null);
+
+  // Assert: the cut-in played through sounded its effect and its strike's, and neither was cut short.
+  expect(hit.ultimate).toMatchObject({ played: 1, skipped: 0 });
+  const v = await voices(page);
+  expect(v.started).toEqual(expect.arrayContaining([ID[NAME('battle.ult')], ID[NAME('battle.ult.out')]]));
+  expect(v.stopped).not.toContain(ID[NAME('battle.ult')]);
+  let log = await cueLog(page);
+  expect(log.filter(k => k.startsWith('battle.ult'))).toEqual(['battle.ult', 'battle.ult.out']);
+  expect(log.filter(k => k.startsWith('stop:'))).toEqual([]);
+
+  // Act
+  await leave(page, 'Battle', 60_000);
+
+  // Assert: each band once (at 1x no gate drops one), several blows, the finishing one, one fall.
+  const s = await sound(page);
+  expect(asked(s, 'battle.start')).toBe(1);
+  expect(asked(s, 'battle.turn.enemy')).toBeGreaterThanOrEqual(1);
+  expect(asked(s, 'battle.turn.ally')).toBeGreaterThanOrEqual(1);
+  expect(askedAll(s, HITS)).toBeGreaterThanOrEqual(3);
+  expect(asked(s, 'battle.hit.finish')).toBe(1);
+  expect(asked(s, 'battle.ko')).toBe(1);
+  expect(asked(s, 'battle.win')).toBe(1);
+  expect(asked(s, 'battle.lose')).toBe(0);
+  // ...and they sounded: the bands and the fall as often as asked, the blows at least once each kind asked.
+  expect(s.plays[NAME('battle.start')]).toBe(1);
+  expect(s.plays[NAME('battle.turn.ally')]).toBe(asked(s, 'battle.turn.ally') + asked(s, 'battle.turn.enemy'));
+  expect(s.plays[NAME('battle.hit.finish')]).toBe(1);
+  expect(s.plays[NAME('battle.ko')]).toBe(1);
+  expect(s.plays[NAME('battle.win')]).toBe(1);
+  for (const key of HITS) if (asked(s, key) > 0) expect(s.plays[NAME(key)] ?? 0, key).toBeGreaterThanOrEqual(1);
+  // The screen's end cut the cut-in's effects short (they may ring on past its end).
+  log = await cueLog(page);
+  expect(log.filter(k => k.startsWith('stop:'))).toEqual(['stop:battle.ult', 'stop:battle.ult.out']);
+  expect(log.indexOf('stop:battle.ult')).toBeGreaterThan(log.indexOf('battle.win'));
+  expect(errors).toEqual([]);
+});
+
+test('@sound a cut-in skipped by a tap cuts its sound short, and its hit still sounds', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: AUTO at 1x fills taeho's gauge and starts the cut-in by itself.
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_long&seed=1', seedSave({ party: ['taeho'] }));
+  await logCues(page);
+  await auto(page);
+  await battleWhen(page, b => b.ultimate.cutin?.skippable === true);
+
+  // Act: a tap on the cut-in.
+  await tap(page, MIDDLE);
+  const b = await battleWhen(page, x => x.ultimate.hits === 1, 10_000);
+
+  // Assert: skipped; its effect was cut short while it still rang; the hit landed and sounded.
+  expect(b.ultimate).toMatchObject({ played: 1, skipped: 1, cutin: null });
+  const v = await voices(page);
+  expect(v.started).toContain(ID[NAME('battle.ult')]);
+  expect(v.stopped).toContain(ID[NAME('battle.ult')]);
+  // Cut before the hit sounded (and the strike's, had it started: a skip this early comes before it).
+  const log = await cueLog(page);
+  expect(log.indexOf('stop:battle.ult')).toBeGreaterThan(-1);
+  expect(log.indexOf('stop:battle.ult')).toBeLessThan(log.indexOf('battle.hit.finish'));
+  if (log.includes('battle.ult.out')) expect(log).toContain('stop:battle.ult.out');
+  const s = await sound(page);
+  expect(asked(s, 'battle.ult')).toBe(1);
+  expect(asked(s, 'battle.hit.finish')).toBe(1);
+  expect(s.plays[NAME('battle.hit.finish')]).toBe(1);
+  expect(b.result).toBe('ongoing');
+  expect(errors).toEqual([]);
+});
+
+test('@sound a 전원 협공 cut skipped by a tap cuts its sound short, and its blows still sound', async ({ page }) => {
+  test.setTimeout(150_000);
+  // Arrange: the first hunt's second battle, where AUTO breaks a dumbbell and calls 전원 협공
+  // (guide.spec.ts); at 2x. In the page, a tap on the field every 30 ms while a 협공 cut is up:
+  // those before it takes taps (skipGuard) do nothing, the first after skips it.
+  const errors = await battleWithSounds(page, 'scene=Battle&seed=1&battle=2', seedSave({ seenScenes: ['ch1_intro'], party: ['taeho', 'ijun'] }), emptyPack('1.0.1') as { version: string });
+  await logCues(page);
+  await page.evaluate((r) => {
+    setInterval(() => {
+      const s = window.game?.state as { view: Rect; battle?: BattleView } | undefined;
+      if (!s?.battle?.rally.cutin) return;
+      const canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect(), k = box.width / s.view.w;
+      const x = box.x + (r.x + r.w / 2 - s.view.x) * k, y = box.y + (r.y + r.h / 2 - s.view.y) * k;
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+      }
+    }, 30);
+  }, MIDDLE);
+
+  // Act
+  await auto(page, true);
+  const b = await battleWhen(page, x => x.rally.skipped >= 1, 100_000);
+
+  // Assert: its effect was cut short while it still rang (read at once: the screen's end would cut it too).
+  const v = await voices(page);
+  expect(b.rally.played).toBeGreaterThanOrEqual(1);
+  expect(v.started).toContain(ID[NAME('battle.rally')]);
+  expect(v.stopped).toContain(ID[NAME('battle.rally')]);
+  // Its blows came after the cut, the last of them the finishing one, and sounded.
+  await expect.poll(async () => {
+    const log = await cueLog(page);
+    const cut = log.indexOf('stop:battle.rally');
+    return cut > log.indexOf('battle.rally') && log.slice(cut + 1).includes('battle.hit.finish');
+  }).toBe(true);
+  await expect.poll(async () => (await sound(page)).plays[NAME('battle.hit.finish')] ?? 0).toBeGreaterThanOrEqual(1);
+  // The break that opened it sounded first, once for its action.
+  const log = await cueLog(page);
+  expect(log.slice(0, log.indexOf('battle.rally')).filter(k => k === 'battle.break').length).toBeGreaterThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+test('@sound a tap on the battle\'s augment row sounds the tap once the list opens', async ({ page }) => {
+  // Arrange: the first hunt's second battle carries the opening pick's augment (its row's crest).
+  const errors = await battleWithSounds(page, 'scene=Battle&seed=1&battle=2', seedSave({ seenScenes: ['ch1_intro'], party: ['taeho', 'ijun'] }), emptyPack('1.0.1') as { version: string });
+  const before = asked(await sound(page), 'ui.tap');
+
+  // Act: a tap on the row's first crest (a zone of its own, no Button).
+  await tap(page, { x: AUG_ROW.x, y: AUG_ROW.y, w: AUG_ROW.icon, h: AUG_ROW.icon });
+  await expect.poll(async () => (await battle(page)).popup).toBe(true);
+
+  // Assert
+  expect(asked(await sound(page), 'ui.tap')).toBe(before + 1);
+  expect(errors).toEqual([]);
+});
+
+test('@sound an untapped 막기 ring sounds as it starts to close and sounds its miss as it ends', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: the first hunt's third battle, whose enemy gathers for a big attack (guide.spec.ts); 막기 판정 직접 (the default).
+  const errors = await battleWithSounds(page, 'scene=Battle&seed=1&battle=3', seedSave({ seenScenes: ['ch1_intro'], party: ['taeho', 'ijun'] }), emptyPack('1.0.1') as { version: string });
+
+  // Act: AUTO at 2x; nobody taps the ring.
+  await auto(page, true);
+  await battleWhen(page, x => x.block.met.length >= 1, 90_000);
+
+  // Assert
+  const s = await sound(page);
+  expect(asked(s, 'battle.ring')).toBeGreaterThanOrEqual(1);
+  expect(asked(s, 'battle.ring.miss')).toBe(asked(s, 'battle.ring'));
+  expect(s.plays[NAME('battle.ring')]).toBeGreaterThanOrEqual(1);
+  expect(s.plays[NAME('battle.ring.miss')]).toBeGreaterThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+test('@sound under 막기 판정 자동 a mistimed tap on the ring ends it as a block: the ring sounds, its miss does not', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: the same battle under 자동: a ring ends no worse than 'good'.
+  const errors = await battleWithSounds(page, 'scene=Battle&seed=1&battle=3', seedSave({ seenScenes: ['ch1_intro'], party: ['taeho', 'ijun'] }),
+    emptyPack('1.0.1') as { version: string }, { block: 'auto' });
+  await auto(page, true);
+  const ring = await battleWhen(page, x => (x.block.ring?.at ?? 0) > 260, 90_000);
+  expect(ring.block.ring!.at).toBeLessThan(ring.block.ring!.closes / 2);
+
+  // Act: a tap far before the ring meets its mark (judged a miss: the dial turns red).
+  await tap(page, MIDDLE);
+  const b = await battleWhen(page, x => x.block.met.length >= 1, 10_000);
+
+  // Assert: it ended as a block, so no miss sounded.
+  expect(b.block.met[0]).toBe('good');
+  const s = await sound(page);
+  expect(asked(s, 'battle.ring')).toBe(1);
+  expect(asked(s, 'battle.ring.miss')).toBe(0);
+  expect(s.plays[NAME('battle.ring')]).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('@sound 토벌 포기 while an action is under way: the fall it still plays out sounds nothing', async ({ page }) => {
+  test.setTimeout(60_000);
+  // Arrange: one strike fells the dummy. The moment its blow sounds, the battle is paused and given
+  // up (the pause plate's and 토벌 포기's own calls, made from the page: a real 토벌 포기 is held
+  // config dangerHoldMs, longer than this action has left), so the fall after the hit-stop comes
+  // while the screen leaves.
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_one&seed=1', seedSave({ party: ['taeho'] }));
+  await page.evaluate(() => {
+    const game = window.__phaserGame!;
+    const scene = game.scene.getScene('Battle') as unknown as { setPaused(on: boolean): void; forfeit(): void };
+    const off = (key: string): void => {
+      if (!key.startsWith('battle.hit.')) return;
+      game.events.off('funch-sound-cue', off);
+      queueMicrotask(() => {
+        scene.setPaused(true);
+        scene.forfeit();
+        const now = (window.game!.state as { sound: { cues: Record<string, number> } }).sound.cues;
+        (window as unknown as { __atForfeit: Record<string, number> }).__atForfeit = { ...now };
+      });
+    };
+    game.events.on('funch-sound-cue', off);
+  });
+
+  // Act
+  await auto(page);
+  const s = await arrive<Screens>(page, 'Result');
+
+  // Assert: given up (토벌 실패); the fall, and the 승리 band it would have led to, sounded nothing:
+  // no battle moment was asked after the forfeit.
+  expect(s.result).toMatchObject({ outcome: 'lost' });
+  const at = await page.evaluate(() => (window as unknown as { __atForfeit: Record<string, number> }).__atForfeit);
+  expect(askedAll({ cues: at } as NonNullable<Screens['sound']>, HITS)).toBe(1);
+  const after = Object.fromEntries(BATTLE_KEYS.map(k => [k, s.sound!.cues[k] ?? 0]).filter(([, n]) => n));
+  const before = Object.fromEntries(BATTLE_KEYS.map(k => [k, at[k] ?? 0]).filter(([, n]) => n));
+  expect(after).toEqual(before);
+  expect(asked(s.sound!, 'battle.ko')).toBe(0);
+  expect(asked(s.sound!, 'battle.win')).toBe(0);
+  expect(errors).toEqual([]);
+});

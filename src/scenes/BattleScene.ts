@@ -59,6 +59,12 @@
 //             승리 band starts and built, hidden, while the band plays (battle feel findings P5), then
 //             opens when the band has passed; the battle stays drawn, paused, under the pick's scrim,
 //             and the pick stops it when it leaves.
+//   sound     (spec 2026-12-30-sound-design rule 12, PR 3) every band, every landed blow by its kind
+//             (battleSound hitCue; 협공's too), the 막기 ring (BlockRing), the cut-ins (CutIn,
+//             RallyCut: a skip cuts their effects short), 자세 붕괴 once an action and a fall once a
+//             drop sound their effect (ui/soundCue.ts); once the battle is leaving (토벌 포기, the rules
+//             failing) blows still landing sound nothing, and as the screen ends the cut-ins' effects
+//             are cut. The augment row's tap sounds the tap.
 //   guard     a run whose party has nobody left standing never opens a battle (R31): it is
 //             settled as lost and the result opens (startBattle with no ally would throw). Last
 //             resort: if the battle rules throw anyway (startBattle, act/autoAct, an intent), the
@@ -81,6 +87,7 @@ import { linePool, pickLine } from '../core/lines';
 import { perksOf } from '../core/perks';
 import { alliesFor, foughtBattle, hpAfterBattle, onBattleEnd, restBetween, ultAfterBattle } from '../core/run';
 import type { Settings } from '../core/settings';
+import { cueNames, type SfxKey } from '../core/sound';
 import { personalizeLine } from '../core/text';
 import type { ContentPack, SkillDef } from '../core/types';
 import type { SeenGuides } from '../platform/guidesSeen';
@@ -97,6 +104,7 @@ import { chevronPoints } from '../ui/shapes';
 import { addEmbers, addStage, foeLook } from '../ui/stage';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
+import { soundCue, type CueHandle } from '../ui/soundCue';
 import { showToast } from '../ui/Toast';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { ActorPanel } from './ActorPanel';
@@ -106,6 +114,7 @@ import { BlockRing, PLAIN_RING, type RingWay } from './BlockRing';
 import type { MeterPace } from './HpMeter';
 import { openAugmentInfo } from './augmentInfo';
 import { BattleFx } from './battleFx';
+import { BAND_CUES, hitCue, rallyCue } from './battleSound';
 import { ALLY_CARDS, AUG_ROW, HUD, formation, allyCards, cardFrame, enemyPlate, enemySlots, intentBadge } from './battleLayout';
 import { actionBeats, cutinBeats, ringFloor } from './battleRhythm';
 import { commitSettings, getCtx } from './ctx';
@@ -262,6 +271,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   create(): void {
     const ctx = getCtx(this), t = this.theme = ctx.theme;
     screenMusic(this, 'battle');
+    // The battle's effects and the augment pick's (launched over it), read ahead (rule 12).
+    ctx.sound.prepare(cueNames(['battle', 'augment']));
     this.ready = false;
     this.leaving = false;
     this.busy = false;
@@ -375,6 +386,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       this.ready = true;
       this.publish();
       // A tap meanwhile (AUTO, the pause, the augment list) is taken, but the first action waits for the band.
+      this.sfx(BAND_CUES['전투 개시']);
       this.fx.banner('전투 개시', () => {
         this.opening = false;
         this.next();
@@ -443,7 +455,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     if (owned.length > 0) {
       const w = owned.length * (AUG_ROW.icon + t.space[2]) - t.space[2];
       const hit = this.add.zone(AUG_ROW.x, AUG_ROW.y, w, AUG_ROW.icon).setOrigin(0).setInteractive({ useHandCursor: true }).setDepth(DEPTH.hud);
-      hit.on('pointerup', () => this.showAugments());
+      // A raw zone (not a Button): it sounds the tap once the list opens.
+      hit.on('pointerup', () => { if (this.showAugments()) this.sfx('ui.tap'); });
     }
   }
 
@@ -473,7 +486,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
    */
   private makeCutIns(): void {
     const ctx = getCtx(this), art = textureResolver(this.textures), knobs = ctx.tuning.battle;
-    this.cutIn = new CutIn(this, this.theme, knobs, DEPTH.cutin, art, () => !this.paused, () => this.publish(), this.place);
+    const cue = (key: SfxKey): CueHandle | null => this.sfx(key);
+    this.cutIn = new CutIn(this, this.theme, knobs, DEPTH.cutin, art, () => !this.paused, () => this.publish(), this.place, cue);
     const allies = this.state.units.filter(u => u.side === 'ally');
     const ults = allies.flatMap(u => {
       const id = ctx.pack.characters[u.defId].ultimate;
@@ -484,8 +498,15 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     }));
     this.cutIn.prepare(ults.map(({ u, skill }) => ({ uid: u.uid, charId: u.defId, name: characterName(ctx.pack, u.defId),
       skillName: skill.name, color: skill.type ? typeColor(this.theme, skill.type) : this.theme.colors.gold })));
-    this.rallyCut = new RallyCut(this, this.theme, DEPTH.cutin, art, () => !this.paused, this.place);
+    this.rallyCut = new RallyCut(this, this.theme, DEPTH.cutin, art, () => !this.paused, this.place, cue);
     this.rallyCut.prepare(allies);
+    // The screen ends (to the next, 토벌 포기): the cut-ins' effects still ringing are cut short.
+    // Phaser drops their tweens silently, so they never end by themselves.
+    const cutIn = this.cutIn, rallyCut = this.rallyCut;
+    this.events.once('shutdown', () => {
+      cutIn.stopSounds();
+      rallyCut.stopSounds();
+    });
     // Resolve the same words as live events. Trait names come from the active pack.
     const kinds = ['cover', 'counter', 'charge', 'recover', 'rage', 'endure', 'break', 'block', 'resist'] as const;
     const events = kinds.map(t => ({ t, src: '', dst: '' }));
@@ -498,7 +519,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     for (const u of allies) for (const trait of sayableTraits(ctx.pack, u.defId)) {
       this.fx.prepareWord({ uid: u.uid, word: trait.name, tone: 'good', big: false }, copies);
     }
-    this.ring = new BlockRing(this, this.theme, allies.length, DEPTH.ring, knobs.ringScale);
+    this.ring = new BlockRing(this, this.theme, allies.length, DEPTH.ring, knobs.ringScale, cue);
   }
 
   /** Builds what was queued, a frame's budget at a time (nothing in the frame the battle was created in). */
@@ -887,7 +908,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.awaiting = false;
     this.arm(null);
     this.refresh();
-    this.fx.banner(enemy ? '적의 차례' : '아군의 차례', () => this.publish(), 'turn', () => {
+    const band = enemy ? '적의 차례' : '아군의 차례';
+    this.sfx(BAND_CUES[band]);
+    this.fx.banner(band, () => this.publish(), 'turn', () => {
       this.busy = false;
       this.afterBand = true;
       this.next();
@@ -965,7 +988,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
    * The hit lands (play()): effects now, the HUD on the next frame, all inside the hit-stop. A skill
    * of several blows shows a number for each. A break holds longer, splinters the target and says so. An
    * ultimate's hit shakes harder (config fxCutinShakeMs/Px) and its numbers punch in bigger
-   * (fxCutinPunchScale).
+   * (fxCutinPunchScale). Every blow sounds its kind as it lands (battleSound hitCue; sparks or none,
+   * shaken or not), and a break sounds once, with the fracture — or at once, with its word, when
+   * no blow of this action fractures (a perfect block breaks the attacker, who is not struck).
    */
   private impact(next: BattleState, fig: UnitFigure, events: BattleState['log'], skill: SkillDef | null, ultimate = false): void {
     const t = this.theme, m = t.motion, ctx = getCtx(this), knobs = ctx.tuning.battle;
@@ -982,6 +1007,15 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       this.fx.impacts.aid(e.t, target.center.x, target.center.y, Math.min(target.slot.w, target.slot.h), target.side === 'ally' ? 1 : -1);
     }
     const struck = new Set<UnitFigure>();
+    // 자세 붕괴 sounds once an action: with the first fracture, else now.
+    const fractured = popups.some(p => p.style !== 'heal' && events.some(e => e.t === 'break' && e.dst === p.dst));
+    let broke = false;
+    const breakSound = (): void => {
+      if (broke) return;
+      broke = true;
+      this.sfx('battle.break');
+    };
+    if (breaks && !fractured) breakSound();
     popups.forEach((p, i) => {
       const f = this.figures.get(p.dst)!, own = p.style === 'normal' || p.style === 'crit';
       const block = own && events.find(e => e.t === 'block' && e.dst === p.dst);
@@ -1006,6 +1040,11 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
           const scale = n > 1 && !last ? 0.78 : p.weak || finish ? 1.06 : 0.9;
           const px = f.center.x + (x - f.center.x) * 0.32;
           const py = f.center.y + (y - f.center.y) * 0.54;
+          // A blow struck back at the attacker (반격, 되받아치기) sounds as a plain hit.
+          this.sfx(hitCue(own ? {
+            block: block ? (block.amount === 2 ? 'perfect' : 'good') : null, finish, crit: p.style === 'crit', weak: p.weak, rush: skill?.type === 'rush',
+          } : {}));
+          if (fracture && last) breakSound();
           this.fx.hit(kind, px, py, size * scale, own ? color : t.colors.gold, f.side === 'enemy' ? 1 : -1, heavy, k, fracture && last, finish ? skill?.id : undefined);
           if ((last && !finish) || f.side === 'ally') this.flashHit(f, !!block);
           if (k > 0) this.fx.shake(finish ? 'ultimate' : heavy ? 'crit' : 'hit');
@@ -1070,7 +1109,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.tweens.add({ targets: fig.box, x: home.x, y: home.y, scale: 1, duration: this.fx.ms(m.ms), ease: m.ease });
   }
 
-  /** Every unit now at 0 hp falls; true when one did. */
+  /** Every unit now at 0 hp falls; true when one did. One sound for the fall, however many fell. */
   private dropFallen(): boolean {
     let fell = false;
     for (const f of this.figures.values()) {
@@ -1078,6 +1117,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       f.fall(getCtx(this).tuning.battle.koSinkPx, v => this.fx.ms(v));
       fell = true;
     }
+    if (fell) this.sfx('battle.ko');
     return fell;
   }
 
@@ -1128,7 +1168,6 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     const standing = this.state.units.filter(u => u.side === 'ally' && u.hp > 0).map(u => u.uid);
     const blows = events.filter(e => e.t === 'damage' && e.dst !== undefined);
     this.refresh();
-    this.publish();
     this.rallyCut.play(standing, ms(knobs.rallyCutMs), () => {
       blows.forEach((e, i) => this.fx.wait(ms(1 + i * knobs.rallyStepMs), () => {
         const by = this.figures.get(e.src)!, f = this.figures.get(e.dst!)!, home = by.home, last = i === blows.length - 1;
@@ -1142,6 +1181,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
         ] });
         this.fx.popup(x, y - 49, { dst: e.dst!, amount: e.amount ?? 0, style: 'crit' }, 0, m.hitStop.ms, { punch: last ? knobs.punchCritScale : undefined, tagged: false });
         this.fx.impacts.drive(by.center.x, by.center.y, 1, t.colors.surge, last);
+        this.sfx(rallyCue(last, lane));
         this.fx.hit(last ? 'finish' : lane % 2 ? 'rush' : 'strike', x, y, Math.min(f.slot.w, f.slot.h, 414), t.colors.gold, 1, last, i, false);
         if (!last) this.flashHit(f, false);
         this.fx.shake(last ? 'ultimate' : 'crit');
@@ -1162,6 +1202,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
         this.publish();
       });
     });
+    // After play: the checks see the cut up (and time a skip by it).
+    this.publish();
   }
 
   /** The battle is over: hp carried into the run, the banner, then the next screen. */
@@ -1188,7 +1230,10 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.publish();
     // The augment pick is built while the band plays, a little each frame, hidden (P5).
     if (this.nextScene === 'Augment') this.scene.launch('Augment', { over: this.scene.key });
-    this.fx.banner(won ? '승리' : '패배', () => {
+    // Before the band sets `leaving`, so it sounds.
+    const band = won ? '승리' : '패배';
+    this.sfx(BAND_CUES[band]);
+    this.fx.banner(band, () => {
       this.leaving = true;
       this.publish();
       if (this.nextScene === 'Augment') this.openAugment();
@@ -1462,8 +1507,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.autoNote = showToast(this, this.theme, lines, ctx.tuning.guideToastMs);
   }
 
-  private showAugments(): void {
-    if (this.modal || this.leaving) return;
+  /** The augments taken this run, over the battle (it holds); true if the list opened. */
+  private showAugments(): boolean {
+    if (this.modal || this.leaving) return false;
     const ctx = getCtx(this);
     this.modal = openAugmentInfo(this, this.theme, '획득 증강', this.session.rs.augments.map(id => ctx.pack.augments[id]), () => {
       this.modal = null;
@@ -1471,6 +1517,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       this.publish();
     });
     this.publish();
+    return true;
   }
 
   // --- the last resort -----------------------------------------------------------------------
@@ -1518,6 +1565,17 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     wipeTo(this, this.theme, 'Result');
   }
 
+  // --- sound ---------------------------------------------------------------------------------
+
+  /**
+   * Asks for moment `key`'s effect (ui/soundCue.ts) and returns the started one; nothing once the
+   * battle is leaving (토벌 포기, the rules failing, the band gone), so the blows and falls of an
+   * action still under way pass in silence. The 승리 / 패배 band sounds before `leaving` is set.
+   */
+  private sfx(key: SfxKey): CueHandle | null {
+    return this.leaving ? null : soundCue(this, key);
+  }
+
   // --- checks --------------------------------------------------------------------------------
 
   /** Publishes the battle's summary for the checks (inside a frame: once, at its end). */
@@ -1544,7 +1602,9 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
       armed: this.armed,
       aimed: this.aimed,
       heat: { now: s.heat, max: s.heatMax },
-      rally: { ready: this.rallyBtn?.shown ?? false, played: this.rallyCut?.played ?? 0, cutin: this.rallyCut?.active ?? false, rect: { ...HUD.rally } },
+      rally: {
+        ready: this.rallyBtn?.shown ?? false, played: this.rallyCut?.played ?? 0, skipped: this.rallyCut?.skipped ?? 0, cutin: this.rallyCut?.active ?? false, rect: { ...HUD.rally },
+      },
       block: { ring: this.ring?.now ? { ...this.ring.now } : null, met: [...this.blocks] },
       hint: this.hint?.visible ? this.hintText.text : '',
       paused: this.paused,

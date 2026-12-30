@@ -14,6 +14,7 @@ import { SAFE, type Rect } from '../ui/layout';
 import { drawCheck, drawMedal } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { RowPager } from '../ui/RowPager';
+import { soundCue } from '../ui/soundCue';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { commitProgress, getCtx } from './ctx';
@@ -128,12 +129,16 @@ export class TitlePicker {
     this.pager.reveal(this.choices.findIndex((c) => c.current));
   }
 
-  /** Picks a row: the preview and the marks follow; nothing is saved until 적용. */
-  private pick(title: string | null): void {
-    if (this.modal.closing || title === this.picked) return;
+  /**
+   * Picks a row: the preview and the marks follow; nothing is saved until 적용. False (nothing
+   * happens) for the row picked already or while the popup closes.
+   */
+  private pick(title: string | null): boolean {
+    if (this.modal.closing || title === this.picked) return false;
     this.picked = title;
     this.paint();
     this.onChange();
+    return true;
   }
 
   /** True when the pick differs from the title shown now. */
@@ -181,8 +186,9 @@ export class TitlePicker {
       const ph = used.getData('pillH') as number;
       items.push(used.setPosition(mx - ROW.mark / 2 - sp[4] - pillWidth(used), cy - ph / 2));
     }
+    // A tap (not a drag of the rows) that picks another row sounds the button tap.
     const hit = scene.add.zone(0, y, w, ROW.h).setOrigin(0).setInteractive({ useHandCursor: true });
-    hit.on('pointerup', (p: Phaser.Input.Pointer) => { if (p.getDistance() <= t.space[4]) this.pick(ch.title); });
+    hit.on('pointerup', (p: Phaser.Input.Pointer) => { if (p.getDistance() <= t.space[4] && this.pick(ch.title)) soundCue(scene, 'ui.tap'); });
     items.push(hit);
     return items;
   }

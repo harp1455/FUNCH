@@ -40,6 +40,7 @@ import type { Modal } from '../ui/Modal';
 import { fill, light, vgrad, within } from '../ui/paint';
 import { Panel } from '../ui/Panel';
 import { insetPolygon, tagPoints } from '../ui/shapes';
+import { soundCue } from '../ui/soundCue';
 import { addEmbers, addVeiledStage, foeLook, stageTexture } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -259,7 +260,7 @@ export class RunScene extends Phaser.Scene {
     return box;
   }
 
-  /** The augments taken so far, a card each; a tap opens their descriptions. */
+  /** The augments taken so far, a card each; a tap opens their descriptions (and sounds the button tap). */
   private makeAugments(): Phaser.GameObjects.Container {
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space;
     const box = this.add.container(0, 0), owned = this.session.rs.augments, who = this.bodyOf();
@@ -273,7 +274,7 @@ export class RunScene extends Phaser.Scene {
     owned.forEach((id, i) => {
       const r = { x: AUG_ROW.x + i * (w + AUG_ROW.gap), y: AUG_ROW.y, w, h: AUG_ROW.h };
       const hit = this.add.zone(r.x, r.y, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => this.showAugments());
+      hit.on('pointerup', () => { if (this.showAugments()) soundCue(this, 'ui.tap'); });
       this.augRects.push(r);
       box.add([addAugmentCard(this, t, ctx.pack.augments[id], r), hit]);
     });
@@ -324,14 +325,16 @@ export class RunScene extends Phaser.Scene {
     return this.session.rs.index === 0 ? '전투 시작' : '다음 전투';
   }
 
-  private showAugments(): void {
-    if (this.leaving || this.modal) return;
+  /** Opens the descriptions of the run's augments; false (nothing happens) while leaving or with a popup open. */
+  private showAugments(): boolean {
+    if (this.leaving || this.modal) return false;
     const ctx = getCtx(this);
     this.modal = openAugmentInfo(this, this.theme, '획득 증강', this.session.rs.augments.map(id => ctx.pack.augments[id]), () => {
       this.modal = null;
       this.publish();
     });
     this.publish();
+    return true;
   }
 
   /** 토벌 포기 (after the hold): the run ends as lost; the result shows the reduced exp, or nothing before its first battle. */

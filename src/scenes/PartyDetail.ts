@@ -34,6 +34,7 @@ import { drawBar, drawCoin } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { chevronPoints } from '../ui/shapes';
+import { soundCue } from '../ui/soundCue';
 import { addGlyph } from '../ui/statIcons';
 import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -164,10 +165,12 @@ export class PartyDetail {
       const x = i * (tabW + sp[2]);
       const face = scene.add.graphics(), word = addText(scene, t, 'labelSmall', label, col.text).setOrigin(0.5).setPosition(x + (tabW + lean) / 2, HEAD.h - 42);
       const hit = scene.add.zone(x, HEAD.h - HEAD.touch, tabW + lean, HEAD.touch).setOrigin(0).setInteractive({ useHandCursor: true });
+      // A tap on another tab shows it and sounds the button tap (the tab shown already: nothing).
       hit.on('pointerup', () => {
         if (this.tab === id) return;
         this.setTab(id);
         opts.onTab?.(id);
+        soundCue(scene, 'ui.tap');
       });
       this.head.add([face, word, hit]);
       this.tabs.set(id, { face, label: word, rect: { x: rect.x + x, y: rect.y - HEAD.touch, w: tabW + lean, h: HEAD.touch } });

@@ -6,6 +6,7 @@ import { faceArt, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
+import { soundCue } from '../ui/soundCue';
 import { HEAT_TONE } from '../ui/marks';
 import { viewArea } from '../ui/layout';
 import { addText, fitText } from '../ui/text';
@@ -44,7 +45,8 @@ export function rosterOpen(scene: Phaser.Scene): boolean {
 
 /**
  * The searchable member list over a screen (편성, 케어, 회상); only the visible page has portrait cards.
- * A tap on a card closes it and gives the member to `pick`. With `party` each card says whether he
+ * A tap on a card closes it, gives the member to `pick` and sounds the button tap (`pick` sounds
+ * none of its own). With `party` each card says whether he
  * is in it; without, his 히트. A member of `fixed` (고정 출격, core party.ts fixedMembers)
  * says "고정" (and "과열" after it while he is overheated); what a tap on him does is `pick`'s (the
  * party screen keeps him). While it is open, the page it shows is published as
@@ -109,13 +111,15 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
         shape: (w, h) => [{x: 0, y: 0}, {x: w, y: 0}, {x: w, y: h}, {x: 0, y: h}],
       });
       const image = scene.add.image(x, y, key).setOrigin(0).setScale(1 / BAKE).setInteractive({ useHandCursor: true });
-      // A tap only: a press that began here and hardly moved, never the end of a drag.
+      // A tap only: a press that began here and hardly moved, never the end of a drag. It sounds the
+      // button tap (here, not in `pick`: the party screen's own chips sound theirs).
       let pressed = false;
       image.on('pointerdown', () => { pressed = true; }).on('pointerout', () => { pressed = false; });
       image.on('pointerup', (p: Phaser.Input.Pointer) => {
         if (!pressed || p.getDistance() > t.space[4]) return;
         close();
         pick(id);
+        soundCue(scene, 'ui.tap');
       });
       const name = addText(scene, t, 'cue', '', col.paper).setPosition(x + 16, y + 222);
       fitText(name, characterName(pack, id), { w: 232, h: 44 });

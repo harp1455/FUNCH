@@ -38,6 +38,7 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { drawHatch } from '../ui/marks';
+import { soundCue } from '../ui/soundCue';
 import { showToast, toastLines } from '../ui/Toast';
 import { addPill } from './eventLook';
 import { addVeiledStage } from '../ui/stage';
@@ -266,6 +267,7 @@ export class AlbumScene extends Phaser.Scene {
     fitText(title, e.title, { w: (count ? count.x - count.width - sp[4] : CARD.w - sp[4]) - sp[4], h: CARD.h - CARD.thumbH }, 1);
     card.add(count ? [title, count] : [title]);
     // A tap: pressed on the card and let go there without a drag (a press that slid off 다음 or another card is not one).
+    // One the screen takes (the note under 공공장소 가리기, the viewer opening) sounds the button tap.
     const hit = this.add.zone(0, 0, CARD.w, CARD.h).setOrigin(0).setInteractive({ useHandCursor: true });
     let from: { x: number; y: number } | null = null;
     hit.on('pointerdown', (p: Phaser.Input.Pointer) => { from = primary(p) ? { x: p.x, y: p.y } : null; })
@@ -275,8 +277,10 @@ export class AlbumScene extends Phaser.Scene {
       const at = from;
       from = null;
       if (!at || moved(p, at).d > sp[4]) return;
-      if (this.covered()) this.say(ALBUM_TEXT.coverNote);
-      else this.openViewer(this.entries.indexOf(e));
+      if (this.covered()) {
+        this.say(ALBUM_TEXT.coverNote);
+        soundCue(this, 'ui.tap');
+      } else if (this.openViewer(this.entries.indexOf(e))) soundCue(this, 'ui.tap');
     });
     card.add(hit);
     // The CG the rooms stand on (Settings.stageCg) says so on its picture's corner.
@@ -481,9 +485,9 @@ export class AlbumScene extends Phaser.Scene {
 
   // --- viewer --------------------------------------------------------------------------------
 
-  /** Shows CG `at` of the album whole, over the dark. */
-  private openViewer(at: number): void {
-    if (this.viewer || this.gameMenu || this.leaving || !this.ready || this.covered() || at < 0 || at >= this.entries.length) return;
+  /** Shows CG `at` of the album whole, over the dark; false when it cannot open now (nothing happens). */
+  private openViewer(at: number): boolean {
+    if (this.viewer || this.gameMenu || this.leaving || !this.ready || this.covered() || at < 0 || at >= this.entries.length) return false;
     const t = this.theme, col = t.colors, sp = t.space, v = viewArea(this);
     const root = this.add.container(0, 0).setDepth(DEPTH.viewer);
     const dark = this.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(col.ink)).setOrigin(0);
@@ -548,6 +552,7 @@ export class AlbumScene extends Phaser.Scene {
     this.viewer = vw;
     closeOnBack(root, () => this.closeViewer());
     this.show(at);
+    return true;
   }
 
   /** Shows album CG `at` in the open viewer: at once when it is a texture, else once read (landed). */

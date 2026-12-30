@@ -50,6 +50,7 @@ import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { addNewTag, drawBar, drawCheck, drawHatch, drawLock } from '../ui/marks';
 import { Modal } from '../ui/Modal';
 import { ResourceBar } from '../ui/ResourceBar';
+import { soundCue } from '../ui/soundCue';
 import { canSoften, lockedArtCandidates, softCover, softTexels, type LockedArtKind } from '../ui/softArt';
 import { addVeiledStage } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
@@ -409,8 +410,9 @@ export class GalleryScene extends Phaser.Scene {
     hit.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p.getDistance() > t.space[4]) return; // a drag scrolled the grid: not a tap
       if (p.worldY < this.gridTop() || p.worldY >= GRID.bottom) return; // the card is under a cover there
-      if (playable) this.play(e.id);
-      else this.openConditions(e, ep ? undefined : `LOCKED · 조건 ${e.conditions.length}`);
+      // A tap the screen takes (the scene starts, the conditions open) sounds the button tap.
+      const took = playable ? this.play(e.id) : this.openConditions(e, ep ? undefined : `LOCKED · 조건 ${e.conditions.length}`);
+      if (took) soundCue(this, 'ui.tap');
     });
     card.add(hit);
     return card;
@@ -499,20 +501,22 @@ export class GalleryScene extends Phaser.Scene {
 
   // --- actions -------------------------------------------------------------------------------
 
-  /** Plays a scene in Story, which comes back here when it ends. */
-  private play(sceneId: string): void {
-    if (this.leaving || this.modal || this.gameMenu || !isImplemented('Story')) return;
+  /** Plays a scene in Story, which comes back here when it ends; false when it cannot now (nothing happens). */
+  private play(sceneId: string): boolean {
+    if (this.leaving || this.modal || this.gameMenu || !isImplemented('Story')) return false;
     this.leaving = true;
     this.publish();
     wipeTo(this, this.theme, 'Story', { sceneId, from: 'Gallery' });
+    return true;
   }
 
   /**
    * The full condition list of a locked scene under its title, with `eyebrow` over the title when
-   * given ("LOCKED · 조건 N" for a 결속 card; none for an episode, whose title names it).
+   * given ("LOCKED · 조건 N" for a 결속 card; none for an episode, whose title names it). False when
+   * something is open or the screen is leaving (nothing happens).
    */
-  private openConditions(e: CardEntry, eyebrow?: string): void {
-    if (this.modal || this.gameMenu || this.leaving) return;
+  private openConditions(e: CardEntry, eyebrow?: string): boolean {
+    if (this.modal || this.gameMenu || this.leaving) return false;
     const t = this.theme, col = t.colors, sp = t.space;
     const line = (k: 'numberSmall' | 'subheading' | 'body'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
     const rowH = line('body') + sp[5];
@@ -536,6 +540,7 @@ export class GalleryScene extends Phaser.Scene {
     });
     this.time.delayedCall(t.motion.panelIn.ms, () => this.publish());
     this.publish();
+    return true;
   }
 
   /** The menu popup (settings, help); a changed setting draws the cards again (잠긴 장면 예고). */

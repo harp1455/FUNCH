@@ -450,8 +450,8 @@ export type BattleView = {
   aimed: string | null;
   /** The team's 열기. */
   heat: { now: number; max: number };
-  /** The 전원 협공 button, its cut-in, and how many were called. */
-  rally: { ready: boolean; played: number; cutin: boolean; rect: Rect };
+  /** The 전원 협공 button, its cut-in, how many were called and how many of their cuts a tap skipped. */
+  rally: { ready: boolean; played: number; skipped: number; cutin: boolean; rect: Rect };
   /** The 막기 ring closing now, and how each one so far was met. */
   block: { ring: { at: number; closes: number } | null; met: string[] };
   /** The pause plate holds the fight. */
