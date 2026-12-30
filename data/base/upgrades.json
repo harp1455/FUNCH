@@ -26,5 +26,19 @@
     "costBase": 80,
     "costGrowth": 1.4,
     "maxLevel": 5
+  },
+  {
+    "stat": "crit",
+    "perLevel": 0.02,
+    "costBase": 80,
+    "costGrowth": 1.4,
+    "maxLevel": 5
+  },
+  {
+    "stat": "reflect",
+    "perLevel": 0.03,
+    "costBase": 80,
+    "costGrowth": 1.4,
+    "maxLevel": 5
   }
 ]

@@ -1,14 +1,18 @@
 // The party screen's detail panel (docs/ui/ui-direction.md §3.6, R13; spec 2026-12-22-battle-break
 // §5) and its upgrade popup. The panel shows one character. The header over its top edge says whose
-// it is (name, level, 전투력) and holds two tabs; the foot of the panel has two growth bars — how far
+// it is (name, level, 전투력) and holds three tabs; the foot of the panel has two growth bars — how far
 // the next level is and how many 강화 steps he has had, each with what it teaches him next.
 //   능력치 · 강화  a row for each stat the pack sells an upgrade for: its glyph, name and value, the
 //               rise the next level brings in mint, a lamp for every level (lit: bought) and one
 //               강화 button with the price in it. A maxed stat's button reads MAX. The stats with no
-//               upgrade share a strip under the rows. Over the foot, 다음 결속 (통합 할 일 5): his next
+//               upgrade share a strip under the rows (none since 통합 할 일 15의 3 sells 치명타율 and
+//               반사율 too). Over the foot, 다음 결속 (통합 할 일 5): his next
 //               결속 장면's title, "조건 n/m" (열림 once it can be played) and a bar, or 다음 결속 준비
 //               중; a row whose stat that scene still asks for says so beside its name ("결속 23").
-//   스킬 · 특성  LearnBoard: every skill and trait, the ones to come with when he learns them.
+//   스킬        LearnBoard: his skills and his ultimate, the one to come with when he learns it.
+//   특성        LearnBoard: his traits, the ones to come with when he learns them (two tabs since
+//               통합 할 일 15의 3 gave 태호, 이준 and 무진 seven traits: one board of twelve rows was
+//               too low for its two lines).
 // The popup (Modal) confirms a purchase: the value before and after, the price and the wallet
 // before and after, and when the 강화 opens one of his 결속 장면 or meets one of its conditions, a
 // line that says so; 강화 buys, 취소 closes.
@@ -47,12 +51,12 @@ const STRIP = { h: 76, gap: 14 } as const;
 const FOOT_H = 92;
 /** 다음 결속 just over the foot (stats tab): its height, the room kept over it, the middle of its line and the bar's top and height (from its top). */
 const BOND_ROW = { h: 58, gap: 12, lineY: 20, barY: 40, barH: 8 } as const;
-/** The header over the panel's top edge: its height, the name's share, a tab's width, a tab's touch height. */
+/** The header over the panel's top edge: its height, the name's share, a tab's widest (narrower when the tabs would not fit), a tab's touch height. */
 const HEAD = { h: 174, nameW: 420, tabW: 222, touch: 88 } as const;
 /** The board's margin inside the panel. */
 const BOARD_PAD = 16;
-/** The two tabs, in order. */
-const TABS = [['stats', '능력치 · 강화'], ['learn', '스킬 · 특성']] as const;
+/** The tabs, in order. */
+const TABS = [['stats', '능력치 · 강화'], ['learn', '스킬'], ['traits', '특성']] as const;
 /** Which tab the panel shows. */
 export type DetailTab = (typeof TABS)[number][0];
 /** §3.2: a popup's primary button is 360 wide. */
@@ -133,7 +137,7 @@ export class PartyDetail {
     grown.forEach((stat, i) => {
       const y = ROW.top + i * rowH;
       if (i > 0) rows.fillStyle(hexToInt(col.panelEdge), 0.56).fillRect(pad, y, rect.w - 2 * pad, 1);
-      this.cells.set(stat, this.makeRow(stat, y + rowH / 2, rect.w, () => onUpgrade(stat)));
+      this.cells.set(stat, this.makeRow(stat, y + rowH / 2, rect.w, rowH, () => onUpgrade(stat)));
     });
     const top = ROW.top + grown.length * rowH + (grown.length ? 4 : 0), w = (rect.w - 2 * pad - (fixed.length - 1) * STRIP.gap) / Math.max(1, fixed.length);
     fixed.forEach((stat, i) => this.cells.set(stat, this.makeTile(stat, { x: pad + i * (w + STRIP.gap), y: top, w, h: STRIP.h }, rows)));
@@ -155,18 +159,18 @@ export class PartyDetail {
     this.power = addText(scene, t, 'numberLarge', '', col.paper).setOrigin(1, 0.5).setPosition(rect.w, 30);
     this.powerLabel = addText(scene, t, 'caption', '전투력', col.textDim).setOrigin(1, 0.5);
     this.head = scene.add.container(rect.x, rect.y - HEAD.h, [this.name, this.level, this.power, this.powerLabel]);
-    const lean = 0;
+    const lean = 0, tabW = Math.min(HEAD.tabW, (rect.w - (TABS.length - 1) * sp[2]) / TABS.length);
     TABS.forEach(([id, label], i) => {
-      const x = i * (HEAD.tabW + sp[2]);
-      const face = scene.add.graphics(), word = addText(scene, t, 'labelSmall', label, col.text).setOrigin(0.5).setPosition(x + (HEAD.tabW + lean) / 2, HEAD.h - 42);
-      const hit = scene.add.zone(x, HEAD.h - HEAD.touch, HEAD.tabW + lean, HEAD.touch).setOrigin(0).setInteractive({ useHandCursor: true });
+      const x = i * (tabW + sp[2]);
+      const face = scene.add.graphics(), word = addText(scene, t, 'labelSmall', label, col.text).setOrigin(0.5).setPosition(x + (tabW + lean) / 2, HEAD.h - 42);
+      const hit = scene.add.zone(x, HEAD.h - HEAD.touch, tabW + lean, HEAD.touch).setOrigin(0).setInteractive({ useHandCursor: true });
       hit.on('pointerup', () => {
         if (this.tab === id) return;
         this.setTab(id);
         opts.onTab?.(id);
       });
       this.head.add([face, word, hit]);
-      this.tabs.set(id, { face, label: word, rect: { x: rect.x + x, y: rect.y - HEAD.touch, w: HEAD.tabW + lean, h: HEAD.touch } });
+      this.tabs.set(id, { face, label: word, rect: { x: rect.x + x, y: rect.y - HEAD.touch, w: tabW + lean, h: HEAD.touch } });
     });
     const line = scene.add.graphics().fillStyle(hexToInt(col.bg), 0.5).fillRect(2, foot, rect.w - 4, FOOT_H - 2)
       .fillStyle(hexToInt(col.panelEdge)).fillRect(2, foot, rect.w - 4, 1);
@@ -182,11 +186,11 @@ export class PartyDetail {
     this.setTab('stats');
   }
 
-  /** The tab it shows, each tab's touch rect, and the skill board's contents (for the checks). */
-  view(): { tab: DetailTab; tabs: Record<DetailTab, Rect>; learns: { id: string; learned: boolean }[]; level: string; next: string[] } {
+  /** The tab it shows, each tab's touch rect, the boards' contents (`learns`: both lists; `list`: the ids the 스킬 or 특성 board draws now) (for the checks). */
+  view(): { tab: DetailTab; tabs: Record<DetailTab, Rect>; learns: { id: string; learned: boolean }[]; list: string[]; level: string; next: string[] } {
     return {
       tab: this.tab, tabs: Object.fromEntries([...this.tabs].map(([id, x]) => [id, x.rect])) as Record<DetailTab, Rect>,
-      learns: this.board.view(), level: this.level.text, next: this.bars.map(b => `${b.what.text} · ${b.left.text}`),
+      learns: this.board.view(), list: this.board.partView().ids, level: this.level.text, next: this.bars.map(b => `${b.what.text} · ${b.left.text}`),
     };
   }
 
@@ -200,7 +204,8 @@ export class PartyDetail {
     const t = this.theme, col = t.colors;
     this.tab = tab;
     this.statsBox.setVisible(tab === 'stats');
-    this.board.box.setVisible(tab === 'learn');
+    this.board.box.setVisible(tab !== 'stats');
+    if (tab !== 'stats') this.board.setPart(tab === 'traits' ? 'traits' : 'skills');
     for (const [id, x] of this.tabs) {
       const on = id === tab, left = x.rect.x - this.head.x;
       x.face.clear();
@@ -298,8 +303,11 @@ export class PartyDetail {
     drawBar(b.g, t, { x: b.x, y: b.y, w: b.w, h: 8 }, ratio, i === 0 ? col.gold : col.accent2);
   }
 
-  /** The row of a stat that can be raised, its middle at `cy` in a panel `w` wide. */
-  private makeRow(stat: keyof StatBlock, cy: number, w: number, onTap: () => void): Cell {
+  /**
+   * The row of a stat that can be raised, its middle at `cy` in a panel `w` wide, `rowH` tall: its 강화
+   * button's touch target stays inside the row (six rows are closer than touchMin).
+   */
+  private makeRow(stat: keyof StatBlock, cy: number, w: number, rowH: number, onTap: () => void): Cell {
     const s = this.scene, t = this.theme, col = t.colors, sp = t.space, x = sp[5];
     const textX = x + ROW.tile + sp[4];
     const glyph = addGlyph(s, t, stat, x + ROW.tile / 2, cy, ROW.glyph, col.flare, ROW.tile);
@@ -309,7 +317,7 @@ export class PartyDetail {
     const level = addText(s, t, 'caption', '', col.textDim).setOrigin(1, 0.5).setPosition(VALUE_X, cy + 24);
     const lamps = s.add.graphics();
     const ask = addText(s, t, 'caption', '', col.gold).setOrigin(0, 0.5).setPosition(textX, cy - 14);
-    const button = new Button(s, w - sp[5] - UPGRADE.w, cy - UPGRADE.h / 2, { label: '강화', variant: 'secondary', price: '', width: UPGRADE.w, height: UPGRADE.h, theme: t, onTap })
+    const button = new Button(s, w - sp[5] - UPGRADE.w, cy - UPGRADE.h / 2, { label: '강화', variant: 'secondary', price: '', width: UPGRADE.w, height: UPGRADE.h, touchH: rowH, theme: t, onTap })
       .setName(`upgrade-${stat}`);
     this.statsBox.add([glyph, name, value, gain, level, lamps, ask, button]);
     return { name, ask, value, gain, level, lamps, y: cy, button };

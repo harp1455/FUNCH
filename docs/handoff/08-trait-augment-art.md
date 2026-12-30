@@ -42,7 +42,7 @@
 
 1. `assets/ui/trait_ink.webp`로 저장한다(300KB 이하). 코드는 고치지 않는다. 칸 순서는 `src/ui/skillIcons.ts`의 `TRAITS`에 있다.
 2. `assets/provenance.yaml`에 `skill_ink.webp`와 같은 형식으로 적는다.
-3. `npm run build:single` 뒤 `node tools/ui-shots/shots.mjs traits --size 1600x720 --only traits`로 찍는다. 다섯 명의 스킬 · 특성 화면이 `.scratch/ui-shots/traits/40-traits-<인물>.png`로 나온다.
+3. `npm run build:single` 뒤 `node tools/ui-shots/shots.mjs traits --size 1600x720 --only traits`로 찍는다. 다섯 명의 스킬 화면과 특성 화면이 `.scratch/ui-shots/traits/40-skills-<인물>.png`, `40-traits-<인물>.png`로 나온다.
 4. 다섯 장을 모두 열어, 칸마다 이름에 맞는 그림이 붙었는지 1.2의 표와 견준다. 새 게임에는 태호와 이준만 있어서 게임을 그냥 켜면 나머지 셋을 볼 수 없다.
 
 ## 2. 증강 그림 22장

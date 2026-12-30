@@ -5,7 +5,7 @@
 //   node tools/ui-shots/shots.mjs before                  # everything, into .scratch/ui-shots/before/
 //   node tools/ui-shots/shots.mjs after --only battle     # screens | events | battle | result
 //   node tools/ui-shots/shots.mjs now --only events       # the season event screens (the season fixture)
-//   node tools/ui-shots/shots.mjs art --only traits       # the 스킬 · 특성 tab of all five
+//   node tools/ui-shots/shots.mjs art --only traits       # the 스킬 and 특성 tabs of all five
 //   node tools/ui-shots/shots.mjs art --only augments     # all the augment cards, three to a shot
 //
 // Options: --size 2400x1080 (the phone's shape; 1920x1080 is the safe area alone), --build <file>
@@ -190,7 +190,10 @@ async function screens() {
     const s = await h.arrive(scene);
     if (scene === 'Greet' || scene === 'Story') await h.step(120);
     await h.shot(name);
-    if (scene === 'Party') { await h.tap(s.party.detail.tabs.learn); await h.step(20); await h.shot('05-party-skills'); }
+    if (scene === 'Party') {
+      await h.tap(s.party.detail.tabs.learn); await h.step(20); await h.shot('05-party-skills');
+      await h.tap(s.party.detail.tabs.traits); await h.step(20); await h.shot('05-party-traits');
+    }
     await h.close();
   }
   // Through the bridge scenes too, so the lobby's primary button (core nextStep) is 출격 to 무진's hunt.
@@ -389,17 +392,19 @@ async function result() {
   throw new Error('the hunt never reached the result');
 }
 
-/** Each member's 스킬 · 특성 tab, everything learned: the check of the skill and trait icon sheets. */
+/** Each member's 스킬 and 특성 tabs, everything learned: the check of the skill and trait icon sheets. */
 async function traits() {
   const h = await play('scene=Party', everyone, 99999);
   let s = await h.arrive('Party');
-  await h.tap(s.party.detail.tabs.learn);
   for (const [i, id] of s.party.slots.entries()) {
     if (s.party.selected !== id) await h.tap(s.party.targets.slots[i]);
-    await h.step(20);
-    s = await h.state();
-    if (s.party.selected !== id || s.party.detail.tab !== 'learn') throw new Error(`the skill tab of ${id} is not up`);
-    await h.shot(`40-traits-${id}`);
+    for (const tab of ['learn', 'traits']) {
+      await h.tap(s.party.detail.tabs[tab]);
+      await h.step(20);
+      s = await h.state();
+      if (s.party.selected !== id || s.party.detail.tab !== tab) throw new Error(`the ${tab} tab of ${id} is not up`);
+      await h.shot(`40-${tab === 'learn' ? 'skills' : 'traits'}-${id}`);
+    }
   }
   await h.close();
 }

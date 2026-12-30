@@ -14,8 +14,9 @@ describe('ICON_SHEETS', () => {
     }
   });
 
-  it('puts each character\'s traits, in the pack\'s order, and his ultimate on the traits\' sheet', () => {
-    expect(ICON_SHEETS.trait_ink).toEqual(Object.values(characters).map(c => [...c.traits.map(t => t.id), c.ultimate]));
+  it('puts each character\'s first three traits, in the pack\'s order, and his ultimate on the traits\' sheet', () => {
+    // The traits after level 6 (통합 할 일 15의 3) came after the sheet was drawn: they show the trait mark.
+    expect(ICON_SHEETS.trait_ink).toEqual(Object.values(characters).map(c => [...c.traits.slice(0, 3).map(t => t.id), c.ultimate]));
   });
 
   it('never gives one id two cells', () => {
