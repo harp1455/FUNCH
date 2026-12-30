@@ -36,6 +36,11 @@ export type SoundState = {
   music: string | null;
   /** How many times each effect and each piece of music started. */
   plays: Record<string, number>;
+  /**
+   * How many times each moment (data/sounds.json `sfx` key) asked for its effect, sounded or not
+   * (nothing installed, 끄기, not decoded yet, the gap): what the screens asked, for checks.
+   */
+  cues: Record<string, number>;
   /** True while the game is away (hidden, paused). */
   away: boolean;
 };
@@ -48,6 +53,8 @@ export type SoundDeps = {
   makeMedia: () => HTMLAudioElement;
   /** The installed sounds by name (BootScene: the installed manifest's sound/ paths). */
   installed: ReadonlyMap<string, InstalledSound>;
+  /** Each moment's effect by its key (core/sound.ts SOUND_TABLE.sfx), for `cue`. */
+  cues: Readonly<Record<string, string>>;
   /** Reads and checks the installed bytes of `name`; null when they cannot be read. */
   read: (name: string) => Promise<Uint8Array | null>;
   /** A URL for `bytes` of `mime`, and its release. */
@@ -68,7 +75,7 @@ export type SoundDeps = {
   warn: (...args: unknown[]) => void;
 };
 
-/** A started effect: stop() fades it out over `fadeMs` (a skipped cut-in). */
+/** A started effect: stop() fades it out over `fadeMs` (default knobs.sfxCutMs: a skipped cut-in's). */
 export type SfxHandle = { stop: (fadeMs?: number) => void };
 
 /** The MIME type of each sound type the content brings. */
@@ -86,7 +93,7 @@ type Away = { hidden: boolean; paused: boolean; app: boolean };
 /**
  * Plays the installed music and effects at the player's 소리 setting.
  * @example
- * const sound = new SoundPlayer({ makeContext: audioContext, makeMedia: () => new Audio(), installed, read, url, revoke, publish, doc: document, knobs: tuning.sound, level: settings.sound, now: () => performance.now(), later: (f, ms) => setTimeout(f, ms), warn: console.warn });
+ * const sound = new SoundPlayer({ makeContext: audioContext, makeMedia: () => new Audio(), installed, cues: SOUND_TABLE.sfx, read, url, revoke, publish, doc: document, knobs: tuning.sound, level: settings.sound, now: () => performance.now(), later: (f, ms) => setTimeout(f, ms), warn: console.warn });
  * sound.music('bgm_lobby');
  * sound.prepare(['sfx_hit']);
  * sound.sfx('sfx_hit');
@@ -117,6 +124,7 @@ export class SoundPlayer {
   private readonly gate: SfxGate;
   private readonly voices = new Set<AudioBufferSourceNode>();
   private readonly plays: Record<string, number> = {};
+  private readonly asked: Record<string, number> = {};
   private readonly away: Away = { hidden: false, paused: false, app: false };
   private unlocking = false;
   private readonly unlock = (e: Event): void => {
@@ -142,6 +150,7 @@ export class SoundPlayer {
       wanted: this.wanted,
       music: this.track && this.level !== 'off' ? this.track.name : null,
       plays: { ...this.plays },
+      cues: { ...this.asked },
       away: this.isAway(),
     };
   }
@@ -227,6 +236,20 @@ export class SoundPlayer {
   }
 
   /**
+   * Plays the effect of moment `key` (data/sounds.json `sfx`, through the scenes' soundCue event:
+   * BootScene) as `sfx` does, and counts the ask; a key the table does not name sounds nothing.
+   * @example sound.cue('battle.hit.crit')?.stop();
+   */
+  cue(key: string): SfxHandle | null {
+    this.asked[key] = (this.asked[key] ?? 0) + 1;
+    const name = Object.hasOwn(this.d.cues, key) ? this.d.cues[key] : undefined;
+    const out = name === undefined ? null : this.sfx(name);
+    // sfx publishes only what started
+    if (out === null) this.publish();
+    return out;
+  }
+
+  /**
    * Plays effect `name` once, if it is decoded, the device runs, the game is not away and the gap
    * and the voice limit allow it; otherwise nothing sounds (one not decoded yet starts loading).
    */
@@ -256,7 +279,7 @@ export class SoundPlayer {
     this.gate.started(name, now);
     this.count(name);
     return {
-      stop: (fadeMs = 80) => {
+      stop: (fadeMs = this.d.knobs.sfxCutMs) => {
         if (!this.voices.has(src)) return;
         this.setGain(gain, 0, fadeMs);
         try {

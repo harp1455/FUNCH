@@ -14,51 +14,8 @@ import { EVIDENCE, arrive, open, seed, seedPack, seedSave, state, tap, tapsAtOnc
 import { contentLog, emptyPack, loads, mp3, release, serve } from './contentServer';
 import { choicesUp, complete, next, settle, skipOn, story } from './play';
 import type { GameMenuView, Screens } from './screens';
-
-/** What the stand-in media element keeps on the page: every src it was given and the elements playing now. */
-type Media = { srcs: string[]; playing: number };
-
-/**
- * A stand-in audio device (as window.GAME_AUDIO) and media element, on this and every later load.
- * The device starts suspended, as a browser's does before a gesture, and resume() starts it.
- */
-async function fakeAudio(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const node = (): object => ({ connect: () => undefined, disconnect: () => undefined });
-    const param = (): object => {
-      const p = { value: 1, cancelScheduledValues: () => p, setValueAtTime: (v: number) => { p.value = v; return p; }, linearRampToValueAtTime: (v: number) => { p.value = v; return p; } };
-      return p;
-    };
-    const ctx = {
-      state: 'suspended', currentTime: 0, destination: node(), onstatechange: null as null | (() => void),
-      createGain: () => ({ ...node(), gain: param() }),
-      createMediaElementSource: () => node(),
-      // An effect "decodes" to a tenth of a second and "plays" without a sound.
-      decodeAudioData: () => Promise.resolve({ length: 4410, numberOfChannels: 1, sampleRate: 44100, duration: 0.1 }),
-      createBufferSource: () => ({ ...node(), buffer: null, onended: null, start: () => undefined, stop: () => undefined }),
-      resume(): Promise<void> { ctx.state = 'running'; ctx.onstatechange?.(); return Promise.resolve(); },
-      suspend(): Promise<void> { ctx.state = 'suspended'; ctx.onstatechange?.(); return Promise.resolve(); },
-    };
-    window.GAME_AUDIO = ctx as unknown as AudioContext;
-    const media: Media = { srcs: [], playing: 0 };
-    (window as unknown as { __media: Media }).__media = media;
-    type El = HTMLMediaElement & { __src?: string; __on?: boolean };
-    Object.defineProperty(HTMLMediaElement.prototype, 'src', {
-      configurable: true,
-      get(this: El) { return this.__src ?? ''; },
-      set(this: El, v: string) { this.__src = v; media.srcs.push(v); },
-    });
-    HTMLMediaElement.prototype.play = function (this: El) {
-      if (!this.__on) media.playing += 1;
-      this.__on = true;
-      return Promise.resolve();
-    };
-    HTMLMediaElement.prototype.pause = function (this: El) {
-      if (this.__on) media.playing -= 1;
-      this.__on = false;
-    };
-  });
-}
+import { fakeAudio, voices, type Media } from './audio';
+import { SOUND_TABLE } from '../../src/core/sound';
 
 const media = (page: Page): Promise<Media> => page.evaluate(() => (window as unknown as { __media: Media }).__media);
 const sound = async (page: Page): Promise<NonNullable<Screens['sound']>> => (await state<Screens>(page)).sound!;
@@ -119,7 +76,7 @@ test('@sound with no sound installed no audio device is made, and the menu has �
   await arrive<Screens>(page, 'Lobby');
 
   // Assert: no device, nothing wanted, nothing played; the 소리 row's three steps with 보통 on.
-  expect(await sound(page)).toEqual({ level: 'normal', device: 'none', wanted: null, music: null, plays: {}, away: false });
+  expect(await sound(page)).toEqual({ level: 'normal', device: 'none', wanted: null, music: null, plays: {}, cues: {}, away: false });
   let row: Record<string, boolean | undefined> = {};
   await pickSound(page, 'normal', 'menu-sound.png', (m) => {
     row = Object.fromEntries(['off', 'low', 'normal'].map(id => [id, m[`sound-${id}`]?.selected]));
@@ -128,6 +85,22 @@ test('@sound with no sound installed no audio device is made, and the menu has �
   const m = (await state<Screens>(page)).sound!;
   expect(m.device).toBe('none');
   expect((await media(page)).srcs).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('@sound a button\'s tap sounds the tap\'s effect, after its action: none for the tap that picks 끄기', async ({ page }) => {
+  // Arrange: the tap's effect installed (data/sounds.json ui.tap), decoded at boot.
+  const errors = await lobbyWithMusic(page, { [`${SOUND_TABLE.sfx['ui.tap']}.mp3`]: mp3(21) });
+  await expect.poll(async () => (await voices(page)).decoded).toContain(21);
+
+  // Act: the lobby's menu button, then 끄기 in the menu (the menu's close is the back button: no tap).
+  await pickSound(page, 'off');
+
+  // Assert: two taps asked for it (the menu button and the 끄기 step); only the first sounded, the
+  // second came after its action had turned 소리 off.
+  const s = await sound(page);
+  expect(s.cues['ui.tap']).toBe(2);
+  expect(s.plays[SOUND_TABLE.sfx['ui.tap']]).toBe(1);
   expect(errors).toEqual([]);
 });
 

@@ -4,7 +4,7 @@
 // come only as content (R2 funch/upload/sound/, src/core/distribution.ts packSound), never in the
 // repository; with none installed the game is silent. Pure: no Phaser, no Web Audio; the player that
 // plays them is src/platform/sound.ts.
-import table from '../../data/sounds.json';
+import table from '../../data/sounds.json' with { type: 'json' };
 import type { Sound } from './settings';
 
 // A sound's name, and the word that stops the music: kept in the script parser, which the script
@@ -18,11 +18,47 @@ export { MUSIC_OFF, SOUND_NAME, soundKey } from './scriptMd';
  */
 export type MusicScreen = 'title' | 'greet' | 'lobby' | 'party' | 'gallery' | 'album' | 'event' | 'care' | 'run' | 'battle' | 'result' | 'story';
 
+/**
+ * The game's moments that sound an effect (spec rule 12; data/sounds.json `sfx`), each by its key; a
+ * group's keys share their first word. Several keys may name one file (the two 차례 띠).
+ */
+export const SFX_KEYS = [
+  // the battle: its bands, each landed blow by its kind, the 막기 ring, the cut-ins, 자세 붕괴, a fall
+  'battle.start', 'battle.turn.ally', 'battle.turn.enemy',
+  'battle.hit.normal', 'battle.hit.crit', 'battle.hit.weak', 'battle.hit.rush', 'battle.hit.block', 'battle.hit.perfect', 'battle.hit.finish',
+  'battle.ring', 'battle.ring.miss', 'battle.ult', 'battle.ult.out', 'battle.rally', 'battle.break', 'battle.ko',
+  'battle.win', 'battle.lose',
+  // the result screen's reveal
+  'result.win', 'result.lose', 'result.levelup', 'result.medal', 'result.unlock',
+  // the augment pick
+  'augment.deal', 'augment.take',
+  // a button's tap
+  'ui.tap',
+] as const;
+
+/** A moment that sounds an effect (`SFX_KEYS`). */
+export type SfxKey = (typeof SFX_KEYS)[number];
+
+/** The groups of `SFX_KEYS`: what one screen prepares. */
+export type SfxGroup = 'battle' | 'result' | 'augment' | 'ui';
+
 /** What each screen plays and each game moment sounds, by sound name (data/sounds.json: the names to upload). */
-export type SoundTable = { music: Record<MusicScreen, string>; sfx: Record<string, string> };
+export type SoundTable = { music: Record<MusicScreen, string>; sfx: Record<SfxKey, string> };
 
 /** The shipped table (APK base data, never a pack's: a renamed entry needs a new APK). */
 export const SOUND_TABLE: SoundTable = table as SoundTable;
+
+/**
+ * The sound names of the moments in `groups`, each once, and always the button tap's (every screen's
+ * list holds it, so turning 소리 on from 끄기 on any screen decodes it; platform/sound.ts prepare).
+ * @example ctx.sound.prepare(cueNames(['battle', 'augment']))
+ */
+export function cueNames(groups: readonly SfxGroup[], t: Pick<SoundTable, 'sfx'> = SOUND_TABLE): string[] {
+  const want = new Set<string>([...groups, 'ui']);
+  const out = new Set<string>();
+  for (const key of SFX_KEYS) if (want.has(key.slice(0, key.indexOf('.')))) out.add(t.sfx[key]);
+  return [...out];
+}
 
 /** The sound's tuning (data/config.json; tuning.ts `sound`). */
 export type SoundKnobs = {
@@ -43,6 +79,8 @@ export type SoundKnobs = {
   /** An effect does not sound again sooner than this after it last started (ms), and no more than `sfxVoices` sound at once. */
   sfxGapMs: number;
   sfxVoices: number;
+  /** How long a cut-short effect (a skipped cut-in's) fades out (ms). */
+  sfxCutMs: number;
 };
 
 /**

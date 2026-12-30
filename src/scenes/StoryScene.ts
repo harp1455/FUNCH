@@ -61,7 +61,7 @@ import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
 import { huntRunId } from '../core/rematch';
 import { sortieDraft } from '../core/sortie';
-import { SOUND_TABLE } from '../core/sound';
+import { SOUND_TABLE, cueNames } from '../core/sound';
 import {
   advance, atEnd, backlog, chainTarget, current, finishStory, firstViewHeat, lineScreen, lineSfx, musicAt, releasedBy, scriptSfx, stageAt, startStory,
   type StoryCursor,
@@ -234,7 +234,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.effects = { shake: 0, flash: 0 };
     // The music of the first page (or the table's), and the script's effects read ahead.
     this.syncMusic();
-    ctx.sound.prepare(scriptSfx(ctx.pack.scripts[def.script]));
+    ctx.sound.prepare([...scriptSfx(ctx.pack.scripts[def.script]), ...cueNames([])]);
     this.back = eventReturnOf(data);
     this.from = data?.from === 'Gallery' || data?.from === 'Care' || data?.from === 'Party' ? data.from : this.back ? 'Event' : 'Lobby';
     this.char = data?.char;

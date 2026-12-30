@@ -203,7 +203,7 @@ describe('tuning: the ultimate gauge (spec battle-ultimate §1)', () => {
 });
 
 describe('tuning: sound (통합 할 일 13)', () => {
-  it('reads the volumes, the fade, the keeping limits and the effect limits from the shipped config, within their ranges', () => {
+  it('reads the volumes, the fades, the keeping limits and the effect limits from the shipped config, within their ranges', () => {
     // Act
     const t = defaultTuning;
 
@@ -211,10 +211,10 @@ describe('tuning: sound (통합 할 일 13)', () => {
     expect(t.sound).toEqual({
       volume: config.volume.value, volumeLow: config.volumeLow.value, musicVolume: config.musicVolume.value, sfxVolume: config.sfxVolume.value,
       musicFadeMs: config.musicFadeMs.value, musicCacheMb: config.musicCacheMb.value, sfxCacheMb: config.sfxCacheMb.value,
-      sfxMaxKb: config.sfxMaxKb.value, sfxGapMs: config.sfxGapMs.value, sfxVoices: config.sfxVoices.value,
+      sfxMaxKb: config.sfxMaxKb.value, sfxGapMs: config.sfxGapMs.value, sfxVoices: config.sfxVoices.value, sfxCutMs: config.sfxCutMs.value,
     });
     expect(t.bigFileBytes).toBe(config.bigFileKb.value * 1024);
-    for (const k of ['volume', 'volumeLow', 'musicVolume', 'sfxVolume', 'musicFadeMs', 'musicCacheMb', 'sfxCacheMb', 'sfxMaxKb', 'sfxGapMs', 'sfxVoices', 'bigFileKb'] as const) {
+    for (const k of ['volume', 'volumeLow', 'musicVolume', 'sfxVolume', 'musicFadeMs', 'musicCacheMb', 'sfxCacheMb', 'sfxMaxKb', 'sfxGapMs', 'sfxVoices', 'sfxCutMs', 'bigFileKb'] as const) {
       expect(config[k].value, k).toBeGreaterThanOrEqual(config[k].min);
       expect(config[k].value, k).toBeLessThanOrEqual(config[k].max);
     }

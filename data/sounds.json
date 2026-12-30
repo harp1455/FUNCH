@@ -13,5 +13,33 @@
     "result": "bgm_result",
     "story": "bgm_story"
   },
-  "sfx": {}
+  "sfx": {
+    "battle.start": "sfx_battle_start",
+    "battle.turn.ally": "sfx_turn",
+    "battle.turn.enemy": "sfx_turn",
+    "battle.hit.normal": "sfx_hit",
+    "battle.hit.crit": "sfx_hit_crit",
+    "battle.hit.weak": "sfx_hit_weak",
+    "battle.hit.rush": "sfx_hit_rush",
+    "battle.hit.block": "sfx_block",
+    "battle.hit.perfect": "sfx_block_perfect",
+    "battle.hit.finish": "sfx_hit_finish",
+    "battle.ring": "sfx_ring",
+    "battle.ring.miss": "sfx_block_miss",
+    "battle.ult": "sfx_cutin",
+    "battle.ult.out": "sfx_cutin_strike",
+    "battle.rally": "sfx_rally",
+    "battle.break": "sfx_break",
+    "battle.ko": "sfx_down",
+    "battle.win": "sfx_win",
+    "battle.lose": "sfx_lose",
+    "result.win": "sfx_result_win",
+    "result.lose": "sfx_result_lose",
+    "result.levelup": "sfx_levelup",
+    "result.medal": "sfx_medal",
+    "result.unlock": "sfx_unlock",
+    "augment.deal": "sfx_card_deal",
+    "augment.take": "sfx_card_take",
+    "ui.tap": "sfx_tap"
+  }
 }

@@ -11,6 +11,8 @@ import { drawCoin, drawIcon, type LineIcon } from './marks';
 import { addText, fitText, setTextColor } from './text';
 import { holdProgress } from './timing';
 import { loadTheme, type ColorToken, type Theme } from './theme';
+import { soundCue } from './soundCue';
+import type { SfxKey } from '../core/sound';
 
 /** The five button variants, each a different shape. */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plate';
@@ -84,6 +86,12 @@ export type ButtonOptions = {
   theme?: Theme;
   /** The tuning (danger hold time). Defaults to data/config.json. */
   tuning?: Tuning;
+  /**
+   * The effect a completed tap (or hold) sounds, after onTap (ui/soundCue.ts); default the tap's
+   * (`ui.tap`). null: none, for a button whose action sounds its own (the augment pick's 획득) or
+   * whose screen sounds the tap only once it accepts it. The back button's activate() sounds nothing.
+   */
+  cue?: SfxKey | null;
 };
 
 /**
@@ -108,6 +116,8 @@ export class Button extends Phaser.GameObjects.Container {
   readonly faceH: number;
   /** Called on a completed tap (or a completed hold, for danger). */
   onTap: () => void;
+  /** The effect a completed tap sounds (null: none). */
+  private readonly cue: SfxKey | null;
 
   private readonly theme: Theme;
   private readonly holdMs: number;
@@ -139,6 +149,7 @@ export class Button extends Phaser.GameObjects.Container {
     this.holdMs = (opts.tuning ?? defaultTuning).dangerHoldMs;
     this.variant = opts.variant;
     this.onTap = opts.onTap;
+    this.cue = opts.cue === undefined ? 'ui.tap' : opts.cue;
     const size = defaultSize(this.theme, opts.variant);
     this.faceW = opts.width ?? size.w;
     this.faceH = opts.height ?? size.h;
@@ -344,7 +355,18 @@ export class Button extends Phaser.GameObjects.Container {
     if (!this.pressed) return;
     const fire = inside && !this.isDisabled && this.variant !== 'danger';
     this.cancelPress();
-    if (fire) this.onTap();
+    if (fire) this.fire();
+  }
+
+  /**
+   * Does the tap, then sounds it: after, so a tap that turns 소리 to 끄기 is silent and one that
+   * picks 작게 sounds at the new volume. The scene is kept first, as onTap may destroy this button
+   * (다시 뽑기, a row pager's refresh).
+   */
+  private fire(): void {
+    const scene = this.scene;
+    this.onTap();
+    if (this.cue !== null && scene) soundCue(scene, this.cue);
   }
 
   /**
@@ -380,7 +402,7 @@ export class Button extends Phaser.GameObjects.Container {
     this.fill = holdProgress(this.heldMs, this.holdMs);
     if (this.fill >= 1) {
       this.confirmed = true;
-      this.onTap();
+      this.fire();
     }
     this.draw();
   }

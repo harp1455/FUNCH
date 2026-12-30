@@ -73,12 +73,45 @@
 
 ### PR 3: 전투·결과 효과음과 버튼 소리
 
-- `data/sounds.json sfx`: 전투 개시, 차례 띠, 타격(보통·치명·약점·막기·완벽 막기·돌진·마무리), 막기 고리 시작, 막기 실패, 필살기 컷인, 전원 협공, 자세 붕괴, 쓰러짐, 승리, 패배; 결과의 띠(성공·실패), 레벨 업, 메달, 해금 카드; 증강 카드 나눔·획득; 버튼 탭.
-- 화면은 `create`에서 그 화면의 효과음을 `prepare`한다(전투는 `battle.*`, 결과·증강은 제 것, 부팅은 버튼 탭).
-- `soundCue(scene, 'ui.tap')`(게임 이벤트, `SoundPlayer`가 표를 보고 냄)는 `src/ui`의 부품(버튼 탭)과 표의 효과음이 쓰는 길이다(`.claude/rules/ui-code.md`). 화면 음악(PR 1)과 대본 표시(PR 2)는 장면이 플레이어에 이름으로 청한다.
-- 타격 소리는 흔들림(`fx.shake`)이 아니라 `BattleFx.hit`(보이는 타격과 협공의 매 타격이 모두 지나는 곳)에서 그 종류로 낸다. 흔들림을 꺼도 소리는 난다.
-- 효과음 재생은 멈춤 손잡이를 돌려준다. 컷인 건너뛰기(`CutIn.end(true)`)와 협공 건너뛰기는 그 컷의 소리를 짧게 줄여 멈춘다. 컷인 소리는 `play()`에서, 타격음은 `cues.out`에서.
-- 결과 화면: 레벨 업 소리는 경험 세기 트윈의 `onUpdate`에서 레벨이 처음 넘는 순간에만 낸다. 건너뛰기가 돌리는 마무리(`finals`)는 어떤 소리도 내지 않는다. 메달·해금 소리는 그 단계 트윈의 `onStart`(건너뛰면 `onStop`만 오므로 나지 않음).
+- `data/sounds.json sfx`: 일(키) → 소리 이름. 키는 `src/core/sound.ts SFX_KEYS`(`SfxKey`)에만 있고 표와 같아야 한다(단위 시험). 여러 키가 한 파일을 가리켜도 된다(두 차례 띠). 이름은 임시다.
+
+  | 키 | 언제 | 이름 |
+  |---|---|---|
+  | `battle.start` | 「전투 개시」 띠 | `sfx_battle_start` |
+  | `battle.turn.ally`, `battle.turn.enemy` | 「아군의 차례」「적의 차례」 띠 | `sfx_turn` |
+  | `battle.hit.normal` | 보통 타격(되받아친 피해 포함) | `sfx_hit` |
+  | `battle.hit.crit` | 치명타 | `sfx_hit_crit` |
+  | `battle.hit.weak` | 약점(자세를 깎은 타격) | `sfx_hit_weak` |
+  | `battle.hit.rush` | 돌진(연타 기술, 협공의 연타 줄) | `sfx_hit_rush` |
+  | `battle.hit.block` | 막기 | `sfx_block` |
+  | `battle.hit.perfect` | 완벽한 막기 | `sfx_block_perfect` |
+  | `battle.hit.finish` | 마무리(필살기의 마지막 타격, 협공의 마지막 타격) | `sfx_hit_finish` |
+  | `battle.ring` | 막기 고리가 좁혀지기 시작(연습의 「한 번 더」도) | `sfx_ring` |
+  | `battle.ring.miss` | 막기 실패(고리가 실패로 끝날 때) | `sfx_block_miss` |
+  | `battle.ult` | 필살기 컷인 | `sfx_cutin` |
+  | `battle.ult.out` | 컷인의 돌진(`cues.out`) | `sfx_cutin_strike` |
+  | `battle.rally` | 전원 협공 컷 | `sfx_rally` |
+  | `battle.break` | 자세 붕괴(행동마다 한 번) | `sfx_break` |
+  | `battle.ko` | 쓰러짐(한 번에 여럿이 쓰러져도 한 번) | `sfx_down` |
+  | `battle.win`, `battle.lose` | 「승리」「패배」 띠 | `sfx_win`, `sfx_lose` |
+  | `result.win`, `result.lose` | 결과 화면의 띠(토벌·소탕 완료 / 토벌 실패) | `sfx_result_win`, `sfx_result_lose` |
+  | `result.levelup` | 경험 막대가 처음 다음 레벨을 넘을 때(동료마다 한 번) | `sfx_levelup` |
+  | `result.medal` | 딴 메달이 켜질 때 | `sfx_medal` |
+  | `result.unlock` | 해금 카드가 나올 때 | `sfx_unlock` |
+  | `augment.deal` | 증강 카드가 한 장씩 올라올 때 | `sfx_card_deal` |
+  | `augment.take` | 증강을 얻을 때(획득, 고른 카드를 한 번 더) | `sfx_card_take` |
+  | `ui.tap` | 버튼 탭 | `sfx_tap` |
+
+- 길: `src/ui/soundCue.ts soundCue(scene, key)`가 게임 이벤트(`SOUND_CUE`)를 내고, Boot가 한 번 듣고 `SoundPlayer.cue(key)`에 넘긴다(표에서 이름을 찾아 `sfx`). 이벤트는 동기라 효과음의 멈춤 손잡이를 바로 돌려받는다. `src/ui` 부품(버튼)과 화면 모두 이 길을 쓴다(`.claude/rules/ui-code.md`). 화면 음악(PR 1)과 대본 표시(PR 2)는 장면이 플레이어에 이름으로 청한다. 플레이어는 키마다 청한 횟수를 낸다(`state.sound.cues`, 소리가 났든 안 났든: 파일이 없어도 시험이 길을 본다).
+- 준비: Boot가 모든 키의 소리를 읽고 푼다(첫 「전투 개시」, 결과의 띠, 첫 증강 카드가 준비되게; 효과음은 짧아 풀어도 작다). 화면마다 제 묶음을 다시 `prepare`한다(`cueNames(묶음)`, 버튼 탭이 늘 들어감): 전투는 `battle`·`augment`, 증강은 `augment`, 결과는 `result`, 이야기는 대본의 효과음. 그래서 끄기에서 소리를 켜면 그 화면의 효과음과 버튼 탭이 풀린다.
+- 버튼(`src/ui/Button.ts`): 탭이 끝나면(위험 버튼은 길게 눌러 채웠을 때) 그 일을 한 다음 `ui.tap`. 일 다음이라, 소리 끄기를 고르는 탭은 조용하고 작게를 고르는 탭은 새 음량으로 난다. `cue: null`이면 내지 않는다(제 소리를 내는 증강의 획득). 뒤로 가기 버튼(`activate`)은 탭이 아니라 내지 않는다. 버튼이 아닌 탭 자리(증강 카드 고르기 같은 카드·칸)는 화면이 그 탭을 받아들인 뒤 `ui.tap`. 대사 넘기기 탭, 컷인·협공 건너뛰기, 막기 고리 탭은 내지 않는다(제 소리가 있거나 줄마다 나서).
+- 전투:
+  - 띠: 「전투 개시」, 차례 띠, 「승리」「패배」는 띠를 부를 때.
+  - 타격 소리는 흔들림(`fx.shake`)이 아니라 보이는 타격과 협공의 매 타격이 모두 지나는 곳에서, 불꽃 수가 0이어도(BattleFx.hit의 이른 돌아감 전에) 그 종류로 낸다. 흔들림을 꺼도 소리는 난다. 종류는 완벽한 막기, 막기, 마무리, 치명, 약점, 돌진, 보통 차례로 처음 맞는 것이다. 한 행동의 여러 대상이 같은 순간에 맞으면 같은 소리는 간격(`sfxGapMs`)이 하나로 줄인다.
+  - 컷인·협공: 컷인 소리는 `CutIn.play`에서, 컷인의 돌진은 `cues.out`에서, 협공 컷은 `RallyCut.play`에서 내고 손잡이를 쥔다. 건너뛰면(컷인 `end(true)`, 협공의 건너뛰기 탭) 그 손잡이들을 `sfxCutMs`(80 ms)로 줄여 멈춘다. 저절로 끝나면 멈추지 않는다. 전투 화면이 끝날 때(결과로, 토벌 포기) 쥔 손잡이를 모두 멈춘다.
+  - 토벌 포기나 규칙 실패로 나가는 중(`leaving`)에는 이미 걸린 타격·쓰러짐이 와도 소리를 내지 않는다(「승리」「패배」 띠는 나간다고 정하기 전에 난다). 일시 정지는 지금 행동의 소리를 막지 않는다(보이는 타격과 맞게).
+- 결과 화면: 띠는 띠 단계 트윈의 `onStart`. 레벨 업 소리는 경험 세기 트윈의 `onUpdate`에서 그 동료의 레벨이 처음 넘는 순간에만(여러 레벨을 넘어도 한 번) 낸다. 건너뛰기가 돌리는 마무리(`finals`)와 `onComplete`, `onStop`은 어떤 소리도 내지 않는다. 메달(딴 것만)·해금 소리는 그 단계 트윈의 `onStart`(건너뛰면 `onStop`만 오므로 나지 않음).
+- 증강: 카드마다 올라오는 트윈의 `onStart`(그 카드를 그린 뒤)에 `augment.deal`, 얻을 때 `augment.take`(획득 버튼은 `cue: null`), 카드를 처음 고르는 탭은 그 탭을 받아들였을 때 `ui.tap`. 화면이 받지 않는 탭(카드가 아직 올라오는 중, 보유 증강이 열림)은 조용하다.
 
 ## 시험
 
