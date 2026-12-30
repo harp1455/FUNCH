@@ -360,8 +360,10 @@ export class Button extends Phaser.GameObjects.Container {
 
   /**
    * Does the tap, then sounds it: after, so a tap that turns 소리 to 끄기 is silent and one that
-   * picks 작게 sounds at the new volume. The scene is kept first, as onTap may destroy this button
-   * (다시 뽑기, a row pager's refresh).
+   * picks 작게 from 보통 sounds at the new volume. One that turns 소리 on from 끄기 is silent too: the
+   * device is still waking (its resume() settles later) or the effect is not decoded yet, and an
+   * effect not ready is dropped (spec rule 11). The scene is kept first, as onTap may destroy this
+   * button (다시 뽑기, a row pager's refresh).
    */
   private fire(): void {
     const scene = this.scene;

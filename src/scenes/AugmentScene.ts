@@ -34,7 +34,8 @@
 //   sound     (통합 할 일 13 PR 3, spec rule 12; data/sounds.json sfx) each card as its deal starts
 //             (augment.deal), the take (augment.take; 획득 sounds no tap of its own), and the button
 //             tap (ui.tap) on a tap the screen takes: the first on a card, 다시 뽑기, a 「누구의 몸에」
-//             choice. A tap it ignores (the cards still dealing, 보유 증강 open) is silent.
+//             choice of another companion, 보유 증강 보기. A tap it ignores (the cards still dealing,
+//             보유 증강 open, the taken card flying off, the companion chosen already) is silent.
 // The screen is never shown with nothing to pick: core onBattleEnd skips the pick when no
 // augment is left (status 'battle'), and the battle goes to the run hub instead. Opened without a
 // pick in progress (a dev address) it goes to the run hub.
@@ -308,8 +309,9 @@ export class AugmentScene extends Phaser.Scene {
       });
     }, 'title');
     this.queue.add(() => {
+      // Its tap is sounded by showOwned, only when the list opens.
       this.owned = new Button(this, OWNED.x, OWNED.y, {
-        label: '보유 증강 보기', variant: 'ghost', width: OWNED.w, height: OWNED.h, theme: t, onTap: () => this.showOwned(),
+        label: '보유 증강 보기', variant: 'ghost', width: OWNED.w, height: OWNED.h, theme: t, cue: null, onTap: () => this.showOwned(),
       }).setName('owned');
     }, 'title');
     if (rerollsLeft(this.session.rs, ctx.tuning) > 0) this.queue.add(() => {
@@ -473,10 +475,11 @@ export class AugmentScene extends Phaser.Scene {
   /**
    * A companion's button in 「누구의 몸에」: before the first card he takes the body change (core
    * chooseBody, saved at once), and the button sounds its tap (silent when nothing changed: before
-   * the cards have dealt, or the one chosen already).
+   * the cards have dealt, or the one chosen already, by a tap or lit as the party's first member).
+   * The lit first member is not written: the first card settles bodyOf from bodyOwner (pickAugment).
    */
   private pickBody(id: string): void {
-    if (!this.armed || this.leaving || this.modal) return;
+    if (!this.armed || this.leaving || this.modal || bodyOwner(this.session.rs) === id) return;
     const rs = chooseBody(this.session.rs, id);
     if (rs === this.session.rs) return;
     soundCue(this, 'ui.tap');
@@ -536,8 +539,13 @@ export class AugmentScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 보유 증강 보기: the descriptions of the augments taken so far (also while the cards still deal),
+   * with the button's tap; nothing, silently, while the screen leaves or the list is open.
+   */
   private showOwned(): void {
     if (this.leaving || this.modal) return;
+    soundCue(this, 'ui.tap');
     const ctx = getCtx(this);
     this.modal = openAugmentInfo(this, this.theme, '보유 증강', this.session.rs.augments.map(id => ctx.pack.augments[id]), () => {
       this.modal = null;

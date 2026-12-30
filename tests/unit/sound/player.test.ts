@@ -3,7 +3,7 @@
 // screens and fades to the next, effects only once decoded, 끄기 and going away, the web's
 // gesture, and every trouble warned once. A stand-in AudioContext and media element record what
 // would sound; nothing here plays.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SoundPlayer, type InstalledSound, type SoundDeps, type SoundState } from '../../../src/platform/sound';
 import { defaultTuning } from '../../../src/core/tuning';
 import type { Sound } from '../../../src/core/settings';
@@ -598,12 +598,14 @@ describe('SoundPlayer: a moment\'s cue (data/sounds.json sfx)', () => {
     const r = rig({ installed: LOBBY });
     r.player.prepare(['sfx_hit', 'sfx_door']);
     await flush();
+    const sfx = vi.spyOn(r.player, 'sfx');
 
     // Act
     const out = [r.player.cue('battle.nothing'), r.player.cue('toString'), r.player.cue('constructor')];
 
-    // Assert
+    // Assert: no name is looked up at all (an inherited toString would reach sfx and fail quietly there)
     expect(out).toEqual([null, null, null]);
+    expect(sfx).not.toHaveBeenCalled();
     expect(r.ctx()!.log).toEqual([]);
     expect(r.warns).toEqual([]);
   });

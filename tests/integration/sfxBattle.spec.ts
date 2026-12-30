@@ -42,8 +42,9 @@ const HITS = BATTLE_KEYS.filter(k => k.startsWith('battle.hit.'));
 
 /**
  * A test-only pack (seedPack): a slow post that bites back and stands a few strikes, so turns pass
- * and taeho's gauge fills (config ultGainAct 12, ultGainHit 38: two strikes and two bites), and a
- * one-hp dummy one strike fells. Dummy text only.
+ * and taeho's gauge fills (config ultGainAct 12, ultGainHit 38: two strikes and two bites), a
+ * one-hp dummy one strike fells (two of them for a strike that reaches every enemy), and a brittle
+ * post weak to grips with one 자세, that a grip breaks and does not fell. Dummy text only.
  */
 const PACK = {
   id: 'test_sfx', version: '0.1.6',
@@ -54,13 +55,25 @@ const PACK = {
     // Stands the strikes until the gauge is full and the ultimate after them, so the fight goes on past the cut-in.
     test_sfx_wall: { id: 'test_sfx_wall', name: '[시험 벽]', base: { hp: 150, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
     test_sfx_dummy: { id: 'test_sfx_dummy', name: '[시험 인형]', base: { hp: 1, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'] },
+    // 중압's grip (giseok_press: 0.9 x atk 15 x 1.25 for the weakness, about 17 a post, 25 with a crit) takes its one 자세 and leaves it standing.
+    test_sfx_brittle: { id: 'test_sfx_brittle', name: '[시험 무른 기둥]', base: { hp: 80, atk: 1, def: 0, spd: 1, crit: 0, reflect: 0 }, pattern: ['e_bite'], weak: ['grip'], posture: 1 },
   },
   runs: {
     test_sfx_win: { id: 'test_sfx_win', battles: [['test_sfx_post']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     test_sfx_long: { id: 'test_sfx_long', battles: [['test_sfx_wall']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
     test_sfx_one: { id: 'test_sfx_one', battles: [['test_sfx_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_sfx_pair: { id: 'test_sfx_pair', battles: [['test_sfx_dummy', 'test_sfx_dummy']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
+    test_sfx_brittle: { id: 'test_sfx_brittle', battles: [['test_sfx_brittle', 'test_sfx_brittle']], augmentChoices: 0, rewards: { exp: 10, currency: 10 } },
   },
 };
+
+/**
+ * 기석 alone (joined), AUTO off as a new save starts: he acts first (spd 7 to the pack's 1), and his
+ * 중압 (giseok_press, data/base/skills.json: a grip on every enemy, 1 열기 of the 2 a battle starts with)
+ * strikes both of a pair at once.
+ */
+const GISEOK = seedSave({ flags: ['join_giseok'], roster: ['taeho', 'ijun', 'giseok'], party: ['giseok'] });
+const PRESS = 'giseok_press';
 
 const sound = async (page: Page): Promise<NonNullable<Screens['sound']>> => (await state<Screens>(page)).sound!;
 /** How many times the screens asked for moment `key`'s effect. */
@@ -245,7 +258,8 @@ test('@sound a 전원 협공 cut skipped by a tap cuts its sound short, and its 
     return cut > log.indexOf('battle.rally') && log.slice(cut + 1).includes('battle.hit.finish');
   }).toBe(true);
   await expect.poll(async () => (await sound(page)).plays[NAME('battle.hit.finish')] ?? 0).toBeGreaterThanOrEqual(1);
-  // The break that opened it sounded first, once for its action.
+  // A break (the one that opened it, perhaps others before) sounded before its cut. Once an action
+  // is checked with two posts broken by one action (below).
   const log = await cueLog(page);
   expect(log.slice(0, log.indexOf('battle.rally')).filter(k => k === 'battle.break').length).toBeGreaterThanOrEqual(1);
   expect(errors).toEqual([]);
@@ -262,6 +276,83 @@ test('@sound a tap on the battle\'s augment row sounds the tap once the list ope
 
   // Assert
   expect(asked(await sound(page), 'ui.tap')).toBe(before + 1);
+  expect(errors).toEqual([]);
+});
+
+/** Waits for the player's turn with skill `id`'s cell usable and returns that summary. */
+const playerTurn = (page: Page, id: string): Promise<BattleView> =>
+  battleWhen(page, b => b.awaiting && b.targets.skills.some(c => c.id === id && c.enabled));
+
+/** On the player's turn (AUTO off), arms skill `id` with a tap on its cell and uses it with a second. */
+async function useSkill(page: Page, id: string): Promise<void> {
+  const turn = await playerTurn(page, id);
+  const cell = turn.targets.skills.find(c => c.id === id)!;
+  await tap(page, cell.rect);
+  await battleWhen(page, b => b.armed === id, 10_000);
+  await tap(page, cell.rect);
+}
+
+test('@sound a tap that arms a skill cell sounds the tap; a tap on the armed cell uses it and sounds its blows, not the tap', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: 기석 alone against two one-hp dummies, AUTO off; on his turn his basic attack is armed.
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_pair&seed=1', GISEOK);
+  const turn = await playerTurn(page, PRESS);
+  expect(turn.armed).not.toBe(PRESS);
+  const cell = turn.targets.skills.find(c => c.id === PRESS)!;
+  const taps = asked(await sound(page), 'ui.tap');
+
+  // Act: a tap on 중압's cell (a zone of the board, no Button).
+  await tap(page, cell.rect);
+  await battleWhen(page, b => b.armed === PRESS, 10_000);
+
+  // Assert: it armed 중압 and sounded the tap, once.
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps + 1);
+
+  // Act: a tap on the armed cell.
+  const blows = askedAll(await sound(page), HITS);
+  await tap(page, cell.rect);
+  await expect.poll(async () => askedAll(await sound(page), HITS), { timeout: 30_000 }).toBe(blows + 2);
+
+  // Assert: it acted (a blow on each dummy) and sounded no tap.
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps + 1);
+  expect(errors).toEqual([]);
+});
+
+test('@sound one action that fells two enemies together sounds one fall', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: 기석 alone against two one-hp dummies.
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_pair&seed=1', GISEOK);
+  await logCues(page);
+
+  // Act: 중압 on both; the battle is won with it (the 승리 band comes after the fall).
+  await useSkill(page, PRESS);
+  await expect.poll(async () => (await cueLog(page)).includes('battle.win'), { timeout: 60_000 }).toBe(true);
+
+  // Assert: the one action struck and felled both, and its drop sounded one fall, before 승리.
+  const b = await battle(page), log = await cueLog(page);
+  expect(b.units.filter(u => u.side === 'enemy').map(u => u.hp)).toEqual([0, 0]);
+  expect(log.filter(k => (HITS as readonly string[]).includes(k)).length).toBe(2);
+  expect(log.filter(k => k === 'battle.ko')).toEqual(['battle.ko']);
+  expect(log.indexOf('battle.ko')).toBeLessThan(log.indexOf('battle.win'));
+  expect(errors).toEqual([]);
+});
+
+test('@sound one action that breaks two enemies together sounds one 자세 붕괴', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: 기석 alone against two brittle posts, each weak to his grip with one 자세.
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_brittle&seed=1', GISEOK);
+  await logCues(page);
+  const first = await playerTurn(page, PRESS);
+
+  // Act: 중압 on both; the action has played out once his next turn comes (the broken posts lose theirs).
+  await useSkill(page, PRESS);
+  const b = await battleWhen(page, x => x.awaiting && x.round > first.round, 60_000);
+
+  // Assert: the one action struck and broke both, and sounded one 자세 붕괴.
+  const log = await cueLog(page);
+  expect(b.units.filter(u => u.side === 'enemy').map(u => u.broken)).toEqual([true, true]);
+  expect(log.filter(k => (HITS as readonly string[]).includes(k)).length).toBe(2);
+  expect(log.filter(k => k === 'battle.break')).toEqual(['battle.break']);
   expect(errors).toEqual([]);
 });
 
@@ -328,8 +419,9 @@ test('@sound 토벌 포기 while an action is under way: the fall it still plays
     game.events.on('funch-sound-cue', off);
   });
 
-  // Act
+  // Act (the band, the strike and the wipe out can take longer than arrive's wait on a loaded machine)
   await auto(page);
+  await leave(page, 'Battle', 60_000);
   const s = await arrive<Screens>(page, 'Result');
 
   // Assert: given up (토벌 실패); the fall, and the 승리 band it would have led to, sounded nothing:

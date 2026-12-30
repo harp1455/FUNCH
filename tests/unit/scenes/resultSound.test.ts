@@ -1,7 +1,9 @@
 // Vitest: when the result screen's exp row sounds its level-up (src/scenes/resultSound.ts
 // levelUpLatch; 통합 할 일 13 PR 3, spec docs/superpowers/specs/2026-12-30-sound-design.md "### PR 3"
-// and "## 시험": 결과 화면의 레벨 업 소리가 건너뛰기에서 안 남). The row's count feeds it the exp gone
-// in on every tween frame; only the first crossing into a new level sounds, once per row. Pure: no Phaser.
+// and "## 시험": 결과 화면 레벨 업 걸쇠). The row's count feeds it the exp gone in on every onUpdate
+// frame; only the first crossing into a new level sounds, once per row. Pure: no Phaser. That a skip
+// sounds no level-up is the scene's wiring (the finals and onComplete never feed the latch), checked on
+// screen in tests/integration/sfxResult.spec.ts.
 import { describe, expect, it } from 'vitest';
 import { levelUpLatch, type LevelKnobs } from '../../../src/scenes/resultSound';
 
@@ -33,7 +35,7 @@ describe('levelUpLatch', () => {
   });
 
   it('sounds once when the first frame it sees is already several levels up (a short count)', () => {
-    // Arrange + Act: a count whose first onUpdate is its end value, then onComplete-like repeats.
+    // Arrange + Act: a count whose first onUpdate is its end value, then repeated end-value frames.
     const answers = feed(0, [AT[4], AT[4], AT[4]]);
 
     // Assert
@@ -58,7 +60,7 @@ describe('levelUpLatch', () => {
     expect(answers).toEqual([false, false, false, false]);
   });
 
-  it('does not sound again for the end value repeated after the crossing (the count\'s last frame, then onComplete)', () => {
+  it('does not sound again when later onUpdate frames repeat the end value after the crossing (the eased count rounds to it)', () => {
     // Arrange: the crossing lands on the count's end value, exactly level 3's start.
     const before = AT[3] - 40;
 

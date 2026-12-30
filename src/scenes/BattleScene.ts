@@ -64,7 +64,8 @@
 //             RallyCut: a skip cuts their effects short), 자세 붕괴 once an action and a fall once a
 //             drop sound their effect (ui/soundCue.ts); once the battle is leaving (토벌 포기, the rules
 //             failing) blows still landing sound nothing, and as the screen ends the cut-ins' effects
-//             are cut. The augment row's tap sounds the tap.
+//             are cut. A skill cell's or the ultimate's arming tap and the augment row's tap sound
+//             the tap; the tap that acts (the armed cell again, a unit, 전원 협공) sounds the action instead.
 //   guard     a run whose party has nobody left standing never opens a battle (R31): it is
 //             settled as lost and the result opens (startBattle with no ally would throw). Last
 //             resort: if the battle rules throw anyway (startBattle, act/autoAct, an intent), the
@@ -1279,13 +1280,18 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     return this.awaiting && !this.busy && !this.leaving && !this.paused && !this.modal && !this.guide;
   }
 
-  /** A skill cell or the ultimate button: arms the skill; the armed one again uses it on the aimed target. */
+  /**
+   * A skill cell or the ultimate button: arms the skill and sounds the tap (rule 12: a tap place
+   * that is no Button sounds it once the screen takes the tap); the armed one again uses it on the
+   * aimed target, and its blows sound instead.
+   */
   private tapSkill(id: string): void {
     if (!this.takesTaps()) return;
     if (this.armed === id) return this.playerAct(id, this.aimed);
     this.arm(id);
     this.refresh();
     this.publish();
+    this.sfx('ui.tap');
   }
 
   /** A unit tap: the armed skill goes to it (one that reaches several or himself: any of them will do). */

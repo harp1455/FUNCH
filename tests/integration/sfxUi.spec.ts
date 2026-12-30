@@ -1,8 +1,9 @@
 // Playwright: the augment pick's effects and the button tap on the screens' own tap places (통합 할 일
 // 13 PR 3, spec docs/superpowers/specs/2026-12-30-sound-design.md rule 12 and its PR 3 section;
 // data/sounds.json sfx, src/ui/soundCue.ts). The pick sounds each card as its deal starts
-// (augment.deal), the take (augment.take; 획득 sounds no tap as well) and the tap a card select or 다시
-// 뽑기 takes (ui.tap); a tap it ignores (the cards still dealing) is silent. A story's choice sounds
+// (augment.deal), the take (augment.take; 획득 sounds no tap as well) and the tap a card select, 다시
+// 뽑기, a 「누구의 몸에」 change or 보유 증강 보기 takes (ui.tap); a tap it ignores (the cards still
+// dealing, the companion chosen already, 보유 증강 보기 in the take's fly-off) is silent. A story's choice sounds
 // the tap it takes, never one in the choices' fade-in or after the pick. The party screen's chips,
 // slots and detail tabs sound the tap they take, never a drag, an empty slot or the tab shown already.
 // What is checked is what each screen asks of the player (state.sound.cues, sounded or not) and
@@ -177,6 +178,74 @@ test('@sound a card tap while the cards still deal is silent; 다시 뽑기 taps
   expect(await cues(page, 'ui.tap')).toBe(before + 2);
   expect(await cues(page, 'augment.take')).toBe(1);
   expect(await plays(page, TAKE)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('@sound a 「누구의 몸에」 tap on the one chosen already is silent; one on another member sounds the tap', async ({ page }) => {
+  // Arrange: the opening pick of a two-member run, before its first card: 태호 lit as the party's
+  // first member (chosen by default, core bodyOwner).
+  const errors = await withSounds(page, `scene=Party&run=${RUN}&seed=1`, seedSave({ seenScenes: PAST_INTRO, party: ['taeho', 'ijun'] }));
+  await tap(page, (await arrive(page, 'Party')).party!.cta.rect);
+  const body = (await arrive(page, 'Augment')).augment!.body!;
+  expect(body).toMatchObject({ chars: ['taeho', 'ijun'], chosen: 'taeho', locked: false, lit: [true, false] });
+  const before = await cues(page, 'ui.tap');
+
+  // Act: the lit 태호, then 이준.
+  await tap(page, body.chips[0]);
+  await settle(page);
+  expect(await cues(page, 'ui.tap')).toBe(before);
+  await tap(page, body.chips[1]);
+  await expect.poll(async () => (await state(page)).augment!.body!.chosen).toBe('ijun');
+
+  // Assert: 태호's tap changed nothing and sounded nothing; 이준's sounded the tap once (both taps
+  // were taken in order, so a tap for 태호 would show here as a second).
+  expect(await cues(page, 'ui.tap')).toBe(before + 1);
+  expect((await state(page)).augment!.body!.lit).toEqual([false, true]);
+
+  // Act: 이준 again (chosen now by a tap), then 태호.
+  await tap(page, body.chips[1]);
+  await settle(page);
+  expect(await cues(page, 'ui.tap')).toBe(before + 1);
+  await tap(page, body.chips[0]);
+  await expect.poll(async () => (await state(page)).augment!.body!.chosen).toBe('taeho');
+
+  // Assert: again one tap for the change, none for the one chosen already.
+  expect(await cues(page, 'ui.tap')).toBe(before + 2);
+  expect((await state(page)).augment!.body!.lit).toEqual([true, false]);
+  expect(errors).toEqual([]);
+});
+
+test('@sound 보유 증강 보기 sounds the tap the pick takes, and none for one in the take\'s fly-off', async ({ page }) => {
+  // Arrange: the opening pick.
+  const errors = await withSounds(page, `scene=Party&run=${RUN}&seed=1`, seedSave({ seenScenes: PAST_INTRO, party: ['taeho', 'ijun'] }));
+  await tap(page, (await arrive(page, 'Party')).party!.cta.rect);
+  let s = await arrive(page, 'Augment');
+  const before = await cues(page, 'ui.tap');
+
+  // Act: 보유 증강 보기.
+  await tap(page, s.augment!.ownedButton.rect);
+
+  // Assert: the list opens, with the tap once.
+  await expect.poll(async () => (await state(page)).augment!.modal).toBe('owned');
+  expect(await cues(page, 'ui.tap')).toBe(before + 1);
+
+  // Arrange: the back button closes the list; the first card is selected.
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await state(page)).augment!.modal).toBeNull();
+  await tap(page, s.augment!.cards[0]);
+  await expect.poll(async () => (await state(page)).augment!.selected).toBe(s.augment!.candidates[0]);
+  const picked = await cues(page, 'ui.tap');
+  s = await state(page);
+
+  // Act: 획득, then 보유 증강 보기 in the same page task: the second lands while the taken card flies
+  // off (the screen is leaving and ignores it), before the wipe turns input off.
+  await tapsAtOnce(page, [s.augment!.cta.rect, s.augment!.ownedButton.rect]);
+  expect((await state(page)).augment?.modal ?? null).toBeNull();
+  await arrive(page, 'Run');
+
+  // Assert: the take once, and no tap for the ignored 보유 증강 보기.
+  expect(await cues(page, 'augment.take')).toBe(1);
+  expect(await cues(page, 'ui.tap')).toBe(picked);
   expect(errors).toEqual([]);
 });
 
