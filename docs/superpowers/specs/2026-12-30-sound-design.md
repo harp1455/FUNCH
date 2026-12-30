@@ -69,7 +69,7 @@
 - `src/core/scriptMd.ts`: `SOUND_NAME`, `soundKey`, `MUSIC_OFF`를 여기에 두고 내보낸다(`sound.ts`는 여기서 가져옴). 소리 표시는 `waiting()`에 들지 않는 따로 둔 대기열에 넣어 `push`가 다음 줄에 붙이고, 규칙 9의 자리에서는 앞 줄에 붙이거나 버린다. `[화면: 흔들림|번쩍]`은 지금의 설명 글 자리(`waiting()` 안)에서 `screen`으로 간다(지금 대본이 이미 지키는 규칙이라 더 엄격해지지 않음). 편집 앱의 복사본과 README 줄, `FORMAT.md`, `design/narrative/scripts/README.md`(버리는 자리 목록 포함)를 함께 고친다.
 - `src/core/standIn.ts scriptHash`: `music`, `sfx`, `screen`을 빼고 계산(이 칸이 없는 줄은 지금과 같은 값).
 - `src/core/story.ts`: `musicAt(cursor, pack)`(읽은 길의 마지막 음악; 없으면 undefined), 팩의 틀린 값을 거르는 `lineSfx`·`lineScreen`, 미리 읽을 효과음 `scriptSfx`.
-- `src/scenes/StoryScene.ts`: `create`에서 `musicAt(시작) ?? 표의 story`를 청하고 대본의 효과음을 `prepare`. `showLine`은 `show()` 전에 읽은 건너뛰기 값으로, 건너뛰기가 아니면 그 줄의 `sfx`와 `screen`을 내고 음악이 바뀌었으면 청한다. `watch()`에서 건너뛰기가 켜짐에서 꺼짐으로 바뀌면 `musicAt`으로 음악을 맞춘다. 흔들림은 `cameras.main.shake`, 번쩍은 `cameras.main.flash`, 길이와 세기는 config(`storyShakeMs`, `storyShakeIntensity`, `storyFlashMs`), 「화면 흔들림」 끄기면 흔들림을 건너뜀.
+- `src/scenes/StoryScene.ts`: `create`에서 `musicAt(시작) ?? 표의 story`를 청하고 대본의 효과음을 `prepare`. `showLine`은 `show()` 전에 읽은 건너뛰기 값으로, 건너뛰기가 아니면 그 줄의 `sfx`와 `screen`을 내고 음악이 바뀌었으면 청한다. `watch()`에서 건너뛰기가 켜짐에서 꺼짐으로 바뀌면 `musicAt`으로 음악을 맞추고, 건너뛰기가 어떤 쪽(선택지, 마지막 쪽)에 와서 멈추면 `showLine`이 바로 맞춘다(한 프레임 안에 켜졌다 멈춰 `watch()`가 켜진 것을 못 본 때도). 흔들림은 `cameras.main.shake`, 번쩍은 `cameras.main.flash`, 길이와 세기는 config(`storyShakeMs`, `storyShakeIntensity`, `storyFlashMs`), 「화면 흔들림」 끄기면 흔들림을 건너뜀.
 
 ### PR 3: 전투·결과 효과음과 버튼 소리
 

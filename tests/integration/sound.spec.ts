@@ -284,6 +284,18 @@ const CUE_ASK_PACK = {
   ] },
 };
 
+/** A test-only story whose choice page brings other music. */
+const CUE_TURN = 'test_sound_turn';
+const CUE_TURN_PACK = {
+  ...CUE_PACK, id: 'test_sound_turn',
+  scenes: { [CUE_TURN]: { id: CUE_TURN, kind: 'story', requires: [], script: CUE_TURN, onComplete: {} } },
+  scripts: { [CUE_TURN]: [
+    { text: '[소리 바꾸기 앞]', bg: '지부 1층 사무실, 아침', music: 'bgm_cue' },
+    { text: '[소리 바꾸기]', music: 'bgm_cue_b', choice: [{ text: '[고르기]', goto: 2 }] },
+    { text: '[소리 바꾸기 끝]' },
+  ] },
+};
+
 /** The story camera's flash: `alpha` now, and `_alpha`, the strength the flash running (or last run) started from. */
 const flashOf = (page: Page): Promise<{ alpha: number; base: number }> => page.evaluate(() => {
   const f = window.__phaserGame!.scene.getScene('Story').cameras.main.flashEffect as unknown as { alpha: number; _alpha: number };
@@ -377,6 +389,27 @@ test('@sound skip that stops on a choice page passes that page\'s cues by too', 
   // Assert: no effect, no shake, no flash.
   expect((await story(page)).effects).toEqual({ shake: 0, flash: 0 });
   expect((await sound(page)).plays.sfx_cue).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test('@sound skip that goes on and stops within one frame still brings the music of the page it stopped on', async ({ page }) => {
+  // Arrange: a seen scene whose second page, a choice, brings other music.
+  const errors = await cueStory(page, { seen: true, pack: CUE_TURN_PACK, id: CUE_TURN });
+  await expect.poll(async () => (await sound(page)).music).toBe('bgm_cue');
+  await complete(page);
+
+  // Act: skip on, and one frame long enough for its step (a slow device, or a short skip interval):
+  // the choice page comes in and stops skip before the screen's own check ever saw it on.
+  await page.evaluate(() => {
+    const scene = window.__phaserGame!.scene.getScene('Story');
+    (scene as unknown as { box: { setSkip(on: boolean): void } }).box.setSkip(true);
+    scene.events.emit('update', scene.time.now, 10_000);
+  });
+
+  // Assert: on the choice page with skip off, and its music asked for.
+  await expect.poll(async () => { const v = await story(page); return v.line === 1 && !v.skip; }).toBe(true);
+  expect(await story(page)).toMatchObject({ music: 'bgm_cue_b', musicAsks: 2 });
+  await expect.poll(async () => (await sound(page)).music).toBe('bgm_cue_b');
   expect(errors).toEqual([]);
 });
 

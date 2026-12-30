@@ -419,6 +419,9 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.lastCg = cg;
     // Skip never carries the player out of a scene: it stops on the last page.
     if (this.box.skip && atEnd(this.cur, pack)) this.box.setSkip(false);
+    // Skip stopped on this page (a choice, or the last): its music now, as watch may never have
+    // seen skip on (it can go on and stop within one frame); watch then asks for nothing new.
+    if (skipping && !this.box.skip) this.syncMusic();
     this.publish();
   }
 
