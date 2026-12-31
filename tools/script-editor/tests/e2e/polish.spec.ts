@@ -962,6 +962,33 @@ test.describe('writing a choice and its branches (§4)', () => {
     await expect(page.locator('.rows textarea')).toHaveCount(0);
   });
 
+  test('Enter after the last branch opens the line after the join, also in a script with another after it in the file', async ({ page }) => {
+    await openMd(page, '# 둘\n\n- 스크립트 ID: `two_c`\n\n---\n\n**태호:** 앞.\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n\n**(2 선택)**\n**태호:** 둘.\n\n**(합류)**\n\n---\n\n## 둘 (`two_d`)\n\n셋.\n[장면 끝]\n');
+    await row(page, '둘.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.rows > .row.editing')).toHaveCount(1);
+    await page.keyboard.type('합류 뒤.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '합류 뒤.');
+    expect(md).toContain('**(합류)**\n**태호:** 합류 뒤.');
+    expect(md.indexOf('합류 뒤.')).toBeLessThan(md.indexOf('---\n\n## 둘'));
+  });
+
+  test('a line opened from a branch button ends picking, so it is never picked or deleted unsaved', async ({ page }) => {
+    await openMd(page, '# 갈래\n\n- 스크립트 ID: `pick_t`\n\n---\n\n**태호:** 앞.\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n뒤.\n');
+    await longPress(page, row(page, '앞.'));
+    await expect(page.locator('.rows .row.sel')).toHaveCount(1);
+    await page.locator('.choice .branch').nth(1).getByRole('button', { name: '갈래 만들기' }).click();
+    await expect(page.locator('.rows .sel')).toHaveCount(0);
+    await page.keyboard.type('새로 쓴 줄');
+    // its own name tag opens the speaker sheet, as with nothing picked
+    await page.locator('.rows .row.editing .tag').click();
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.locator('.rows .sel')).toHaveCount(0);
+  });
+
   test('갈래 만들기 starts the branch with the last speaker', async ({ page }) => {
     await page.goto('./');
     await page.getByRole('button', { name: '새 대본' }).click();

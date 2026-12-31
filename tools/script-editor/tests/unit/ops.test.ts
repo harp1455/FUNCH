@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Choice, Item, ScriptDoc } from '../../src/core/model';
-import { addOption, allIds, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, insertNear, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, unmakeBranch, update } from '../../src/core/ops';
+import { addOption, allIds, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, insertNear, lastInList, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, unmakeBranch, update } from '../../src/core/ops';
 import { parse } from '../../src/core/parse';
 import { serialize } from '../../src/core/serialize';
 import { parseScriptsMd } from '../../src/vendor/game/scriptMd';
@@ -284,6 +284,23 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     // the last script of the file is as before
     const last = serialize(insertNear(two, 1, null, line()));
     expect(last.trimEnd().endsWith('새 줄.\n[장면 끝]')).toBe(true);
+    // a script that ends in a choice with no (합류): the --- is read into its last branch, and a line
+    // put at the end of that branch goes before it
+    const open = parse('# 둘\n\n- 스크립트 ID: `t_a`\n\n---\n\n앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n[장면 끝]\n\n**(2 선택)**\n둘.\n\n---\n\n## 둘 (`t_b`)\n\n셋.\n[장면 끝]\n');
+    const c = choices(open)[0];
+    for (const out of [appendToBranch(open, c.options[1].id, line()), insertNear(open, 0, null, line())]) {
+      const text = serialize(out);
+      expect(text.indexOf('둘.')).toBeLessThan(text.indexOf('새 줄.'));
+      expect(text.indexOf('새 줄.')).toBeLessThan(text.indexOf('---\n\n## 둘'));
+    }
+  });
+
+  it('lastInList passes over blank lines and the --- that closes a script', () => {
+    const two = parse('# 둘\n\n- 스크립트 ID: `t_a`\n\n---\n\n하나.\n둘.\n\n---\n\n## 둘 (`t_b`)\n\n셋.\n');
+    const items = two.scripts[0].items;
+    expect(lastInList(items, 1)).toBe(true);
+    expect(lastInList(items, 0)).toBe(false);
+    expect(lastInList(two.scripts[1].items, two.scripts[1].items.length - 1)).toBe(true);
   });
 
   it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {

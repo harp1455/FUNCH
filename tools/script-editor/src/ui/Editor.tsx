@@ -413,7 +413,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (o) return { doc: ops.appendToBranch(doc, o.id, line), id: line.id };
     // right under the (합류) line, as the drafts write it
     // only when a path reaches the join: under a join every branch has ended, the game reads no line
-    if (ops.reachesJoin(c) && loc.index === loc.list.length - 1) return { doc: ops.insertAfter(doc, si, c.id, { ...line, gap: 0 }), id: line.id };
+    if (ops.reachesJoin(c) && ops.lastInList(loc.list, loc.index)) return { doc: ops.insertAfter(doc, si, c.id, { ...line, gap: 0 }), id: line.id };
     return null;
   };
 
@@ -565,6 +565,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
 
   /** Removes the picked rows in one step; one undo brings them back. */
   const dropSelected = (ids: string[]) => {
+    flushEdit();
     apply(ops.removeMany(docRef.current!, ids));
     setSelected([]);
     if (ids.length > 1) toast(`${ids.length}줄을 지웠습니다. 되돌리기로 살릴 수 있습니다`);
@@ -576,7 +577,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     typed: () => { clearTimeout(draftTimer.current); draftTimer.current = setTimeout(() => void saveNow(), SAVE_MS); },
     // while rows are picked a tap adds the row or takes it out (spec §3)
     tap: it => {
-      if (selected.length) { setSelected(s => (s.includes(it.id) ? s.filter(x => x !== it.id) : [...s, it.id])); return; }
+      if (selected.length) { flushEdit(); setEdit(null); setSelected(s => (s.includes(it.id) ? s.filter(x => x !== it.id) : [...s, it.id])); return; }
       flushEdit();
       if (it.kind === 'direction' && isPicked(it.tag)) { setEdit(null); anchor.current = it.id; lastKey.current = it.id; setSheet({ t: 'directive', itemId: it.id, tag: it.tag.trim() }); }
       else setEdit(it.id);
@@ -588,7 +589,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       setSelected(s => (s.includes(it.id) ? s : [...s, it.id])); anchor.current = it.id; lastKey.current = it.id;
     },
     tagTap: it => {
-      if (selected.length) { setSelected(s => (s.includes(it.id) ? s.filter(x => x !== it.id) : [...s, it.id])); return; }
+      // a box is never open while rows are picked; one left open is saved first (review)
+      if (selected.length) { flushEdit(); setEdit(null); setSelected(s => (s.includes(it.id) ? s.filter(x => x !== it.id) : [...s, it.id])); return; }
       if (editingRef.current === it.id) {
         // its own name tag: what is typed is kept, even nothing, so the sheet has the line to change (review)
         const cur = docRef.current!;
@@ -603,7 +605,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       else setSheet({ t: 'speaker', itemId: it.id });
     },
     commit, commitOption,
-    editOption: optionId => { flushEdit(); setEdit(`o:${optionId}`); },
+    editOption: optionId => { flushEdit(); setSelected([]); setEdit(`o:${optionId}`); },
     openChoice: c => { flushEdit(); setSheet({ t: 'choice', choiceId: c.id }); },
     openEffects: optionId => { flushEdit(); setSheet({ t: 'effects', optionId }); },
     addToBranch: optionId => {
@@ -611,6 +613,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       const c = ops.choiceOf(docRef.current!, optionId);
       const fresh = c ? reactionLine(docRef.current!, c.id) : ops.blank('narration');
       apply(ops.insertIntoBranch(docRef.current!, optionId, fresh));
+      // writing a line ends picking, as insert() does: a picked row and an open box never mix (review)
+      setSelected([]);
       setEdit(fresh.id);
     },
   };
@@ -814,9 +818,9 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
             </>
           ) : selItem ? (
             <>
-              {tool('up', '위로', () => apply(ops.move(doc, selItem.id, -1)))}
-              {tool('down', '아래로', () => apply(ops.move(doc, selItem.id, 1)))}
-              {tool('copy', '복제', () => apply(ops.duplicate(doc, selItem.id)))}
+              {tool('up', '위로', () => { flushEdit(); apply(ops.move(docRef.current!, selItem.id, -1)); })}
+              {tool('down', '아래로', () => { flushEdit(); apply(ops.move(docRef.current!, selItem.id, 1)); })}
+              {tool('copy', '복제', () => { flushEdit(); apply(ops.duplicate(docRef.current!, selItem.id)); })}
               {tool('trash', '삭제', () => (selItem.kind === 'choice' ? setSheet({ t: 'delete', itemIds: [selItem.id] }) : dropSelected([selItem.id])), 'danger')}
               {tool('eye', '여기서 보기', () => void saveNow().then(() => go(`#/doc/${id}/play/${si}/${positionOf(script.items, selItem.id) ?? ''}`)))}
               {tool('close', '선택 끝', () => setSelected([]))}

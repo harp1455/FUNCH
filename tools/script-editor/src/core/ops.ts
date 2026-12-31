@@ -305,7 +305,11 @@ export function appendToBranch(doc: ScriptDoc, optionId: string, item: Item): Sc
   const b = c?.options.find(o => o.id === optionId)?.branch;
   if (!b || b.length === 0) return insertIntoBranch(doc, optionId, item);
   const k = endingAt(b);
-  if (k < 0) return insertAfter(doc, 0, b[b.length - 1].id, item);
+  if (k < 0) {
+    // a choice with no (합류) that ends a script with another after it holds the `---` in its last branch (review)
+    const r = ruleAt(b);
+    return r >= 0 ? insertBefore(doc, b[r].id, item) : insertAfter(doc, 0, b[b.length - 1].id, item);
+  }
   // a branch whose paths end keeps its ending ([장면 끝], a goto, a choice that ends every path) last,
   // with the notes after it: the game reads no line after it (review)
   return k === 0 ? insertIntoBranch(doc, optionId, item) : insertAfter(doc, 0, b[k - 1].id, item);
@@ -346,6 +350,16 @@ export function insertNear(doc: ScriptDoc, scriptIdx: number, at: string | null,
 
 /** The `---` line that closes a script when another script follows it in the file (kept as a memo row). */
 const isRule = (it: Item) => it.kind === 'memo' && it.raw.trim() === '---';
+
+/**
+ * True when row `index` is the last of its list but for blank lines and the `---` that closes a script
+ * with another after it in the file.
+ */
+export function lastInList(items: Item[], index: number): boolean {
+  const r = ruleAt(items);
+  const end = r >= 0 ? r : items.length;
+  return items.slice(index + 1, end).every(it => it.kind === 'memo' && it.raw.trim() === '');
+}
 
 /** The index of the `---` that closes the list, past blank lines, or -1. */
 function ruleAt(items: Item[]): number {
