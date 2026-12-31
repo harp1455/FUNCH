@@ -77,11 +77,14 @@ export class ResumePopup {
     text.setPosition(c.x, c.y + head.height + sp[3]);
     const by = c.y + c.h - t.sizes.buttonH;
     let chosen = false;
-    const settle = (fn: () => void): void => {
-      if (chosen || this.modal.closing) return;
+    // Either button's tap (그만두기's completed hold): false (nothing happens, no tap sound) once one
+    // was taken or while the card closes.
+    const settle = (fn: () => void): boolean => {
+      if (chosen || this.modal.closing) return false;
       chosen = true;
       this.modal.close();
       fn();
+      return true;
     };
     this.go = new Button(scene, c.x + c.w - BTN_W, by, {
       label: this.goLabel, variant: 'primary', width: BTN_W, theme: t, onTap: () => settle(onGo),

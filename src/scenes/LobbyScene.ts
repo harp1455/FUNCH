@@ -75,7 +75,7 @@ import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
 import { BAKE, addFigure, placeTexture } from '../ui/bake';
-import { Button } from '../ui/Button';
+import { Button, type ButtonOptions } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, pipRow, slots, viewArea, type Rect } from '../ui/layout';
@@ -84,6 +84,7 @@ import { Modal } from '../ui/Modal';
 import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { chevronPoints, framePoints, slantOffset } from '../ui/shapes';
+import { soundCue } from '../ui/soundCue';
 import { inkLeft } from '../ui/inkEdge';
 import { addVeiledStage, foeLook, stageTexture } from '../ui/stage';
 import { dressStage, stageView } from './stageBackdrop';
@@ -168,8 +169,11 @@ const bondWords = (goal: BondGoal | null): string =>
 
 type TileKey = 'party' | 'gallery' | 'story' | 'care';
 
-/** What the primary button shows for the next step and where a tap on it goes (LobbyScene.mainAction). */
-type MainAction = { step: NextStep; label: string; sub: string; enabled: boolean; go: (() => void) | null };
+/**
+ * What the primary button shows for the next step and where a tap on it goes (LobbyScene.mainAction);
+ * `go` returns false when it did nothing (the lobby is leaving already).
+ */
+type MainAction = { step: NextStep; label: string; sub: string; enabled: boolean; go: (() => boolean) | null };
 
 /** The lobby. */
 export class LobbyScene extends Phaser.Scene implements BackHandler {
@@ -332,13 +336,16 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const column: Phaser.GameObjects.Container[] = [];
     const wrap = (...items: Phaser.GameObjects.GameObject[]): void => { column.push(this.add.container(0, 0, items)); };
     wrap(this.makeGoalCard(ctx));
-    const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: () => void): Button =>
+    // `onTap` as Button's: false (go or openChapter did nothing: the lobby is leaving, the list is
+    // open or still closing) sounds no tap.
+    const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: ButtonOptions['onTap']): Button =>
       new Button(this, TILE.xs[i], TILE.ys[0], {
         label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', mark, theme: t, onTap,
       }).setName(key);
     this.tiles = {
       party: tile('party', 0, '편성', 'squad', () => this.go('Party')),
       gallery: tile('gallery', 1, '회상', 'film', () => this.go('Gallery')),
+      // As the goal card: the tap sounds only when the list opens.
       story: tile('story', 2, '이야기', 'book', () => this.openChapter()),
       // While the care lead is on, on him (whoever stands here: a team chip may have brought in another).
       care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.lead ?? this.featured })),
@@ -355,7 +362,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     wrap(this.tiles.care, this.careDot);
     wrap(this.makeTeam(ctx));
     // The primary: made with a note (a Button only has one when it is made with one); refresh()
-    // writes the step's label and note, and a tap works the step out again (goNext).
+    // writes the step's label and note, and a tap works the step out again (goNext: false, no tap
+    // sound, when that step takes none or the lobby is leaving).
     const cta = { x: GOAL_CARD.x, y: 905 };
     this.sortie = new Button(this, cta.x, cta.y, {
       label: '출격', variant: 'primary', theme: t, width: GOAL_CARD.w, height: 134, sub: ' ', onTap: () => this.goNext(),
@@ -457,7 +465,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   /**
    * The player plate (namePlate.ts: name, honorific and the season title he shows), drawn again
    * from progress; a tap on it (the plate and the title chip, at least touchMin tall) opens the
-   * title picker. It presses from its middle like the banner.
+   * title picker and sounds the button tap. It presses from its middle like the banner.
    */
   private paintPlate(): void {
     const ctx = getCtx(this), t = this.theme, r = PLAYER_PLATE;
@@ -470,20 +478,24 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const press = (on: boolean): void => { box.setScale(on ? t.shape.pressScale + (1 - t.shape.pressScale) / 2 : 1); };
     hit.on('pointerdown', () => press(true));
     hit.on('pointerout', () => press(false));
-    hit.on('pointerup', () => { press(false); this.openTitles(); });
+    hit.on('pointerup', () => {
+      press(false);
+      if (this.openTitles()) soundCue(this, 'ui.tap');
+    });
     box.add(hit);
     this.plate = { box, parts, hit };
   }
 
-  /** Opens the title picker (a tap on the player plate) when nothing else is open. */
-  private openTitles(): void {
-    if (!this.ready || this.busy()) return;
+  /** Opens the title picker (a tap on the player plate) when nothing else is open; false (nothing happens) otherwise. */
+  private openTitles(): boolean {
+    if (!this.ready || this.busy()) return false;
     const picker = this.picker = new TitlePicker(this, this.theme, () => { this.paintPlate(); this.publish(); }, () => this.publish(), () => {
       if (this.picker === picker) this.picker = null;
       this.publish();
     });
     this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
     this.publish();
+    return true;
   }
 
   /** The 이벤트 plate left of the wallet (always there: the hub shows past events and an empty state) and its dot. */
@@ -550,7 +562,11 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const press = (on: boolean): void => { box.setScale(on ? t.shape.pressScale + (1 - t.shape.pressScale) / 2 : 1); };
     hit.on('pointerdown', () => press(true));
     hit.on('pointerout', () => press(false));
-    hit.on('pointerup', () => { press(false); if (this.ready && !this.busy()) this.go('Event', { eventId: ev.id }); });
+    // A tap the lobby takes opens the event's hub and sounds the button tap.
+    hit.on('pointerup', () => {
+      press(false);
+      if (this.ready && !this.busy() && this.go('Event', { eventId: ev.id })) soundCue(this, 'ui.tap');
+    });
     box.add(hit);
     // Fades in: with the column as the lobby comes in, or by itself when an event opens meanwhile.
     box.setAlpha(0);
@@ -572,7 +588,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     } else rects.push({ ...TAP });
     this.tapZones = rects.map((r) => {
       const z = this.add.zone(r.x, r.y, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true });
-      z.on('pointerup', () => this.say());
+      z.on('pointerup', () => { if (this.say()) soundCue(this, 'ui.tap'); });
       return z;
     });
   }
@@ -610,7 +626,11 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const hit = this.add.zone(0, 0, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true });
     hit.on('pointerdown', () => panel.setSelected(true));
     hit.on('pointerout', () => panel.setSelected(false));
-    hit.on('pointerup', () => { panel.setSelected(false); this.openChapter(); });
+    // A tap opens the chapter's list (as the 이야기 tile does) and sounds the button tap.
+    hit.on('pointerup', () => {
+      panel.setSelected(false);
+      if (this.openChapter()) soundCue(this, 'ui.tap');
+    });
     panel.add(hit);
     this.goal = { next, nextH, marks, marksAt: { x: no.x + no.width + sp[4], y: no.y + no.height / 2 }, panel, picture, bossLeft: null, marksEnd: no.x + no.width + sp[4], boss: null };
     return panel;
@@ -674,10 +694,13 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     }
   }
 
-  /** A tap on the primary button: the next step as it is at this moment (care in the lobby can change it). */
-  private goNext(): void {
+  /**
+   * A tap on the primary button: the next step as it is at this moment (care in the lobby can change
+   * it). False (nothing happens, no tap sounds) when that step takes no tap or the lobby is leaving.
+   */
+  private goNext(): boolean {
     const a = this.mainAction();
-    if (a.enabled) a.go?.();
+    return a.enabled && a.go !== null && a.go();
   }
 
   /**
@@ -685,11 +708,12 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
    * since (core sortieDraft): only the party screen saves the party, so one who joined since would
    * otherwise wait outside it. The run that goes out is `runId`'s rematch once its quest is done
    * (core/rematch.ts huntRunId, critique 30: 무진, joined, is not fought as 폭주한 무진 again); the
-   * party screen holds that id, so the result screen's 다시 토벌 keeps it.
+   * party screen holds that id, so the result screen's 다시 토벌 keeps it. False (as go) when the
+   * lobby is leaving already.
    */
-  private departFor(runId: string): void {
+  private departFor(runId: string): boolean {
     const ctx = getCtx(this);
-    this.go('Party', { runId: huntRunId(ctx.pack, ctx.progress, runId), draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
+    return this.go('Party', { runId: huntRunId(ctx.pack, ctx.progress, runId), draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
   }
 
   /**
@@ -852,13 +876,17 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
 
   /**
    * A tap on the featured member: one of his lines in the speech panel, for a few seconds; while he
-   * is the care lead, another line of his call (guide_lobby_care), which stays up.
+   * is the care lead, another line of his call (guide_lobby_care), which stays up. True when a line
+   * shows (his zone then sounds the tap); false when the lobby refuses the tap (coming in, leaving,
+   * a list, card, popup or menu up or still closing) or he has no line.
    */
-  private say(): void {
-    if (!this.ready || this.busy()) return;
+  private say(): boolean {
+    if (!this.ready || this.busy()) return false;
     const ctx = getCtx(this), call = this.leadLine();
     const raw = call ?? wordOf(ctx.pack, ctx.progress, this.featured, ctx.tuning, talkRng);
-    if (raw) this.showTalk(raw, call !== null);
+    if (!raw) return false;
+    this.showTalk(raw, call !== null);
+    return true;
   }
 
   /**
@@ -943,7 +971,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       const x = c.x + i * (TEAM.chipW + TEAM.chipGap);
       const content = this.add.container(x, top);
       const hit = this.add.zone(x, top, TEAM.chipW, c.y + c.h - top).setOrigin(0).setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => this.feature(id));
+      hit.on('pointerup', () => { if (this.feature(id)) soundCue(this, 'ui.tap'); });
       panel.add([content, hit]);
       this.teamChips.set(id, { rect: { x: TEAM.x + x, y: TEAM.y + top, w: TEAM.chipW, h: c.y + c.h - top }, content });
     });
@@ -988,19 +1016,21 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   /**
    * A team chip tap: that member stands in the lobby and is kept as the 대표 동료 (Settings.lobbyRep,
    * critique 66), who stands here and greets on the next launches too. A tap on the one standing
-   * keeps him without bringing him in again.
+   * keeps him without bringing him in again. False (nothing happens) while the lobby takes no tap;
+   * the chip sounds the button tap otherwise.
    */
-  private feature(id: string): void {
-    if (!this.ready || this.busy()) return;
+  private feature(id: string): boolean {
+    if (!this.ready || this.busy()) return false;
     if (getCtx(this).settings.lobbyRep !== id) commitSettings(this, { ...getCtx(this).settings, lobbyRep: id });
     if (id === this.featured) {
       this.paintTeam(getCtx(this));
       this.publish();
-      return;
+      return true;
     }
     this.registry.set(LOBBY_CHAR_KEY, id);
     this.showMember(id);
     this.publish();
+    return true;
   }
 
   /** Member `id` stands in the lobby (his name band and readouts follow; the speech panel goes). */
@@ -1018,9 +1048,13 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     this.refresh();
   }
 
-  /** The menu: settings, help, versions and 타이틀로. */
-  private openMenu(): void {
-    if (!this.ready || this.busy()) return;
+  /**
+   * The menu: settings, help, versions and 타이틀로. False (nothing happens, the plate sounds no tap)
+   * while the lobby comes in, is leaving, or has something open over it or still closing (busy():
+   * a list or popup's field is cleared only once its exit motion ends).
+   */
+  private openMenu(): boolean {
+    if (!this.ready || this.busy()) return false;
     this.gameMenu = new GameMenu(this, this.theme, {
       action: { label: '타이틀로', run: () => this.go('Title') },
       // 공공장소 가리기 takes the CG backdrop away at once, and gives it back.
@@ -1029,14 +1063,16 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       onClose: () => { this.gameMenu = null; this.publish(); },
     });
     this.publish();
+    return true;
   }
 
   /**
    * Opens the chapter's node list (이야기 tile and goal card), on this chapter, with a tab for each
-   * chapter from the first to this one once there are two (core chapterTabs).
+   * chapter from the first to this one once there are two (core chapterTabs). False when it is open
+   * already or the lobby is leaving (nothing happens).
    */
-  private openChapter(): void {
-    if (this.list || this.leaving) return;
+  private openChapter(): boolean {
+    if (this.list || this.leaving) return false;
     const ctx = getCtx(this), t = this.theme;
     const chapterId = chapterIdOf(ctx.pack, ctx.progress);
     const ids = chapterTabs(ctx.pack, ctx.progress);
@@ -1058,6 +1094,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       onChange: () => this.publish(),
     });
     this.publish();
+    return true;
   }
 
   /**
@@ -1195,9 +1232,13 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     if (this.talk) this.talk.panel.setVisible(this.talkText !== '' && !this.covered());
   }
 
-  /** Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here). */
-  private go(key: 'Party' | 'Story' | 'Gallery' | 'Care' | 'Title' | 'Event' | 'Run' | 'Result', data?: object): void {
-    if (this.leaving || !isImplemented(key)) return;
+  /**
+   * Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here);
+   * false when it does not or the lobby is leaving already (nothing happens: a Button whose onTap
+   * returns this sounds no tap then).
+   */
+  private go(key: 'Party' | 'Story' | 'Gallery' | 'Care' | 'Title' | 'Event' | 'Run' | 'Result', data?: object): boolean {
+    if (this.leaving || !isImplemented(key)) return false;
     this.leaving = true;
     this.list?.modal.close();
     this.gameMenu?.close();
@@ -1205,6 +1246,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     if (this.picker && !this.picker.modal.closing) this.picker.modal.close();
     this.publish();
     wipeTo(this, this.theme, key, data);
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------

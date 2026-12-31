@@ -10,6 +10,8 @@ import type { Theme } from '../ui/theme';
 import { BuildQueue } from './buildQueue';
 import { backdrop } from './callArt';
 import { setInMotion } from './uiBounds';
+import type { BattleCue } from './battleSound';
+import type { CueHandle } from '../ui/soundCue';
 
 type Ally = { uid: string; defId: string };
 
@@ -86,10 +88,14 @@ export class RallyButton {
   }
 }
 
-/** A shared stage. No reserved slot survives a knockout. */
+/**
+ * A shared stage. No reserved slot survives a knockout. It sounds battle.rally as it starts (spec
+ * 2026-12-30-sound-design rule 12); a tap skip cuts that short, a natural end leaves it to ring out.
+ */
 export class RallyCut {
-  /** Cut-ins started. */
+  /** Cut-ins started, and how many of them a tap skipped. */
   played = 0;
+  skipped = 0;
   /** True while on screen. */
   active = false;
   private readonly stage: Phaser.GameObjects.Container;
@@ -101,9 +107,15 @@ export class RallyCut {
   private running: Phaser.Tweens.Tween[] = [];
   private done: (() => void) | null = null;
   private skippable = false;
+  /** The effect the last cut started, held to cut it short. */
+  private sound: CueHandle | null = null;
 
+  /**
+   * @param canSkip whether a tap may skip now (not while the battle is paused)
+   * @param cue asks for a moment's effect (BattleScene: none once the battle is leaving)
+   */
   constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, depth: number,
-    private readonly art: ArtResolver, private readonly canSkip: () => boolean, place: string) {
+    private readonly art: ArtResolver, private readonly canSkip: () => boolean, place: string, private readonly cue: BattleCue) {
     const v = viewArea(scene), col = theme.colors;
     this.stage = scene.add.container(0, 0).setDepth(depth).setVisible(false);
     this.queue.add(() => this.stage.add(backdrop(scene, true, place)));
@@ -123,7 +135,7 @@ export class RallyCut {
     this.light = new CutLight(scene, theme, true);
     this.zone = scene.add.zone(v.x, v.y, v.w, v.h).setOrigin(0).setDepth(depth + 2).setInteractive();
     this.zone.input!.enabled = false;
-    this.zone.on('pointerup', () => { if (this.skippable && this.canSkip()) this.end(); });
+    this.zone.on('pointerup', () => { if (this.skippable && this.canSkip()) this.end(true); });
   }
 
   /** Crop each participant independently. A knockout can leave any number of columns. */
@@ -162,6 +174,8 @@ export class RallyCut {
     const m = this.theme.motion, tw = this.scene.tweens;
     this.played++;
     this.active = true;
+    // The last cut's effect, which it left to ring out, is let go (not cut).
+    this.sound = this.cue('battle.rally');
     this.done = done;
     this.skippable = false;
     this.zone.input!.enabled = true;
@@ -191,8 +205,19 @@ export class RallyCut {
     );
   }
 
-  private end(): void {
+  /** Cuts the effect the cut started short (a skip; the battle leaving its screen) and lets it go. */
+  stopSounds(): void {
+    this.sound?.stop();
+    this.sound = null;
+  }
+
+  /** The cut is over, played through or (`skipped`) by a tap, which cuts its effect short: the strikes follow. */
+  private end(skipped = false): void {
     if (!this.active) return;
+    if (skipped) {
+      this.skipped++;
+      this.stopSounds();
+    }
     this.active = this.skippable = this.zone.input!.enabled = false;
     this.running.forEach(r => r.remove());
     this.running = [];

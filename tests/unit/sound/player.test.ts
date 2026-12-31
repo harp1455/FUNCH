@@ -3,7 +3,7 @@
 // screens and fades to the next, effects only once decoded, 끄기 and going away, the web's
 // gesture, and every trouble warned once. A stand-in AudioContext and media element record what
 // would sound; nothing here plays.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SoundPlayer, type InstalledSound, type SoundDeps, type SoundState } from '../../../src/platform/sound';
 import { defaultTuning } from '../../../src/core/tuning';
 import type { Sound } from '../../../src/core/settings';
@@ -123,6 +123,8 @@ function rig(opts: {
   sizes?: Record<string, number>;
   /** The first media element refuses to play with this error name (a browser before any gesture). */
   refuseFirst?: string;
+  /** The moments' effects by key (default: battle.hit.crit → sfx_hit, ui.tap → sfx_door). */
+  cues?: Record<string, string>;
 } = {}): Rig {
   const enc = new TextEncoder();
   const files = opts.installed ?? {};
@@ -147,6 +149,7 @@ function rig(opts: {
       return m as unknown as HTMLAudioElement;
     },
     installed,
+    cues: opts.cues ?? { 'battle.hit.crit': 'sfx_hit', 'ui.tap': 'sfx_door' },
     read: opts.read ?? (async (name) => { reads.push(name); return files[name] === undefined ? null : enc.encode(files[name]); }),
     url: (bytes) => `blob:${new TextDecoder().decode(bytes)}`,
     revoke: (url) => revoked.push(url),
@@ -217,7 +220,7 @@ describe('SoundPlayer: the device', () => {
     expect(r.ctx()!.log).toEqual(['sfx:door']);
   });
 
-  it('decodes again, when 소리 comes on, only what the last screen prepared', async () => {
+  it('decodes again, when 소리 comes on, of the screens\' lists only what the last screen prepared', async () => {
     // Arrange: two screens prepare under 끄기, one after the other.
     const r = rig({ installed: LOBBY, level: 'off' });
     r.player.prepare(['sfx_hit']);
@@ -229,6 +232,50 @@ describe('SoundPlayer: the device', () => {
 
     // Assert
     expect(r.reads).toEqual(['sfx_door']);
+  });
+
+  it('decodes, when 소리 comes on, every effect kept for the launch under 끄기 at boot, whatever screen prepared since', async () => {
+    // Arrange: 끄기 at boot, which keeps every moment's effects (BootScene: keep); a story then
+    // prepares its script's effect and the tap. Nothing is read under 끄기.
+    const r = rig({ installed: { ...LOBBY, sfx_cue: 'cue', sfx_band: 'band' }, level: 'off', cues: { 'result.win': 'sfx_band', 'ui.tap': 'sfx_door' } });
+    r.player.keep(['sfx_band', 'sfx_hit', 'sfx_door']);
+    r.player.prepare(['sfx_cue', 'sfx_door']);
+    await flush();
+    const before = [...r.reads];
+
+    // Act: 소리 is turned on from the story's menu; later a screen that prepares none of its own
+    // (the result after a 소탕) cues the band at once.
+    r.player.setLevel('normal');
+    await flush();
+    const read = [...r.reads].sort();
+    const band = r.player.cue('result.win');
+
+    // Assert: the kept effects and the story's, each read once as 소리 came on; the band sounds.
+    expect(before).toEqual([]);
+    expect(read).toEqual(['sfx_band', 'sfx_cue', 'sfx_door', 'sfx_hit']);
+    expect(r.ctx()!.decodes).toBe(4);
+    expect(band).not.toBeNull();
+    expect(r.ctx()!.log).toEqual(['sfx:band']);
+  });
+
+  it('decodes the kept effects once with 소리 on at boot: a screen\'s list that holds them, and 끄기 and back, read none again', async () => {
+    // Arrange
+    const r = rig({ installed: { ...LOBBY, sfx_cue: 'cue' } });
+    r.player.keep(['sfx_hit', 'sfx_door']);
+    await flush();
+    const atBoot = [...r.reads].sort();
+
+    // Act: a screen prepares two of the kept and one of its own, then 끄기 and 보통.
+    r.player.prepare(['sfx_door', 'sfx_hit', 'sfx_cue']);
+    await flush();
+    r.player.setLevel('off');
+    r.player.setLevel('normal');
+    await flush();
+
+    // Assert
+    expect(atBoot).toEqual(['sfx_door', 'sfx_hit']);
+    expect([...r.reads].sort()).toEqual(['sfx_cue', 'sfx_door', 'sfx_hit']);
+    expect(r.ctx()!.decodes).toBe(3);
   });
 
   it('under 끄기 suspends the device it has (never closes it), stops a playing effect and sounds no new one; 켜기 starts it again', async () => {
@@ -558,6 +605,70 @@ describe('SoundPlayer: effects', () => {
   });
 });
 
+describe('SoundPlayer: a moment\'s cue (data/sounds.json sfx)', () => {
+  it('plays the effect the table names for the key, and counts the ask', async () => {
+    // Arrange
+    const r = rig({ installed: LOBBY });
+    r.player.prepare(['sfx_hit']);
+    await flush();
+
+    // Act
+    const h = r.player.cue('battle.hit.crit');
+
+    // Assert
+    expect(h).not.toBeNull();
+    expect(r.ctx()!.log).toEqual(['sfx:hit']);
+    expect(r.player.state()).toMatchObject({ plays: { sfx_hit: 1 }, cues: { 'battle.hit.crit': 1 } });
+  });
+
+  it('counts an ask that sounds nothing, and makes no device for it, when nothing is installed', async () => {
+    // Arrange
+    const r = rig();
+
+    // Act
+    const a = r.player.cue('battle.hit.crit');
+    const b = r.player.cue('battle.hit.crit');
+    await flush();
+
+    // Assert
+    expect([a, b]).toEqual([null, null]);
+    expect(r.made()).toBe(0);
+    expect(r.player.state()).toMatchObject({ device: 'none', plays: {}, cues: { 'battle.hit.crit': 2 } });
+    expect(r.states.at(-1)!.cues).toEqual({ 'battle.hit.crit': 2 });
+  });
+
+  it('sounds nothing for a key the table does not name, nor for one named like an object\'s own property', async () => {
+    // Arrange
+    const r = rig({ installed: LOBBY });
+    r.player.prepare(['sfx_hit', 'sfx_door']);
+    await flush();
+    const sfx = vi.spyOn(r.player, 'sfx');
+
+    // Act
+    const out = [r.player.cue('battle.nothing'), r.player.cue('toString'), r.player.cue('constructor')];
+
+    // Assert: no name is looked up at all (an inherited toString would reach sfx and fail quietly there)
+    expect(out).toEqual([null, null, null]);
+    expect(sfx).not.toHaveBeenCalled();
+    expect(r.ctx()!.log).toEqual([]);
+    expect(r.warns).toEqual([]);
+  });
+
+  it('cuts a cued effect short over config sfxCutMs when stopped with no fade given', async () => {
+    // Arrange
+    const r = rig({ installed: LOBBY, knobs: { sfxCutMs: 250 } });
+    r.player.prepare(['sfx_hit']);
+    await flush();
+    r.ctx()!.currentTime = 2;
+
+    // Act
+    r.player.cue('battle.hit.crit')!.stop();
+
+    // Assert
+    expect(r.ctx()!.sources[0].stoppedAt).toBeCloseTo(2.25);
+  });
+});
+
 describe('SoundPlayer: going away and coming back', () => {
   it('stops every sound while the page is hidden and starts them again when it shows', async () => {
     // Arrange
@@ -702,6 +813,6 @@ describe('SoundPlayer: what checks read', () => {
     await flush();
     r.player.setLevel('low');
     expect(r.states[0]).toMatchObject({ device: 'none', music: null });
-    expect(r.states.at(-1)).toEqual({ level: 'low', device: 'running', wanted: 'bgm_lobby', music: 'bgm_lobby', plays: { bgm_lobby: 1 }, away: false });
+    expect(r.states.at(-1)).toEqual({ level: 'low', device: 'running', wanted: 'bgm_lobby', music: 'bgm_lobby', plays: { bgm_lobby: 1 }, cues: {}, away: false });
   });
 });

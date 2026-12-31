@@ -28,6 +28,8 @@
 // A visit's reads carry the visit (Visit): one that comes back after the album was left, or from an
 // earlier visit, makes nothing a texture, and the album only lets go the textures it made itself.
 // The top band holds the back plate, the title, "모은 CG n" and the menu plate (GameMenu: settings and help).
+// A button's tap the album does not take (the menu up or sliding out, the viewer up, leaving, no page
+// or CG further that way) does nothing and sounds no tap.
 import * as Phaser from 'phaser';
 import { albumEntries, albumPage, type AlbumEntry } from '../core/album';
 import { params } from '../hook';
@@ -38,6 +40,7 @@ import { Button } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { drawHatch } from '../ui/marks';
+import { soundCue } from '../ui/soundCue';
 import { showToast, toastLines } from '../ui/Toast';
 import { addPill } from './eventLook';
 import { addVeiledStage } from '../ui/stage';
@@ -241,14 +244,18 @@ export class AlbumScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** One page on (`step` 1) or back (-1). */
-  private turn(step: number): void {
-    if (this.viewer || this.gameMenu || this.leaving) return;
+  /**
+   * One page on (`step` 1) or back (-1); false when it does not turn (the viewer or the menu up or
+   * sliding out, leaving, no page that way): nothing happens, and 이전 / 다음 sound no tap.
+   */
+  private turn(step: number): boolean {
+    if (this.viewer || this.gameMenu || this.leaving) return false;
     const { pages } = albumPage(this.entries, this.page, ALBUM_PAGE);
     const to = Math.max(0, Math.min(pages - 1, this.page + step));
-    if (to === this.page) return;
+    if (to === this.page) return false;
     this.page = to;
     this.drawPage(false);
+    return true;
   }
 
   /** A card: its picture area (the small copy, or what waits for it) and the title row; a tap opens the viewer. */
@@ -266,6 +273,7 @@ export class AlbumScene extends Phaser.Scene {
     fitText(title, e.title, { w: (count ? count.x - count.width - sp[4] : CARD.w - sp[4]) - sp[4], h: CARD.h - CARD.thumbH }, 1);
     card.add(count ? [title, count] : [title]);
     // A tap: pressed on the card and let go there without a drag (a press that slid off 다음 or another card is not one).
+    // One the screen takes (the note under 공공장소 가리기, the viewer opening) sounds the button tap.
     const hit = this.add.zone(0, 0, CARD.w, CARD.h).setOrigin(0).setInteractive({ useHandCursor: true });
     let from: { x: number; y: number } | null = null;
     hit.on('pointerdown', (p: Phaser.Input.Pointer) => { from = primary(p) ? { x: p.x, y: p.y } : null; })
@@ -275,8 +283,10 @@ export class AlbumScene extends Phaser.Scene {
       const at = from;
       from = null;
       if (!at || moved(p, at).d > sp[4]) return;
-      if (this.covered()) this.say(ALBUM_TEXT.coverNote);
-      else this.openViewer(this.entries.indexOf(e));
+      if (this.covered()) {
+        this.say(ALBUM_TEXT.coverNote);
+        soundCue(this, 'ui.tap');
+      } else if (this.openViewer(this.entries.indexOf(e))) soundCue(this, 'ui.tap');
     });
     card.add(hit);
     // The CG the rooms stand on (Settings.stageCg) says so on its picture's corner.
@@ -481,9 +491,9 @@ export class AlbumScene extends Phaser.Scene {
 
   // --- viewer --------------------------------------------------------------------------------
 
-  /** Shows CG `at` of the album whole, over the dark. */
-  private openViewer(at: number): void {
-    if (this.viewer || this.gameMenu || this.leaving || !this.ready || this.covered() || at < 0 || at >= this.entries.length) return;
+  /** Shows CG `at` of the album whole, over the dark; false when it cannot open now (nothing happens). */
+  private openViewer(at: number): boolean {
+    if (this.viewer || this.gameMenu || this.leaving || !this.ready || this.covered() || at < 0 || at >= this.entries.length) return false;
     const t = this.theme, col = t.colors, sp = t.space, v = viewArea(this);
     const root = this.add.container(0, 0).setDepth(DEPTH.viewer);
     const dark = this.add.rectangle(v.x, v.y, v.w, v.h, hexToInt(col.ink)).setOrigin(0);
@@ -548,6 +558,7 @@ export class AlbumScene extends Phaser.Scene {
     this.viewer = vw;
     closeOnBack(root, () => this.closeViewer());
     this.show(at);
+    return true;
   }
 
   /** Shows album CG `at` in the open viewer: at once when it is a texture, else once read (landed). */
@@ -600,13 +611,14 @@ export class AlbumScene extends Phaser.Scene {
   /**
    * 배경으로: the CG shown becomes the lobby's and care room's backdrop, its copy drawn from it now
    * (stageBackdrop.ts); on the CG that is the backdrop, 배경 해제 puts the rooms back on their place
-   * and lets the copy go (no room is up to show it).
+   * and lets the copy go (no room is up to show it). False when there is no CG shown to pick, or the
+   * album is leaving (nothing happens, no tap sound).
    */
-  private pickStage(): void {
+  private pickStage(): boolean {
     const vw = this.viewer;
-    if (!vw || vw.picture === null || this.leaving) return;
+    if (!vw || vw.picture === null || this.leaving) return false;
     const key = this.entries[vw.at]?.key;
-    if (key === undefined) return;
+    if (key === undefined) return false;
     const ctx = getCtx(this), was = ctx.settings.stageCg === key;
     const next = { ...ctx.settings };
     if (was) delete next.stageCg;
@@ -620,6 +632,7 @@ export class AlbumScene extends Phaser.Scene {
     this.paintStageButton();
     this.say(was ? ALBUM_TEXT.unstaged : ALBUM_TEXT.staged);
     this.publish();
+    return true;
   }
 
   /** A short note over everything (a toast); the checks see it go, too. */
@@ -634,13 +647,17 @@ export class AlbumScene extends Phaser.Scene {
     return getCtx(this).settings.cover === 'on';
   }
 
-  /** The viewer one CG on (`by` 1) or back (-1) through the whole album. */
-  private step(by: number): void {
+  /**
+   * The viewer one CG on (`by` 1) or back (-1) through the whole album; false when it does not move
+   * (no viewer, no CG that way): nothing happens, and 이전 / 다음 sound no tap.
+   */
+  private step(by: number): boolean {
     const vw = this.viewer;
-    if (!vw) return;
+    if (!vw) return false;
     const to = vw.at + by;
-    if (to < 0 || to >= this.entries.length) return;
+    if (to < 0 || to >= this.entries.length) return false;
     this.show(to);
+    return true;
   }
 
   /** Hides the viewer's bars, or shows them again. */
@@ -652,10 +669,10 @@ export class AlbumScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** Closes the viewer and shows the page of the CG it ended on. */
-  private closeViewer(): void {
+  /** Closes the viewer and shows the page of the CG it ended on; false with no viewer up (nothing happens, no tap sound). */
+  private closeViewer(): boolean {
     const vw = this.viewer;
-    if (!vw) return;
+    if (!vw) return false;
     const key = this.entries[vw.at]?.key;
     this.viewer = null;
     vw.offInput();
@@ -663,12 +680,17 @@ export class AlbumScene extends Phaser.Scene {
     if (key !== undefined) this.release(key);
     const page = Math.floor(vw.at / ALBUM_PAGE), restaged = (getCtx(this).settings.stageCg ?? null) !== vw.stageAtOpen;
     if (page !== this.page || restaged) { this.page = page; this.drawPage(false); } else this.publish();
+    return true;
   }
 
   // --- menu and leaving ----------------------------------------------------------------------
 
-  private openMenu(): void {
-    if (this.gameMenu || this.viewer || this.leaving) return;
+  /**
+   * The menu popup; false when it does not open (the menu up or sliding out, the viewer up, leaving):
+   * nothing happens, and the 메뉴 plate sounds no tap.
+   */
+  private openMenu(): boolean {
+    if (this.gameMenu || this.viewer || this.leaving) return false;
     this.gameMenu = new GameMenu(this, this.theme, {
       // 공공장소 가리기 on or off: the page's faces again (and its copies read again once it is off).
       onSettings: () => this.drawPage(false),
@@ -676,15 +698,17 @@ export class AlbumScene extends Phaser.Scene {
       onClose: () => { this.gameMenu = null; this.publish(); },
     });
     this.publish();
+    return true;
   }
 
-  /** Back to 회상. */
-  private leave(): void {
-    if (this.leaving) return;
+  /** Back to 회상; false when the album is leaving already (nothing happens, no tap sound). */
+  private leave(): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.gameMenu?.close();
     this.publish();
     wipeTo(this, this.theme, 'Gallery');
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------

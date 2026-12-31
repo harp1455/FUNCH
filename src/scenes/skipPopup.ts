@@ -2,7 +2,8 @@
 // player has not seen, the dialogue window's 스킵 asks once before it fast-forwards. 스킵 goes on
 // skipping; 계속 보기, or the back button (backRoute.ts closes the top popup first), keeps reading.
 // The story screen asks only on a first view and once a play (StoryScene confirmSkip); 과열 진정's 빨리
-// 보기 opens with skip on and is never asked.
+// 보기 opens with skip on and is never asked. A tap on either button once the card is closing does
+// nothing and sounds no tap.
 import type * as Phaser from 'phaser';
 import { Button } from '../ui/Button';
 import { SAFE, type Rect } from '../ui/layout';
@@ -52,11 +53,13 @@ export class SkipAsk {
     this.modal.once(Modal.OPENED, () => opts.onChange());
     const c = this.modal.contentRect();
     text.setPosition(c.x, c.y);
+    // 스킵: false (nothing, and no tap sound) once the card is closing, by either button.
     this.go = new Button(scene, c.x + c.w - GO_W, c.y + c.h - t.sizes.buttonH, {
       label: SKIP_ASK.go, variant: 'primary', width: GO_W, theme: t, onTap: () => {
-        if (this.modal.closing) return;
+        if (this.modal.closing) return false;
         this.modal.close();
         opts.onSkip();
+        return true;
       },
     }).setName('skip-go');
     this.modal.panel.add([text, this.go]);

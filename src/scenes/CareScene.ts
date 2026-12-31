@@ -1,4 +1,4 @@
-import { openRoster } from './RosterPicker';
+import { openRoster, rosterOpen } from './RosterPicker';
 // Care — 케어 (spec docs/superpowers/specs/2026-12-21-lobby-care-overheat.md §3). The dormitory's
 // care room: pick a member, then a care action, and he answers. Behind it the lounge, or the seen CG
 // the album's 배경으로 picked while 공공장소 가리기 is off (scenes/stageBackdrop.ts).
@@ -36,6 +36,9 @@ import { openRoster } from './RosterPicker';
 //             data/care_actions.json), lighting the care actions and 과열 진정 (shown for the card's
 //             while, off unless he is overheated); closing it stores the care guide as seen
 //             (seenGuides.ts), and 안내 끄기 stores every guide.
+// A button's tap the room refuses (blocked(): not yet uncovered, leaving, an answer, the menu, the
+// 과열 진정 choice or the guide up or still closing) does nothing and sounds no tap. 뒤로 is the
+// exception: it leaves, with its tap, while blocked too; only a tap once the room is leaving is silent.
 import * as Phaser from 'phaser';
 import { bondsOpened, nextBond, replayable, type BondGoal } from '../core/bond';
 import { BOND_TEXT, bondMissing } from '../core/bondView';
@@ -56,6 +59,7 @@ import { DialogueBox } from '../ui/DialogueBox';
 import { centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { HEAT_TONE, drawBar, drawDiamond } from '../ui/marks';
 import { Panel } from '../ui/Panel';
+import { soundCue } from '../ui/soundCue';
 import { addVeiledStage } from '../ui/stage';
 import { dressStage, stageView } from './stageBackdrop';
 import { addText, fitText } from '../ui/text';
@@ -193,9 +197,14 @@ export class CareScene extends Phaser.Scene {
     this.standing = this.add.container(STANDING.cx, 1080);
     this.makeTopBand(ctx);
     roster.slice(0, 5).forEach((id, i) => this.cards.push(this.makeCard(id, i)));
+    // 전체 명단: false (nothing, no tap sound) while the room refuses taps or the list is up already.
     new Button(this, LIST.x, 878, {
       variant: 'secondary', width: LIST.w, height: 92, theme: t, label: '전체 명단  +',
-      onTap: () => { if (!this.blocked()) openRoster(this, roster, this.selected, id => this.select(id, true)); },
+      onTap: () => {
+        if (this.blocked() || rosterOpen(this)) return false;
+        openRoster(this, roster, this.selected, id => this.select(id, true));
+        return true;
+      },
     });
     this.makeStatus();
     this.backing = this.add.graphics();
@@ -254,14 +263,18 @@ export class CareScene extends Phaser.Scene {
     void ctx;
   }
 
-  /** A member card: face, name, 호감도, 히트 bar and tag (painted by paintCard). */
+  /** A member card: face, name, 호감도, 히트 bar and tag (painted by paintCard); a tap the room takes selects him and sounds the button tap. */
   private makeCard(id: string, i: number): Card {
     const t = this.theme;
     const panel = new Panel(this, LIST.x, LIST.y + i * (LIST.h + LIST.gap), LIST.w, LIST.h, { variant: 'default', theme: t });
     const content = this.add.container(0, 0);
     panel.add(content);
     const hit = this.add.zone(0, 0, LIST.w, LIST.h).setOrigin(0).setInteractive({ useHandCursor: true });
-    hit.on('pointerup', () => { if (!this.blocked()) this.select(id, true); });
+    hit.on('pointerup', () => {
+      if (this.blocked()) return;
+      this.select(id, true);
+      soundCue(this, 'ui.tap');
+    });
     panel.add(hit);
     return { panel, content, id };
   }
@@ -484,12 +497,16 @@ export class CareScene extends Phaser.Scene {
 
   // --- actions -------------------------------------------------------------------------------
 
-  /** A care action on the selected member: saved, the answer types out, the gains pop. */
-  private act(actionId: string): void {
-    if (this.blocked()) return;
+  /**
+   * A care action on the selected member: saved, the answer types out, the gains pop. False when
+   * the room refuses the tap or the care cannot be given (applyCare's error): nothing happens, and
+   * the action sounds no tap.
+   */
+  private act(actionId: string): boolean {
+    if (this.blocked()) return false;
     const ctx = getCtx(this), id = this.selected;
     const r = applyCare(ctx.progress, id, actionId, ctx.tuning);
-    if ('error' in r) return;
+    if ('error' in r) return false;
     void commitProgress(this, r.progress);
     // A scene of his this action opened: the bond block flashes and a pop says so (bond.ts bondsOpened).
     this.opened = bondsOpened(ctx.pack, ctx.progress, getCtx(this).progress, ctx.clock.now(), id).map(e => e.id);
@@ -498,6 +515,7 @@ export class CareScene extends Phaser.Scene {
     if (this.opened.length > 0) this.celebrate();
     const line = freshPoolLine(this, ctx.pack, poolId.care(actionId, id), this.rng) ?? { text: `${r.action.label} — ${actionLine(r.action)}` };
     this.showAnswer(line);
+    return true;
   }
 
   /** A scene just opened: the bond block flashes (rewardReveal) and a pop says so, over the answer; neither takes a tap. */
@@ -515,33 +533,35 @@ export class CareScene extends Phaser.Scene {
     });
   }
 
-  /** 지금 보기: his next 결속 장면, now open and unseen, plays, and the story comes back here (no calm). */
-  private playBond(): void {
-    if (this.blocked()) return;
+  /**
+   * 지금 보기: his next 결속 장면, now open and unseen, plays, and the story comes back here (no calm).
+   * False when the room refuses the tap, he is overheated or no scene is ready (nothing happens,
+   * no tap sound).
+   */
+  private playBond(): boolean {
+    if (this.blocked()) return false;
     const ctx = getCtx(this), id = this.selected;
-    if (isOverheated(ctx.progress, id, ctx.tuning)) return;
+    if (isOverheated(ctx.progress, id, ctx.tuning)) return false;
     const goal = nextBond(ctx.pack, ctx.progress, statsOf(ctx), id, ctx.clock.now());
-    if (!goal?.ready) return;
-    this.go('Story', { sceneId: goal.sceneId, from: 'Care', char: id });
+    if (!goal?.ready) return false;
+    return this.go('Story', { sceneId: goal.sceneId, from: 'Care', char: id });
   }
 
   /**
    * 과열 진정: with a new scene of his, that scene plays and the calm is saved at its end (StoryScene
    * `calm`; leaving it midway saves nothing); else, when he has seen one, the choice asks how
-   * (다시 보기, 빨리 보기, 스킵하기); else the calm is saved at once and his calm line shows.
+   * (다시 보기, 빨리 보기, 스킵하기); else the calm is saved at once and his calm line shows. False
+   * when the room refuses the tap or he is not overheated (nothing happens, no tap sound).
    */
-  private calmDown(): void {
-    if (this.blocked()) return;
+  private calmDown(): boolean {
+    if (this.blocked()) return false;
     const ctx = getCtx(this), id = this.selected;
-    if (!isOverheated(ctx.progress, id, ctx.tuning)) return;
+    if (!isOverheated(ctx.progress, id, ctx.tuning)) return false;
     const next = calmOverheat(ctx.progress, id, ctx.tuning);
     // The scene is picked with the calm's affection counted; the calm itself is saved when the
     // scene is seen to its end (StoryScene `calm`), so leaving it midway leaves him overheated.
     const scene = bondScene(ctx.pack, next, statsOf(ctx), id, ctx.clock.now());
-    if (scene) {
-      this.go('Story', { sceneId: scene.id, from: 'Care', char: id, calm: id });
-      return;
-    }
+    if (scene) return this.go('Story', { sceneId: scene.id, from: 'Care', char: id, calm: id });
     const seen = replayable(ctx.pack, ctx.progress, id);
     if (seen.length > 0) {
       this.calmChoice = new CalmChoice(this, this.theme, ctx.pack, {
@@ -551,9 +571,10 @@ export class CareScene extends Phaser.Scene {
         onClose: () => { this.calmChoice = null; this.publish(); },
       });
       this.publish();
-      return;
+      return true;
     }
     this.calmNow(id);
+    return true;
   }
 
   /**
@@ -605,22 +626,26 @@ export class CareScene extends Phaser.Scene {
     this.tweens.add({ targets: pop, y: pop.y - t.space[7], alpha: 0, duration: m.ms, ease: m.ease, onComplete: () => pop.destroy() });
   }
 
-  private openMenu(): void {
-    if (this.blocked()) return;
+  /** The menu popup; false when the room refuses the tap (nothing happens, the 메뉴 plate sounds no tap). */
+  private openMenu(): boolean {
+    if (this.blocked()) return false;
     this.gameMenu = new GameMenu(this, this.theme, {
       onSettings: () => { this.box.setTuning(getCtx(this).tuning); dressStage(this, this.backdrop, CARE_PLACE, () => this.publish()); },
       onChange: () => this.publish(),
       onClose: () => { this.gameMenu = null; this.publish(); },
     });
     this.publish();
+    return true;
   }
 
-  private go(key: 'Lobby' | 'Story', data?: object): void {
-    if (this.leaving) return;
+  /** Leaves for `key`; false when the room is leaving already (nothing happens, no tap sound). */
+  private go(key: 'Lobby' | 'Story', data?: object): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.gameMenu?.close();
     this.publish();
     wipeTo(this, this.theme, key, data);
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------

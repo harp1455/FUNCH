@@ -201,13 +201,19 @@ export async function state<S extends BaseState>(page: Page): Promise<S> {
   return page.evaluate(() => window.game!.state as S);
 }
 
-/** Waits until `scene` is active and its summary (state[scene in lower case]) says ready. */
+/**
+ * Waits until `scene` is active and its summary (state[scene in lower case]) says ready: 10 s, or
+ * 30 s for the result screen, which says ready only once its whole reveal has played on the tween
+ * clock (ResultScene.play): a frame longer than config fxTweenMaxLagMs (50 ms) moves the tweens only
+ * fxTweenLagSkipMs (33 ms), so on a loaded machine (100 ms frames) a lost run's 2.25 s reveal is some
+ * 70 frames and took 7–8 s.
+ */
 export async function arrive<S extends BaseState>(page: Page, scene: string): Promise<S> {
   const key = scene.toLowerCase();
   await expect.poll(async () => {
     const s = await state<S & Record<string, unknown>>(page);
     return s.scene === scene && (s[key] as { ready?: boolean } | undefined)?.ready === true;
-  }, { timeout: 10_000 }).toBe(true);
+  }, { timeout: scene === 'Result' ? 30_000 : 10_000 }).toBe(true);
   return state<S>(page);
 }
 

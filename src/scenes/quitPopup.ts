@@ -83,11 +83,13 @@ export class QuitPopup {
     this.modal.once('destroy', stop);
     const c = this.modal.contentRect();
     text.setPosition(c.x, c.y);
+    // 끝내기: false (nothing happens, no tap sound) while the card is closing.
     this.go = new Button(scene, c.x + c.w - GO_W, c.y + c.h - t.sizes.buttonH, {
       label: '끝내기', variant: 'primary', width: GO_W, theme: t, onTap: () => {
-        if (this.modal.closing) return;
+        if (this.modal.closing) return false;
         this.modal.close();
         opts.onQuit();
+        return true;
       },
     }).setName('quit-go');
     this.modal.panel.add([text, this.go]);

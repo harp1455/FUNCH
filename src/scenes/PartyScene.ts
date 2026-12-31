@@ -99,6 +99,7 @@ import { Panel } from '../ui/Panel';
 import { ResourceBar } from '../ui/ResourceBar';
 import { addStateTag, drawLock } from '../ui/marks';
 import { HAIRLINE, framePoints, insetPolygon, tagPoints } from '../ui/shapes';
+import { soundCue } from '../ui/soundCue';
 import { addVeiledStage, foeLook } from '../ui/stage';
 import { addText, fitText, formatNumber } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -303,6 +304,7 @@ export class PartyScene extends Phaser.Scene {
       .fillRect(950, 0, 1200, 1080).setDepth(-1);
     this.rosterButton = new Button(this, ROSTER.x, ROSTER.y, {
       label: '전체 명단  +', width: ROSTER.w, height: ROSTER.h, variant: 'secondary', theme: t,
+      // False (no tap sound) only when the picker is open already (openRoster).
       onTap: () => openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft, this.fixed),
     }).setName('roster-list');
     addText(this, t, 'labelSmall', '출격 대원', col.paper).setPosition(72, 116);
@@ -356,7 +358,7 @@ export class PartyScene extends Phaser.Scene {
     return ctx.progress.roster.filter(id => ctx.pack.characters[id]);
   }
 
-  /** partyMax slots across the party row, each with a tap zone; refresh() fills them. */
+  /** partyMax slots across the party row, each with a tap zone (one the screen takes sounds the button tap); refresh() fills them. */
   private makeSlots(): Phaser.GameObjects.Container[] {
     const t = this.theme, gap = t.space[3];
     const w = (SLOTS.w - (this.max - 1) * gap) / this.max;
@@ -367,7 +369,7 @@ export class PartyScene extends Phaser.Scene {
       const edge = this.add.graphics()
         .lineStyle(4, hexToInt(t.colors.surge)).strokePoints(vecs(insetPolygon(outer, 1)), true, true).setVisible(false);
       const hit = this.add.zone(0, 0, w, SLOTS.h).setOrigin(0).setInteractive({ useHandCursor: true });
-      hit.on('pointerup', () => this.tapSlot(i));
+      hit.on('pointerup', () => { if (this.tapSlot(i)) soundCue(this, 'ui.tap'); });
       box.add([content, edge, hit]);
       this.slotViews.push({ box, content, edge, rect, art: null });
       return box;
@@ -404,7 +406,7 @@ export class PartyScene extends Phaser.Scene {
       body.add([face, lv, name, tag, ...heat, edge, hit]);
       this.row.add(body);
       this.chips.set(id, { body, edge, tag, rect: { x, y, w: CHIP.w, h: CHIP.h }, art: pick?.key ?? null });
-      // Press: tapDown / tapUp from the chip's centre; a tap (not a drag) toggles membership.
+      // Press: tapDown / tapUp from the chip's centre; a tap (not a drag) toggles membership and sounds the button tap.
       const press = (scale: number, m: { ms: number; ease: string }): void => {
         this.tweens.killTweensOf(body);
         this.tweens.add({ targets: body, scale, duration: m.ms, ease: m.ease });
@@ -413,7 +415,7 @@ export class PartyScene extends Phaser.Scene {
       hit.on('pointerout', () => press(1, t.motion.tapUp));
       hit.on('pointerup', (p: Phaser.Input.Pointer) => {
         press(1, t.motion.tapUp);
-        if (p.getDistance() <= sp[4]) this.tapChip(id);
+        if (p.getDistance() <= sp[4] && this.tapChip(id)) soundCue(this, 'ui.tap');
       });
     });
     // Who is still to come: unlit frames, as many as fit the row (no name, no face: the story tells),
@@ -689,17 +691,18 @@ export class PartyScene extends Phaser.Scene {
   // --- actions -------------------------------------------------------------------------------
 
   /**
-   * A chip tap: in or out of the party (first empty slot); the detail panel shows that character. A
-   * 고정 출격 member stays, and the note line says so.
+   * A chip tap (or a pick in 전체 명단): in or out of the party (first empty slot); the detail panel
+   * shows that character. A 고정 출격 member stays, and the note line says so. False when the screen
+   * takes no tap now (leaving, a popup or the menu open): nothing happens.
    */
-  private tapChip(id: string): void {
-    if (this.leaving || this.modal || this.gameMenu) return;
+  private tapChip(id: string): boolean {
+    if (this.leaving || this.modal || this.gameMenu) return false;
     if (!this.draft.includes(id) && this.hot(id)) {
       this.selected = id;
       this.note = `${josa(characterName(getCtx(this).pack, id), '은는')} 과열 상태입니다 · 케어에서 진정시키세요`;
       this.refresh();
       this.publish();
-      return;
+      return true;
     }
     const r = toggleMember(this.draft, id, this.max, this.fixed);
     this.draft = r.party;
@@ -708,24 +711,30 @@ export class PartyScene extends Phaser.Scene {
     this.note = r.change === 'full' ? `편성은 최대 ${this.max}명입니다` : r.change === 'fixed' ? `${josa(name, '은는')} 고정 출격이라 뺄 수 없어요` : '';
     this.refresh();
     this.publish();
+    return true;
   }
 
-  /** A slot tap: the detail panel shows that member (an empty slot does nothing). */
-  private tapSlot(i: number): void {
+  /** A slot tap: the detail panel shows that member; false (nothing happens) on an empty slot or while the screen takes no tap. */
+  private tapSlot(i: number): boolean {
     const id = this.draft[i];
-    if (this.leaving || this.modal || this.gameMenu || !id) return;
+    if (this.leaving || this.modal || this.gameMenu || !id) return false;
     this.selected = id;
     this.note = '';
     this.refresh();
     this.publish();
+    return true;
   }
 
-  /** 강화 on a cell: the confirm popup for the selected character's next level of `stat`. */
-  private openUpgrade(stat: keyof StatBlock): void {
-    if (this.leaving || this.modal || this.gameMenu) return;
+  /**
+   * 강화 on a cell: the confirm popup for the selected character's next level of `stat`. False (the
+   * button sounds no tap) when nothing opens: leaving, a popup or the menu still up (one closing
+   * included), the stat not sold or not affordable.
+   */
+  private openUpgrade(stat: keyof StatBlock): boolean {
+    if (this.leaving || this.modal || this.gameMenu) return false;
     const ctx = getCtx(this);
     const row = statRows(this.selected, ctx.progress, ctx.pack).find(r => r.stat === stat);
-    if (!row || !row.affordable) return;
+    if (!row || !row.affordable) return false;
     // What this 강화 would do for his 결속 장면 (the popup says it before he buys).
     const after = buyUpgrade(ctx.progress, this.selected, stat, ctx.pack);
     const bond = this.upgradeBond = 'error' in after ? null : upgradeBond(ctx.pack, ctx.progress, after, this.selected, ctx.clock.now());
@@ -744,17 +753,22 @@ export class PartyScene extends Phaser.Scene {
     this.confirm = confirm;
     this.time.delayedCall(this.theme.motion.panelIn.ms, () => this.publish());
     this.publish();
+    return true;
   }
 
-  /** The popup's 강화: buys one level, saves, counts the wallet down and pops the rise off the value. */
-  private buy(stat: keyof StatBlock): void {
-    if (!this.modal || this.modal.closing) return;
+  /**
+   * The popup's 강화: buys one level, saves, counts the wallet down and pops the rise off the value.
+   * False (no tap sound) for a tap on the popup while it closes, which buys nothing; true otherwise,
+   * also when the purchase fails (the popup closes).
+   */
+  private buy(stat: keyof StatBlock): boolean {
+    if (!this.modal || this.modal.closing) return false;
     const ctx = getCtx(this);
     const before = statRows(this.selected, ctx.progress, ctx.pack).find(r => r.stat === stat);
     const next = buyUpgrade(ctx.progress, this.selected, stat, ctx.pack);
     this.confirm?.setDisabled(true);
     this.modal.close();
-    if ('error' in next) return;
+    if ('error' in next) return true;
     const id = this.selected, learned = newlyLearned(id, ctx.progress, next, ctx.pack, ctx.tuning);
     // A 결속 장면 this 강화 opened is asked about once the popup and LearnCall have gone.
     const opened = bondsOpened(ctx.pack, ctx.progress, next, ctx.clock.now(), id)[0];
@@ -773,6 +787,7 @@ export class PartyScene extends Phaser.Scene {
       this.tweens.add({ targets: pop, y: pop.y - t.space[7], alpha: 0, duration: m.ms, ease: m.ease, onComplete: () => pop.destroy() });
     }
     this.publish();
+    return true;
   }
 
   /** Asks about the 결속 장면 a bought 강화 opened, once no popup, LearnCall or menu is up. */
@@ -785,7 +800,7 @@ export class PartyScene extends Phaser.Scene {
 
   /**
    * "새 결속 장면": the scene's title and what seeing it first gives, then 나중에 (closes) and 지금
-   * 보기 (plays it; the story comes back to this screen).
+   * 보기 (plays it; the story comes back to this screen). Neither sounds a tap while the popup closes.
    */
   private openBondCall(sceneId: string, title: string): void {
     const t = this.theme, col = t.colors, sp = t.space, ctx = getCtx(this), def = ctx.pack.scenes[sceneId];
@@ -812,7 +827,9 @@ export class PartyScene extends Phaser.Scene {
       label: '지금 보기', variant: 'primary', width: BOND_CALL.playW, theme: t, onTap: () => this.playBond(sceneId),
     }).setName('bond-play');
     const later = new Button(this, play.x - sp[5] - BOND_CALL.laterW, by, {
-      label: '나중에', variant: 'secondary', width: BOND_CALL.laterW, height: t.sizes.buttonH, theme: t, onTap: () => { if (!modal.closing) modal.close(); },
+      label: '나중에', variant: 'secondary', width: BOND_CALL.laterW, height: t.sizes.buttonH, theme: t,
+      // False (no tap sound) for a tap while the popup already closes.
+      onTap: () => { if (modal.closing) return false; modal.close(); return true; },
     }).setName('bond-later');
     parts.push(play, later);
     modal.panel.add(parts);
@@ -823,43 +840,49 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** 지금 보기 on "새 결속 장면": the scene, which comes back to this screen as it is now at its end. */
-  private playBond(sceneId: string): void {
-    if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'bond') return;
+  /**
+   * 지금 보기 on "새 결속 장면": the scene, which comes back to this screen as it is now at its end.
+   * False (no tap sound) when it plays nothing: leaving, or the popup closing or gone.
+   */
+  private playBond(sceneId: string): boolean {
+    if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'bond') return false;
     const party: PartyData = { ...(this.runId ? { runId: this.runId, ...carry(this.hub) } : {}), draft: [...this.draft], selected: this.selected };
-    this.go('Story', { sceneId, from: 'Party', party } satisfies StoryData);
+    return this.go('Story', { sceneId, from: 'Party', party } satisfies StoryData);
   }
 
   /**
    * The primary: saves the draft as progress.party, then 출격 — the run's intro story first while
    * it is unseen (RunDef `intro`), else the Run — or back to the lobby. 먼저 진정 (a 고정 출격 member
    * overheated, calmFirst) saves it too and opens the care room on him; from the event hub such a
-   * member holds the hunt and nothing happens (heldAtHub).
+   * member holds the hunt and nothing happens (heldAtHub). False (the button sounds no tap) when
+   * nothing happens: leaving, a popup or the menu still up (one closing included), the draft unable
+   * to go; true when it goes, and when a season found closed turns it off (closeSeason).
    */
-  private complete(): void {
-    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub()) return;
-    if (this.runShut()) { this.closeSeason(); return; }
+  private complete(): boolean {
+    if (this.leaving || this.modal || this.gameMenu || this.shut || !isPartyValid(this.draft, this.max) || this.heldAtHub()) return false;
+    if (this.runShut()) { this.closeSeason(); return true; }
     const ctx = getCtx(this), next = { ...ctx.progress, party: [...this.draft] };
     void commitProgress(this, next);
     // heldAtHub returned above, so a hot 고정 member here came from the lobby: his care room.
     const calm = this.calmFirst(ctx)[0];
-    if (calm) { this.go('Care', { char: calm } satisfies CareData); return; }
-    if (this.runId === null || !isImplemented('Run')) { this.leave(); return; }
+    if (calm) return this.go('Care', { char: calm } satisfies CareData);
+    if (this.runId === null || !isImplemented('Run')) return this.leave();
     // The run's intro story comes first while it is unseen (story.ts runIntro); its end starts the run.
     const intro = isImplemented('Story') ? runIntro(ctx.pack, next, this.runId) : null;
-    if (intro) this.go('Story', { sceneId: intro, run: this.runId, ...carry(this.hub) } satisfies StoryData);
-    else this.go('Run', { runId: this.runId, ...carry(this.hub) });
+    if (intro) return this.go('Story', { sceneId: intro, run: this.runId, ...carry(this.hub) } satisfies StoryData);
+    return this.go('Run', { runId: this.runId, ...carry(this.hub) });
   }
 
   /**
    * 소탕's popup: 「소탕할까요?」 when the record holds every medal of the run (core/sweep.ts canSweep),
    * with what one sweep pays and who in the draft it would leave overheated; else 「아직 소탕할 수
    * 없어요」 with the run's medals. A season that closed while the screen was up turns 출격 and 소탕 off
-   * instead, as complete() does.
+   * instead, as complete() does. False (the button sounds no tap) when nothing happens: leaving, a
+   * popup or the menu still up (one closing included), the draft unable to go.
    */
-  private openSweepPopup(): void {
-    if (this.leaving || this.modal || this.gameMenu || this.runId === null || !this.canGo()) return;
-    if (this.runShut()) { this.closeSeason(); return; }
+  private openSweepPopup(): boolean {
+    if (this.leaving || this.modal || this.gameMenu || this.runId === null || !this.canGo()) return false;
+    if (this.runShut()) { this.closeSeason(); return true; }
     const ctx = getCtx(this), runId = this.runId, title = runTitle(ctx.pack, runId);
     const closed = (): void => { this.modal = null; this.confirm = null; this.sweepWarn = ''; this.callBondWhenFree(); this.publish(); };
     if (canSweep(ctx.progress, ctx.pack, runId)) {
@@ -877,21 +900,24 @@ export class PartyScene extends Phaser.Scene {
     }
     this.modal.once(Modal.OPENED, () => this.publish());
     this.publish();
+    return true;
   }
 
   /**
    * The popup's 소탕: saves the draft as progress.party (as 출격 does) and settles the run without its
    * battles on the result screen (runSession.ts beginSweep). The way back to the event hub goes along.
+   * False (no tap sound) for a tap that does nothing: leaving, the popup closing or gone, the draft
+   * unable to go; true otherwise (a season found closed or a sweep that cannot start closes the popup).
    */
-  private sweep(): void {
-    if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'sweep' || this.runId === null || !this.canGo()) return;
+  private sweep(): boolean {
+    if (this.leaving || !this.modal || this.modal.closing || this.modalKind !== 'sweep' || this.runId === null || !this.canGo()) return false;
     // The season may have closed while the popup was up: no sweep then either.
-    if (this.runShut()) { this.modal.close(); this.closeSeason(); return; }
+    if (this.runShut()) { this.modal.close(); this.closeSeason(); return true; }
     const ctx = getCtx(this);
     this.confirm?.setDisabled(true);
     void commitProgress(this, { ...ctx.progress, party: [...this.draft] });
-    if (!beginSweep(this, this.runId, this.draft, this.hub)) { this.modal.close(); return; }
-    this.go('Result');
+    if (!beginSweep(this, this.runId, this.draft, this.hub)) { this.modal.close(); return true; }
+    return this.go('Result');
   }
 
   /** The season of this screen's hunt closed while it was up: 출격 reads 기간 종료, and it and 소탕 turn off. */
@@ -903,27 +929,35 @@ export class PartyScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** Back where the screen came from: the event hub for an event's hunt, else the lobby. */
-  private leave(): void {
-    if (this.hub) this.go('Event', hubData(this.hub));
-    else this.go('Lobby');
+  /**
+   * Back where the screen came from: the event hub for an event's hunt, else the lobby. False (the
+   * back plate sounds no tap) when the screen is leaving already.
+   */
+  private leave(): boolean {
+    if (this.hub) return this.go('Event', hubData(this.hub));
+    return this.go('Lobby');
   }
 
-  /** Wipes to `key`; the draft is dropped unless complete() saved it first. */
-  /** The menu popup (settings, help). */
-  private openMenu(): void {
-    if (this.leaving || this.modal || this.gameMenu) return;
+  /**
+   * The menu popup (settings, help). False (the plate sounds no tap) when it does not open: leaving,
+   * a popup or the menu still up (one closing included).
+   */
+  private openMenu(): boolean {
+    if (this.leaving || this.modal || this.gameMenu) return false;
     this.gameMenu = new GameMenu(this, this.theme, { onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.callBondWhenFree(); this.publish(); } });
     this.publish();
+    return true;
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Story' | 'Event' | 'Care' | 'Result', data?: object): void {
-    if (this.leaving) return;
+  /** Wipes to `key`; the draft is dropped unless complete() saved it first. False when the screen is leaving already (nothing happens). */
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Event' | 'Care' | 'Result', data?: object): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.modal?.close();
     this.gameMenu?.close();
     this.publish();
     wipeTo(this, this.theme, key, data);
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------

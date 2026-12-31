@@ -7,6 +7,7 @@ import { line } from '../ui/paint';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { judgeBlock, ringEnds, tapBlock, type BlockTiming } from './battleRhythm';
+import { ringEndCue, type BattleCue } from './battleSound';
 
 const R = 94, D = 252;
 
@@ -23,7 +24,11 @@ export type RingWay = { floor: Block; pace: number; caption: string; again: stri
 /** A ring played as configured: an untapped one misses. */
 export const PLAIN_RING: RingWay = { floor: 'miss', pace: 1, caption: '', again: '', retries: 0 };
 
-/** One tap covers all marked allies. Only this clock ignores the battle speed. */
+/**
+ * One tap covers all marked allies. Only this clock ignores the battle speed. It sounds battle.ring
+ * each time it starts to close (a practice's 「한 번 더」 too) and battle.ring.miss when it ends as a
+ * miss (spec 2026-12-30-sound-design rule 12); its tap sounds nothing of its own.
+ */
 export class BlockRing {
   /** Time elapsed and target time, published for input checks. */
   now: { at: number; closes: number } | null = null;
@@ -39,7 +44,9 @@ export class BlockRing {
   /** The player is to tap (not a ring that closes by itself). */
   private takes = false;
 
-  constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, count: number, depth: number, private readonly from: number) {
+  /** @param cue asks for a moment's effect (BattleScene: none once the battle is leaving) */
+  constructor(private readonly scene: Phaser.Scene, private readonly theme: Theme, count: number, depth: number, private readonly from: number,
+    private readonly cue: BattleCue) {
     const col = theme.colors;
     const dial = bake(scene, 'block-dial', D, D, c => {
       c.translate(D / 2, D / 2);
@@ -132,6 +139,9 @@ export class BlockRing {
         targets: wheel, alpha: 0, delay: block === 'perfect' ? this.theme.motion.hitStop.ms : 0, scale: (block === 'perfect' ? 2.4 : block === 'good' ? 1.3 : 0.6) / BAKE,
         duration: m.ms, ease: m.ease, onComplete: () => wheel.setVisible(false),
       });
+      // How it ended, not how a tap was judged: under 자동 a mistimed tap still ends 'good'.
+      const miss = ringEndCue(block);
+      if (miss) this.cue(miss);
       done(block);
     };
     this.tap = () => {
@@ -147,6 +157,7 @@ export class BlockRing {
       this.clock?.remove();
       wheel.setPosition(x, y).setVisible(true).setScale(this.from / BAKE).setAlpha(0).clearTint();
       this.now = { at: 0, closes: timing.windupMs };
+      this.cue('battle.ring');
       this.clock = this.scene.tweens.addCounter({
         from: 0, to: total, duration: total,
         onUpdate: tw => {

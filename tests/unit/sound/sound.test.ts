@@ -2,7 +2,7 @@
 // of each 소리 step, the music table every screen asks from, how many effects may sound, and how much
 // decoded sound is kept. Pure.
 import { describe, expect, it } from 'vitest';
-import { levelGain, SfxGate, SOUND_NAME, SOUND_TABLE, SoundCache, type MusicScreen } from '../../../src/core/sound';
+import { cueNames, levelGain, SFX_KEYS, SfxGate, SOUND_NAME, SOUND_TABLE, SoundCache, type MusicScreen, type SfxKey } from '../../../src/core/sound';
 import { defaultTuning } from '../../../src/core/tuning';
 
 const K = defaultTuning.sound;
@@ -27,6 +27,37 @@ describe('the sound table (data/sounds.json)', () => {
 
   it('names every effect by a name a sound file can have', () => {
     for (const [what, name] of Object.entries(SOUND_TABLE.sfx)) expect(name, what).toMatch(SOUND_NAME);
+  });
+
+  it('gives every moment that sounds an effect a name, and names no other', () => {
+    expect(Object.keys(SOUND_TABLE.sfx).sort()).toEqual([...SFX_KEYS].sort());
+  });
+
+  it('keeps each moment\'s key in a group the screens prepare (battle, result, augment, ui)', () => {
+    for (const key of SFX_KEYS) expect(['battle', 'result', 'augment', 'ui'], key).toContain(key.split('.')[0]);
+  });
+});
+
+describe('cueNames', () => {
+  it('lists the names of a group\'s moments, each once, and always the tap\'s', () => {
+    // Arrange: two moments of one group sharing a file, one of another group, and the tap.
+    const t = { sfx: { ...SOUND_TABLE.sfx, 'battle.turn.ally': 'sfx_t', 'battle.turn.enemy': 'sfx_t', 'result.win': 'sfx_w', 'ui.tap': 'sfx_tap' } as Record<SfxKey, string> };
+
+    // Act
+    const battle = cueNames(['battle'], t);
+    const none = cueNames([], t);
+
+    // Assert
+    expect(battle.filter(n => n === 'sfx_t')).toHaveLength(1);
+    expect(battle).toContain('sfx_tap');
+    expect(battle).not.toContain('sfx_w');
+    expect(new Set(battle).size).toBe(battle.length);
+    expect(none).toEqual(['sfx_tap']);
+  });
+
+  it('lists every moment\'s name for all the groups', () => {
+    const all = cueNames(['battle', 'result', 'augment', 'ui']);
+    expect([...all].sort()).toEqual([...new Set(Object.values(SOUND_TABLE.sfx))].sort());
   });
 
   it('keeps the lobby music on the screens reached from the lobby, and the battle music between battles', () => {

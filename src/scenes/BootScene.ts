@@ -58,7 +58,7 @@ import { chooseSeed } from '../core/seed';
 import { createSaver, loadSave, lockedSaver } from '../core/save';
 import { repairOnBoot } from '../core/standIn';
 import { SETTINGS_KEY, applySettings, parseSettings, type Sound } from '../core/settings';
-import type { SoundKnobs } from '../core/sound';
+import { SOUND_TABLE, cueNames, type SoundKnobs } from '../core/sound';
 import { defaultTuning } from '../core/tuning';
 import {
   checkContent, commitStaged, loadInstalledPack, readLocalManifest, readStagedManifest, stageUpdate,
@@ -73,6 +73,7 @@ import { defaultStore } from '../platform/storage';
 import { audioContext, params } from '../hook';
 import { watchAppPause } from '../platform/appPause';
 import { SoundPlayer, type InstalledSound } from '../platform/sound';
+import { SOUND_CUE, type CueOut } from '../ui/soundCue';
 import { startSceneFromAddress } from '../startup';
 import { BASE_ART } from '../ui/artFiles';
 import { loadArt } from '../ui/artLoad';
@@ -337,6 +338,14 @@ export class BootScene extends Phaser.Scene {
     // The player's settings (메뉴 › 설정) live beside the save; unreadable ones are the defaults.
     const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
     const sound = this.soundPlayer(files, contentPackId, installedList, tuning.sound, settings.sound);
+    // Every screen's and part's effect cue (ui/soundCue.ts) comes to this player; all the moments'
+    // effects are kept for the launch (SoundPlayer.keep): read and decoded now, or under 끄기 when
+    // 소리 comes on, on whatever screen that is, so the first of each (전투 개시, the result's band,
+    // the first card dealt) is ready when it comes. Each screen prepares its own as well, which never
+    // replaces this list.
+    this.game.events.off(SOUND_CUE);
+    this.game.events.on(SOUND_CUE, (key: string, out: CueOut) => { out.handle = sound.cue(key); });
+    sound.keep(cueNames(['battle', 'result', 'augment', 'ui']));
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
       playerTitle, appVersion, recovered, saveLocked: locked, saveTrouble: () => (locked ? 'locked' : saveFailing ? 'failing' : null), seed, rng: makeRng(seed), appUpdate, content, storyArt, sound, clock,
@@ -426,7 +435,9 @@ export class BootScene extends Phaser.Scene {
   }
 
   /**
-   * The game's sound player over the installed pack's sounds (their names and sizes now, their bytes
+   * The game's sound player over the installed pack's sounds: it is given their names and sizes and
+   * reads the bytes itself (the sound table's effects once Boot keeps them, right after this or when
+   * 소리 comes on from 끄기; a screen's own effects, such as a script's, when it prepares them; music
    * when a screen asks), publishing its state as window.game.state.sound. With none installed it
    * never makes an audio device. As with storyArt, the installed list holds for the whole launch.
    */
@@ -437,6 +448,7 @@ export class BootScene extends Phaser.Scene {
       makeContext: audioContext,
       makeMedia: () => new Audio(),
       installed,
+      cues: SOUND_TABLE.sfx,
       read: async name => {
         const got = await installedSound(files, packId, key => key === name);
         if (got.failed.length) console.warn(`sound: these installed sounds did not match the pack's manifest and are left out: ${got.failed.join(', ')}`);

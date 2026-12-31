@@ -51,7 +51,9 @@ export const CHAPTER_SOON = '다음 이야기는 준비 중이에요';
 
 /** What a row's button does. */
 export type NodeAction = {
-  label: string; enabled: boolean; run: () => void;
+  label: string; enabled: boolean;
+  /** The row's tap; false when it did nothing (the lobby is leaving already): the button then sounds no tap. */
+  run: () => void | boolean;
   /** A done row's button that is still owed (a won 전담 의뢰's 뒤 이야기): the list opens on it like an open row (focus). */
   due?: boolean;
 };
@@ -255,9 +257,13 @@ export class ChapterList {
     this.pager.refresh();
   }
 
-  /** Shows chapter `id` (a tab): its title over the list, its counts and its rows from the next node (focus()). */
-  private show(id: string): void {
-    if (id === this.chapter || this.modal.closing) return;
+  /**
+   * Shows chapter `id` (a tab): its title over the list, its counts and its rows from the next node
+   * (focus()). False (nothing happens, the tab sounds no tap) for the chapter shown already or while
+   * the list closes.
+   */
+  private show(id: string): boolean {
+    if (id === this.chapter || this.modal.closing) return false;
     const tab = this.opts.chapters.find((c) => c.id === id);
     this.chapter = id;
     if (tab) this.modal.setTitle(tab.title);
@@ -265,6 +271,7 @@ export class ChapterList {
     this.refresh();
     this.pager.reveal(this.focus());
     this.opts.onChange?.();
+    return true;
   }
 
   /**

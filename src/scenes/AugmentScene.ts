@@ -29,13 +29,20 @@
 //             A tap selects a card (it lifts 24 with a gold edge; the others dim to 62%); a
 //             second tap on the selected card takes it, as 획득 does.
 //   rhythm    the scrim fades in (panelIn), the cards deal up from below one after another (cardDeal +
-//             stagger), taps are ignored for motion skipGuard, the taken card flies off toward
-//             the run's augment row (panelOut), then the run hub.
+//             stagger), taps are ignored until the last has landed (skipGuard at the least), timed
+//             on the tweens' clock the deals run on, the taken card flies off toward the run's
+//             augment row (panelOut), then the run hub.
+//   sound     (통합 할 일 13 PR 3, spec rule 12; data/sounds.json sfx) each card as its deal starts
+//             (augment.deal), the take (augment.take; 획득 sounds no tap of its own), and the button
+//             tap (ui.tap) on a tap the screen takes: the first on a card, 다시 뽑기, a 「누구의 몸에」
+//             choice of another companion, 보유 증강 보기. A tap it ignores (the cards still dealing,
+//             보유 증강 open, the taken card flying off, the companion chosen already) is silent.
 // The screen is never shown with nothing to pick: core onBattleEnd skips the pick when no
 // augment is left (status 'battle'), and the battle goes to the run hub instead. Opened without a
 // pick in progress (a dev address) it goes to the run hub.
 import * as Phaser from 'phaser';
 import { PACK_LIMITS } from '../core/content';
+import { cueNames } from '../core/sound';
 import { fatigueOf, heatLevel } from '../core/care';
 import { characterName, effectRows } from '../core/labels';
 import { AUGMENT_SETS, setViews, tagCount } from '../core/perks';
@@ -48,6 +55,7 @@ import { centerCamera, rowXs, SAFE, slots, viewArea, type Rect } from '../ui/lay
 import { addStateTag, drawDiamond, HEAT_TONE } from '../ui/marks';
 import type { Modal } from '../ui/Modal';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints } from '../ui/shapes';
+import { soundCue } from '../ui/soundCue';
 import { addVeiledStage } from '../ui/stage';
 import { addText, fitText } from '../ui/text';
 import type { Theme } from '../ui/theme';
@@ -109,6 +117,14 @@ export class AugmentScene extends Phaser.Scene {
   private leaving = false;
   /** Taps are ignored until the cards have dealt and skipGuard has passed. */
   private armed = false;
+  /**
+   * The counter tween that arms the pick once the cards have dealt, while it runs (dealIn: it keeps
+   * the last card's delay and length). It runs on the tweens' clock, as the deals do, not the
+   * scene's: the scene clock runs ahead of the lag-smoothed tweens on slow frames (config
+   * fxTweenMaxLagMs, main.ts), and a timer on it took taps and said ready before the last card had
+   * started dealing, its augment.deal not yet asked.
+   */
+  private arming: Phaser.Tweens.Tween | null = null;
   private selected: string | null = null;
   private cards: CardView[] = [];
   private cta!: Button;
@@ -143,6 +159,7 @@ export class AugmentScene extends Phaser.Scene {
     this.ready = false;
     this.leaving = false;
     this.armed = false;
+    this.arming = null;
     this.selected = null;
     this.cards = [];
     this.modal = null;
@@ -162,6 +179,8 @@ export class AugmentScene extends Phaser.Scene {
     }
     this.session = session;
     const rs = session.rs;
+    // The pick's effects (the deal, the take) and the tap, read again (after 끄기, when 소리 comes back).
+    ctx.sound.prepare(cueNames(['augment']));
 
     // The scrim over the field (§3.9: the battle screen under 80% night). Opened alone, the
     // screen has no battle under it and draws the backdrop itself.
@@ -234,22 +253,45 @@ export class AugmentScene extends Phaser.Scene {
     this.cards = offer.map((id, i) => this.makeCard(id, xs[i]));
   }
 
-  /** The cards deal up from below one after another; taps count once the last has landed. */
+  /**
+   * The cards deal up from below one after another, each sounding as it starts (augment.deal), after
+   * it is drawn (queue.finish: drawing can take a slow phone's frame, and a sound starts at once, so
+   * the other way round it would come ahead of its card); taps count from the frame the last card
+   * lands, every card at rest (`arming`, on the last card's schedule by the tweens' clock), and not
+   * before skipGuard has passed since the deal began.
+   */
   private dealIn(): void {
     const mo = this.theme.motion, sp = this.theme.space;
     this.cards.forEach((c, i) => {
       c.box.setAlpha(0).setY(c.rect.y + c.rect.h / 2 + sp[8]);
       this.tweens.add({
         targets: c.box, alpha: 1, y: c.rect.y + c.rect.h / 2, duration: mo.cardDeal.ms, ease: mo.cardDeal.ease,
-        delay: mo.panelIn.ms + i * mo.stagger.ms, onStart: () => this.queue.finish(c),
+        delay: mo.panelIn.ms + i * mo.stagger.ms,
+        onStart: () => {
+          this.queue.finish(c);
+          soundCue(this, 'augment.deal');
+        },
       });
     });
-    const dealt = mo.panelIn.ms + (this.cards.length - 1) * mo.stagger.ms + mo.cardDeal.ms;
-    this.time.delayedCall(Math.max(dealt, mo.skipGuard.ms), () => {
-      this.queue.finish();
-      this.armed = true;
-      this.ready = true;
-      this.publish();
+    // The counter keeps the last card's own schedule (its delay, then cardDeal; longer only to see
+    // skipGuard out): Phaser drops the time of the frame a tween's start delay ends in and the
+    // frame its data's delay ends in, so a counter with no delay, as long as the whole deal, ended a
+    // frame before the last card on 25-33 ms frames, and a tap in that frame (killTweensOf) left
+    // the card short of rest. Added after the cards' tweens, it runs after the last card's in the
+    // frame that one lands, and no earlier card lands after it while a frame moves the tweens less
+    // than a stagger (lag smoothing caps it near config fxTweenMaxLagMs). A scene that leaves
+    // destroys it with its tweens (no callback); a new deal comes only once armed.
+    const last = mo.panelIn.ms + (this.cards.length - 1) * mo.stagger.ms;
+    this.arming?.stop();
+    this.arming = this.tweens.addCounter({
+      from: 0, to: 1, delay: last, duration: Math.max(mo.cardDeal.ms, mo.skipGuard.ms - last),
+      onComplete: () => {
+        this.arming = null;
+        this.queue.finish();
+        this.armed = true;
+        this.ready = true;
+        this.publish();
+      },
     });
   }
 
@@ -292,17 +334,19 @@ export class AugmentScene extends Phaser.Scene {
       });
     }, 'title');
     this.queue.add(() => {
+      // Its tap is sounded by showOwned, only when the list opens.
       this.owned = new Button(this, OWNED.x, OWNED.y, {
-        label: '보유 증강 보기', variant: 'ghost', width: OWNED.w, height: OWNED.h, theme: t, onTap: () => this.showOwned(),
+        label: '보유 증강 보기', variant: 'ghost', width: OWNED.w, height: OWNED.h, theme: t, cue: null, onTap: () => this.showOwned(),
       }).setName('owned');
     }, 'title');
     if (rerollsLeft(this.session.rs, ctx.tuning) > 0) this.queue.add(() => {
       const r = slots(t).ctaSecondary, left = rerollsLeft(this.session.rs, ctx.tuning);
-      this.reroll = new Button(this, r.x, r.y, { label: `다시 뽑기 ${left}`, variant: 'secondary', theme: t, onTap: () => this.dealAgain() }).setName('reroll');
+      this.reroll = new Button(this, r.x, r.y, { label: `다시 뽑기 ${left}`, variant: 'secondary', theme: t, cue: null, onTap: () => this.dealAgain() }).setName('reroll');
     }, 'title');
     this.queue.add(() => {
       const r = slots(t).cta;
-      this.cta = new Button(this, r.x, r.y, { label: '획득', variant: 'primary', disabled: true, theme: t, onTap: () => this.take() }).setName('cta');
+      // 획득 sounds the take (take()), not a tap as well.
+      this.cta = new Button(this, r.x, r.y, { label: '획득', variant: 'primary', disabled: true, theme: t, cue: null, onTap: () => this.take() }).setName('cta');
     }, 'title');
   }
 
@@ -344,7 +388,7 @@ export class AugmentScene extends Phaser.Scene {
         tone = col.textDim;
       } else {
         button = new Button(this, x, BODY.y, {
-          label: characterName(ctx.pack, id), variant: 'secondary', width: w, height: BODY.h, theme: t, onTap: () => this.pickBody(id),
+          label: characterName(ctx.pack, id), variant: 'secondary', width: w, height: BODY.h, theme: t, cue: null, onTap: () => this.pickBody(id),
         }).setName(`body-${id}`).setSelected(id === who);
         const now = Math.min(ctx.tuning.overheatAt, fatigueOf(ctx.progress, id) + (rs.fatigue?.[id] ?? 0));
         sub = `히트 ${now}`;
@@ -432,10 +476,14 @@ export class AugmentScene extends Phaser.Scene {
 
   // --- actions -------------------------------------------------------------------------------
 
-  /** First tap selects (lift + gold edge, the rest dim); a tap on the selected card takes it. */
+  /**
+   * First tap selects (lift + gold edge, the rest dim) and sounds the tap; a tap on the selected
+   * card takes it. One before the cards have dealt, while leaving or under 보유 증강 does nothing.
+   */
   private tapCard(id: string): void {
     if (!this.armed || this.leaving || this.modal) return;
     if (this.selected === id) return this.take();
+    soundCue(this, 'ui.tap');
     this.selected = id;
     const m = this.theme.motion.tapUp;
     for (const c of this.cards) {
@@ -449,21 +497,31 @@ export class AugmentScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** A companion's button in 「누구의 몸에」: before the first card he takes the body change (core chooseBody, saved at once). */
+  /**
+   * A companion's button in 「누구의 몸에」: before the first card he takes the body change (core
+   * chooseBody, saved at once), and the button sounds its tap (silent when nothing changed: before
+   * the cards have dealt, or the one chosen already, by a tap or lit as the party's first member).
+   * The lit first member is not written: the first card settles bodyOf from bodyOwner (pickAugment).
+   */
   private pickBody(id: string): void {
-    if (!this.armed || this.leaving || this.modal) return;
+    if (!this.armed || this.leaving || this.modal || bodyOwner(this.session.rs) === id) return;
     const rs = chooseBody(this.session.rs, id);
     if (rs === this.session.rs) return;
+    soundCue(this, 'ui.tap');
     this.session = { ...this.session, rs };
     setRun(this, this.session);
     for (const c of this.bodyChips) c.button?.setSelected(c.id === id);
     this.publish();
   }
 
-  /** 다시 뽑기: the cards drop away and others are dealt (core rerollOffer), while the run has rerolls. */
+  /**
+   * 다시 뽑기: the cards drop away and others are dealt (core rerollOffer), while the run has rerolls;
+   * the button sounds its tap only then (not before the cards have dealt).
+   */
   private dealAgain(): void {
     const ctx = getCtx(this);
     if (!this.armed || this.leaving || this.modal || rerollsLeft(this.session.rs, ctx.tuning) === 0) return;
+    soundCue(this, 'ui.tap');
     this.armed = false;
     this.ready = false;
     this.selected = null;
@@ -473,7 +531,7 @@ export class AugmentScene extends Phaser.Scene {
     this.reroll?.destroy();
     this.reroll = null;
     const left = rerollsLeft(this.session.rs, ctx.tuning), r = slots(this.theme).ctaSecondary;
-    if (left > 0) this.reroll = new Button(this, r.x, r.y, { label: `다시 뽑기 ${left}`, variant: 'secondary', theme: this.theme, onTap: () => this.dealAgain() }).setName('reroll');
+    if (left > 0) this.reroll = new Button(this, r.x, r.y, { label: `다시 뽑기 ${left}`, variant: 'secondary', theme: this.theme, cue: null, onTap: () => this.dealAgain() }).setName('reroll');
     const old = this.cards, m = this.theme.motion;
     this.cards = [];
     old.forEach((c, i) => {
@@ -485,9 +543,13 @@ export class AugmentScene extends Phaser.Scene {
     this.publish();
   }
 
-  /** 획득: core pickAugment, the card flies off toward the run's augment row, then the run hub. */
+  /**
+   * 획득 (or a second tap on the selected card): core pickAugment, its sound (augment.take), the
+   * card flies off toward the run's augment row, then the run hub.
+   */
   private take(): void {
     if (!this.armed || this.leaving || this.modal || !this.selected) return;
+    soundCue(this, 'augment.take');
     const ctx = getCtx(this), t = this.theme;
     const rs = pickAugment(this.session.rs, this.selected, ctx.pack);
     setRun(this, { ...this.session, rs });
@@ -502,8 +564,13 @@ export class AugmentScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 보유 증강 보기: the descriptions of the augments taken so far (also while the cards still deal),
+   * with the button's tap; nothing, silently, while the screen leaves or the list is open.
+   */
   private showOwned(): void {
     if (this.leaving || this.modal) return;
+    soundCue(this, 'ui.tap');
     const ctx = getCtx(this);
     this.modal = openAugmentInfo(this, this.theme, '보유 증강', this.session.rs.augments.map(id => ctx.pack.augments[id]), () => {
       this.modal = null;

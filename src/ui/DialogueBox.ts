@@ -5,6 +5,8 @@
 //   next mark  (1740, 996): a gold down-chevron, blinking (motion blink) once the line is out.
 //   controls   four ghost Buttons, top-right (1288, 24) unless placed elsewhere: 로그 (backlog
 //              callback), 오토 and 스킵 (toggles), 숨김 (hides everything; a tap anywhere returns).
+//              A control's tap that changes nothing (스킵 at a choice, 로그 or 스킵 the screen refuses)
+//              sounds no tap.
 // A tap on the window — or advance() from a scene's own full-screen tap zone — completes a line
 // that is still typing; on a complete line it calls onNext, and the caller show()s the next one.
 // Auto waits autoWaitBaseMs + autoWaitPerCharMs x length after a line completes, then moves on;
@@ -41,8 +43,11 @@ export type Choice = NonNullable<ScriptLine['choice']>[number];
 export type DialogueBoxOptions = {
   /** Called when the player asks for the next line (tap on a complete line, auto, skip). */
   onNext?: () => void;
-  /** Called by the 로그 control. The caller opens a Backlog with the lines it has shown. */
-  onBacklog?: () => void;
+  /**
+   * Called by the 로그 control. The caller opens a Backlog with the lines it has shown; false when
+   * it did not (e.g. the scene has ended, or its backlog is up already): the control then sounds no tap.
+   */
+  onBacklog?: () => void | boolean;
   /** Called once a line with choices is out. The box then waits until the next show(). */
   onChoices?: (choices: readonly Choice[], line: ScriptLine) => void;
   /** The title shown after a speaker's name ("토벌대 선봉"), or undefined for none. */
@@ -55,9 +60,11 @@ export type DialogueBoxOptions = {
   controls?: boolean;
   /**
    * Asked when the 스킵 control would turn skip on (not when it turns it off, nor by setSkip): skip
-   * goes on only once `go` is called. Absent, it goes on at once.
+   * goes on only once `go` is called. Absent, it goes on at once. False when the screen neither
+   * asked nor called `go` (it refused the tap, e.g. a popup of its own still up or closing, the
+   * screen not yet in or already over): the control then sounds no tap.
    */
-  confirmSkip?: (go: () => void) => void;
+  confirmSkip?: (go: () => void) => void | boolean;
 };
 
 /** The next mark's dimmest point in its blink (motion `blink` is the round trip). */
@@ -98,8 +105,8 @@ export type DialogueBoxState = {
 export class DialogueBox extends Phaser.GameObjects.Container {
   /** Next line wanted. */
   onNext?: () => void;
-  /** Backlog wanted. */
-  onBacklog?: () => void;
+  /** Backlog wanted; false: the screen did not open it (the 로그 control sounds no tap). */
+  onBacklog?: () => void | boolean;
   /** A line with choices is out. */
   onChoices?: (choices: readonly Choice[], line: ScriptLine) => void;
 
@@ -137,7 +144,7 @@ export class DialogueBox extends Phaser.GameObjects.Container {
   private loweredOn = false;
   private lowerWaited = 0;
   private pausedOn = false;
-  private readonly confirmSkip?: (go: () => void) => void;
+  private readonly confirmSkip?: (go: () => void) => void | boolean;
   /** 0: the usual window; 1: the sheer one over a CG (tweened between). */
   private readonly sheer = { v: 0 };
 
@@ -187,18 +194,25 @@ export class DialogueBox extends Phaser.GameObjects.Container {
 
     const at = opts.controlsAt ?? { x: s.dialogueControls.x, y: s.dialogueControls.y };
     const pitch = (s.dialogueControls.w - theme.sizes.ghostW) / 3;
-    const ghost = (i: number, label: string, onTap: () => void): Button =>
+    // A control's onTap returns false where its tap does nothing (Button: then it sounds no tap).
+    const ghost = (i: number, label: string, onTap: () => void | boolean): Button =>
       new Button(scene, at.x + i * pitch, at.y, { label, variant: 'ghost', onTap, theme, tuning: this.tuning });
     const L = DIALOGUE_CONTROL_LABELS;
     this.controls = {
-      log: ghost(0, L.log, () => this.onBacklog?.()),
-      auto: ghost(1, L.auto, () => this.setAuto(!this.autoOn)),
+      // False with no onBacklog, or one that did not open the backlog.
+      log: ghost(0, L.log, () => (this.onBacklog ? this.onBacklog() : false)),
+      auto: ghost(1, L.auto, () => { this.setAuto(!this.autoOn); }),
+      // False where skip stays as it was: at a choice it cannot start (setSkip), so there is nothing
+      // to ask about either; and when the screen refused to ask (confirmSkip false).
       skip: ghost(2, L.skip, () => {
-        // At a choice skip cannot start (setSkip), so there is nothing to ask about.
-        if (this.skipOn || !this.confirmSkip || this.waitingChoice) this.setSkip(!this.skipOn);
-        else this.confirmSkip(() => this.setSkip(true));
+        if (this.skipOn || !this.confirmSkip || this.waitingChoice) {
+          const was = this.skipOn;
+          this.setSkip(!was);
+          return this.skipOn !== was;
+        }
+        return this.confirmSkip(() => this.setSkip(true));
       }),
-      hide: ghost(3, L.hide, () => this.setHidden(true)),
+      hide: ghost(3, L.hide, () => { this.setHidden(true); }),
     };
 
     // While hidden, a tap anywhere brings the box back.

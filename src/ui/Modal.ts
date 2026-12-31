@@ -3,7 +3,8 @@
 // screen beneath stays visible but cannot be pressed; a default Panel frame holds a small
 // number-font eyebrow, a title and the caller's content; a ghost 닫기 closes it unless the
 // caller leaves it out. Comes in from 24px below while fading in, leaves faster than it came; it
-// emits Modal.OPENED once it has come to rest (where its buttons are is final from then on).
+// emits Modal.OPENED once it has come to rest (where its buttons are is final from then on). Its
+// 닫기 tapped again while it slides out does nothing and sounds no tap (close() says so).
 import * as Phaser from 'phaser';
 import { Button } from './Button';
 import { hexToInt } from './color';
@@ -81,6 +82,7 @@ export class Modal extends Phaser.GameObjects.Container {
     this.panel.add(title);
     this.top = y + title.height + t.space[5];
     if (opts.closeLabel !== null) {
+      // close() is false for a tap while it already slides out: that tap sounds nothing.
       const b = new Button(scene, 0, 0, { label: opts.closeLabel ?? '닫기', variant: 'ghost', onTap: () => this.close(), theme: t });
       b.setPosition(c.x + c.w - b.faceW, c.y);
       this.panel.add(b);
@@ -126,10 +128,12 @@ export class Modal extends Phaser.GameObjects.Container {
 
   /**
    * Plays the exit (panelOut), then destroys the modal and calls onClose. Emits 'closing' at
-   * once (for anything that must go before the motion, e.g. an HTML field). Safe to call twice.
+   * once (for anything that must go before the motion, e.g. an HTML field). Safe to call twice:
+   * returns false when it was closing already (nothing happens), true when this call closed it.
+   * @example if (!modal.close()) return false; // a 닫기 tapped again as it slides out
    */
-  close(): void {
-    if (this.closing) return;
+  close(): boolean {
+    if (this.closing) return false;
     this.closing = true;
     this.emit('closing');
     this.blocker.disableInteractive();
@@ -140,6 +144,7 @@ export class Modal extends Phaser.GameObjects.Container {
       targets: this.panel, y: this.rect.y + this.theme.space[5], duration: m.ms, ease: m.ease,
       onComplete: () => { this.destroy(); this.onClose?.(); },
     });
+    return true;
   }
 
   /** The scrim and the tap blocker cover the whole visible view (it changes on resize). */

@@ -61,7 +61,7 @@ import { castOf } from '../core/content';
 import { characterName, sceneTitle } from '../core/labels';
 import { huntRunId } from '../core/rematch';
 import { sortieDraft } from '../core/sortie';
-import { SOUND_TABLE } from '../core/sound';
+import { SOUND_TABLE, cueNames } from '../core/sound';
 import {
   advance, atEnd, backlog, chainTarget, current, finishStory, firstViewHeat, lineScreen, lineSfx, musicAt, releasedBy, scriptSfx, stageAt, startStory,
   type StoryCursor,
@@ -79,6 +79,7 @@ import { DialogueBox, type Choice } from '../ui/DialogueBox';
 import { SAFE, centerCamera, slots, viewArea, type Rect } from '../ui/layout';
 import { storyPictures } from '../ui/storyArt';
 import { loadStoryArt, wallClock } from '../ui/storyArtLoad';
+import { soundCue } from '../ui/soundCue';
 import { StoryStage, type StageView } from '../ui/StoryStage';
 import type { Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
@@ -234,7 +235,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.effects = { shake: 0, flash: 0 };
     // The music of the first page (or the table's), and the script's effects read ahead.
     this.syncMusic();
-    ctx.sound.prepare(scriptSfx(ctx.pack.scripts[def.script]));
+    ctx.sound.prepare([...scriptSfx(ctx.pack.scripts[def.script]), ...cueNames([])]);
     this.back = eventReturnOf(data);
     this.from = data?.from === 'Gallery' || data?.from === 'Care' || data?.from === 'Party' ? data.from : this.back ? 'Event' : 'Lobby';
     this.char = data?.char;
@@ -376,8 +377,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.scale.on('resize', dim);
     this.events.once('shutdown', () => this.scale.off('resize', dim));
     this.log = new Backlog(this, t).setDepth(DEPTH.backlog);
-    // The skip question can still be up (it opened as the backlog closed): the window stays paused under it.
-    this.log.onClose = () => { if (!this.skipAsk) this.box.setPaused(false); this.publish(); };
+    // The skip question or the menu can still be up (opened as the backlog slid out): the window stays paused under it.
+    this.log.onClose = () => { if (!this.skipAsk && !this.gameMenu) this.box.setPaused(false); this.publish(); };
 
     // The first page's stage is up under the wipe; its text starts once the screen is uncovered.
     this.stage.set(this.stageView(), false);
@@ -520,7 +521,10 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
 
   // --- choices -------------------------------------------------------------------------------
 
-  /** Deals the line's choices in; they take taps once skipGuard has passed. */
+  /**
+   * Deals the line's choices in; they take taps once skipGuard has passed. Their buttons sound no
+   * tap of their own: choose() sounds the one it takes (a tap before the choices take taps, skipGuard after they start to fade in, or after a pick, is silent).
+   */
   private showChoices(choices: readonly Choice[]): void {
     this.clearChoices();
     const t = this.theme, m = t.motion;
@@ -529,7 +533,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.choiceButtons = choices.map((c, i) => {
       const y = CHOICE.y + i * CHOICE.pitch;
       const b = new Button(this, CHOICE.x, y, {
-        label: c.text, variant: 'secondary', width: CHOICE.w, height: CHOICE.h, align: 'left', theme: t, onTap: () => this.choose(i),
+        label: c.text, variant: 'secondary', width: CHOICE.w, height: CHOICE.h, align: 'left', theme: t, cue: null, onTap: () => this.choose(i),
       }).setName(`choice-${i}`);
       this.choiceLayer.add(b);
       b.setAlpha(0).setY(y + t.space[5]);
@@ -540,9 +544,10 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.publish();
   }
 
-  /** The player picks choice `i`: it shows gold, the others fade, then the story goes to its goto. */
+  /** The player picks choice `i`: the tap sounds, it shows gold, the others fade, then the story goes to its goto. */
   private choose(i: number): void {
     if (!this.choicesReady || this.picking || this.finished) return;
+    soundCue(this, 'ui.tap');
     this.picking = true;
     const out = this.theme.motion.panelOut;
     const picked = this.choiceButtons[i].setSelected(true);
@@ -578,31 +583,36 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
   /**
    * The menu: settings (the window takes a new text speed at once), help, and 이야기 나가기 — back to
    * where the story came from with nothing recorded (a first play is not seen, and its `next` is not
-   * followed). The window is paused while it is open.
+   * followed). The window is paused while it is open. False when it does not open (the menu still
+   * up or sliding out, the story ended or not yet uncovered): nothing happens, and the 메뉴 plate
+   * sounds no tap.
    */
-  private openMenu(): void {
-    if (this.gameMenu || this.finished || !this.ready) return;
+  private openMenu(): boolean {
+    if (this.gameMenu || this.finished || !this.ready) return false;
     this.box.setPaused(true).setAuto(false).setSkip(false);
     this.gameMenu = new GameMenu(this, this.theme, {
       action: { label: '이야기 나가기', run: () => this.quit() },
       onSettings: () => { this.box.setTuning(getCtx(this).tuning); this.restage(); },
       onChange: () => this.publish(),
-      onClose: () => { this.gameMenu = null; if (!this.finished && !this.skipAsk) this.box.setPaused(false); this.publish(); },
+      // The backlog can be up (opened as the menu slid out): the window stays paused under it.
+      onClose: () => { this.gameMenu = null; if (!this.finished && !this.skipAsk && !this.log.isOpen) this.box.setPaused(false); this.publish(); },
     });
     this.publish();
+    return true;
   }
 
   /**
    * The window's 스킵 on a scene not seen yet (critique 43): asks once a play, the window paused under
    * the question; a seen scene, a stand-in (plays like a replay) or a play already asked skips at once.
+   * False when it neither asks nor skips (DialogueBox confirmSkip: the control sounds no tap).
    */
-  private askSkip(go: () => void): void {
+  private askSkip(go: () => void): boolean {
     // Nothing to ask: skip goes on at once, as the control did before the question (also under the
     // menu or backlog on its way out, whose close unpauses the window as before).
-    if (this.replay || this.skipAsked) { go(); return; }
+    if (this.replay || this.skipAsked) { go(); return true; }
     // The question: not while the menu or the backlog is still up or on its way out (their close
-    // would unpause the window under it).
-    if (this.finished || !this.ready || this.skipAsk || this.gameMenu || this.log.visible) return;
+    // would unpause the window under it), nor while the question itself is up or closing.
+    if (this.finished || !this.ready || this.skipAsk || this.gameMenu || this.log.visible) return false;
     this.box.setPaused(true);
     this.skipAsk = new SkipAsk(this, this.theme, {
       onSkip: () => { this.skipAsked = true; go(); },
@@ -614,6 +624,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       onChange: () => this.publish(),
     });
     this.publish();
+    return true;
   }
 
   /** 이야기 나가기: leaves without recording anything. */
@@ -650,13 +661,17 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     return true;
   }
 
-  /** Opens the backlog with every line read so far, the window paused until it closes. */
-  private openBacklog(): void {
-    if (this.finished || this.log.isOpen) return;
+  /**
+   * Opens the backlog with every line read so far, the window paused until it closes. False when
+   * the story has ended or the backlog is up already (nothing happens; 로그 sounds no tap).
+   */
+  private openBacklog(): boolean {
+    if (this.finished || this.log.isOpen) return false;
     this.box.setPaused(true);
     const read = backlog(this.cur, getCtx(this).pack, this.cur.history.length + 1);
     this.log.open(read.map(l => personalizeLine(l, this.names)));
     this.publish();
+    return true;
   }
 
   /**

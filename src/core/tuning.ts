@@ -352,7 +352,7 @@ type ConfigLike = {
   textSpeed?: Entry; autoWaitBaseMs?: Entry; autoWaitPerCharMs?: Entry; skipIntervalMs?: Entry; cgViewMs?: Entry; storyShakeMs?: Entry; storyShakeIntensity?: Entry; storyFlashMs?: Entry;
   dangerHoldMs?: Entry; fontLoadTimeoutMs?: Entry; artLoadTimeoutMs?: Entry; frameCap?: Entry; msaa?: Entry; packLoadTimeoutMs?: Entry; contentCheckMs?: Entry; appCheckMs?: Entry; resumeCheckGapMs?: Entry; playerNameMax?: Entry;
   storyArtTimeoutMs?: Entry; storyArtRetryMs?: Entry; storyArtMarkMs?: Entry; contentAskBytes?: Entry; contentFirstCheckMs?: Entry; contentParallel?: Entry; bigFileKb?: Entry;
-  volume?: Entry; volumeLow?: Entry; musicVolume?: Entry; sfxVolume?: Entry; musicFadeMs?: Entry; musicCacheMb?: Entry; sfxCacheMb?: Entry; sfxMaxKb?: Entry; sfxGapMs?: Entry; sfxVoices?: Entry;
+  volume?: Entry; volumeLow?: Entry; musicVolume?: Entry; sfxVolume?: Entry; musicFadeMs?: Entry; musicCacheMb?: Entry; sfxCacheMb?: Entry; sfxMaxKb?: Entry; sfxGapMs?: Entry; sfxVoices?: Entry; sfxCutMs?: Entry;
   eventRefreshMs?: Entry; eventToastMs?: Entry; clockSaveDriftMs?: Entry; clockSaveFloorMs?: Entry;
   overheatAt?: Entry; fatigueBattle?: Entry; fatigueUlt?: Entry; fatigueKo?: Entry; augmentHeat?: Entry; heatWarm?: Entry; careMax?: Entry; overheatAffection?: Entry; winAffection?: Entry; winAffectionMedals?: Entry;
   powerHp?: Entry; powerAtk?: Entry; powerDef?: Entry; powerSpd?: Entry; powerCrit?: Entry; powerReflect?: Entry;
@@ -453,6 +453,7 @@ export function tuningFrom(cfg: ConfigLike): Tuning {
       sfxMaxKb: (cfg.sfxMaxKb ?? config.sfxMaxKb).value,
       sfxGapMs: (cfg.sfxGapMs ?? config.sfxGapMs).value,
       sfxVoices: (cfg.sfxVoices ?? config.sfxVoices).value,
+      sfxCutMs: (cfg.sfxCutMs ?? config.sfxCutMs).value,
     },
     eventRefreshMs: (cfg.eventRefreshMs ?? config.eventRefreshMs).value,
     eventToastMs: (cfg.eventToastMs ?? config.eventToastMs).value,

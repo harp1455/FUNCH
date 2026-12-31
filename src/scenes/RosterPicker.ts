@@ -6,6 +6,7 @@ import { faceArt, textureResolver } from '../ui/art';
 import { BAKE, portraitTexture } from '../ui/bake';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
+import { soundCue } from '../ui/soundCue';
 import { HEAT_TONE } from '../ui/marks';
 import { viewArea } from '../ui/layout';
 import { addText, fitText } from '../ui/text';
@@ -44,16 +45,18 @@ export function rosterOpen(scene: Phaser.Scene): boolean {
 
 /**
  * The searchable member list over a screen (편성, 케어, 회상); only the visible page has portrait cards.
- * A tap on a card closes it and gives the member to `pick`. With `party` each card says whether he
+ * A tap on a card closes it, gives the member to `pick` and sounds the button tap (`pick` sounds
+ * none of its own). With `party` each card says whether he
  * is in it; without, his 히트. A member of `fixed` (고정 출격, core party.ts fixedMembers)
  * says "고정" (and "과열" after it while he is overheated); what a tap on him does is `pick`'s (the
  * party screen keeps him). While it is open, the page it shows is published as
- * window.game.state.roster ({ cards: RosterCardView[] }), and null once it closes.
+ * window.game.state.roster ({ cards: RosterCardView[] }), and null once it closes. Returns false
+ * (nothing opens) when the picker is open already, so a button that opens it can sound no tap then.
  * @example openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft, this.fixed)
  */
 export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected: string,
-  pick: (id: string) => void, party?: readonly string[], fixed: readonly string[] = []): void {
-  if (rosterOpen(scene)) return;
+  pick: (id: string) => void, party?: readonly string[], fixed: readonly string[] = []): boolean {
+  if (rosterOpen(scene)) return false;
   const { theme: t, pack, progress, tuning } = getCtx(scene), col = t.colors, v = viewArea(scene);
   const box = scene.add.container(0, 0).setDepth(800).setName(NAME);
   const content = scene.add.container(0, 0);
@@ -72,12 +75,18 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
     publishState(scene, NAME, null);
   };
 
-  const btn = (x: number, y: number, width: number, label: string, onTap: () => void) => {
+  const btn = (x: number, y: number, width: number, label: string, onTap: () => void | boolean) => {
     const b = new Button(scene, x, y, { width, height: 88, theme: t, label, variant: 'secondary', onTap });
     box.add(b);
     return b;
   };
-  const tabs = roles.map((label, i) => btn(904 + i * 174, 54, 156, label, () => { filter = i; page = 0; paint(); }));
+  // A role tab shows its members from the first page; the tab shown on its first page already does
+  // nothing and sounds no tap (false).
+  const tabs = roles.map((label, i) => btn(904 + i * 174, 54, 156, label, () => {
+    if (filter === i && page === 0) return false;
+    filter = i; page = 0; paint();
+    return true;
+  }).setName(`roster-tab-${i}`));
   btn(1640, 54, 184, '닫기', close);
   closeOnBack(box, close); // the back button closes the list as its 닫기 does
   const prev = btn(604, 922, 180, '이전', () => { page--; paint(); });
@@ -109,13 +118,15 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
         shape: (w, h) => [{x: 0, y: 0}, {x: w, y: 0}, {x: w, y: h}, {x: 0, y: h}],
       });
       const image = scene.add.image(x, y, key).setOrigin(0).setScale(1 / BAKE).setInteractive({ useHandCursor: true });
-      // A tap only: a press that began here and hardly moved, never the end of a drag.
+      // A tap only: a press that began here and hardly moved, never the end of a drag. It sounds the
+      // button tap (here, not in `pick`: the party screen's own chips sound theirs).
       let pressed = false;
       image.on('pointerdown', () => { pressed = true; }).on('pointerout', () => { pressed = false; });
       image.on('pointerup', (p: Phaser.Input.Pointer) => {
         if (!pressed || p.getDistance() > t.space[4]) return;
         close();
         pick(id);
+        soundCue(scene, 'ui.tap');
       });
       const name = addText(scene, t, 'cue', '', col.paper).setPosition(x + 16, y + 222);
       fitText(name, characterName(pack, id), { w: 232, h: 44 });
@@ -133,4 +144,5 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
     publishState(scene, NAME, { cards } satisfies { cards: RosterCardView[] });
   }
   paint();
+  return true;
 }

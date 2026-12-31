@@ -88,15 +88,16 @@ export class EventNoticePopup {
     }
     parts.push(addText(scene, t, 'caption', this.period, col.textDim).setPosition(c.x, y));
 
-    // 닫기 and 보러 가기 at the foot, right-aligned.
+    // 닫기 and 보러 가기 at the foot, right-aligned. Either returns false (nothing happens, no tap
+    // sound) while the popup is closing.
     const by = c.y + c.h - t.sizes.buttonH;
     this.go = new Button(scene, c.x + c.w - BUTTONS.goW, by, {
       label: '보러 가기', variant: 'primary', width: BUTTONS.goW, theme: t,
-      onTap: () => { if (this.modal.closing) return; this.modal.close(); onGo(); },
+      onTap: () => { if (this.modal.closing) return false; this.modal.close(); onGo(); return true; },
     }).setName('notice-go');
     this.close = new Button(scene, this.go.x - sp[5] - BUTTONS.closeW, by, {
       label: '닫기', variant: 'secondary', width: BUTTONS.closeW, height: t.sizes.buttonH, theme: t,
-      onTap: () => this.modal.close(),
+      onTap: () => { if (this.modal.closing) return false; this.modal.close(); return true; },
     }).setName('notice-close');
     parts.push(this.go, this.close);
     this.modal.panel.add(parts);

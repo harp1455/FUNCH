@@ -16,8 +16,8 @@
 //             and 받기 / 받음 / 잠김 / 기간 종료; 모두 받기 while one can still be claimed). Each tab
 //             counts what is finished and carries a dot while something waits in it. Rows that do
 //             not fit page by drag or wheel (ui/RowPager.ts).
-//   cta       the next node to play ("다음 — <title>"), 보상 받기 (the 보상 tab) when only
-//             rewards wait, or off with the reason.
+//   cta       the next node to play ("다음 — <title>"), 보상 받기 (the 보상 tab; on it, every
+//             reward ready, as 모두 받기) when only rewards wait, or off with the reason.
 //   claim     a reward claimed adds its currency and title (core/events.ts claimReward), is saved,
 //             counts the wallet up and shows a toast over the CTA ("+1,200", "칭호 「…」을
 //             얻었어요"). A player who showed no title gets the first one on his name plate
@@ -481,8 +481,11 @@ export class EventScene extends Phaser.Scene {
     return { items, title: name };
   }
 
-  /** A row `h` high's button at the right; `ready` lights it (a reward to claim, a node to play next). */
-  private rowButton(y: number, h: number, label: string, enabled: boolean, ready: boolean, name: string, onTap: () => void): Button {
+  /**
+   * A row `h` high's button at the right; `ready` lights it (a reward to claim, a node to play next).
+   * `onTap` as Button's: false (the hub did not take the tap) sounds no tap.
+   */
+  private rowButton(y: number, h: number, label: string, enabled: boolean, ready: boolean, name: string, onTap: () => boolean): Button {
     const t = this.theme;
     const b = new Button(this, COL.w - ROW.pad - ROW.btnW, y + (h - ROW.btnH) / 2, {
       label, variant: 'secondary', width: ROW.btnW, height: ROW.btnH, theme: t, disabled: !enabled, onTap,
@@ -621,36 +624,50 @@ export class EventScene extends Phaser.Scene {
     return this.leaving || this.listModal !== null || this.gameMenu !== null;
   }
 
-  private setTab(tab: HubTab): void {
-    if (this.busy() || tab === this.tab) return;
+  /**
+   * A tab: shows its list. False (nothing happens, no tap sound) for the tab shown already, or while
+   * the hub is leaving or has the list or the menu up (still closing, too: busy()).
+   */
+  private setTab(tab: HubTab): boolean {
+    if (this.busy() || tab === this.tab) return false;
     this.tab = tab;
     this.makePager();
     this.refresh();
     this.publish();
+    return true;
   }
 
-  /** The CTA: plays the next node, or shows the rewards. */
-  private onCall(): void {
-    if (this.busy() || !this.call) return;
-    if (this.call.kind === 'play') this.playNode(this.call.node);
-    else if (this.call.kind === 'rewards') this.setTab('rewards');
+  /**
+   * The CTA: plays the next node; 보상 받기 shows the rewards, or, on the 보상 tab, takes every reward
+   * ready there (as 모두 받기 does). False (nothing happens, no tap sound) when that does nothing
+   * (busy(), nothing claimed) or there is no call.
+   */
+  private onCall(): boolean {
+    if (this.busy() || !this.call) return false;
+    if (this.call.kind === 'play') return this.playNode(this.call.node);
+    if (this.call.kind === 'rewards') return this.tab === 'rewards' ? this.claim(null) : this.setTab('rewards');
+    return false;
   }
 
-  /** A node's button: a scene plays in Story, a run opens its party screen; both come back here. */
-  private playNode(n: EventNodeView): void {
-    if (this.busy() || !this.ev || !n.playable || !this.canPlay(n)) return;
+  /**
+   * A node's button: a scene plays in Story, a run opens its party screen; both come back here.
+   * False (nothing happens, no tap sound) while the hub is busy() or the node cannot be played.
+   */
+  private playNode(n: EventNodeView): boolean {
+    if (this.busy() || !this.ev || !n.playable || !this.canPlay(n)) return false;
     const back = { from: 'Event' as const, eventId: this.ev.id };
-    if (n.type === 'scene') this.go('Story', { sceneId: n.ref, ...back });
-    else this.go('Party', { runId: n.ref, ...back });
+    if (n.type === 'scene') return this.go('Story', { sceneId: n.ref, ...back });
+    return this.go('Party', { runId: n.ref, ...back });
   }
 
   /**
    * Claims reward `id` (null: every ready one), saves, counts the wallet up and shows the toast. A
    * reward that stopped being ready meanwhile (the phase changed) is warned about and the hub
-   * refreshed.
+   * refreshed. True when something was claimed; false (no tap sound) when nothing was (busy(), no
+   * event, or no reward ready any more).
    */
-  private claim(id: string | null): void {
-    if (this.busy() || !this.ev) return;
+  private claim(id: string | null): boolean {
+    if (this.busy() || !this.ev) return false;
     const ctx = getCtx(this), ev = this.ev, now = ctx.clock.now(), had = ctx.progress.titles ?? [];
     let next = ctx.progress, claimed: string[] = [];
     try {
@@ -674,11 +691,16 @@ export class EventScene extends Phaser.Scene {
       this.time.delayedCall(this.theme.motion.panelIn.ms + ctx.tuning.eventToastMs + this.theme.motion.panelOut.ms, () => this.publish());
     }
     this.tick();
+    return claimed.length > 0;
   }
 
-  /** The list of the other open events and the past ones (not the one shown); a row opens the hub for that event. */
-  private openList(): void {
-    if (this.busy()) return;
+  /**
+   * The list of the other open events and the past ones (not the one shown); a row opens the hub for
+   * that event. False (nothing happens, no tap sound) while the hub is busy(): leaving, or the list or
+   * the menu up or still closing (their fields are cleared only once the exit motion ends).
+   */
+  private openList(): boolean {
+    if (this.busy()) return false;
     const ctx = getCtx(this), t = this.theme, col = t.colors, sp = t.space, now = ctx.clock.now();
     const list = this.listRows = hubListRows(ctx.pack, ctx.progress, now, this.ev?.id ?? null);
     const line = (k: 'caption' | 'subheading'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
@@ -704,6 +726,7 @@ export class EventScene extends Phaser.Scene {
     }
     this.time.delayedCall(t.motion.panelIn.ms, () => this.publish());
     this.publish();
+    return true;
   }
 
   /**
@@ -727,27 +750,33 @@ export class EventScene extends Phaser.Scene {
     return [g, pill, title, sub, b];
   }
 
-  /** Shows the hub for event `id` (from the list). */
-  private showEvent(id: string): void {
-    if (this.leaving) return;
+  /** Shows the hub for event `id` (from the list). False (nothing happens, no tap sound) while the hub is leaving. */
+  private showEvent(id: string): boolean {
+    if (this.leaving) return false;
     this.listModal?.close();
-    this.go('Event', { eventId: id, tab: 'story' });
+    return this.go('Event', { eventId: id, tab: 'story' });
   }
 
-  /** The menu popup (settings, help). */
-  private openMenu(): void {
-    if (this.busy()) return;
+  /**
+   * The menu popup (settings, help). False (nothing happens, the plate sounds no tap) while the hub is
+   * busy(): leaving, or the list or the menu up or still closing.
+   */
+  private openMenu(): boolean {
+    if (this.busy()) return false;
     this.gameMenu = new GameMenu(this, this.theme, { onChange: () => this.publish(), onClose: () => { this.gameMenu = null; this.publish(); } });
     this.publish();
+    return true;
   }
 
-  private go(key: 'Lobby' | 'Story' | 'Party' | 'Event', data?: object): void {
-    if (this.leaving) return;
+  /** Wipes to `key` (closing the list and the menu); false (nothing happens) when the hub is leaving already. */
+  private go(key: 'Lobby' | 'Story' | 'Party' | 'Event', data?: object): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.listModal?.close();
     this.gameMenu?.close();
     this.publish();
     wipeTo(this, this.theme, key, data);
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------

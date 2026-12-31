@@ -17,13 +17,17 @@ import type { Theme } from '../ui/theme';
 /** The panel's place (world px): centred, clear of the enemies' middle and the skill cells' row; its height follows its rows. */
 const PANEL = { x: 580, y: 132, w: 760 } as const;
 
-/** What the panel's buttons do. */
+/**
+ * What the panel's buttons do. Each returns whether the battle took the tap: false (nothing
+ * happened: a popup still closing, the 막기 판정 in use already, the battle over) and the button
+ * sounds no tap.
+ */
 export type PauseActions = {
-  resume: () => void;
-  block: (assist: BlockAssist) => void;
-  help: () => void;
-  augments: () => void;
-  forfeit: () => void;
+  resume: () => boolean;
+  block: (assist: BlockAssist) => boolean;
+  help: () => boolean;
+  augments: () => boolean;
+  forfeit: () => boolean;
 };
 
 /** The pause panel's objects, for the veil to hold, and the readouts it updates. */

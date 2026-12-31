@@ -77,6 +77,14 @@
 //             다음 결속 (panelIn, its bar countUp) → 진 까닭 and the help (panelIn) → unlock card
 //             rewardReveal → the buttons wake. A tap after skipGuard jumps to the end of the part
 //             playing.
+//   sound     (통합 할 일 13 PR 3; spec 2026-12-30-sound-design "### PR 3", rule 12) the screen prepares
+//             the result effects on entry (cueNames(['result'])). result.win (a won run, a 소탕 too)
+//             or result.lose (a lost run, a forfeit) when the banner's step starts; result.levelup
+//             from an exp row's count frames, the first time that member's level passes the one he
+//             came with (resultSound.ts levelUpLatch: once a row, however many levels); result.medal
+//             when a lit medal's step starts (unlit plates are silent); result.unlock when the unlock
+//             card's step starts. Each hangs on a tween's onStart or onUpdate, which a skip (endPart:
+//             stop, then the finals) never runs, so a skip sounds nothing that had not sounded.
 // Opened with no finished run (a dev address) it goes to the lobby.
 import * as Phaser from 'phaser';
 import { bondRise, type BondRise } from '../core/bondChange';
@@ -97,6 +105,7 @@ import { huntRunId } from '../core/rematch';
 import { lostInRow, type Progress } from '../core/progress';
 import { huntRecord, recordText } from '../core/records';
 import { bodyHeat, bodyOwner, finishRun } from '../core/run';
+import { cueNames } from '../core/sound';
 import { playable } from '../core/standIn';
 import { effectiveStats } from '../core/stats';
 import type { EpisodeType } from '../core/types';
@@ -111,10 +120,12 @@ import { HEAT_TONE, addNewTag, drawBar, drawStar } from '../ui/marks';
 import { Panel } from '../ui/Panel';
 import { HAIRLINE, insetPolygon, slantOffset, tagPoints, type Pt } from '../ui/shapes';
 import { addEmbers, addVeiledStage } from '../ui/stage';
+import { soundCue } from '../ui/soundCue';
 import { addText, fitText, formatNumber, textMetrics } from '../ui/text';
 import type { TextStyleToken, Theme } from '../ui/theme';
 import { wipeIn, wipeTo } from '../ui/wipe';
 import { commitProgress, commitSettings, getCtx, type GameCtx } from './ctx';
+import { levelUpLatch } from './resultSound';
 import { screenMusic } from './screenMusic';
 import { publishState } from './hookState';
 import { callLearned } from './LearnCall';
@@ -236,8 +247,11 @@ type Rewards = {
 /** The 다음 결속 block: its container, and `show(r)` draws its bar at ratio r. */
 type BondBlock = { box: Phaser.GameObjects.Container; show: (ratio: number) => void; from: number; to: number };
 
-/** A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in. */
-type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained: number) => void };
+/**
+ * A member's exp row: its parts fade in together, and `show(n)` draws it with n of the exp gone in;
+ * `levelUp(n)` is true once, the first time n takes him past his level (resultSound.ts levelUpLatch).
+ */
+type ExpRow = { row: Phaser.GameObjects.Container; value: number; show: (gained: number) => void; levelUp: (gained: number) => boolean };
 
 /**
  * The secondary button: the same run again; 케어로 on an overheated 고정 출격 member (`char`), who
@@ -284,10 +298,15 @@ export class ResultScene extends Phaser.Scene {
   /** The streak help's 막기 판정 button, when the help offers one; and whether it has been pressed. */
   private helpBtn: Button | null = null;
   private helpDone = false;
-  /** Each reveal step's end state, applied by a skip, and the reveal's own tweens and timer. */
+  /**
+   * Each reveal step's end state, applied by a skip, and the reveal's own tweens; and the counter
+   * tween that ends the part playing. It runs on the tweens' clock, not the scene's: the scene clock
+   * runs ahead of the lag-smoothed tweens on slow frames (config fxTweenMaxLagMs, main.ts), and a
+   * timer on it would end a part before its last steps started, dropping their sounds.
+   */
   private finals: (() => void)[] = [];
   private revealTweens: Phaser.Tweens.Tween[] = [];
-  private wakeTimer: Phaser.Time.TimerEvent | null = null;
+  private wakeTimer: Phaser.Tweens.Tween | null = null;
   /** What follows the part of the reveal playing now, and whether LearnCall is up (it takes the taps then). */
   private after: (() => void) | null = null;
   private calling = false;
@@ -320,6 +339,12 @@ export class ResultScene extends Phaser.Scene {
       wipeTo(this, t, 'Lobby');
       return;
     }
+    // The reveal's effects (and the button tap), decoded ahead. Boot keeps them decoded for the launch
+    // (SoundPlayer.keep): read at boot with 소리 on, or when 소리 came on from 끄기, so the banner's
+    // on the first frame is ready once that read has ended. Not if 소리 came on only just now, nor
+    // for one the effects' cache let go: this read is late for the band, and a not-decoded effect is
+    // dropped, never late.
+    ctx.sound.prepare(cueNames(['result']));
     this.rewards = rewards;
     addVeiledStage(this, t, ctx.pack.runs[rewards.runId].stage ?? 'gym', VEIL);
     if (rewards.won) addEmbers(this, ctx.tuning.battle.embers, hexToInt(mix(col.accent, col.gold, 0.4)));
@@ -593,7 +618,7 @@ export class ResultScene extends Phaser.Scene {
       learned.setAlpha(v.level > first && gained === (w.exp[id] ?? 0) ? 1 : 0);
     };
     show(0);
-    return { row, value: w.exp[id] ?? 0, show };
+    return { row, value: w.exp[id] ?? 0, show, levelUp: levelUpLatch(before, ctx.tuning) };
   }
 
   /**
@@ -783,7 +808,9 @@ export class ResultScene extends Phaser.Scene {
 
   /**
    * The reveal in two parts, LearnCall between them: the banner and the exp rows, then the medals,
-   * the currency and the unlock card. Each step also records its end state for a skip.
+   * the currency and the unlock card. Each step also records its end state for a skip. The sounds
+   * (see the file comment) hang on a step's onStart and an exp count's frames: a skip stops the
+   * tweens (only onStop runs) and draws the end states, so it sounds nothing.
    */
   private reveal(o: {
     banner: Phaser.GameObjects.Text; slash: Phaser.GameObjects.Graphics; body: Phaser.GameObjects.Container | null; board: Panel; expRows: ExpRow[]; medals: Phaser.GameObjects.Container[];
@@ -792,15 +819,23 @@ export class ResultScene extends Phaser.Scene {
   }): void {
     const t = this.theme, mo = t.motion, sp = t.space;
     let at = 0;
-    const step = (targets: Phaser.GameObjects.GameObject[], from: () => void, to: object, m: { ms: number; ease: string }, end: () => void): void => {
+    // `start` runs when the step's tween starts (after its delay; once, whatever its targets), never from a skip.
+    const step = (targets: Phaser.GameObjects.GameObject[], from: () => void, to: object, m: { ms: number; ease: string }, end: () => void, start?: () => void): void => {
       from();
-      this.revealTweens.push(this.tweens.add({ targets, ...to, duration: m.ms, ease: m.ease, delay: at }));
+      this.revealTweens.push(this.tweens.add({ targets, ...to, duration: m.ms, ease: m.ease, delay: at, ...(start ? { onStart: () => start() } : {}) }));
       this.finals.push(end);
     };
-    const count = (value: number, show: (n: number) => void): void => {
+    // `tick` sees the count's frames only: not its onComplete, not the end state a skip draws.
+    const count = (value: number, show: (n: number) => void, tick?: (n: number) => void): void => {
       const c = { n: 0 };
       this.revealTweens.push(this.tweens.add({
-        targets: c, n: value, duration: mo.countUp.ms, ease: mo.countUp.ease, delay: at, onUpdate: () => show(Math.round(c.n)), onComplete: () => show(value),
+        targets: c, n: value, duration: mo.countUp.ms, ease: mo.countUp.ease, delay: at,
+        onUpdate: () => {
+          const n = Math.round(c.n);
+          show(n);
+          tick?.(n);
+        },
+        onComplete: () => show(value),
       }));
       this.finals.push(() => show(value));
     };
@@ -809,8 +844,10 @@ export class ResultScene extends Phaser.Scene {
     const late: Phaser.GameObjects.Container[] = [...o.medals, o.coinRow, ...(o.bond ? [o.bond.box] : []), ...lossParts, ...(o.unlock ? [o.unlock] : [])];
     late.forEach(x => x.setAlpha(0));
     const bx = o.banner.x;
+    // The band's sound with this step (not the banner's x tween beside it): 토벌·소탕 완료, or 토벌 실패.
+    const band = this.rewards.won ? 'result.win' : 'result.lose';
     step([o.banner, o.slash], () => { o.banner.setAlpha(0).setX(bx - sp[8]); o.slash.setAlpha(0); }, { alpha: 1 }, mo.bannerSlash,
-      () => { o.banner.setAlpha(1).setX(bx); o.slash.setAlpha(1); });
+      () => { o.banner.setAlpha(1).setX(bx); o.slash.setAlpha(1); }, () => soundCue(this, band));
     this.revealTweens.push(this.tweens.add({ targets: o.banner, x: bx, duration: mo.bannerSlash.ms, ease: mo.bannerSlash.ease }));
     const body = o.body;
     if (body) step([body], () => body.setAlpha(0), { alpha: 1 }, mo.panelIn, () => body.setAlpha(1));
@@ -819,15 +856,19 @@ export class ResultScene extends Phaser.Scene {
     at += mo.panelIn.ms;
     o.expRows.forEach(r => {
       step([r.row], () => r.row.setAlpha(0), { alpha: 1 }, mo.panelIn, () => r.row.setAlpha(1));
-      count(r.value, r.show);
+      count(r.value, r.show, n => {
+        if (r.levelUp(n)) soundCue(this, 'result.levelup');
+      });
       at += mo.stagger.ms;
     });
     at += mo.countUp.ms;
 
     this.play(at, () => this.callLearned(() => {
       at = 0;
-      o.medals.forEach(m => {
-        step([m], () => m.setAlpha(0), { alpha: 1 }, mo.rewardReveal, () => m.setAlpha(1));
+      // The medal plates are this.rewards.medals in order (makeMedals); a lit one sounds as it comes in.
+      o.medals.forEach((m, i) => {
+        const lit = this.rewards.medals[i]?.earned === true;
+        step([m], () => m.setAlpha(0), { alpha: 1 }, mo.rewardReveal, () => m.setAlpha(1), lit ? () => soundCue(this, 'result.medal') : undefined);
         at += mo.stagger.ms;
       });
       step([o.coinRow], () => o.coinRow.setAlpha(0), { alpha: 1 }, mo.panelIn, () => o.coinRow.setAlpha(1));
@@ -850,22 +891,27 @@ export class ResultScene extends Phaser.Scene {
       if (lossParts.length > 0) at += mo.panelIn.ms;
       if (o.unlock) {
         const u = o.unlock;
-        step([u], () => u.setAlpha(0).setScale(t.shape.pressScale), { alpha: 1, scale: 1 }, mo.rewardReveal, () => u.setAlpha(1).setScale(1));
+        step([u], () => u.setAlpha(0).setScale(t.shape.pressScale), { alpha: 1, scale: 1 }, mo.rewardReveal, () => u.setAlpha(1).setScale(1),
+          () => soundCue(this, 'result.unlock'));
         at += mo.rewardReveal.ms;
       }
       this.play(at, () => this.wake());
     }));
   }
 
-  /** Runs `next` once the part of the reveal just queued has played (`ms`), or a skip has ended it. */
+  /**
+   * Runs `next` once the part of the reveal just queued has played (`ms` of the tweens' time, so
+   * every step of it has started), or a skip has ended it.
+   */
   private play(ms: number, next: () => void): void {
     this.after = next;
-    this.wakeTimer = this.time.delayedCall(ms, () => this.endPart());
+    this.wakeTimer = this.tweens.addCounter({ from: 0, to: 1, duration: ms, onComplete: () => this.endPart() });
   }
 
   /** The part playing is over: every step at its end state, then what follows. */
   private endPart(): void {
-    this.wakeTimer?.remove();
+    // A skip stops the part's end (only onStop runs, so it does not come again); from its own onComplete this does nothing.
+    this.wakeTimer?.stop();
     this.wakeTimer = null;
     for (const tw of this.revealTweens) tw.stop();
     for (const f of this.finals) f();
@@ -915,11 +961,15 @@ export class ResultScene extends Phaser.Scene {
     return first !== undefined && playable(getCtx(this).pack, first.id);
   }
 
-  /** 지금 보기 on the unlock card: plays its first scene, which goes back to the lobby (or the event hub) at its end. */
-  private playUnlocked(): void {
+  /**
+   * 지금 보기 on the unlock card: plays its first scene, which goes back to the lobby (or the event hub)
+   * at its end. False (no tap sound) when it plays nothing: before the reveal, no playable scene, or
+   * the screen leaving already.
+   */
+  private playUnlocked(): boolean {
     const first = this.rewards.unlocked[0], back = this.rewards.back;
-    if (!this.revealed || !first || !this.unlockPlayable()) return;
-    this.go('Story', { sceneId: first.id, from: back ? 'Event' : 'Lobby', ...carry(back) });
+    if (!this.revealed || !first || !this.unlockPlayable()) return false;
+    return this.go('Story', { sceneId: first.id, from: back ? 'Event' : 'Lobby', ...carry(back) });
   }
 
   /**
@@ -929,57 +979,64 @@ export class ResultScene extends Phaser.Scene {
    * A season hunt whose event closed while this screen was up is not started: the button turns off.
    * The run started is this one's rematch once its quest is done (core/rematch.ts huntRunId).
    * 다시 소탕 settles another 소탕 of it with the party 다시 토벌 would take, on this screen again
-   * (runSession.ts beginSweep); the party screen for it if that cannot start.
+   * (runSession.ts beginSweep); the party screen for it if that cannot start. False (no tap sound)
+   * when it goes nowhere: the screen leaving already, or no way on (`to` null); true when it goes, and
+   * when a season found closed turns the button off.
    */
-  private again(): void {
+  private again(): boolean {
     if (this.rewards.retry.to !== null && huntShut(getCtx(this), this.rewards.runId)) {
       this.rewards.retry = this.rewards.retry.sweep ? SHUT_SWEEP_RETRY : SHUT_RETRY;
       this.retry.setDisabled(true);
       this.publish();
-      return;
+      return true;
     }
     const ctx = getCtx(this), { to, char } = this.rewards.retry, back = carry(this.rewards.back);
     const runId = huntRunId(ctx.pack, ctx.progress, this.rewards.runId);
     if (to === 'Run' && this.rewards.retry.sweep) {
       // 다시 소탕: the same party as 다시 토벌 would take, settled on this screen again.
       const party = sortieParty(ctx.progress, ctx.pack, ctx.tuning, fixedMembers(ctx.pack, ctx.progress, runId, ctx.tuning.partyMax));
-      if (beginSweep(this, runId, party, this.rewards.back)) this.go('Result');
-      else this.go('Party', { runId, ...back });
-    } else if (to === 'Run') this.go('Run', { runId, ...back });
-    else if (to === 'Party') this.go('Party', { runId, ...back });
-    else if (to === 'Care') this.go('Care', char ? { char } : undefined);
+      if (beginSweep(this, runId, party, this.rewards.back)) return this.go('Result');
+      return this.go('Party', { runId, ...back });
+    }
+    if (to === 'Run') return this.go('Run', { runId, ...back });
+    if (to === 'Party') return this.go('Party', { runId, ...back });
+    if (to === 'Care') return this.go('Care', char ? { char } : undefined);
+    return false;
   }
 
-  /** 편성·강화: the party screen for this run (강화 is in it), as 편성으로 opens it. */
-  private toParty(): void {
-    if (!this.revealed) return;
-    this.go('Party', { runId: this.rewards.runId, ...carry(this.rewards.back) });
+  /** 편성·강화: the party screen for this run (강화 is in it), as 편성으로 opens it. False (no tap sound) before the reveal or while leaving. */
+  private toParty(): boolean {
+    if (!this.revealed) return false;
+    return this.go('Party', { runId: this.rewards.runId, ...carry(this.rewards.back) });
   }
 
   /**
    * The streak help's button: 막기 판정 is stored as the menu and the pause panel store it
-   * (commitSettings), and the button then says it is done and takes no more taps.
+   * (commitSettings), and the button then says it is done and takes no more taps. False (no tap
+   * sound) when it does nothing: before the reveal, while leaving, or done already.
    */
-  private takeHelp(): void {
+  private takeHelp(): boolean {
     const offer = this.rewards.help?.offer;
-    if (!this.revealed || this.leaving || this.helpDone || !offer || !this.helpBtn) return;
+    if (!this.revealed || this.leaving || this.helpDone || !offer || !this.helpBtn) return false;
     const ctx = getCtx(this);
     if (ctx.settings.block !== offer.block) commitSettings(this, { ...ctx.settings, block: offer.block });
     this.helpDone = true;
     this.helpBtn.setLabel(offer.done).setDisabled(true);
     this.publish();
+    return true;
   }
 
   /**
    * The primary: on to the story the run leads to, else to the event the hunt led to (토벌 뒤
-   * 이벤트), each going back to the event hub or the lobby at its end; else back there now.
+   * 이벤트), each going back to the event hub or the lobby at its end; else back there now. False
+   * (no tap sound) while the screen is leaving already.
    */
-  private onward(): void {
+  private onward(): boolean {
     const { story, episode, back } = this.rewards;
     const scene = story ?? episode?.id ?? null;
-    if (scene) this.go('Story', { sceneId: scene, from: back ? 'Event' : 'Lobby', ...carry(back) });
-    else if (back) this.go('Event', hubData(back));
-    else this.go('Lobby');
+    if (scene) return this.go('Story', { sceneId: scene, from: back ? 'Event' : 'Lobby', ...carry(back) });
+    if (back) return this.go('Event', hubData(back));
+    return this.go('Lobby');
   }
 
   /** The primary's label: 이야기 계속, 이벤트 보기 (토벌 뒤 이벤트), 이벤트로 (back to the event hub) or 로비로. */
@@ -988,11 +1045,13 @@ export class ResultScene extends Phaser.Scene {
     return r.story ? '이야기 계속' : r.episode ? '이벤트 보기' : r.back ? '이벤트로' : '로비로';
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event' | 'Result', data?: object): void {
-    if (this.leaving) return;
+  /** Wipes to `key`; false (nothing happens) when the screen is leaving already. */
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event' | 'Result', data?: object): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.publish();
     wipeTo(this, this.theme, key, data);
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------
