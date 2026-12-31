@@ -712,6 +712,15 @@ test.describe('deleting lines (§3)', () => {
     expect(md).toContain('**태호:** 갈래2.\n\n새 줄.\n[장면 끝]');
   });
 
+  test('a line put in, in a file with a further script after this one, goes before this script\'s scene end and its ---', async ({ page }) => {
+    await openMd(page, '# 둘\n\n- 스크립트 ID: `two_a`\n\n---\n\n하나.\n\n[장면 끝]\n\n---\n\n## 둘 (`two_b`)\n\n둘.\n[장면 끝]\n');
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '새 줄.');
+    expect(md).toContain('하나.\n\n새 줄.\n\n[장면 끝]\n\n---\n\n## 둘');
+  });
+
   test('Enter or a paste in a note after the scene end puts the new lines before the scene end', async ({ page }) => {
     await openMd(page, '# 끝\n\n- 스크립트 ID: `end_t4`\n\n---\n\n**태호:** 하나.\n\n[장면 끝]\n\n[메모: 다음 화]\n');
     const before = (md: string, line: string) => md.indexOf(line) >= 0 && md.indexOf(line) < md.indexOf('[장면 끝]');

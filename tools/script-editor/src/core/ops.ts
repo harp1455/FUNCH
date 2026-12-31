@@ -333,19 +333,35 @@ export function insertNear(doc: ScriptDoc, scriptIdx: number, at: string | null,
   const lastBranch = (c: Choice) => [...c.options].reverse().find(o => o.branch !== null);
   if (here.kind === 'choice' && !reachesJoin(here) && lastBranch(here)) return appendToBranch(doc, lastBranch(here)!.id, item);
   const e = endingAt(list);
-  if (e < 0 || index < e) return loc ? insertAfter(doc, k, here.id, item) : insertAfter(doc, k, null, item);
+  if (e < 0 || index < e) {
+    // a script with another after it in the file ends with the `---` between them: no line after it (review)
+    const r = ruleAt(list);
+    if (r >= 0 && index >= r) return insertBefore(doc, list[r].id, item);
+    return loc ? insertAfter(doc, k, here.id, item) : insertAfter(doc, k, null, item);
+  }
   const end = list[e];
   const into = end.kind === 'choice' ? lastBranch(end) : undefined;
   return into ? appendToBranch(doc, into.id, item) : insertBefore(doc, end.id, item);
 }
 
+/** The `---` line that closes a script when another script follows it in the file (kept as a memo row). */
+const isRule = (it: Item) => it.kind === 'memo' && it.raw.trim() === '---';
+
+/** The index of the `---` that closes the list, past blank lines, or -1. */
+function ruleAt(items: Item[]): number {
+  let k = items.length - 1;
+  while (k >= 0 && items[k].kind === 'memo' && (items[k] as { raw: string }).raw.trim() === '') k--;
+  return k >= 0 && isRule(items[k]) ? k : -1;
+}
+
 /**
- * Where a list's ending is: the index of its last row, past blank lines and the notes the game
- * passes over after an end, when that row ends every path through the list; else -1.
+ * Where a list's ending is: the index of its last row, past blank lines, the notes the game passes
+ * over after an end and the `---` before a next script, when that row ends every path through the
+ * list; else -1.
  */
 function endingAt(items: Item[]): number {
   let k = items.length - 1;
-  while (k >= 0 && passedAfterEnd(items[k])) k--;
+  while (k >= 0 && (passedAfterEnd(items[k]) || isRule(items[k]))) k--;
   return k >= 0 && endsAll(items.slice(0, k + 1)) ? k : -1;
 }
 

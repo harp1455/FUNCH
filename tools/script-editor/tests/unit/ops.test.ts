@@ -264,6 +264,28 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     expect(body(insertNear(open, 0, null, line()))).toBe('하나.\n둘.\n\n새 줄.\n');
   });
 
+  it('insertNear puts a line before the --- that closes a script when another follows it in the file', () => {
+    const line = () => ({ ...blank('narration'), text: '새 줄.' } as Item);
+    const game = (doc: ScriptDoc) => parseScriptsMd(serialize(doc), { file: 't.md', cast: {} });
+    const two = parse('# 둘\n\n- 스크립트 ID: `t_a`\n\n---\n\n하나.\n\n[장면 끝]\n\n---\n\n## 둘 (`t_b`)\n\n둘.\n[장면 끝]\n');
+    expect(() => game(two)).not.toThrow();
+    const endOf = (d: ScriptDoc) => d.scripts[0].items.find(i => i.kind === 'flow')!.id;
+    for (const at of [null, endOf(two)]) {
+      const out = insertNear(two, 0, at, line());
+      expect(() => game(out)).not.toThrow();
+      const md = serialize(out);
+      expect(md.indexOf('새 줄.')).toBeLessThan(md.indexOf('[장면 끝]'));
+    }
+    // with no scene end (a pool of lines): before the --- too
+    const pool = parse('# 줄\n\n- 스크립트 ID: `t_a`\n\n---\n\n하나.\n\n---\n\n## 둘 (`t_b`)\n\n둘.\n');
+    const md = serialize(insertNear(pool, 0, null, line()));
+    expect(md.indexOf('새 줄.')).toBeLessThan(md.indexOf('---\n\n## 둘'));
+    expect(md.indexOf('하나.')).toBeLessThan(md.indexOf('새 줄.'));
+    // the last script of the file is as before
+    const last = serialize(insertNear(two, 1, null, line()));
+    expect(last.trimEnd().endsWith('새 줄.\n[장면 끝]')).toBe(true);
+  });
+
   it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {
     const doc = branchDoc();
     const c = doc.scripts[0].items.find((i): i is Choice => i.kind === 'choice')!;
