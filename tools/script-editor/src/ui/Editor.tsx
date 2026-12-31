@@ -130,12 +130,13 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   useEffect(() => {
     if (sheet || !reopen.current) return;
     const rid = reopen.current;
-    reopen.current = null;
     const loc = ops.find(docRef.current!, rid);
     const now = loc?.list[loc.index];
+    // a picked directive (opened in a box from a ✎ frame) left empty goes, as an emptied line does;
+    // reopen is still set, so its undo step does not hold the empty line
+    if (now && now.kind === 'direction' && isPicked(now.tag) && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid));
+    reopen.current = null;
     if (now && (now.kind === 'speech' || now.kind === 'player' || now.kind === 'narration' || (now.kind === 'direction' && !isPicked(now.tag)))) setEdit(rid);
-    // a picked directive (opened in a box from a ✎ frame) left empty goes, as an emptied line does
-    else if (now && now.kind === 'direction' && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid));
   }, [sheet]);
 
   /** The row opened by Backspace from the line below: its box puts the caret at the end, ✎ or not (spec §3). */
@@ -198,7 +199,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (e.startsWith('o:')) {
       const o = ops.choiceOf(d, e.slice(2))?.options.find(x => x.id === e.slice(2));
       const text = clean(live.current);
-      return o && text !== o.text ? ops.updateOption(d, o.id, { text }) : d;
+      // as for lines, an emptied box is not written here (the blur's commit decides): review
+      return o && text && text !== o.text ? ops.updateOption(d, o.id, { text }) : d;
     }
     const loc = ops.find(d, e);
     if (!loc) return d;
@@ -252,7 +254,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   /** Makes `next` the document; by default the previous state goes on the undo stack. */
   /** The open row of `d` when it is an empty line still being written, one that would go if left so. */
   const openEmpty = (d: ScriptDoc): string | null => {
-    const e = editingRef.current;
+    // a line whose box is shut only while its own tag's sheet is open is still being written
+    const e = editingRef.current ?? reopen.current;
     if (!e || e.startsWith('o:')) return null;
     const loc = ops.find(d, e);
     const it = loc?.list[loc.index];
@@ -268,10 +271,16 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       // and empty, a line the game refuses; a step that changes nothing else is not kept (review)
       const open = openEmpty(cur);
       const step = open ? ops.remove(cur, open) : cur;
-      if (!open || serialize(step) !== serialize(next)) {
-        undo.current.push(step);
-        if (undo.current.length > UNDO_MAX) undo.current.shift();
+      const top = undo.current[undo.current.length - 1];
+      if (!open) undo.current.push(step);
+      else {
+        const s = serialize(step);
+        // only the empty line went: the step that put it in is spent, as on the undo button
+        if (s === serialize(next)) { if (top && serialize(top) === s) undo.current.pop(); }
+        // the step that put the line in is the same doc already: one press undoes it
+        else if (!top || serialize(top) !== s) undo.current.push(step);
       }
+      if (undo.current.length > UNDO_MAX) undo.current.shift();
       redo.current = [];
     }
     anchorOff(cur, next);
@@ -609,8 +618,11 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
             return;
           }
           flushEdit();
-          const prev = undo.current.pop();
-          if (!prev) return;
+          // a step that is the doc as it is would make a press that does nothing: passed over
+          const now = serialize(docRef.current!);
+          let prev = undo.current.pop();
+          while (prev && serialize(prev) === now) prev = undo.current.pop();
+          if (!prev) { bump(x => x + 1); return; }
           redo.current.push(docRef.current!);
           anchorOff(docRef.current!, prev);
           setSelected(s => s.filter(x => ops.find(prev, x)));

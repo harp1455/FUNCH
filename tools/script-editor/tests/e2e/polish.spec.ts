@@ -300,6 +300,51 @@ test.describe('deleting lines (§3)', () => {
     await expect(row(page, '지울 줄.')).toHaveCount(1);
   });
 
+  test('after the speaker of a new empty line is changed by its tag, undo brings back no empty line', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '이준', exact: true }).click();
+    await page.locator('.rows .row.editing').getByRole('button', { name: /화자 이준, 바꾸기/ }).click();
+    await sheet(page).getByRole('button', { name: '태호', exact: true }).click();
+    await expect(box(page)).toBeFocused();
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    await undoBtn.click();
+    await expect(page.locator('.rows textarea')).toHaveCount(0);
+    if (await undoBtn.isEnabled()) await undoBtn.click();
+    await expect(page.locator('.rows .row .tag', { hasText: '이준' })).toHaveCount(0);
+    await expect(page.locator('.rows .row .tag', { hasText: '태호' })).toHaveCount(0);
+  });
+
+  test('one undo takes away a line written in one go, and leaves no step that does nothing', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: '새 대본' }).click();
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    await expect(undoBtn).toBeDisabled();
+    await tool(page, '지문').click();
+    await page.keyboard.type('한 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(row(page, '한 줄.')).toHaveCount(1);
+    await undoBtn.click();
+    await expect(page.locator('.rows .row')).toHaveCount(0);
+    await expect(undoBtn).toBeDisabled();
+  });
+
+  test('undo after 선택지 지우기 on an option emptied in its box brings back its text', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '선택지').click();
+    await page.keyboard.type('간다');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('안 간다');
+    await page.getByRole('textbox', { name: '선택지 2 고치기' }).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await mdWith(page, '> 2. 안 간다');
+    await page.locator('.choice .opt', { hasText: '안 간다' }).locator('.text').click();
+    await page.getByRole('textbox', { name: '선택지 2 고치기' }).fill('');
+    await page.locator('.strip').getByRole('button', { name: '선택지 지우기' }).click();
+    await expect(page.locator('.choice .opt')).toHaveCount(1);
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.choice .opt', { hasText: '안 간다' })).toHaveCount(1);
+  });
+
   test('a long press then taps pick several lines, and 삭제 takes them away in one undo step', async ({ page }) => {
     await newDoc(page, '하나.');
     for (const t of ['둘.', '셋.']) {
