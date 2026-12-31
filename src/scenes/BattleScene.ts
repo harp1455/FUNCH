@@ -66,6 +66,8 @@
 //             failing) blows still landing sound nothing, and as the screen ends the cut-ins' effects
 //             are cut. A skill cell's or the ultimate's arming tap and the augment row's tap sound
 //             the tap; the tap that acts (the armed cell again, a unit, 전원 협공) sounds the action instead.
+//             The 일시정지 plate sounds the tap only when it pauses or goes on (not once the battle
+//             has ended, the 승리 / 패배 band playing).
 //   guard     a run whose party has nobody left standing never opens a battle (R31): it is
 //             settled as lost and the result opens (startBattle with no ally would throw). Last
 //             resort: if the battle rules throw anyway (startBattle, act/autoAct, an intent), the
@@ -441,7 +443,8 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.slow = plate(SPEED.x, half, '1×', () => this.setFast(false), { selectedColor: 'gold' }).setName('speed-1');
     this.fast = plate(SPEED.x + half + t.space[2], half, `${ctx.tuning.battle.fastScale}×`, () => this.setFast(true), { selectedColor: 'gold' }).setName('speed-2');
     this.autoBtn = plate(AUTO.x, AUTO.w, 'AUTO', () => this.setAuto(!this.session.auto)).setName('auto');
-    this.pauseBtn = plate(PAUSE.x, PAUSE.w, '일시정지', () => this.setPaused(!this.paused), { icon: 'pause' }).setName('pause');
+    // cue: null: the tap sounds only when setPaused acts (not once the battle has ended, the band playing).
+    this.pauseBtn = plate(PAUSE.x, PAUSE.w, '일시정지', () => { if (this.setPaused(!this.paused)) this.sfx('ui.tap'); }, { icon: 'pause', cue: null }).setName('pause');
   }
 
   /** The augments taken this run: crests in a row; a tap shows their descriptions (and holds the fight). */
@@ -1369,8 +1372,14 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     return true;
   }
 
-  private setPaused(on: boolean): void {
-    if (this.ended || this.modal || this.guide) return;
+  /**
+   * Pauses the battle (`on`: the veil and the pause panel up, the 막기 ring held) or goes on. Nothing
+   * once the battle has ended (the 승리 / 패배 band, leaving), under a popup or a guide card. Returns
+   * whether it acted, so the 일시정지 plate sounds only a tap it took; the back button and the app
+   * going to the back call it and sound nothing.
+   */
+  private setPaused(on: boolean): boolean {
+    if (this.ended || this.modal || this.guide) return false;
     const ctx = getCtx(this);
     this.paused = on;
     this.ring.hold(on);
@@ -1381,6 +1390,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.refresh();
     if (!on) this.next();
     this.publish();
+    return true;
   }
 
   /** The pause panel's 막기 판정: stored as the menu's setting would be; the next ring goes by it. */

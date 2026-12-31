@@ -339,8 +339,11 @@ export class ResultScene extends Phaser.Scene {
       wipeTo(this, t, 'Lobby');
       return;
     }
-    // The reveal's effects (and the button tap), decoded ahead; Boot decoded them already, so the
-    // banner's on the first frame is ready (a not-decoded effect is dropped, never late).
+    // The reveal's effects (and the button tap), decoded ahead. Boot keeps them decoded for the launch
+    // (SoundPlayer.keep): read at boot with 소리 on, or when 소리 came on from 끄기, so the banner's
+    // on the first frame is ready once that read has ended. Not if 소리 came on only just now, nor
+    // for one the effects' cache let go: this read is late for the band, and a not-decoded effect is
+    // dropped, never late.
     ctx.sound.prepare(cueNames(['result']));
     this.rewards = rewards;
     addVeiledStage(this, t, ctx.pack.runs[rewards.runId].stage ?? 'gym', VEIL);

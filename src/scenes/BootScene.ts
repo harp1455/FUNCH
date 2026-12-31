@@ -339,12 +339,13 @@ export class BootScene extends Phaser.Scene {
     const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
     const sound = this.soundPlayer(files, contentPackId, installedList, tuning.sound, settings.sound);
     // Every screen's and part's effect cue (ui/soundCue.ts) comes to this player; all the moments'
-    // effects are read and decoded now, so the first of each (전투 개시, the result's band, the first
-    // card dealt) is ready when it comes. Each screen prepares its own again (after 끄기 they are read
-    // when 소리 comes back).
+    // effects are kept for the launch (SoundPlayer.keep): read and decoded now, or under 끄기 when
+    // 소리 comes on, on whatever screen that is, so the first of each (전투 개시, the result's band,
+    // the first card dealt) is ready when it comes. Each screen prepares its own as well, which never
+    // replaces this list.
     this.game.events.off(SOUND_CUE);
     this.game.events.on(SOUND_CUE, (key: string, out: CueOut) => { out.handle = sound.cue(key); });
-    sound.prepare(cueNames(['battle', 'result', 'augment', 'ui']));
+    sound.keep(cueNames(['battle', 'result', 'augment', 'ui']));
     const ctx: GameCtx = {
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
       playerTitle, appVersion, recovered, saveLocked: locked, saveTrouble: () => (locked ? 'locked' : saveFailing ? 'failing' : null), seed, rng: makeRng(seed), appUpdate, content, storyArt, sound, clock,

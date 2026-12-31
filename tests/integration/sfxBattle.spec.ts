@@ -3,12 +3,14 @@
 // A battle on AUTO at 1x sounds 전투 개시, its turn bands, its blows, the fall and 승리; a cut-in played
 // through rings out, and the screen's end cuts it; a cut-in or a 전원 협공 cut skipped by a tap cuts
 // its sound short while its blows still sound; the 막기 ring sounds as it closes, and its miss only
-// when it ends as one; 토벌 포기 while an action is under way leaves its later falls silent.
+// when it ends as one; 토벌 포기 while an action is under way leaves its later falls silent. A tap the
+// battle refuses is silent: 안내 끄기 within skipGuard of its guide card, 일시정지 while the 승리 band plays.
 // What the screens asked is state.sound.cues (asked, sounded or not); what sounded is state.sound.plays
 // (by file name) and the stand-in device's voices (audio.ts: by mp3(n)'s n). The sounds are bytes made
 // in the check (contentServer.ts mp3): no sound file is in the repository.
 import { expect, test, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { EVIDENCE, arrive, open, seed, seedPack, seedSave, state, tap } from './game';
 import type { Rect } from './game';
 import { emptyPack, mp3 } from './contentServer';
@@ -16,6 +18,8 @@ import { battle, leave } from './play';
 import type { BattleView, Screens } from './screens';
 import { LONG, fakeAudio, voices } from './audio';
 import { SFX_KEYS, SOUND_TABLE, type SfxKey } from '../../src/core/sound';
+import { GUIDES } from '../../src/core/battleGuide';
+import { CARE_GUIDE } from '../../src/core/careLead';
 import { AUG_ROW } from '../../src/scenes/battleLayout';
 
 /** The battle's moments (data/sounds.json `battle.*`). */
@@ -445,5 +449,181 @@ test('@sound 토벌 포기 while an action is under way: the fall it still plays
   expect(after).toEqual(before);
   expect(asked(s.sound!, 'battle.ko')).toBe(0);
   expect(asked(s.sound!, 'battle.win')).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+/** The guard a screen keeps after something comes up, before it takes a tap (data/theme.json motion.skipGuard). */
+const SKIP_GUARD = (JSON.parse(readFileSync(resolve('data/theme.json'), 'utf8')) as { motion: { skipGuard: { ms: number } } }).motion.skipGuard.ms;
+/** What 안내 끄기 stores: every guide, the battle's and the care room's (src/scenes/seenGuides.ts EVERY_GUIDE). */
+const EVERY_GUIDE = [...GUIDES.map(g => g.id), CARE_GUIDE];
+/** The guides this device has seen, as the game stored them (localStorage funch.guides.seen). */
+const storedGuides = (page: Page): Promise<string[]> => page.evaluate(() => JSON.parse(localStorage.getItem('funch.guides.seen') ?? '[]') as string[]);
+
+/** What the page saw at a tap it made itself: the battle as the tap left it, and how many ui.tap cues the tap asked. */
+type PageTap = { taps: number; sinceCard: number; up: boolean; paused: boolean; veil: boolean; ended: boolean; leaving: boolean };
+
+/**
+ * Puts on, in the page itself, one tap on the battle guide card's 안내 끄기 at the first frame the
+ * card is drawn (alpha above 0: Phaser hands the tap to its button), within skipGuard of its
+ * showing, when the card does not take it yet. As sfxUi.spec's tapWhileUnarmed does for the augment
+ * pick, it looks after each of Phaser's own frames (postrender) and, from the frame the card is up,
+ * steps the game by hand in one page task, each step a 60th of a second of the scene clock and at
+ * least as much of the tweens' (which time by the wall clock), so no stalled frame carries the card
+ * past its guard unseen. Put it on before the card comes. Returns a wait for what the page saw.
+ */
+async function tapOffEarly(page: Page): Promise<() => Promise<PageTap>> {
+  await page.evaluate(() => {
+    type R = { x: number; y: number; w: number; h: number };
+    type Card = { shown: boolean; offRect: R | null; openedAt: number; box: { alpha: number } };
+    type Scene = { sys: { isActive(): boolean }; time: { now: number }; guideCard?: Card; paused: boolean; veil: { visible: boolean }; ended: boolean; leaving: boolean };
+    const game = window.__phaserGame!;
+    // The player's count of ui.tap asks (state.sound.cues; Boot drops every earlier hearer of the cue event).
+    const taps = (): number => (window.game!.state as unknown as { sound?: { cues: Record<string, number> } }).sound?.cues['ui.tap'] ?? 0;
+    const scene = (): Scene => game.scene.getScene('Battle') as unknown as Scene;
+    const card = (): Card | null => {
+      const sc = scene();
+      return sc?.sys.isActive() && sc.guideCard?.shown ? sc.guideCard : null;
+    };
+    const tapAt = (r: R): void => {
+      const view = (window.game!.state as { view: R }).view;
+      const canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect(), k = box.width / view.w;
+      const x = box.x + (r.x + r.w / 2 - view.x) * k, y = box.y + (r.y + r.h / 2 - view.y) * k;
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+      }
+    };
+    const STEP = 1000 / 60, t0 = performance.now();
+    (window as unknown as { __offTap: Promise<PageTap> }).__offTap = new Promise<PageTap>((done, fail) => {
+      const byHand = (): void => {
+        let c = card(), at = performance.now();
+        for (let i = 0; i < 240 && c && c.box.alpha <= 0; i++) {
+          while (performance.now() < at + STEP) { /* the tweens' share of the step */ }
+          at = performance.now();
+          game.step(at, STEP);
+          c = card();
+        }
+        if (!c || c.box.alpha <= 0 || !c.offRect) return fail(new Error('the guide card did not come in'));
+        const sc = scene(), sinceCard = sc.time.now - c.openedAt, before = taps();
+        tapAt(c.offRect);
+        done({ taps: taps() - before, sinceCard, up: card() !== null, paused: sc.paused, veil: sc.veil.visible, ended: sc.ended, leaving: sc.leaving });
+      };
+      const frame = (): void => {
+        if (!card()) {
+          if (performance.now() - t0 > 30_000) { game.events.off('postrender', frame); fail(new Error('never saw the guide card come in')); }
+          return;
+        }
+        game.events.off('postrender', frame);
+        queueMicrotask(byHand); // once Phaser's own frame is over
+      };
+      game.events.on('postrender', frame);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { __offTap: Promise<PageTap> }).__offTap);
+}
+
+test('@sound 안내 끄기 within skipGuard of its guide card is silent and leaves the card up; after skipGuard it sounds the tap once and turns the guides off', async ({ page }) => {
+  test.setTimeout(90_000);
+  // Arrange: a new player's first battle with the guides on: the weakness card holds its first turn.
+  // The page's tap is put on before the card comes.
+  await seed(page, seedSave({ seenScenes: ['ch1_intro'], party: ['taeho', 'ijun'] }));
+  const errors = await open(page, 'scene=Battle&seed=1', 1920, 1080, { guides: true });
+  const early = await tapOffEarly(page);
+  await arrive<Screens>(page, 'Battle');
+
+  // Act: 안내 끄기 at the card's first drawn frame.
+  const at = await early();
+
+  // Assert: it came within skipGuard, asked no tap sound, and the card stayed up with the guides on.
+  expect(at.sinceCard).toBeLessThan(SKIP_GUARD);
+  expect(at.taps).toBe(0);
+  expect(at.up).toBe(true);
+  await expect.poll(async () => (await battle(page)).guide?.id).toBe('weak');
+  expect(await storedGuides(page)).toEqual(['weak']);
+
+  // Act: 안내 끄기 again once the scene clock is past skipGuard (it can run slower than the wall clock).
+  await expect.poll(() => page.evaluate(() => {
+    const sc = window.__phaserGame!.scene.getScene('Battle') as unknown as { time: { now: number }; guideCard: { openedAt: number } };
+    return sc.time.now - sc.guideCard.openedAt;
+  }), { timeout: 15_000 }).toBeGreaterThan(SKIP_GUARD);
+  const taps = asked(await sound(page), 'ui.tap');
+  await tap(page, (await battle(page)).guide!.off);
+  await expect.poll(async () => (await battle(page)).guide).toBeNull();
+
+  // Assert: that tap was taken: it sounded the tap once and turned every guide off on this device.
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps + 1);
+  expect([...await storedGuides(page)].sort()).toEqual([...EVERY_GUIDE].sort());
+  expect(errors).toEqual([]);
+});
+
+/**
+ * Puts on, in the page itself, one tap on the 일시정지 plate the moment the 승리 band sounds (its
+ * cue; after that frame's work, once the page's task is free), while the band plays: the battle has
+ * ended and is not leaving yet. Returns a wait for what the page saw.
+ */
+async function tapPauseOnWin(page: Page): Promise<() => Promise<PageTap>> {
+  await page.evaluate(() => {
+    type R = { x: number; y: number; w: number; h: number };
+    type Scene = { paused: boolean; veil: { visible: boolean }; ended: boolean; leaving: boolean };
+    const game = window.__phaserGame!;
+    // The player's count of ui.tap asks (state.sound.cues; Boot drops every earlier hearer of the cue event).
+    const taps = (): number => (window.game!.state as unknown as { sound?: { cues: Record<string, number> } }).sound?.cues['ui.tap'] ?? 0;
+    const tapAt = (r: R): void => {
+      const view = (window.game!.state as { view: R }).view;
+      const canvas = document.querySelector('#game')!, box = canvas.getBoundingClientRect(), k = box.width / view.w;
+      const x = box.x + (r.x + r.w / 2 - view.x) * k, y = box.y + (r.y + r.h / 2 - view.y) * k;
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0, bubbles: true }));
+      }
+    };
+    (window as unknown as { __pauseTap: Promise<PageTap> }).__pauseTap = new Promise<PageTap>((done) => {
+      const on = (key: string): void => {
+        if (key !== 'battle.win') return;
+        game.events.off('funch-sound-cue', on);
+        queueMicrotask(() => {
+          const sc = game.scene.getScene('Battle') as unknown as Scene;
+          const r = (window.game!.state as unknown as { battle: { targets: { pause: { rect: R } } } }).battle.targets.pause.rect;
+          const before = taps();
+          tapAt(r);
+          done({ taps: taps() - before, sinceCard: 0, up: false, paused: sc.paused, veil: sc.veil.visible, ended: sc.ended, leaving: sc.leaving });
+        });
+      };
+      game.events.on('funch-sound-cue', on);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { __pauseTap: Promise<PageTap> }).__pauseTap);
+}
+
+test('@sound 일시정지 mid-fight sounds the tap once and pauses; while the 승리 band plays it sounds nothing and opens no pause panel', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: taeho alone against a one-hp dummy, AUTO off: his turn waits for the player.
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_one&seed=1', seedSave({ party: ['taeho'] }));
+  const turn = await battleWhen(page, b => b.awaiting);
+  let taps = asked(await sound(page), 'ui.tap');
+
+  // Act: 일시정지 on his turn.
+  await tap(page, turn.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).pausePanel).not.toBeNull();
+
+  // Assert: it paused and sounded the tap once.
+  expect((await battle(page)).paused).toBe(true);
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps + 1);
+
+  // Act: the plate again goes on (its tap sounds too).
+  await tap(page, turn.targets.pause.rect);
+  await expect.poll(async () => (await battle(page)).paused).toBe(false);
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps + 2);
+
+  // Act: the page taps 일시정지 as the 승리 band sounds; AUTO wins the battle.
+  const onWin = await tapPauseOnWin(page);
+  await auto(page);
+  taps = asked(await sound(page), 'ui.tap');
+  const at = await onWin();
+
+  // Assert: the tap came while the band played (ended, not leaving), asked no tap sound and did not pause.
+  expect({ ended: at.ended, leaving: at.leaving }).toEqual({ ended: true, leaving: false });
+  expect(at.taps).toBe(0);
+  expect({ paused: at.paused, veil: at.veil }).toEqual({ paused: false, veil: false });
+  await leave(page, 'Battle', 60_000);
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps);
   expect(errors).toEqual([]);
 });

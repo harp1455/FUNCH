@@ -6,7 +6,7 @@
 // dealing, the companion chosen already, 보유 증강 보기 in the take's fly-off) is silent, and it takes taps and
 // says ready only once every card has started dealing, by the tweens' clock its cards deal on, even
 // with its scene clock running ahead (as a stalling phone's does). A story's choice sounds
-// the tap it takes, never one in the choices' fade-in or after the pick. The party screen's chips,
+// the tap it takes, never one before the choices take taps (skipGuard) or after the pick. The party screen's chips,
 // slots and detail tabs sound the tap they take, never a drag, an empty slot or the tab shown already.
 // What is checked is what each screen asks of the player (state.sound.cues, sounded or not) and
 // what the stand-in device started: the sounds are bytes made in the check (contentServer.ts mp3),
@@ -353,7 +353,7 @@ test('@sound 보유 증강 보기 sounds the tap the pick takes, and none for on
   expect(errors).toEqual([]);
 });
 
-test('@sound a story choice sounds the tap it takes, none in the fade-in and none after the pick', async ({ page }) => {
+test('@sound a story choice sounds the tap it takes, none before the choices take taps and none after the pick', async ({ page }) => {
   // Arrange
   const errors = await withSounds(page, `scene=Story&script=${PICK}`, seedSave(), PICK_PACK);
   await arrive(page, 'Story');

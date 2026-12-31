@@ -204,8 +204,9 @@ export async function state<S extends BaseState>(page: Page): Promise<S> {
 /**
  * Waits until `scene` is active and its summary (state[scene in lower case]) says ready: 10 s, or
  * 30 s for the result screen, which says ready only once its whole reveal has played on the tween
- * clock (ResultScene.play): some 70 frames for a lost run, and a tween frame is at most 33 ms
- * however long the frame took, so on a loaded machine (100 ms frames) a reveal alone took 7–8 s.
+ * clock (ResultScene.play): a frame longer than config fxTweenMaxLagMs (50 ms) moves the tweens only
+ * fxTweenLagSkipMs (33 ms), so on a loaded machine (100 ms frames) a lost run's 2.25 s reveal is some
+ * 70 frames and took 7–8 s.
  */
 export async function arrive<S extends BaseState>(page: Page, scene: string): Promise<S> {
   const key = scene.toLowerCase();

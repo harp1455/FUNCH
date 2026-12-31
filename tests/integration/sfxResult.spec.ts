@@ -4,7 +4,9 @@
 // 소탕 and result.lose for a lost one (a forfeit too); result.levelup once for each member whose level
 // passes the one he came with, however many levels; result.medal for each lit medal only; result.unlock
 // as the unlock card comes in. A skip early in the reveal's first part sounds no level-up (the end
-// state it draws is silent), and the second part still plays its own.
+// state it draws is silent), and the second part still plays its own. Each part ends by the tweens'
+// clock its steps run on, so with the scene clock running ahead (as a stalling phone's does) every
+// step still sounds before the result says ready.
 // What is checked is what the screen asks for (state.sound.cues, counted whether or not a sound
 // started) and, where the gap and the voice limit cannot drop it, what started (state.sound.plays).
 // The result's effects are installed as bytes made in the check (contentServer.ts mp3) with the
@@ -19,6 +21,7 @@ import { fakeAudio, voices } from './audio';
 import { autoToEnd } from './play';
 import type { Screen, Screens } from './screens';
 import { SOUND_TABLE, cueNames } from '../../src/core/sound';
+import { SOUND_CUE } from '../../src/ui/soundCue';
 
 const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'levelExpBase' | 'levelExpStep', { value: number }>;
 const runs = JSON.parse(readFileSync(resolve('data/base/runs.json'), 'utf8')) as Record<string, { intro?: { scene: string }; next?: { scene: string }; completesQuest?: string }>;
@@ -81,7 +84,7 @@ const sweepSave = (exp: Record<string, number>): string => seedSave({ party: PAR
 /** How long a screen may take to come up when the machine is busy (several checks at once). */
 const SLOW = { timeout: 20_000 };
 
-/** Waits until Boot has decoded every effect installed (it prepares every moment's). */
+/** Waits until Boot has decoded every effect installed (it keeps every moment's: SoundPlayer.keep). */
 async function decoded(page: Page): Promise<void> {
   await expect.poll(async () => (await voices(page)).decoded, SLOW).toEqual(expect.arrayContaining(IDS));
 }
@@ -199,5 +202,57 @@ test('@sound a won hunt\'s result sounds its lit medals only, and the unlock car
   expect(lit).toBeLessThan(s.result!.medals.length);
   expect(await resultCues(page)).toEqual({ 'result.win': 1, 'result.levelup': 1, 'result.medal': lit, 'result.unlock': 1 });
   expect(await played(page, 'result.unlock')).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('@sound with the result\'s scene clock running ahead every step still sounds (level-ups, lit medals, the unlock) before it says ready', async ({ page }) => {
+  // Arrange: a sweep (every medal of the record lit) that takes 강태호 past level 4 and 이준 past 3,
+  // whose attack there opens ijun_adult_1 (its affection and 「첫 과열」 met): the unlock card. The
+  // result's scene clock runs eight times as fast as its tweens from its create on, as a stalling
+  // phone's runs ahead of the lag-smoothed tweens (config fxTweenMaxLagMs): a part timed by the scene
+  // clock would end before its later steps started, and they would never sound. The page notes each
+  // result cue and whether the result said ready by then.
+  const hunt = runs.ch1_hunt1, adultScene = 'ijun_adult_1';
+  const affection = scenes[adultScene].requires.find(r => r.kind === 'affection' && r.char === 'ijun')!.gte!;
+  await prepare(page, seedSave({
+    party: PARTY, exp: { taeho: expAt(4) - 1, ijun: expAt(3) - 1 }, affection: { ijun: affection },
+    seenScenes: ['ch1_intro', hunt.intro!.scene, hunt.next!.scene], questsDone: [hunt.completesQuest!],
+    hunts: { [SWEEP]: { lost: 0, clears: 1, best: 3, medals: MEDALS } },
+  }));
+  await page.addInitScript((cue) => {
+    const seen = { log: [] as string[], late: [] as string[], scale: 0 };
+    (window as unknown as { __resultCues: typeof seen }).__resultCues = seen;
+    // Once the game has its scenes (long before the result comes up).
+    const hook = (): void => {
+      const game = window.__phaserGame;
+      const sc = game?.scene.getScene('Result') as unknown as { events: { once(e: string, f: () => void): void }; time: { timeScale: number } } | null | undefined;
+      if (!game || !sc) { window.setTimeout(hook, 10); return; }
+      // (the cue listener from then on too: Boot takes every earlier one off as it starts the player)
+      sc.events.once('create', () => {
+        sc.time.timeScale = 8;
+        seen.scale = sc.time.timeScale;
+        game.events.on(cue, (key: string) => {
+          if (!key.startsWith('result.')) return;
+          seen.log.push(key);
+          if ((window.game!.state as { result?: { ready: boolean } }).result?.ready) seen.late.push(key);
+        });
+      });
+    };
+    hook();
+  }, SOUND_CUE);
+
+  // Act: the sweep, and the reveal (with 이준's LearnCall) played through.
+  const errors = await sweep(page);
+  const s = await revealed(page);
+  const seen = await page.evaluate(() => (window as unknown as { __resultCues: { log: string[]; late: string[]; scale: number } }).__resultCues);
+
+  // Assert: the clock did run ahead; one level-up each, the three lit medals and the unlock were all
+  // asked, none of them once the result said ready.
+  expect(seen.scale).toBe(8);
+  expect(s.result).toMatchObject({ outcome: 'won', sweep: true, levels: { taeho: [3, 5], ijun: [2, 4] }, unlocked: [adultScene] });
+  expect(s.result!.medals.map(m => m.earned)).toEqual([true, true, true]);
+  expect(await resultCues(page)).toEqual({ 'result.win': 1, 'result.levelup': 2, 'result.medal': 3, 'result.unlock': 1 });
+  expect([...seen.log].sort()).toEqual(['result.levelup', 'result.levelup', 'result.medal', 'result.medal', 'result.medal', 'result.unlock', 'result.win']);
+  expect(seen.late).toEqual([]);
   expect(errors).toEqual([]);
 });

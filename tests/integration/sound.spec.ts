@@ -17,6 +17,9 @@ import type { GameMenuView, Screens } from './screens';
 import { fakeAudio, voices, type Media } from './audio';
 import { SOUND_TABLE } from '../../src/core/sound';
 
+// Some checks here play a story and a lobby back to back: 30 s ran short on a loaded box.
+test.describe.configure({ timeout: 60_000 });
+
 const media = (page: Page): Promise<Media> => page.evaluate(() => (window as unknown as { __media: Media }).__media);
 const sound = async (page: Page): Promise<NonNullable<Screens['sound']>> => (await state<Screens>(page)).sound!;
 const lobbyMenu = async (page: Page): Promise<GameMenuView | null> => (await state<Screens>(page)).lobby!.gameMenu;
@@ -277,13 +280,13 @@ const flashOf = (page: Page): Promise<{ alpha: number; base: number }> => page.e
 const CUE_SOUNDS = { 'bgm_cue.mp3': mp3(11), 'bgm_cue_b.mp3': mp3(12), 'sfx_cue.mp3': mp3(13) };
 
 /**
- * Opens the cue story (or `pack`'s scene `id`) with its sounds installed; `seen`: it was seen (skip
- * asks nothing), `settings` stored first.
+ * Opens the cue story (or `pack`'s scene `id`) with its sounds installed (and `more`); `seen`: it was
+ * seen (skip asks nothing), `settings` stored first.
  */
-async function cueStory(page: Page, opts: { seen?: boolean; settings?: object; pack?: { version: string }; id?: string } = {}): Promise<string[]> {
+async function cueStory(page: Page, opts: { seen?: boolean; settings?: object; pack?: { version: string }; id?: string; more?: Record<string, Buffer> } = {}): Promise<string[]> {
   const id = opts.id ?? CUE;
   await fakeAudio(page);
-  await seedPack(page, opts.pack ?? CUE_PACK, {}, CUE_SOUNDS);
+  await seedPack(page, opts.pack ?? CUE_PACK, {}, { ...CUE_SOUNDS, ...opts.more });
   await seed(page, seedSave({ seenScenes: opts.seen ? [id] : [] }));
   if (opts.settings) await page.evaluate(v => localStorage.setItem('funch.settings', JSON.stringify(v)), opts.settings);
   const errors = await open(page, `scene=Story&script=${id}`);
@@ -399,6 +402,22 @@ test('@sound 소리 turned on from the story\'s menu: the script\'s next effect 
   // Assert: that first cue sounds (it is not lost to a load it only then starts).
   await expect.poll(async () => (await sound(page)).plays.sfx_cue).toBe(1);
   expect((await story(page)).effects).toEqual({ shake: 1, flash: 1 });
+  expect(errors).toEqual([]);
+});
+
+test('@sound 소리 turned on from the story\'s menu, under 끄기 since boot, decodes the moments\' effects Boot keeps too, not only the story\'s', async ({ page }) => {
+  // Arrange: the result's band installed beside the story's sounds. The game boots under 끄기
+  // (Boot keeps every moment's effects, unread) and opens the story, which prepares its script's.
+  const band = SOUND_TABLE.sfx['result.win'];
+  const errors = await cueStory(page, { settings: { sound: 'off' }, more: { [`${band}.mp3`]: mp3(14) } });
+  expect((await voices(page)).decoded).toEqual([]);
+
+  // Act: 소리 보통 from the story's own menu.
+  await pickSound(page, 'normal', undefined, undefined, 'story');
+
+  // Assert: the band is decoded as well as the script's effect, so a result that prepares nothing
+  // before its band (after a 소탕 or a forfeit) has it ready.
+  await expect.poll(async () => (await voices(page)).decoded).toEqual(expect.arrayContaining([13, 14]));
   expect(errors).toEqual([]);
 });
 

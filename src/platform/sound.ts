@@ -8,10 +8,11 @@
 // - Music plays compressed: one looping media element per piece, on a blob URL of the installed
 //   file, joined to the graph (a decoded three-minute piece would be about 66 MB). The files read
 //   are kept up to knobs.musicCacheMb for a screen to come back to.
-// - Effects are decoded ahead (`prepare`), kept up to knobs.sfxCacheMb of samples, and an effect
-//   not decoded yet is dropped, never played late. A file over knobs.sfxMaxKb is no effect.
-// - 끄기 suspends the device (never closes it) and drops effects; the wanted music and the last
-//   screen's prepared effects are remembered for when 소리 comes back.
+// - Effects are decoded ahead (`keep`: Boot's every moment's, for the launch; `prepare`: a screen's),
+//   kept up to knobs.sfxCacheMb of samples, and an effect not decoded yet is dropped, never played
+//   late. A file over knobs.sfxMaxKb is no effect.
+// - 끄기 suspends the device (never closes it) and drops effects; the wanted music, the last
+//   screen's prepared effects and the kept ones are remembered for when 소리 comes back.
 // - Going away (visibilitychange, the document's pause, the app's pause) stops every sound, and
 //   coming back starts them again unless 끄기; each reason is kept apart.
 // - On the web a device made before any gesture starts suspended: the first pointerup, touchend,
@@ -94,6 +95,7 @@ type Away = { hidden: boolean; paused: boolean; app: boolean };
  * Plays the installed music and effects at the player's 소리 setting.
  * @example
  * const sound = new SoundPlayer({ makeContext: audioContext, makeMedia: () => new Audio(), installed, cues: SOUND_TABLE.sfx, read, url, revoke, publish, doc: document, knobs: tuning.sound, level: settings.sound, now: () => performance.now(), later: (f, ms) => setTimeout(f, ms), warn: console.warn });
+ * sound.keep(['sfx_hit', 'sfx_tap']);
  * sound.music('bgm_lobby');
  * sound.prepare(['sfx_hit']);
  * sound.sfx('sfx_hit');
@@ -108,6 +110,8 @@ export class SoundPlayer {
   private wanted: string | null = null;
   /** The effects the last screen prepared, decoded again when 소리 comes back from 끄기. */
   private ahead: readonly string[] = [];
+  /** The effects kept for the launch (Boot's `keep`), decoded again with `ahead` when 소리 comes back from 끄기. */
+  private standing: readonly string[] = [];
   private track: Track | null = null;
   /** Pieces fading out, still pinned in the music cache. */
   private readonly fading = new Set<Track>();
@@ -174,8 +178,10 @@ export class SoundPlayer {
         if (this.track && this.track.name !== this.wanted) this.fadeOut();
         this.wake();
         if (!this.track && this.wanted !== null) this.music(this.wanted);
-        // the screen's effects, which its prepare under 끄기 left unread
+        // the screen's effects, which its prepare under 끄기 left unread, then the launch's (Boot's
+        // keep, whatever screen came after it): those not decoded
         this.preload(this.ahead);
+        this.preload(this.standing);
       }
     }
     this.publish();
@@ -217,9 +223,20 @@ export class SoundPlayer {
   }
 
   /**
+   * Keeps effects `names` decoded for the launch (Boot: every moment's, so the first of each is ready
+   * on whatever screen it comes): read and decoded now (under 끄기: when 소리 comes back), and each
+   * time 소리 comes back from 끄기 any the effects' cache let go is read again. Names not installed
+   * are passed over. A screen's `prepare` never replaces this list; a later `keep` does.
+   */
+  keep(names: readonly string[]): void {
+    this.standing = [...names];
+    this.preload(names);
+  }
+
+  /**
    * Reads and decodes effects `names` ahead, so they sound at once when cued. Names not installed
-   * are passed over. A screen's list replaces the last one's; under 끄기 it is remembered and
-   * decoded when 소리 comes back.
+   * are passed over. A screen's list replaces the last one's (never the `keep` list); under 끄기 it
+   * is remembered and decoded when 소리 comes back.
    */
   prepare(names: readonly string[]): void {
     this.ahead = [...names];

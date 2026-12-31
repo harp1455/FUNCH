@@ -220,7 +220,7 @@ describe('SoundPlayer: the device', () => {
     expect(r.ctx()!.log).toEqual(['sfx:door']);
   });
 
-  it('decodes again, when 소리 comes on, only what the last screen prepared', async () => {
+  it('decodes again, when 소리 comes on, of the screens\' lists only what the last screen prepared', async () => {
     // Arrange: two screens prepare under 끄기, one after the other.
     const r = rig({ installed: LOBBY, level: 'off' });
     r.player.prepare(['sfx_hit']);
@@ -232,6 +232,50 @@ describe('SoundPlayer: the device', () => {
 
     // Assert
     expect(r.reads).toEqual(['sfx_door']);
+  });
+
+  it('decodes, when 소리 comes on, every effect kept for the launch under 끄기 at boot, whatever screen prepared since', async () => {
+    // Arrange: 끄기 at boot, which keeps every moment's effects (BootScene: keep); a story then
+    // prepares its script's effect and the tap. Nothing is read under 끄기.
+    const r = rig({ installed: { ...LOBBY, sfx_cue: 'cue', sfx_band: 'band' }, level: 'off', cues: { 'result.win': 'sfx_band', 'ui.tap': 'sfx_door' } });
+    r.player.keep(['sfx_band', 'sfx_hit', 'sfx_door']);
+    r.player.prepare(['sfx_cue', 'sfx_door']);
+    await flush();
+    const before = [...r.reads];
+
+    // Act: 소리 is turned on from the story's menu; later a screen that prepares none of its own
+    // (the result after a 소탕) cues the band at once.
+    r.player.setLevel('normal');
+    await flush();
+    const read = [...r.reads].sort();
+    const band = r.player.cue('result.win');
+
+    // Assert: the kept effects and the story's, each read once as 소리 came on; the band sounds.
+    expect(before).toEqual([]);
+    expect(read).toEqual(['sfx_band', 'sfx_cue', 'sfx_door', 'sfx_hit']);
+    expect(r.ctx()!.decodes).toBe(4);
+    expect(band).not.toBeNull();
+    expect(r.ctx()!.log).toEqual(['sfx:band']);
+  });
+
+  it('decodes the kept effects once with 소리 on at boot: a screen\'s list that holds them, and 끄기 and back, read none again', async () => {
+    // Arrange
+    const r = rig({ installed: { ...LOBBY, sfx_cue: 'cue' } });
+    r.player.keep(['sfx_hit', 'sfx_door']);
+    await flush();
+    const atBoot = [...r.reads].sort();
+
+    // Act: a screen prepares two of the kept and one of its own, then 끄기 and 보통.
+    r.player.prepare(['sfx_door', 'sfx_hit', 'sfx_cue']);
+    await flush();
+    r.player.setLevel('off');
+    r.player.setLevel('normal');
+    await flush();
+
+    // Assert
+    expect(atBoot).toEqual(['sfx_door', 'sfx_hit']);
+    expect([...r.reads].sort()).toEqual(['sfx_cue', 'sfx_door', 'sfx_hit']);
+    expect(r.ctx()!.decodes).toBe(3);
   });
 
   it('under 끄기 suspends the device it has (never closes it), stops a playing effect and sounds no new one; 켜기 starts it again', async () => {

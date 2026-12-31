@@ -2,7 +2,8 @@
 // fight holds, the screen darkens but for the places the guide points at (each lit, with a pulsing
 // gold edge), and a card says the rule: the guide's name, the companion who says it (his face, his
 // name and his line) and the rule in one line. A tap anywhere closes it, and '안내 끄기' on the card
-// turns every guide off (either only after skipGuard, so the tap that was already on its way does not).
+// turns every guide off (either only after skipGuard, so the tap that was already on its way does not;
+// 안내 끄기 sounds the button tap only for the tap it takes, a tap anywhere sounds nothing).
 // Built once, hidden, with the battle (prepare() bakes the faces ahead); show() only lays out text
 // and redraws two Graphics. The card stays inside SAFE (0..1920) on any screen; only the scrim bleeds.
 import * as Phaser from 'phaser';
@@ -11,6 +12,7 @@ import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
 import { faceArt, type ArtResolver } from '../ui/art';
 import { SAFE, viewArea, type Rect } from '../ui/layout';
+import { soundCue } from '../ui/soundCue';
 import { addText } from '../ui/text';
 import type { Theme } from '../ui/theme';
 import { around } from './battleLayout';
@@ -71,7 +73,8 @@ export class GuideCard {
     this.said = addText(scene, t, 'body', '', col.text).setPosition(x, CARD.pad + 86).setWordWrapWidth(textW, true);
     this.rule = addText(scene, t, 'body', '', col.ice).setWordWrapWidth(textW, true).setX(x);
     this.more = addText(scene, t, 'caption', '화면을 누르면 이어집니다', col.textDim).setOrigin(0, 0.5).setX(CARD.pad);
-    this.off = new Button(scene, 0, 0, { label: '안내 끄기', variant: 'ghost', width: 176, theme: t, onTap: () => this.offTapped() });
+    // cue: null: offTapped sounds the tap once it takes it (not one within skipGuard).
+    this.off = new Button(scene, 0, 0, { label: '안내 끄기', variant: 'ghost', width: 176, theme: t, cue: null, onTap: () => this.offTapped() });
     this.box = scene.add.container(0, 0, [this.frame, this.face, this.heading, this.who, this.said, this.rule, this.more, this.off]).setDepth(depth + 1).setVisible(false);
   }
 
@@ -162,9 +165,13 @@ export class GuideCard {
     done();
   }
 
-  /** 안내 끄기: every guide off, then closed (not within skipGuard of its showing, as tapped()). */
+  /**
+   * 안내 끄기: sounds the button tap, then every guide off, then closed; nothing, and no sound, within
+   * skipGuard of its showing (as tapped()) or once it is hidden.
+   */
   private offTapped(): void {
     if (!this.closing || this.early()) return;
+    soundCue(this.scene, 'ui.tap');
     const off = this.turnOff, done = this.closing;
     this.hide();
     off?.();

@@ -523,7 +523,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
 
   /**
    * Deals the line's choices in; they take taps once skipGuard has passed. Their buttons sound no
-   * tap of their own: choose() sounds the one it takes (a tap during the fade-in, or after a pick, is silent).
+   * tap of their own: choose() sounds the one it takes (a tap before the choices take taps, skipGuard after they start to fade in, or after a pick, is silent).
    */
   private showChoices(choices: readonly Choice[]): void {
     this.clearChoices();
