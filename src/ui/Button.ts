@@ -210,7 +210,8 @@ export class Button extends Phaser.GameObjects.Container {
   /**
    * Does what a tap does, for the Android back button pressing a screen's 뒤로 plate
    * (src/scenes/backRoute.ts). Nothing while disabled or hidden, and never for a danger button, which
-   * only a hold confirms. Returns whether it acted.
+   * only a hold confirms. Returns whether it ran onTap (true also when onTap returned false, the
+   * screen not taking it); it sounds no cue either way.
    * @example if (backPlate.activate()) return;
    */
   activate(): boolean {
