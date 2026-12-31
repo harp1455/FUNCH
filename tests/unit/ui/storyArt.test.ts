@@ -26,13 +26,12 @@ describe('backdropArt', () => {
       '숙소 훈련실': 'bg_highrise_gym_night',
       '숙소 훈련실, 밤': 'bg_highrise_gym_night',
       '훈련실 문 앞, 새벽': 'bg_boxing_gym_night',
-      // no picture of these two yet: the drawn places stand in
-      "중앙로 '머슬팩토리' 헬스장 앞, 저녁": null,
-      '헬스장 내부. 붉은 아지랑이': null,
-      '헬스장 앞, 밤. 수습반 차량의 경광등': null,
+      "중앙로 '머슬팩토리' 헬스장 앞, 저녁": 'bg_muscle_factory_night',
+      '헬스장 내부. 붉은 아지랑이': 'bg_muscle_factory_heat',
+      '헬스장 앞, 밤. 수습반 차량의 경광등': 'bg_muscle_factory_night',
       // …and the bridge scenes' gym (ch1-bridge-*.md)
-      '헬스장 내부, 붉은 아지랑이': null,
-      '헬스장 앞, 밤': null,
+      '헬스장 내부, 붉은 아지랑이': 'bg_muscle_factory_heat',
+      '헬스장 앞, 밤': 'bg_muscle_factory_night',
       // …and the end of chapter 1 (ch1-05..08): the jjimjilbang and the ballpark at night, which
       // show their pictures once installed (no picture of them yet: the drawn places stand in)
       '찜질방 입구, 낮': 'bg_jjimjilbang',
@@ -44,12 +43,12 @@ describe('backdropArt', () => {
       '야구장 마운드, 새벽': 'bg_ballpark_night',
       '지부장실, 낮': 'bg_records_room_day',
       '숙소 공용실, 밤. 창밖으로 도시 야경': 'bg_penthouse_night',
-      // …and the stories around the 전담 의뢰 (ch1-commission-*.md, 통합 14); no picture of the forest yet
+      // …and the stories around the 전담 의뢰 (ch1-commission-*.md, 통합 14)
       '지부 사무실, 오후': 'bg_office_day',
       '지부 사무실, 저녁': 'bg_office_day',
       '무너진 건물 폐허, 해 질 녘': 'bg_redevelopment_dusk',
       '복싱 체육관 링 위, 밤': 'bg_boxing_gym_night',
-      '깊은 숲속 오솔길, 밤': null,
+      '깊은 숲속 오솔길, 밤': 'bg_forest_path_night',
     };
     for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
     // …and no script of the folder names a place this list has not judged
@@ -93,6 +92,15 @@ describe('backdropArt', () => {
       '지부 건물 앞, 밤': null,
     };
     for (const [words, key] of Object.entries(want)) expect(backdropArt(words, all), words).toBe(key);
+  });
+
+  it('keeps the drawn stage outside the intended lighting or without the picture', () => {
+    expect(backdropArt('헬스장 앞, 낮', all)).toBeNull();
+    expect(backdropArt('헬스장 내부, 낮', all)).toBeNull();
+    expect(backdropArt('깊은 숲속 오솔길, 아침', all)).toBeNull();
+    expect(backdropArt('헬스장 앞, 밤', without('bg_muscle_factory_night'))).toBeNull();
+    expect(backdropArt('헬스장 내부. 붉은 아지랑이', without('bg_muscle_factory_heat'))).toBeNull();
+    expect(backdropArt('깊은 숲속 오솔길, 밤', without('bg_forest_path_night'))).toBeNull();
   });
 
   it('shows the jjimjilbang at any hour and the ballpark only after dark, and neither before its picture is installed', () => {

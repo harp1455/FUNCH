@@ -11,6 +11,9 @@ export type Place = { words: string; key: string };
 export const PLACES: readonly Place[] = [
   { words: '찜질방', key: 'bg_jjimjilbang' },
   { words: '야구장, 밤', key: 'bg_ballpark_night' },
+  { words: '헬스장 앞, 저녁', key: 'bg_muscle_factory_night' },
+  { words: '헬스장 내부, 붉은 아지랑이', key: 'bg_muscle_factory_heat' },
+  { words: '깊은 숲속 오솔길, 밤', key: 'bg_forest_path_night' },
   { words: '복도', key: 'bg_hallway_day' },
   { words: '복싱 체육관, 밤', key: 'bg_boxing_gym_night' },
   { words: '훈련실, 밤', key: 'bg_highrise_gym_night' },
