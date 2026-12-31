@@ -2,6 +2,7 @@
 // branch's end continues after its choice (the join) without copying anything.
 import { parseEffects } from './game';
 import { isEndMarker, type Item, type Script } from './model';
+import { MUSIC_OFF, soundKey } from '../vendor/game/scriptMd';
 
 /** One list being read: a script's items or a branch, and the index in it. */
 export type Frame = { items: Item[]; i: number };
@@ -21,6 +22,21 @@ export type Cursor = {
 const visible = (it: Item) => it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || it.kind === 'choice'
   || (it.kind === 'direction' && it.tag.trim() === '시스템');
 
+/**
+ * What the preview shows for a direction other than `[배경]` (spec 2026-12-31-script-editor-polish §5):
+ * like the game, nothing for a `[메모]` or for a sound cue without a sound's name in front; a sound
+ * cue with one as `♪ 효과음 sfx_door`; any other as `태그: 글`.
+ */
+export function noteOf(tag: string, text: string): string | null {
+  if (tag === '메모') return null;
+  if (tag === '효과음' || tag === '음악') {
+    if (tag === '음악' && text.trim().split(/\s+/)[0] === MUSIC_OFF) return `♪ 음악 ${MUSIC_OFF}`;
+    const key = soundKey(text);
+    return key === null ? null : `♪ ${tag} ${key}`;
+  }
+  return `${tag}: ${text}`;
+}
+
 /** Moves forward over lists that ran out and over lines the preview does not stop on. */
 function settle(c: Cursor): Cursor {
   const stack = c.stack.map(f => ({ ...f }));
@@ -39,7 +55,10 @@ function settle(c: Cursor): Cursor {
     if (it.kind === 'flow' && isEndMarker(it.text)) return { ...c, stack, bg, note, done: true };
     if (it.kind === 'direction') {
       if (it.tag.trim() === '배경') bg = it.text;
-      else note = [note, `${it.tag.trim()}: ${it.text}`].filter(n => n !== null).join(' / ');
+      else {
+        const shown = noteOf(it.tag.trim(), it.text);
+        if (shown !== null) note = [note, shown].filter(n => n !== null).join(' / ');
+      }
     }
     top.i += 1;
   }

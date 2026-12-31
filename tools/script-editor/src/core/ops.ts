@@ -237,3 +237,59 @@ export function updateChoice(doc: ScriptDoc, choiceId: string, patch: Partial<Pi
     return copy;
   });
 }
+
+/** Removes every item of `ids` (one doc, so one undo step brings them all back). Ids already gone, such as a line of a removed choice's branch, are skipped. */
+export function removeMany(doc: ScriptDoc, ids: readonly string[]): ScriptDoc {
+  return ids.reduce((d, id) => (find(d, id) ? remove(d, id) : d), doc);
+}
+
+/** The choice and option whose branch holds the item directly (not a deeper choice's branch), or null for a line outside every branch. */
+export function ownerOf(doc: ScriptDoc, itemId: string): { choice: Choice; option: number } | null {
+  const walk = (list: Item[]): { choice: Choice; option: number } | null => {
+    for (const it of list) {
+      if (it.kind !== 'choice') continue;
+      for (let o = 0; o < it.options.length; o++) {
+        const b = it.options[o].branch;
+        if (!b) continue;
+        if (b.some(x => x.id === itemId)) return { choice: it, option: o };
+        const r = walk(b);
+        if (r) return r;
+      }
+    }
+    return null;
+  };
+  for (const s of doc.scripts) {
+    const r = walk(s.items);
+    if (r) return r;
+  }
+  return null;
+}
+
+/** Puts `item` last in the branch of option `optionId` (or first, when the branch is empty: see insertIntoBranch). */
+export function appendToBranch(doc: ScriptDoc, optionId: string, item: Item): ScriptDoc {
+  const c = choiceOf(doc, optionId);
+  const b = c?.options.find(o => o.id === optionId)?.branch;
+  if (!b || b.length === 0) return insertIntoBranch(doc, optionId, item);
+  return insertAfter(doc, 0, b[b.length - 1].id, item);
+}
+
+/**
+ * The speaker of the last speech line read before the item `id` on its way through the script: up its
+ * own list, then up the list around the choice whose branch holds it, and so on. 🅄 lines, narration,
+ * directions and earlier choices are passed over. Null when no one has spoken before it.
+ * @example lastSpeakerBefore(doc, choice.id) // '이준'
+ */
+export function lastSpeakerBefore(doc: ScriptDoc, id: string): string | null {
+  let at = id;
+  for (;;) {
+    const loc = find(doc, at);
+    if (!loc) return null;
+    for (let i = loc.index - 1; i >= 0; i--) {
+      const it = loc.list[i];
+      if (it.kind === 'speech' && it.speaker.trim() !== '') return it.speaker;
+    }
+    const owner = ownerOf(doc, at);
+    if (!owner) return null;
+    at = owner.choice.id;
+  }
+}

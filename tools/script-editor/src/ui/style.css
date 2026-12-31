@@ -200,3 +200,27 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
   @keyframes rise { from { transform: translateY(24px); } to { transform: none; } }
 }
 @media (min-width: 600px) { :root { --tag-w: 96px; } }
+
+/* the strip over the tools while a line is open (spec 2026-12-31-script-editor-polish §3, §4.3) */
+.strip { max-width: 760px; margin: 0 auto 4px; display: flex; align-items: center; gap: 4px; padding: 2px 2px 6px; border-bottom: 1px solid var(--edge); }
+.strip .who-list { flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.strip .who-list::-webkit-scrollbar { display: none; }
+.strip .chip { min-height: 36px; font-size: 13px; padding: 2px 7px; flex: 0 0 auto; }
+.strip .chip.who { border-color: var(--c, var(--edge)); color: var(--ink); border-left-width: 4px; }
+.strip .chip.who.on { background: var(--c, var(--ember)); color: var(--plate-ink); }
+.strip .chip.del { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); border-color: var(--danger); }
+.strip .chip.del svg.i { width: 16px; height: 16px; }
+.rows.strip-on { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+.tool.count-sel { justify-content: center; color: var(--ember); font-size: 15px; }
+
+/* the directive sheets (spec §2) */
+.sheet .grid.kinds .kind { flex: 1 0 30%; flex-direction: column; gap: 0; min-height: 56px; padding: 6px 8px; }
+.sheet .grid.kinds .kind small { font-weight: 500; color: var(--dim); font-size: 12px; }
+.sheet .pick.val { flex-direction: column; gap: 0; min-height: 40px; padding: 4px 12px; }
+.sheet .pick.val small { font-weight: 500; color: var(--dim); font-size: 11px; }
+.sheet section.picks { padding-top: 8px; margin-top: 8px; }
+.sheet section.picks .grid { margin-bottom: 6px; }
+.sheet .btn.primary.pick { clip-path: none; }
+.sheet .valrow { display: flex; gap: 8px; }
+.sheet .valrow input { flex: 1; min-width: 0; }
+.sheet .valrow .btn { flex: 0 0 auto; white-space: nowrap; }

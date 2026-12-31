@@ -7,6 +7,7 @@ import { newDocMarkdown } from '../../src/core/docs';
 import type { PublishRun } from '../../src/server/client';
 import { GIVE_UP_MS, lastAsked, noteAsked, noteRun, publishing, resetPublishWatch } from '../../src/server/publishWatch';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
+import { ASSETS_FRESH_MS, keptAssets, serverAssets } from '../../src/server/assets';
 import { makeBackup } from '../../src/store/backup';
 import { linkKey, openStore, type Store } from '../../src/store/store';
 
@@ -51,6 +52,14 @@ class FakeServer implements ServerApi {
     if (cur && cur.etag !== base) return { ok: false as const };
     this.files.delete(name);
     return { ok: true as const };
+  }
+  art: string[] = [];
+  sound: string[] = [];
+  assetCalls = 0;
+  async assets() {
+    this.assetCalls++;
+    if (this.down) throw new ServerError(0, 'down');
+    return { art: [...this.art], sound: [...this.sound] };
   }
   async publish() { this.publishes++; }
   async status() { return null; }
@@ -509,5 +518,46 @@ describe('deleteRemote', () => {
     await expect(deleteRemote(noVersion, server, 'a.md', f.etag)).rejects.toThrow('disk full');
     expect(server.removes).toEqual([]);
     expect(server.files.get('a.md')).toEqual(f);
+  });
+});
+
+describe('the server picture and sound names (spec 2026-12-31-script-editor-polish §2.3, §2.5)', () => {
+  const conn = { url: 'https://s.test', key: 'k'.repeat(40) };
+  type Call = { url: string; init?: RequestInit };
+  const fake = (calls: Call[], res: () => Response) => (async (url: string, init: RequestInit) => { calls.push({ url, init }); return res(); }) as unknown as typeof fetch;
+  it('asks GET /assets with the key and keeps only names', async () => {
+    const calls: Call[] = [];
+    const api = serverApi(conn, fake(calls, () => Response.json({ art: ['cg_a_01', 7, 'bg_b'], sound: ['sfx_door'] })));
+    expect(await api.assets()).toEqual({ art: ['cg_a_01', 'bg_b'], sound: ['sfx_door'] });
+    expect(calls[0].url).toBe('https://s.test/assets');
+    expect(new Headers(calls[0].init?.headers).get('Authorization')).toBe(`Bearer ${'k'.repeat(40)}`);
+  });
+
+  it('takes a server from before the list (404) as one with no names', async () => {
+    const api = serverApi(conn, fake([], () => Response.json({ error: 'path' }, { status: 404 })));
+    expect(await api.assets()).toEqual({ art: [], sound: [] });
+  });
+
+  it('keeps the names per server and asks again once they are 10 minutes old, or when told to', async () => {
+    server.art = ['cg_a_01'];
+    const first = await serverAssets(store, server, false, 1_000);
+    expect(first).toEqual({ assets: { art: ['cg_a_01'], sound: [], at: 1_000 }, error: null });
+    server.art = ['cg_a_01', 'cg_a_02'];
+    expect((await serverAssets(store, server, false, 1_000 + ASSETS_FRESH_MS - 1)).assets?.art).toEqual(['cg_a_01']);
+    expect(server.assetCalls).toBe(1);
+    expect((await serverAssets(store, server, true, 2_000)).assets?.art).toEqual(['cg_a_01', 'cg_a_02']);
+    expect((await serverAssets(store, server, false, 2_000 + ASSETS_FRESH_MS)).assets?.at).toBe(2_000 + ASSETS_FRESH_MS);
+    expect(server.assetCalls).toBe(3);
+    expect(await keptAssets(store, 'https://other.test')).toBeNull();
+  });
+
+  it('gives the kept names and the reason when the server cannot be reached', async () => {
+    server.sound = ['sfx_door'];
+    await serverAssets(store, server, false, 1_000);
+    server.down = true;
+    const r = await serverAssets(store, server, true, 2_000);
+    expect(r.assets?.sound).toEqual(['sfx_door']);
+    expect(r.error).toBe('down');
+    expect((await serverAssets(store, new FakeServer('https://none.test'), false, 2_000)).assets).toEqual({ art: [], sound: [], at: 2_000 });
   });
 });

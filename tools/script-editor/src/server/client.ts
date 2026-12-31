@@ -94,6 +94,16 @@ export function serverApi(conn: ServerConn, f: typeof fetch = (...a) => fetch(..
       const r = await call('DELETE', `${path(name)}?base=${encodeURIComponent(base)}`, undefined, [200, 404, 409]);
       return { ok: r.status !== 409 };
     },
+    /**
+     * The names of the pictures and sounds uploaded (R2 funch/upload/art/, sound/), for the directive
+     * picker. A server from before that list (404) has none.
+     */
+    async assets(): Promise<{ art: string[]; sound: string[] }> {
+      const r = await call('GET', '/assets', undefined, [200, 404]);
+      const j = r.json as { art?: unknown; sound?: unknown } | null;
+      const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+      return r.status === 200 ? { art: names(j?.art), sound: names(j?.sound) } : { art: [], sound: [] };
+    },
     /** Starts publishing the pack (the content workflow on main). */
     async publish(): Promise<void> {
       await call('POST', '/publish', undefined, [200, 202]);

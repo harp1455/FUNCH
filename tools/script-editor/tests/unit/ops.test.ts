@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Choice, Item, ScriptDoc } from '../../src/core/model';
-import { addOption, blank, duplicate, find, insertAfter, insertIntoBranch, move, remove, removeOption, update } from '../../src/core/ops';
+import { addOption, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, lastSpeakerBefore, move, ownerOf, remove, removeMany, removeOption, update } from '../../src/core/ops';
 import { parse } from '../../src/core/parse';
 import { serialize } from '../../src/core/serialize';
 
@@ -117,5 +117,52 @@ describe('option numbers and branch order (review M-01)', () => {
     const out = serialize(next);
     expect(out).toContain('> 1. 가\n> 2. 다\n');
     expect(out).toContain('**(2 선택)**\n다\n**(1 선택)**\n가\n');
+  });
+});
+
+describe('ops for deleting rows and writing after a choice (spec 2026-12-31-script-editor-polish §3-4)', () => {
+  const md = (body: string) => parse(`# 시험\n\n- 스크립트 ID: \`t\`\n\n---\n\n${body}\n`);
+  const branchDoc = () => md('**태호:** 앞.\n🅄 생각.\n"제 말."\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**이준:** 하나.\n> **선택지**\n> 1. 다\n> 2. 라\n\n**(1 선택)**\n안쪽.\n\n**(합류)**\n밖.\n\n**(2 선택)**\n둘.\n\n**(합류)**\n끝.');
+
+  it('removeMany takes several rows away in one doc, skipping rows already gone with their choice', () => {
+    const doc = branchDoc();
+    const items = doc.scripts[0].items;
+    const c = items.find((i): i is Choice => i.kind === 'choice')!;
+    const inner = c.options[0].branch![0];
+    const out = removeMany(doc, [items[0].id, c.id, inner.id, 'nope']);
+    expect(texts(out.scripts[0].items)).toEqual(['🅄 생각.', '제 말.', '끝.']);
+  });
+
+  it('ownerOf names the choice and option whose branch holds a line directly', () => {
+    const doc = branchDoc();
+    const c = doc.scripts[0].items.find((i): i is Choice => i.kind === 'choice')!;
+    const b1 = c.options[0].branch!;
+    const innerChoice = b1.find((i): i is Choice => i.kind === 'choice')!;
+    expect(ownerOf(doc, b1[0].id)).toEqual({ choice: c, option: 0 });
+    expect(ownerOf(doc, innerChoice.options[0].branch![0].id)).toEqual({ choice: innerChoice, option: 0 });
+    expect(ownerOf(doc, c.options[1].branch![0].id)?.option).toBe(1);
+    expect(ownerOf(doc, doc.scripts[0].items[0].id)).toBeNull();
+  });
+
+  it('appendToBranch puts a line last in a branch, or first in an empty one', () => {
+    const doc = branchDoc();
+    const c = doc.scripts[0].items.find((i): i is Choice => i.kind === 'choice')!;
+    const line = { ...blank('narration'), text: '새 줄' } as Item;
+    const out = appendToBranch(doc, c.options[1].id, line);
+    expect(texts(choices(out)[0].options[1].branch)).toEqual(['둘.', '새 줄']);
+    const fresh = insertAfter(doc, 0, null, blank('choice'));
+    const nc = choices(fresh)[1];
+    expect(texts(choices(appendToBranch(fresh, nc.options[1].id, line))[1].options[1].branch)).toEqual(['새 줄']);
+  });
+
+  it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {
+    const doc = branchDoc();
+    const c = doc.scripts[0].items.find((i): i is Choice => i.kind === 'choice')!;
+    expect(lastSpeakerBefore(doc, c.id)).toBe('태호');
+    const innerChoice = c.options[0].branch!.find((i): i is Choice => i.kind === 'choice')!;
+    expect(lastSpeakerBefore(doc, innerChoice.id)).toBe('이준');
+    expect(lastSpeakerBefore(doc, innerChoice.options[0].branch![0].id)).toBe('이준');
+    expect(lastSpeakerBefore(doc, c.options[1].branch![0].id)).toBe('태호');
+    expect(lastSpeakerBefore(md('지문.\n"말."'), md('지문.\n"말."').scripts[0].items[1].id)).toBeNull();
   });
 });

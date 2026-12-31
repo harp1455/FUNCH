@@ -26,14 +26,17 @@ async function newChoice(page: Page) {
   await expect(page.getByRole('textbox', { name: '선택지 1 고치기' })).toBeFocused();
 }
 
-test('Enter in an option goes on to the next option, and the last one ends the choice', async ({ page }) => {
+test('Enter in an option goes on to the next option, and the last one on to the first branch', async ({ page }) => {
+  // since 2026-12-31 (spec 2026-12-31-script-editor-polish §4.1) the last option's Enter opens option 1's
+  // branch while every branch is empty, instead of ending the choice
   await newChoice(page);
   await page.keyboard.type('가를 고른다');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('textbox', { name: '선택지 2 고치기' })).toBeFocused();
   await page.keyboard.type('나를 고른다');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.choice textarea')).toHaveCount(0);
+  await expect(page.locator('.choice .opt textarea')).toHaveCount(0);
+  await expect(page.locator('.choice .branch').first().locator('.row.editing textarea')).toBeFocused();
   await page.waitForTimeout(800);
   const md = await storedMd(page);
   expect(md).toContain('> 1. 가를 고른다');

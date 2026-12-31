@@ -263,3 +263,43 @@ describe('publish', () => {
     assert.equal(calls.length, 0);
   });
 });
+
+describe('GET /assets (spec 2026-12-31-script-editor-polish §2.5)', () => {
+  const put = (key: string) => bucket.put(key, 'x');
+
+  it('lists the uploaded picture and sound names, without their type, sorted and once each', async () => {
+    for (const k of ['funch/upload/art/cg_taeho_gym_01.webp', 'funch/upload/art/bg_office_day.png', 'funch/upload/art/cg_taeho_gym_01.png',
+      'funch/upload/sound/sfx_door.mp3', 'funch/upload/sound/bgm_story.m4a', 'funch/upload/scripts/ch1_intro.md']) await put(k);
+    const r = await call('GET', '/assets');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { art: ['bg_office_day', 'cg_taeho_gym_01'], sound: ['bgm_story', 'sfx_door'] });
+    assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+  });
+
+  it('leaves out files whose name is not a picture or sound name, and files in folders below', async () => {
+    for (const k of ['funch/upload/art/CG Taeho.webp', 'funch/upload/art/cg__x.webp', 'funch/upload/art/noext', 'funch/upload/art/old/cg_old_01.webp',
+      'funch/upload/art/cg_ok_01.webp', 'funch/upload/sound/raw-take.ogg', 'funch/live/art/abc/cg_live.webp']) await put(k);
+    assert.deepEqual((await call('GET', '/assets')).body, { art: ['cg_ok_01'], sound: [] });
+  });
+
+  it('reads every page of a long folder', async () => {
+    bucket.pageSize = 2;
+    for (let i = 0; i < 5; i++) await put(`funch/upload/sound/sfx_${i}.mp3`);
+    assert.deepEqual((await call('GET', '/assets')).body.sound, ['sfx_0', 'sfx_1', 'sfx_2', 'sfx_3', 'sfx_4']);
+  });
+
+  it('reads the folders the settings name', async () => {
+    env = { ...env, ART_PREFIX: 'other/pics/', SOUND_PREFIX: 'other/snd/' };
+    await put('other/pics/cg_a_01.webp');
+    await put('other/snd/sfx_a.mp3');
+    await put('funch/upload/art/cg_b_01.webp');
+    assert.deepEqual((await call('GET', '/assets')).body, { art: ['cg_a_01'], sound: ['sfx_a'] });
+  });
+
+  it('needs the editor key and a GET', async () => {
+    await put('funch/upload/art/cg_a_01.webp');
+    assert.equal((await call('GET', '/assets', { key: null })).status, 401);
+    assert.equal((await call('GET', '/assets', { key: 'w'.repeat(40) })).status, 401);
+    assert.equal((await call('POST', '/assets')).status, 405);
+  });
+});

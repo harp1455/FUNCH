@@ -1,0 +1,261 @@
+// Writing on the phone (spec docs/superpowers/specs/2026-12-31-script-editor-polish-design.md): picking
+// directive values (§2), deleting lines (§3), and writing a choice's branches (§4). A stand-in server
+// answers the app with the Worker's routes, so these runs never leave the machine.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+
+const EVIDENCE = new URL('../../../../production/qa/evidence/script-editor/', import.meta.url).pathname;
+mkdirSync(EVIDENCE, { recursive: true });
+const URL_ = 'https://scripts.test';
+const KEY = 'k'.repeat(40);
+
+/** The text of every doc in IndexedDB, read straight from the page. */
+const storedMd = (page: Page) => page.evaluate(() => new Promise<string>((ok, fail) => {
+  const r = indexedDB.open('funch-script-editor');
+  r.onerror = () => fail(r.error);
+  r.onsuccess = () => {
+    const g = r.result.transaction('docs').objectStore('docs').getAll();
+    g.onerror = () => fail(g.error);
+    g.onsuccess = () => { ok((g.result as { md: string }[]).map(d => d.md).join('\n')); r.result.close(); };
+  };
+}));
+
+/** The md once the autosave has written it: polls until `has` is in it. */
+async function mdWith(page: Page, has: string): Promise<string> {
+  await expect.poll(() => storedMd(page), { timeout: 5000 }).toContain(has);
+  return storedMd(page);
+}
+
+/** A stand-in server: no scripts, these picture and sound names on GET /assets. */
+async function serve(page: Page, assets: { art: string[]; sound: string[] }) {
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS' };
+  await page.route(`${URL_}/**`, async route => {
+    const req = route.request();
+    const json = (status: number, body: unknown) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.headers().authorization !== `Bearer ${KEY}`) return json(401, { error: 'key' });
+    const path = new URL(req.url()).pathname;
+    if (path === '/assets') return json(200, assets);
+    if (path === '/scripts') return json(200, { scripts: [] });
+    if (path === '/publish') return json(200, { run: null });
+    return json(404, { error: 'missing' });
+  });
+  await page.goto('./#/settings');
+  await page.getByLabel('서버 주소').fill('scripts.test');
+  await page.getByLabel('편집 열쇠').fill(KEY);
+  await page.getByRole('button', { name: /^(다시 )?연결하기$|^다시 연결$/ }).click();
+  await expect(page.locator('.srv-set [role=status]')).toContainText('연결했습니다');
+}
+
+/** A new script with one narration line written. */
+async function newDoc(page: Page, first = '앞 줄.') {
+  await page.goto('./');
+  await page.getByRole('button', { name: '새 대본' }).click();
+  await page.locator('.tool', { hasText: '지문' }).click();
+  await page.keyboard.type(first);
+  await page.getByRole('textbox', { name: '줄 고치기' }).evaluate(e => (e as HTMLTextAreaElement).blur());
+  await expect(page.locator('.rows textarea')).toHaveCount(0);
+}
+
+const tool = (page: Page, name: string) => page.locator('.tool', { hasText: name });
+const sheet = (page: Page) => page.getByRole('dialog');
+const row = (page: Page, text: string) => page.locator('.rows .row', { hasText: text });
+const box = (page: Page) => page.getByRole('textbox', { name: '줄 고치기' });
+
+async function longPress(page: Page, sel: Locator) {
+  await sel.scrollIntoViewIfNeeded();
+  const b = (await sel.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + Math.min(14, b.height / 2));
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+}
+
+const shot = (page: Page, name: string) => page.screenshot({ path: `${EVIDENCE}${name}.png` });
+
+test.describe('picking directive values (§2)', () => {
+  test('지시 › CG lists the server CGs, and a pick puts the line in after the last one written', async ({ page }) => {
+    await serve(page, { art: ['bg_office_day', 'cg_taeho_gym_01', 'cg_taeho_gym_02'], sound: ['sfx_door', 'bgm_story'] });
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await expect(sheet(page).getByRole('button', { name: /효과음/ })).toBeVisible();
+    await shot(page, '2026-12-31-directive-kinds');
+    await sheet(page).getByRole('button', { name: /^CG/ }).click();
+    await expect(sheet(page).getByRole('heading', { name: '서버의 CG' })).toBeVisible();
+    await expect(sheet(page)).toContainText('서버의 그림 3개, 소리 2개');
+    await shot(page, '2026-12-31-directive-cg-picker');
+    await sheet(page).getByRole('button', { name: 'cg_taeho_gym_02' }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    // the next line goes after the picked one
+    await tool(page, '지문').click();
+    await page.keyboard.type('뒷 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    expect(await mdWith(page, '뒷 줄.')).toContain('앞 줄.\n\n[CG: cg_taeho_gym_02]\n\n뒷 줄.');
+  });
+
+  test('a 효과음 row opens its picker on a tap, and a pick changes the name and keeps the note', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^효과음/ }).click();
+    await sheet(page).getByLabel('지시문 글').fill('sfx_door 문 여는 소리');
+    await sheet(page).getByRole('button', { name: '넣기' }).click();
+    await mdWith(page, '[효과음: sfx_door 문 여는 소리]');
+    await row(page, 'sfx_door').locator('.text').click();
+    await expect(sheet(page).getByLabel('지시문 글')).toHaveValue('sfx_door 문 여는 소리');
+    await expect(sheet(page).getByRole('heading', { name: '게임 효과음 표' })).toBeVisible();
+    await sheet(page).getByRole('button', { name: 'sfx_tap' }).click();
+    const md = await mdWith(page, '[효과음: sfx_tap 문 여는 소리]');
+    expect(md).not.toContain('sfx_door');
+  });
+
+  test('등장 switches cast names on and off before it goes in', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^등장/ }).click();
+    for (const n of ['태호', '이준', '무진', '이준']) await sheet(page).getByRole('button', { name: n, exact: true }).click();
+    await expect(sheet(page).getByLabel('지시문 글')).toHaveValue('태호, 무진');
+    await expect(sheet(page).getByRole('button', { name: '태호', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await shot(page, '2026-12-31-directive-cast-toggle');
+    await sheet(page).getByRole('button', { name: '넣기' }).click();
+    await mdWith(page, '[등장: 태호, 무진]');
+  });
+
+  test('배경 offers the game picture places, and the tag changes the kind of a row', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '배경').click();
+    await expect(sheet(page).getByRole('heading', { name: '그림이 있는 곳' })).toBeVisible();
+    await sheet(page).getByRole('button', { name: /숙소 공용실, 밤/ }).click();
+    await mdWith(page, '[배경: 숙소 공용실, 밤]');
+    await row(page, '숙소 공용실').getByRole('button', { name: /배경, 바꾸기/ }).click();
+    await sheet(page).getByRole('button', { name: '연출', exact: true }).click();
+    await sheet(page).getByRole('button', { name: '바꾸기' }).click();
+    const md = await mdWith(page, '[연출: 숙소 공용실, 밤]');
+    expect(md).not.toContain('[배경:');
+  });
+
+  test('모습 takes a person, then a look from the game words or the server pictures', async ({ page }) => {
+    await serve(page, { art: ['mujin_beast_smile'], sound: [] });
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^모습/ }).click();
+    await sheet(page).getByRole('button', { name: '무진', exact: true }).click();
+    await sheet(page).getByRole('button', { name: 'beast_smile' }).click();
+    await mdWith(page, '[모습: 무진 beast_smile]');
+  });
+});
+
+test.describe('deleting lines (§3)', () => {
+  test('지우기 on the strip takes the open line away', async ({ page }) => {
+    await newDoc(page);
+    await row(page, '앞 줄.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('지울 줄.');
+    await expect(page.locator('.strip')).toBeVisible();
+    await shot(page, '2026-12-31-edit-strip');
+    await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
+    await expect(row(page, '지울 줄.')).toHaveCount(0);
+    await expect.poll(async () => { const md = await storedMd(page); return md.includes('앞 줄.') && !md.includes('지울 줄.'); }).toBe(true);
+  });
+
+  test('Backspace in an empty line takes it away and opens the line above', async ({ page }) => {
+    await newDoc(page);
+    await row(page, '앞 줄.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await page.keyboard.press('Backspace');
+    await expect(page.locator('.rows .row')).toHaveCount(1);
+    await expect(box(page)).toBeFocused();
+    await expect(box(page)).toHaveValue('앞 줄.');
+  });
+
+  test('a long press then taps pick several lines, and 삭제 takes them away in one undo step', async ({ page }) => {
+    await newDoc(page, '하나.');
+    for (const t of ['둘.', '셋.']) {
+      await tool(page, '지문').click();
+      await page.keyboard.type(t);
+      await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    }
+    await longPress(page, row(page, '하나.'));
+    await row(page, '셋.').locator('.text').click();
+    await expect(page.locator('.rows .row.sel')).toHaveCount(2);
+    await expect(page.locator('.tool.count-sel')).toHaveText('2줄');
+    await shot(page, '2026-12-31-select-several');
+    await tool(page, '삭제').click();
+    await expect(page.locator('.rows .row')).toHaveCount(1);
+    await expect(page.locator('.rows .row')).toContainText('둘.');
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(3);
+  });
+
+  test('an emptied 연출 line goes, an empty 효과음 stays as a place to fill', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^연출/ }).click();
+    await expect(box(page)).toBeFocused();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^효과음/ }).click();
+    await sheet(page).getByRole('button', { name: '넣기' }).click();
+    const md = await mdWith(page, '[효과음: ]');
+    expect(md).not.toContain('[연출');
+  });
+});
+
+test.describe('writing a choice and its branches (§4)', () => {
+  test('Enter goes from the options through each branch to the line after the join, with the speaker who spoke last', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: '새 대본' }).click();
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '태호', exact: true }).click();
+    await page.keyboard.type('어떻게 할래?');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Backspace');
+    await expect(box(page)).toHaveValue('어떻게 할래?');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '선택지').click();
+    await page.keyboard.type('간다');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('안 간다');
+    await page.keyboard.press('Enter');
+    // into the first branch, as 태호
+    const first = page.locator('.choice .branch').nth(0).locator('.row.editing');
+    await expect(first).toHaveCount(1);
+    await expect(first.locator('.tag')).toHaveText('태호');
+    await page.keyboard.type('좋아.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    // the empty line went, and the second branch opened
+    const second = page.locator('.choice .branch').nth(1).locator('.row.editing');
+    await expect(second).toHaveCount(1);
+    await shot(page, '2026-12-31-choice-branch-flow');
+    // the strip changes who says it, and the box stays open
+    await page.locator('.strip').getByRole('button', { name: '이준의 대사로' }).click();
+    await expect(box(page)).toBeFocused();
+    await expect(second.locator('.tag')).toHaveText('이준');
+    await page.keyboard.type('그래?');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    // after the last branch: a line after the join
+    await expect(page.locator('.rows > .row.editing')).toHaveCount(1);
+    await page.keyboard.type('합류 뒤.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '합류 뒤.');
+    expect(md).toContain('**태호:** 어떻게 할래?\n\n> **선택지**\n> 1. 간다\n> 2. 안 간다\n\n**(1 선택)**\n**태호:** 좋아.\n\n**(2 선택)**\n**이준:** 그래?\n\n**(합류)**\n**태호:** 합류 뒤.');
+  });
+
+  test('갈래 만들기 starts the branch with the last speaker', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: '새 대본' }).click();
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '이준', exact: true }).click();
+    await page.keyboard.type('골라.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '선택지').click();
+    await page.keyboard.type('가');
+    await page.getByRole('textbox', { name: '선택지 1 고치기' }).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await page.locator('.choice .branch').nth(1).getByRole('button', { name: '맨 앞에 줄' }).click();
+    await expect(page.locator('.choice .branch').nth(1).locator('.row.editing .tag')).toHaveText('이준');
+  });
+});
