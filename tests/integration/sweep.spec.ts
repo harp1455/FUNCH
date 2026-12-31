@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { EVIDENCE, arrive as arriveAt, expectInsideSafe, open, seed, seedPack, seedSave, state as stateOf, tap } from './game';
 import type { Screen, Screens } from './screens';
 
-const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'fatigueBattle' | 'overheatAt' | 'medalBonus', { value: number }>;
+const config = JSON.parse(readFileSync(resolve('data/config.json'), 'utf8')) as Record<'fatigueBattle' | 'overheatAt' | 'medalBonus' | 'medalRallies', { value: number }>;
 
 const state = (page: Page): Promise<Screens> => stateOf<Screens>(page);
 const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens>(page, scene);
@@ -69,7 +69,7 @@ test('@sweep explains how to earn a missing rally medal', async ({ page }) => {
   const { s, errors } = await openParty(page);
   await tap(page, s.party!.sweep!.rect);
   const locked = await popup(page, 'sweepLocked');
-  expect(texts(locked).join(' ')).toContain('협공 3회');
+  expect(texts(locked).join(' ')).toContain(`전원 협공 ${config.medalRallies.value}회`);
   expectInsideSafe(locked);
   await page.screenshot({ path: `${EVIDENCE}/sweep-rally.png` });
   expect(errors).toEqual([]);

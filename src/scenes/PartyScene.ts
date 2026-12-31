@@ -897,7 +897,7 @@ export class PartyScene extends Phaser.Scene {
       const goals = sweepMedals(ctx.progress, ctx.pack, runId);
       const medals = goals.map(m => ({ name: MEDAL_NAMES[m.id], has: m.has }));
       const hint = goals.some(m => m.id === 'rally' && !m.has)
-        ? `총공세는 한 번의 토벌에서 협공 ${ctx.tuning.medalRallies}회가 필요해요. 약점을 노려 적이 쓰러지기 전에 자세를 무너뜨리세요.`
+        ? `총공세 · 전원 협공 ${ctx.tuning.medalRallies}회 이상 (한 번의 토벌 기준)\n약점을 노려 적이 쓰러지기 전에 자세를 무너뜨리세요.`
         : undefined;
       this.modal = openSweepLocked(this, this.theme, title, medals, closed, hint);
       this.modalKind = 'sweepLocked';
