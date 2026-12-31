@@ -65,7 +65,8 @@
 //             drop sound their effect (ui/soundCue.ts); once the battle is leaving (토벌 포기, the rules
 //             failing) blows still landing sound nothing, and as the screen ends the cut-ins' effects
 //             are cut. A skill cell's or the ultimate's arming tap and the augment row's tap sound
-//             the tap; the tap that acts (the armed cell again, a unit, 전원 협공) sounds the action instead.
+//             the tap; the tap that acts (the armed cell again, a unit, 전원 협공) sounds the action
+//             instead, but one that uses a guard or a heal, which strikes no blow, sounds the tap.
 //             The 일시정지 plate sounds the tap only when it pauses or goes on (not once the battle
 //             has ended, the 승리 / 패배 band playing).
 //   guard     a run whose party has nobody left standing never opens a battle (R31): it is
@@ -1286,7 +1287,7 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
   /**
    * A skill cell or the ultimate button: arms the skill and sounds the tap (rule 12: a tap place
    * that is no Button sounds it once the screen takes the tap); the armed one again uses it on the
-   * aimed target, and its blows sound instead.
+   * aimed target (playerAct: its blows sound instead, a guard's or a heal's tap sounds the tap).
    */
   private tapSkill(id: string): void {
     if (!this.takesTaps()) return;
@@ -1305,9 +1306,15 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     this.playerAct(this.armed, sk.target === 'enemy' || sk.target === 'ally' ? uid : null);
   }
 
+  /**
+   * The player's action, from the tap that uses the armed skill (the cell again, or a unit). A
+   * damage skill's blows sound for that tap; a guard, a heal or a charge strikes no blow and has no
+   * sound of its own, so the tap that uses it sounds the tap (rule 12).
+   */
   private playerAct(skill: string, target: string | null): void {
     const ctx = getCtx(this);
     this.resolve(() => act(this.state, this.state.turnQueue[0], skill, target, ctx.pack, ctx.rng, ctx.tuning));
+    if (ctx.pack.skills[skill]?.kind !== 'damage') this.sfx('ui.tap');
   }
 
   /** The 전원 협공 button. */

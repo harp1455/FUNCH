@@ -329,6 +329,27 @@ test('@sound a tap that arms a skill cell sounds the tap; a tap on the armed cel
   expect(errors).toEqual([]);
 });
 
+test('@sound a tap on the armed cell of a guard, which strikes no blow, sounds the tap', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Arrange: 태호 alone against the wall, AUTO off; on his turn 방벽 (taeho_wall: a guard on himself) is armed with a tap.
+  const WALL = 'taeho_wall';
+  const errors = await battleWithSounds(page, 'scene=Battle&run=test_sfx_long&seed=1', seedSave({ party: ['taeho'] }));
+  const turn = await playerTurn(page, WALL);
+  const cell = turn.targets.skills.find(c => c.id === WALL)!;
+  const taps = asked(await sound(page), 'ui.tap');
+  await tap(page, cell.rect);
+  await battleWhen(page, b => b.armed === WALL, 10_000);
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps + 1);
+
+  // Act: a tap on the armed cell.
+  await tap(page, cell.rect);
+
+  // Assert: he guards, and that tap sounded the tap (a guard has no blow to sound instead).
+  await battleWhen(page, b => b.units.some(u => u.defId === 'taeho' && u.guard), 30_000);
+  expect(asked(await sound(page), 'ui.tap')).toBe(taps + 2);
+  expect(errors).toEqual([]);
+});
+
 test('@sound one action that fells two enemies together sounds one fall', async ({ page }) => {
   test.setTimeout(120_000);
   // Arrange: 기석 alone against two one-hp dummies.

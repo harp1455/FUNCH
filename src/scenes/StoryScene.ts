@@ -377,8 +377,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     this.scale.on('resize', dim);
     this.events.once('shutdown', () => this.scale.off('resize', dim));
     this.log = new Backlog(this, t).setDepth(DEPTH.backlog);
-    // The skip question can still be up (it opened as the backlog closed): the window stays paused under it.
-    this.log.onClose = () => { if (!this.skipAsk) this.box.setPaused(false); this.publish(); };
+    // The skip question or the menu can still be up (opened as the backlog slid out): the window stays paused under it.
+    this.log.onClose = () => { if (!this.skipAsk && !this.gameMenu) this.box.setPaused(false); this.publish(); };
 
     // The first page's stage is up under the wipe; its text starts once the screen is uncovered.
     this.stage.set(this.stageView(), false);
@@ -594,7 +594,8 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       action: { label: '이야기 나가기', run: () => this.quit() },
       onSettings: () => { this.box.setTuning(getCtx(this).tuning); this.restage(); },
       onChange: () => this.publish(),
-      onClose: () => { this.gameMenu = null; if (!this.finished && !this.skipAsk) this.box.setPaused(false); this.publish(); },
+      // The backlog can be up (opened as the menu slid out): the window stays paused under it.
+      onClose: () => { this.gameMenu = null; if (!this.finished && !this.skipAsk && !this.log.isOpen) this.box.setPaused(false); this.publish(); },
     });
     this.publish();
     return true;

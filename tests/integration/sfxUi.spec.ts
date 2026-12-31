@@ -39,6 +39,23 @@ const arrive = (page: Page, scene: Screen): Promise<Screens> => arriveAt<Screens
 const cues = async (page: Page, key: string): Promise<number> => (await state(page)).sound?.cues[key] ?? 0;
 /** How many times effect `name` started so far (state.sound.plays; 0 for none). */
 const plays = async (page: Page, name: string): Promise<number> => (await state(page)).sound?.plays[name] ?? 0;
+/** The rect of the button named `name` (state.bounds, `button:<name>`). */
+const named = async (page: Page, name: string): Promise<Rect> => (await state(page)).bounds!.find(b => b.name === `button:${name}`)!.rect;
+/**
+ * The part of rect `r` outside panel `p` (its largest side strip, 4 px clear of the panel), so a
+ * tap there reaches the button under a closing popup and no button of the popup can take it.
+ */
+const beside = (r: Rect, p: Rect): Rect => {
+  const m = 4, x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+  const parts: Rect[] = [
+    { x: x0, y: y0, w: Math.min(x1, p.x - m) - x0, h: r.h },
+    { x: Math.max(x0, p.x + p.w + m), y: y0, w: x1 - Math.max(x0, p.x + p.w + m), h: r.h },
+    { x: x0, y: y0, w: r.w, h: Math.min(y1, p.y - m) - y0 },
+    { x: x0, y: Math.max(y0, p.y + p.h + m), w: r.w, h: y1 - Math.max(y0, p.y + p.h + m) },
+  ].filter(q => q.w >= 8 && q.h >= 8);
+  expect(parts.length, `${JSON.stringify(r)} has no strip outside ${JSON.stringify(p)}`).toBeGreaterThan(0);
+  return parts.sort((a, b) => b.w * b.h - a.w * a.h)[0];
+};
 /**
  * How many popups (src/ui/Modal.ts, at depth 1000) scene `key` holds now. A check that a refused tap
  * opened no popup counts these, not the scene's published field: the closing popup's onClose clears
@@ -554,8 +571,6 @@ test.describe('@sound refused taps on the lobby, the title, the event hub, the m
     return errors;
   }
 
-  /** The rect of the button named `name` (state.bounds, `button:<name>`). */
-  const named = async (page: Page, name: string): Promise<Rect> => (await state(page)).bounds!.find(b => b.name === `button:${name}`)!.rect;
 
   /**
    * Puts on, in the page itself, a tap on the lobby's 메뉴 plate at the first of Phaser's frames the
@@ -775,6 +790,33 @@ test.describe('@sound refused taps on the lobby, the title, the event hub, the m
     expect(s.scene).toBe('Title');
     expect(s.progress!.playerName).toBe('');
     expect(await cues(page, 'ui.tap')).toBe(2);
+    expect(errors).toEqual([]);
+  });
+  test('a tap on the featured companion sounds the tap when he speaks, none under the closing chapter list', async ({ page }) => {
+    // Arrange: the lobby, with nothing open.
+    const errors = await soundsAt(page, 'scene=Lobby', { save: seedSave({ seenScenes: PAST_INTRO }) });
+    let s = await arrive(page, 'Lobby');
+    const target = s.lobby!.talkTargets[0];
+
+    // Act: a tap on him.
+    await tap(page, target);
+
+    // Assert: he speaks, with the tap.
+    await expect.poll(async () => (await state(page)).lobby?.talk ?? null).not.toBeNull();
+    expect(await cues(page, 'ui.tap')).toBe(1);
+
+    // Act: 이야기 opens the chapter list; then its 닫기 and a tap on him beside the list, in one page task.
+    await tap(page, s.lobby!.buttons.story.rect);
+    await expect.poll(async () => (await state(page)).lobby?.chapterList?.settled ?? false).toBe(true);
+    expect(await cues(page, 'ui.tap')).toBe(2);
+    s = await state(page);
+    const list = await page.evaluate(() => (window.__phaserGame!.scene.getScene('Lobby') as unknown as { list: { rect: { x: number; y: number; w: number; h: number } } }).list.rect);
+    await tapsAtOnce(page, [await named(page, 'chapter-close'), beside(target, list)]);
+    await expect.poll(async () => (await state(page)).lobby?.chapterList ?? null).toBeNull();
+    await settle(page);
+
+    // Assert: 닫기's tap alone.
+    expect(await cues(page, 'ui.tap')).toBe(3);
     expect(errors).toEqual([]);
   });
 });
@@ -1037,21 +1079,6 @@ test.describe('@sound refused taps: care room, story, 회상, 앨범', () => {
   const PAST_FIRSTHEAT = ['prologue_world', 'ch1_intro', 'ch1_amp', 'ch1_firstheat'];
   const PAST_TAEHO_1 = [...PAST_FIRSTHEAT, 'taeho_adult_1'];
 
-  /**
-   * The part of rect `r` outside panel `p` (its largest side strip, 4 px clear of the panel), so a
-   * tap there reaches the button under a closing popup and no button of the popup can take it.
-   */
-  const beside = (r: Rect, p: Rect): Rect => {
-    const m = 4, x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
-    const parts: Rect[] = [
-      { x: x0, y: y0, w: Math.min(x1, p.x - m) - x0, h: r.h },
-      { x: Math.max(x0, p.x + p.w + m), y: y0, w: x1 - Math.max(x0, p.x + p.w + m), h: r.h },
-      { x: x0, y: y0, w: r.w, h: Math.min(y1, p.y - m) - y0 },
-      { x: x0, y: Math.max(y0, p.y + p.h + m), w: r.w, h: y1 - Math.max(y0, p.y + p.h + m) },
-    ].filter(q => q.w >= 8 && q.h >= 8);
-    expect(parts.length, `${JSON.stringify(r)} has no strip outside ${JSON.stringify(p)}`).toBeGreaterThan(0);
-    return parts.sort((a, b) => b.w * b.h - a.w * a.h)[0];
-  };
 
   /**
    * The world rect popup `field` of scene `key` stands at once it has come to rest (a Modal, the
@@ -1166,6 +1193,34 @@ test.describe('@sound refused taps: care room, story, 회상, 앨범', () => {
     // Act + Assert: the other chip is picked, with the tap.
     await tap(page, other.rect!);
     await expect.poll(async () => (await state(page)).care!.calmChoice!.picked).toBe(other.id);
+    expect(await cues(page, 'ui.tap')).toBe(before + 1);
+    expect(errors).toEqual([]);
+  });
+
+  test('@sound the member list\'s role tab shown on its first page sounds no tap, another tab does', async ({ page }) => {
+    // Arrange: the care room's 전체 명단 opens on 전체, its first page.
+    const errors = await withSounds(page, 'scene=Care', seedSave({ questsDone: ['q_ch1_hunt1'], seenScenes: PAST_FIRSTHEAT }));
+    await arrive(page, 'Care');
+    await tap(page, await careRoster(page));
+    await expect.poll(async () => (await state(page)).roster ?? null).not.toBeNull();
+    await settle(page);
+    const before = await cues(page, 'ui.tap');
+
+    // The list's role tabs (in its box, which the bounds list does not walk into).
+    const tab = (i: number): Promise<Rect> => page.evaluate(n => {
+      type B = { name: string; bounds?(): { x: number; y: number; w: number; h: number } };
+      const box = window.__phaserGame!.scene.getScene('Care')!.children.getByName('roster') as unknown as { list: B[] };
+      return box.list.find(o => o.name === `roster-tab-${n}`)!.bounds!();
+    }, i);
+
+    // Act + Assert: 전체 again: nothing changes, silently.
+    await tap(page, await tab(0));
+    await settle(page);
+    expect(await cues(page, 'ui.tap')).toBe(before);
+
+    // Act + Assert: 공격: its members, with the tap.
+    await tap(page, await tab(1));
+    await settle(page);
     expect(await cues(page, 'ui.tap')).toBe(before + 1);
     expect(errors).toEqual([]);
   });
@@ -1316,6 +1371,40 @@ test.describe('@sound refused taps: care room, story, 회상, 앨범', () => {
     await settle(page);
     expect(await cues(page, 'ui.tap')).toBe(6);
     expect((await story(page)).skip).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test('@sound the story\'s 로그 under the closing menu, and 메뉴 over the closing backlog, open with the tap and keep the window paused', async ({ page }) => {
+    // Arrange: a story on its first page.
+    const errors = await withSounds(page, `scene=Story&script=${PICK}`, seedSave(), PICK_PACK);
+    let v = (await arrive(page, 'Story')).story!;
+
+    // Act: 메뉴, then 닫기 and, as the menu slides out, 로그.
+    await tap(page, v.targets.menu.rect);
+    let panel = await rested(page, 'Story', 'gameMenu');
+    v = (await state(page)).story!;
+    await tapsAtOnce(page, [v.gameMenu!.close.rect, beside(v.targets.log, panel)]);
+    await expect.poll(async () => (await story(page)).gameMenu).toBeNull();
+    await settle(page);
+
+    // Assert: the backlog opened, with its tap, and the window stays paused under it.
+    v = await story(page);
+    expect(await cues(page, 'ui.tap')).toBe(3);
+    expect(v.backlog.open).toBe(true);
+    expect(v.paused).toBe(true);
+
+    // Act: the backlog's 닫기 and, as it slides out, 메뉴.
+    panel = await rested(page, 'Story', 'log');
+    v = await story(page);
+    await tapsAtOnce(page, [v.backlog.close, beside(v.targets.menu.rect, panel)]);
+    await expect.poll(async () => (await story(page)).backlog.visible).toBe(false);
+    await settle(page);
+
+    // Assert: the menu opened, with its tap, and the window stays paused under it.
+    v = await story(page);
+    expect(await cues(page, 'ui.tap')).toBe(5);
+    expect(v.gameMenu).not.toBeNull();
+    expect(v.paused).toBe(true);
     expect(errors).toEqual([]);
   });
 

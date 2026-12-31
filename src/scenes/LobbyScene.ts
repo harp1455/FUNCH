@@ -588,7 +588,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     } else rects.push({ ...TAP });
     this.tapZones = rects.map((r) => {
       const z = this.add.zone(r.x, r.y, r.w, r.h).setOrigin(0).setInteractive({ useHandCursor: true });
-      z.on('pointerup', () => this.say());
+      z.on('pointerup', () => { if (this.say()) soundCue(this, 'ui.tap'); });
       return z;
     });
   }
@@ -876,13 +876,17 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
 
   /**
    * A tap on the featured member: one of his lines in the speech panel, for a few seconds; while he
-   * is the care lead, another line of his call (guide_lobby_care), which stays up.
+   * is the care lead, another line of his call (guide_lobby_care), which stays up. True when a line
+   * shows (his zone then sounds the tap); false when the lobby refuses the tap (coming in, leaving,
+   * a list, card, popup or menu up or still closing) or he has no line.
    */
-  private say(): void {
-    if (!this.ready || this.busy()) return;
+  private say(): boolean {
+    if (!this.ready || this.busy()) return false;
     const ctx = getCtx(this), call = this.leadLine();
     const raw = call ?? wordOf(ctx.pack, ctx.progress, this.featured, ctx.tuning, talkRng);
-    if (raw) this.showTalk(raw, call !== null);
+    if (!raw) return false;
+    this.showTalk(raw, call !== null);
+    return true;
   }
 
   /**

@@ -75,12 +75,18 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
     publishState(scene, NAME, null);
   };
 
-  const btn = (x: number, y: number, width: number, label: string, onTap: () => void) => {
+  const btn = (x: number, y: number, width: number, label: string, onTap: () => void | boolean) => {
     const b = new Button(scene, x, y, { width, height: 88, theme: t, label, variant: 'secondary', onTap });
     box.add(b);
     return b;
   };
-  const tabs = roles.map((label, i) => btn(904 + i * 174, 54, 156, label, () => { filter = i; page = 0; paint(); }));
+  // A role tab shows its members from the first page; the tab shown on its first page already does
+  // nothing and sounds no tap (false).
+  const tabs = roles.map((label, i) => btn(904 + i * 174, 54, 156, label, () => {
+    if (filter === i && page === 0) return false;
+    filter = i; page = 0; paint();
+    return true;
+  }).setName(`roster-tab-${i}`));
   btn(1640, 54, 184, '닫기', close);
   closeOnBack(box, close); // the back button closes the list as its 닫기 does
   const prev = btn(604, 922, 180, '이전', () => { page--; paint(); });
