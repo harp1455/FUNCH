@@ -232,8 +232,10 @@ export async function deleteRemote(store: Store, api: ServerApi, name: string, e
   const d = await store.get(docId);
   if (!d) throw new Error('그 사이 이 기기에서 지운 대본입니다. 다시 누르세요');
   if (d.md !== cur.md) await store.addVersion({ docId, at: now, md: cur.md });
+  // A different tab can recreate this file while the DELETE response is in flight.
+  const links = await allLinks(store, api.server);
   if (!(await api.remove(name, etag)).ok) return { kind: 'changed' };
-  for (const [id, l] of await allLinks(store, api.server)) if (l.name === name) await store.updateLink(id, undefined, l);
+  for (const [id, l] of links) if (l.name === name) await store.updateLink(id, undefined, l);
   return { kind: 'ok', docId };
 }
 

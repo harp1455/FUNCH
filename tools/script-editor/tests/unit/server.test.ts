@@ -483,6 +483,20 @@ describe('publishing (how the publish asked for goes)', () => {
 });
 
 describe('deleteRemote', () => {
+  it('keeps the new link if a deleted file was recreated before the response arrived', async () => {
+    const first = server.seed('a.md', md('a'));
+    const id = await openRemote(store, server, 'a.md');
+    const remove = server.remove.bind(server);
+    server.remove = async (name, base) => {
+      const reply = await remove(name, base);
+      server.seed(name, md('a', '새로 올린 판.'));
+      await openRemote(store, server, name);
+      return reply;
+    };
+    expect(await deleteRemote(store, server, 'a.md', first.etag)).toEqual({ kind: 'ok', docId: id });
+    expect((await getLink(store, id))?.etag).toBe((await server.get('a.md')).etag);
+  });
+
   const texts = async () => (await Promise.all((await store.list()).map(d => store.get(d.id)))).map(d => d!.md);
 
   it('deletes a script never opened here, and keeps its text as a doc of this device', async () => {
