@@ -200,9 +200,17 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     expect(serialize(remove(withNew, fresh.id, true))).toBe(serialize(base));
     // a plain remove still gives the next line the removed line's gap
     expect(find(remove(withNew, fresh.id), b.id)!.list[1].gap).toBe(1);
-    const spaced = md('하나.\n\n둘.\n셋.');
-    const [, two, three] = spaced.scripts[0].items;
-    expect(find(remove(spaced, two.id, true), three.id)!.list[1].gap).toBe(0);
+    // two blank lines before the next line stay two
+    const wide = md('하나.\n\n\n둘.');
+    const fresh2 = { ...blank('narration'), text: '' } as Item;
+    expect(serialize(remove(insertAfter(wide, 0, wide.scripts[0].items[0].id, fresh2), fresh2.id, true))).toBe(serialize(wide));
+    // a new first line of a branch leaves the old first line's gap alone, so taking it out gives the file back
+    const branched = md('앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n가 줄.\n**(2 선택)**\n나 줄.\n\n**(합류)**\n끝.');
+    const opt = choices(branched)[0].options[0];
+    const first = { ...blank('narration'), text: '' } as Item;
+    const into = insertIntoBranch(branched, opt.id, first);
+    expect(find(into, opt.branch![0].id)!.list[1].gap).toBe(0);
+    expect(serialize(remove(into, first.id, true))).toBe(serialize(branched));
   });
 
   it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {

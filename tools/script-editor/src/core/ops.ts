@@ -113,9 +113,9 @@ export function insertIntoBranch(doc: ScriptDoc, optionId: string, item: Item): 
   return editChoiceOf(doc, optionId, (c, o) => {
     const needJoin = !c.join && followed && c.options.every(x => x.branch === null);
     const options = c.options.slice();
+    // the old first line keeps its gap, so taking the new line out again gives the file back (review)
     const old = options[o].branch ?? [];
-    const rest = old.length && old[0].gap === 0 ? [{ ...old[0], gap: 1 }, ...old.slice(1)] : old;
-    options[o] = { ...options[o], markerGap: options[o].branch === null ? 1 : options[o].markerGap, branch: [{ ...item, gap: 0 }, ...rest] };
+    options[o] = { ...options[o], markerGap: options[o].branch === null ? 1 : options[o].markerGap, branch: [{ ...item, gap: 0 }, ...old] };
     return needJoin ? { ...c, options, join: true, joinGap: 1 } : { ...c, options };
   });
 }
@@ -133,8 +133,9 @@ export function update(doc: ScriptDoc, id: string, patch: Partial<Item>): Script
 export function remove(doc: ScriptDoc, id: string, closeUp = false): ScriptDoc {
   return editDoc(doc, id, (list, i) => {
     const rest = list.slice(i + 1);
-    // closeUp: an empty line that goes leaves the next line's gap as it was before the line went in
-    if (rest.length) rest[0] = { ...rest[0], gap: closeUp ? Math.min(list[i].gap, rest[0].gap) : list[i].gap };
+    // closeUp: a new empty line that goes leaves the next line's gap as it is (putting a line in never
+    // changes it), so the file is as it was before the line went in
+    if (rest.length && !closeUp) rest[0] = { ...rest[0], gap: list[i].gap };
     return [...list.slice(0, i), ...rest];
   });
 }

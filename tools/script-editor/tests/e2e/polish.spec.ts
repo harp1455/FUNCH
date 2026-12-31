@@ -400,6 +400,76 @@ test.describe('deleting lines (§3)', () => {
     await expect(page.locator('.rows .row .text')).toHaveText(['하나.', '사이.', '둘.']);
   });
 
+  test('undo with the box still empty after a speaker change on an emptied line brings the line back in one press', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '이준', exact: true }).click();
+    await page.keyboard.type('둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await row(page, '둘.').locator('.text').click();
+    await box(page).fill('');
+    await page.locator('.strip').getByRole('button', { name: '태호의 대사로' }).click();
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await expect(row(page, '둘.').locator('.tag', { hasText: '이준' })).toHaveCount(1);
+  });
+
+  test('an empty line that was in the file is undone like any other line', async ({ page }) => {
+    await openMd(page, '# 빈 줄\n\n- 스크립트 ID: `empty_t`\n\n---\n\n하나.\n\n[연출: ]\n\n둘.\n');
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    // tapped and left empty, it goes as an emptied line does, and undo brings it back
+    const empty = page.locator('.rows .row[data-kind=direction]');
+    await empty.locator('.text').click();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(empty).toHaveCount(0);
+    await undoBtn.click();
+    await expect(empty).toHaveCount(1);
+    // filled after another edit, one undo takes back only the filling
+    await row(page, '하나.').locator('.text').click();
+    await box(page).fill('하나다.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await empty.locator('.text').click();
+    await page.keyboard.type('경보음');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(empty).toContainText('경보음');
+    await undoBtn.click();
+    await expect(empty).toHaveCount(1);
+    await expect(empty).not.toContainText('경보음');
+    await expect(row(page, '하나다.')).toHaveCount(1);
+  });
+
+  test('✎N on an emptied first ✎ line goes on to the ✎ line right after it', async ({ page }) => {
+    await openMd(page, '# 틀\n\n- 스크립트 ID: `frame_t2`\n\n---\n\n✎ 첫 줄.\n\n✎ 둘째 줄.\n\n✎ 셋째 줄.\n');
+    const next = page.getByRole('button', { name: /^다음 쓸 줄로/ });
+    await next.click();
+    await expect(box(page)).toHaveValue('✎ 첫 줄.');
+    await box(page).fill('');
+    await next.click();
+    await expect(box(page)).toHaveValue('✎ 둘째 줄.');
+  });
+
+  test('지우기 on an empty new line, or leaving it, gives back the file with its blank lines as they were', async ({ page }) => {
+    await openMd(page, '# 간격\n\n- 스크립트 ID: `gap_t2`\n\n---\n\n하나.\n둘.\n\n\n셋.\n');
+    await mdWith(page, '둘.\n\n\n셋.');
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    await row(page, '하나.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.rows .row')).toHaveCount(4);
+    await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(3);
+    await expect(undoBtn).toBeDisabled();
+    await row(page, '둘.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.rows .row')).toHaveCount(4);
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(page.locator('.rows .row')).toHaveCount(3);
+    await expect(undoBtn).toBeDisabled();
+    await page.waitForTimeout(800);
+    expect(await storedMd(page)).toContain('하나.\n둘.\n\n\n셋.');
+  });
+
   test('an empty new line whose own tag sheet is open is not stored', async ({ page }) => {
     await newDoc(page, '하나.');
     await mdWith(page, '하나.');

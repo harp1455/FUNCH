@@ -134,7 +134,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const now = loc?.list[loc.index];
     // a picked directive (opened in a box from a ✎ frame) left empty goes, as an emptied line does;
     // reopen is still set, so its undo step does not hold the empty line
-    if (now && now.kind === 'direction' && isPicked(now.tag) && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid, true));
+    if (now && now.kind === 'direction' && isPicked(now.tag) && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid, freshEmpty(docRef.current!, rid)));
     reopen.current = null;
     if (now && (now.kind === 'speech' || now.kind === 'player' || now.kind === 'narration' || (now.kind === 'direction' && !isPicked(now.tag)))) setEdit(rid);
   }, [sheet]);
@@ -221,8 +221,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     clearTimeout(draftTimer.current);
     // an empty line still being written is not stored: the game refuses one (review)
     let out = withTyped(d);
-    const open = openEmpty(out);
-    if (open) out = ops.remove(out, open, true);
+    const open = emptyOpen(out);
+    if (open) out = ops.remove(out, open.id, open.fresh);
     await sv.save(serialize(out), out.title || sv.written.name);
     storedRef.current = sv.written;
     return !sv.stopped && !sv.pending;
@@ -255,16 +255,28 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   }, []);
 
   /** Makes `next` the document; by default the previous state goes on the undo stack. */
-  /** The open row of `d` when it is an empty line still being written, one that would go if left so. */
-  const openEmpty = (d: ScriptDoc): string | null => {
+  /**
+   * The open row of `d` when it is an empty line still being written, one that would go if left so:
+   * `fresh` when this editor put it in (the last undo step does not have it), not fresh when a speaker
+   * change emptied a line that has text in the last step. A row that is empty in the last step too, or
+   * with no step yet, is as the file had it: an ordinary row, so null (review).
+   */
+  const emptyOpen = (d: ScriptDoc): { id: string; fresh: boolean } | null => {
     // a line whose box is shut only while its own tag's sheet is open is still being written
     const e = editingRef.current ?? reopen.current;
     if (!e || e.startsWith('o:')) return null;
     const loc = ops.find(d, e);
     const it = loc?.list[loc.index];
     if (!it || textOf(it).trim()) return null;
-    return it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || (it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim())) ? e : null;
+    if (!(it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || (it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim())))) return null;
+    const top = undo.current[undo.current.length - 1];
+    if (!top) return null;
+    const was = ops.find(top, e);
+    if (!was) return { id: e, fresh: true };
+    return textOf(was.list[was.index]).trim() ? { id: e, fresh: false } : null;
   };
+  /** True when `id` is the open empty line this editor just put in: taking it out gives the file back as it was. */
+  const freshEmpty = (d: ScriptDoc, id: string) => { const o = emptyOpen(d); return !!o && o.fresh && o.id === id; };
 
   const apply = (next: ScriptDoc, keepUndo = true) => {
     const cur = docRef.current;
@@ -272,18 +284,18 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (keepUndo) {
       // an undo step never holds an empty line still being written: undo would bring it back closed
       // and empty, a line the game refuses; a step that changes nothing else is not kept (review)
-      const open = openEmpty(cur);
-      const step = open ? ops.remove(cur, open, true) : cur;
+      const open = emptyOpen(cur);
       const top = undo.current[undo.current.length - 1];
-      if (!open) undo.current.push(step);
-      else {
+      if (!open) undo.current.push(cur);
+      else if (open.fresh) {
+        const step = ops.remove(cur, open.id, true);
         const s = serialize(step);
         // only the empty line went: the step that put it in is spent, as on the undo button
         if (s === serialize(next)) { if (top && serialize(top) === s) undo.current.pop(); }
-        // the step that put the line in is the same doc already: one press undoes it. A line that is
-        // in the last step was not new: what emptied it (a speaker change) kept it there (review)
-        else if (!top || (serialize(top) !== s && !ops.find(top, open))) undo.current.push(step);
+        // the step that put the line in is the same doc already: one press undoes it
+        else if (!top || serialize(top) !== s) undo.current.push(step);
       }
+      // otherwise a speaker change emptied a line with text: the last step has it as it was (review)
       if (undo.current.length > UNDO_MAX) undo.current.shift();
       redo.current = [];
     }
@@ -342,7 +354,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (how === 'back') {
       // Backspace in an empty line: the line goes and the one above it opens (spec §3)
       const prev = loc.index > 0 ? loc.list[loc.index - 1] : null;
-      apply(ops.remove(cur, itemId, true));
+      apply(ops.remove(cur, itemId, freshEmpty(cur, itemId)));
       const up = prev && prev.kind !== 'choice' && !(prev.kind === 'direction' && isPicked(prev.tag)) ? prev.id : null;
       setEdit(up);
       caretEnd.current = up;
@@ -352,7 +364,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // Lines pasted into an emptied direction take its place as narration (review)
     const dropDirection = !text && it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim());
     if (!text && (textual || dropDirection) && !(dropDirection && how === 'enter' && lines.length)) {
-      next = ops.remove(cur, itemId, true);
+      next = ops.remove(cur, itemId, freshEmpty(cur, itemId));
       const to = how === 'enter' && !lines.length && textual ? nextPlace(cur, next, itemId) : null;
       apply(to ? to.doc : next);
       setEdit(to ? to.id : null);
@@ -437,7 +449,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (e.startsWith('o:')) {
       const c = ops.choiceOf(cur, e.slice(2));
       if (c && c.options.length > 1) apply(ops.removeOption(cur, e.slice(2)));
-    } else apply(ops.remove(cur, e));
+    } else apply(ops.remove(cur, e, freshEmpty(cur, e)));
     setEdit(null);
   };
 
@@ -520,11 +532,24 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   /** Opens the next line still to write (✎) after the one being edited or selected, wrapping to the first. */
   const toFrame = () => {
     const from = editingRef.current ?? selected[selected.length - 1] ?? lastKey.current;
+    const before = docRef.current!;
     // the open line is saved first: an emptied ✎ line goes, and the next one is looked for after that (review)
     flushEdit();
     const d = docRef.current!;
-    const still = from && (from.startsWith('o:') ? ops.choiceOf(d, from.slice(2)) : ops.find(d, from));
-    const to = nextFrame(d, still ? from : anchor.current);
+    const still = !from || (from.startsWith('o:') ? ops.choiceOf(d, from.slice(2)) : ops.find(d, from));
+    let to = still ? nextFrame(d, from) : null;
+    if (!still) {
+      // the line went: the next ✎ line after where it was, in the order from before it went (review)
+      const left = frameSlots(d);
+      const all = frameSlots(before).length;
+      for (let k = from!, n = 0; !to && n <= all; n++) {
+        const hit = nextFrame(before, k);
+        if (!hit || hit.key === from) break;
+        to = left.find(s => s.key === hit.key) ?? null;
+        k = hit.key;
+      }
+      to ??= left[0] ?? null;
+    }
     if (!to) return;
     setSelected([]); setSi(to.scriptIdx); setEdit(to.key);
     const at = to.key.startsWith('o:') ? `[data-option="${to.key.slice(2)}"]` : `[data-id="${to.key}"]`;
@@ -616,9 +641,9 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         <button class="ib" aria-label="되돌리기" disabled={!undo.current.length} onMouseDown={e => e.preventDefault()} onClick={() => {
           // an empty new line being written (empty in the doc and in its box) only goes, with no undo step
           // of its own; when the last step was the one that put it in, that step is spent too (review)
-          const open = openEmpty(docRef.current!);
-          if (open && !clean(live.current)) {
-            const next = ops.remove(docRef.current!, open, true);
+          const open = emptyOpen(docRef.current!);
+          if (open?.fresh && !clean(live.current)) {
+            const next = ops.remove(docRef.current!, open.id, true);
             apply(next, false);
             setEdit(null);
             const top = undo.current[undo.current.length - 1];
@@ -626,7 +651,11 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
             bump(x => x + 1);
             return;
           }
-          flushEdit();
+          // a line as the file had it, empty and left so, stays as it is: saving its box would take it away
+          const e = editingRef.current;
+          const loc = e && !e.startsWith('o:') && !open ? ops.find(docRef.current!, e) : null;
+          if (loc && !textOf(loc.list[loc.index]).trim() && !clean(live.current)) setEdit(null);
+          else flushEdit();
           // a step that is the doc as it is would make a press that does nothing: passed over
           const now = serialize(docRef.current!);
           let prev = undo.current.pop();
@@ -746,7 +775,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         return <DirectiveSheet key={`${sheet.itemId}:${sheet.tag}`} tag={row ? row.tag : sheet.tag} value={row ? row.text : ''} isNew={!row} settings={settings}
           used={usedNow()} assets={assetState} onRefresh={() => void refreshAssets(true)}
           onClose={() => setSheet(null)}
-          onRemove={row ? () => { setSheet(null); apply(ops.remove(doc, row.id)); } : undefined}
+          onRemove={row ? () => { setSheet(null); apply(ops.remove(doc, row.id, freshEmpty(doc, row.id))); } : undefined}
           onApply={(tag, text) => {
             setSheet(null);
             if (row) apply(ops.update(doc, row.id, { tag, text } as Partial<Item>));
