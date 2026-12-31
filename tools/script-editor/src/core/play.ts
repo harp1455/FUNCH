@@ -110,7 +110,15 @@ function settle(c: Cursor): Cursor {
   const stack = c.stack.map(f => ({ ...f }));
   let { bg } = c;
   const heard = [...(c.heard ?? [])];
-  let notes: { text: string; sound: boolean }[] = c.note ? [{ text: c.note, sound: false }] : [];
+  let notes: { text: string; sound: boolean; tag: string }[] = [];
+  // On a single line music and CG replace an earlier value. Effects accumulate.
+  const addNote = (item: Item) => {
+    if (item.kind !== 'direction') return;
+    const tag = item.tag.trim(), text = noteOf(tag, item.text);
+    if (text === null) return;
+    if (tag === '음악' || tag === 'CG') notes = notes.filter(n => n.tag !== tag);
+    notes.push({ text, sound: isSound(item), tag });
+  };
   const note = () => (notes.length ? notes.map(n => n.text).join(' / ') : null);
   for (;;) {
     const top = stack[stack.length - 1];
@@ -126,8 +134,7 @@ function settle(c: Cursor): Cursor {
     if (visible(it)) {
       if (it.kind !== 'choice') {
         for (const cue of soundsAhead(stack)) {
-          const shown = cue.kind === 'direction' ? noteOf(cue.tag.trim(), cue.text) : null;
-          if (shown !== null) notes.push({ text: shown, sound: true });
+          addNote(cue);
           heard.push(cue.id);
         }
       }
@@ -140,10 +147,7 @@ function settle(c: Cursor): Cursor {
     }
     if (it.kind === 'direction' && !heard.includes(it.id)) {
       if (it.tag.trim() === '배경') bg = it.text;
-      else {
-        const shown = noteOf(it.tag.trim(), it.text);
-        if (shown !== null) notes.push({ text: shown, sound: isSound(it) });
-      }
+      else addNote(it);
     }
     top.i += 1;
   }

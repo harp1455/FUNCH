@@ -728,7 +728,10 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     apply(p);
     if (!(await saveNow()) || !api) return; // the saver said what became of it
     const l = { server: api.server, name, etag: current.etag, base: current.md };
-    await setLink(store, id, l);
+    if (!(await setLink(store, id, l))) {
+      toast('대본 연결이 바뀌었습니다. 목록에서 다시 여세요');
+      return;
+    }
     setLinkState(l);
     toast('서버 대본을 받았습니다. 내 글은 판 기록에 남겼습니다');
   };

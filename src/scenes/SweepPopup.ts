@@ -100,18 +100,21 @@ export function openSweep(scene: Phaser.Scene, theme: Theme, offer: SweepOffer, 
  * it). 닫기 closes it, then `onClose` runs.
  * @example openSweepLocked(this, theme, '[머슬팩토리] 토벌', medals, () => this.publish());
  */
-export function openSweepLocked(scene: Phaser.Scene, theme: Theme, title: string, medals: readonly { name: string; has: boolean }[], onClose: () => void): Modal {
+export function openSweepLocked(scene: Phaser.Scene, theme: Theme, title: string, medals: readonly { name: string; has: boolean }[], onClose: () => void, hint?: string): Modal {
   const t = theme, col = t.colors, sp = t.space, inner = POPUP.w - 2 * sp[6];
   const what = addText(scene, t, 'body', SWEEP_LINES.locked, col.textDim, { wrapWidth: inner });
+  const tip = hint ? addText(scene, t, 'body', hint, col.text, { wrapWidth: inner }) : null;
+  const intro = what.height + (tip ? sp[3] + tip.height : 0);
   const head = 2 * sp[6] + Math.round(t.text.caption.size * t.text.caption.lineHeight) + sp[2] + Math.round(t.text.subheading.size * t.text.subheading.lineHeight) + sp[5];
-  const h = head + what.height + sp[4] + medals.length * ROW_H.medal + sp[6];
+  const h = head + intro + sp[4] + medals.length * ROW_H.medal + sp[6];
   const modal = new Modal(scene, { x: (SAFE.w - POPUP.w) / 2, y: Math.round((SAFE.h - h) / 2), w: POPUP.w, h }, {
     title: SWEEP_LINES.lockedTitle, eyebrow: title, theme: t, onClose,
   });
   const b = modal.contentRect(), g = scene.add.graphics();
   modal.panel.add([g, what.setPosition(b.x, b.y)]);
+  if (tip) modal.panel.add(tip.setPosition(b.x, b.y + what.height + sp[3]));
   medals.forEach((m, i) => {
-    const cy = b.y + what.height + sp[4] + i * ROW_H.medal + ROW_H.medal / 2;
+    const cy = b.y + intro + sp[4] + i * ROW_H.medal + ROW_H.medal / 2;
     drawStar(g, t, b.x + STAR_R, cy, STAR_R, m.has ? col.gold : col.panelEdge, m.has);
     const name = addText(scene, t, 'labelSmall', '', m.has ? col.text : col.textDim).setOrigin(0, 0.5).setPosition(b.x + 2 * STAR_R + sp[4], cy);
     fitText(name, m.name, { w: b.w / 2, h: ROW_H.medal });

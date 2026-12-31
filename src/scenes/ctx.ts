@@ -51,6 +51,8 @@ export type GameCtx = {
   baseTuning: Tuning;
   /** The player's settings (메뉴 › 설정), stored under SETTINGS_KEY in `store`. */
   settings: Settings;
+  /** Use temporary settings without overwriting unreadable preferences this launch. */
+  settingsUnreadable?: boolean;
   /** The player's honorific, config meta.playerTitle (R24) — what a script's `{{title}}` becomes. */
   playerTitle: string;
   /** config meta.appVersion, shown on the title. */
@@ -202,6 +204,7 @@ export function commitSettings(scene: Phaser.Scene, next: Settings): Tuning {
   const tuning = applySettings(ctx.baseTuning, next);
   scene.registry.set(CTX_KEY, { ...ctx, settings: next, tuning });
   ctx.sound.setLevel(next.sound);
+  if (ctx.settingsUnreadable) return tuning;
   void ctx.store.set(SETTINGS_KEY, JSON.stringify(next)).catch((e: unknown) => console.warn('settings: could not store them', e));
   return tuning;
 }

@@ -11,6 +11,13 @@ import type { ContentPack, SceneDef } from '../../../src/core/types';
 const scene = (next?: SceneDef['next']): SceneDef => ({ id: 's', kind: 'story', requires: [], script: 's', onComplete: {}, ...(next ? { next } : {}) });
 
 describe('afterScene', () => {
+  it('requires the first bond even when a scene chains directly to an attack', () => {
+    const pack = loadBasePack(), p = newProgress(pack);
+    const next = { scene: 'ch1_ep_gym_attack' };
+    expect(chainTarget(pack, p, scene(next), false)).toBeNull();
+    expect(chainTarget(pack, { ...p, seenScenes: ['ijun_adult_1'] }, scene(next), false)).toEqual(next);
+  });
+
   it('returns next on a first play', () => {
     expect(afterScene(scene({ scene: 'b' }), false)).toEqual({ scene: 'b' });
     expect(afterScene(scene({ run: 'r' }), false)).toEqual({ run: 'r' });

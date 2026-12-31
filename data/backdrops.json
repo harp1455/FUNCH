@@ -3,6 +3,9 @@
   "rows": [
     { "key": "bg_jjimjilbang", "place": "찜질방|불가마|사우나|한증막" },
     { "key": "bg_ballpark_night", "place": "^(?!.*[축농배족탁당피정]구장).*(야구장|구장|관중석|더그아웃|마운드)", "time": "저녁|밤|새벽|자정|심야|야간" },
+    { "key": "bg_muscle_factory_night", "place": "헬스장 *앞|머슬팩토리 *앞", "time": "저녁|밤|새벽|자정|심야|야간" },
+    { "key": "bg_muscle_factory_heat", "place": "(헬스장|머슬팩토리) *(내부|안)", "time": "붉은 *아지랑이" },
+    { "key": "bg_forest_path_night", "place": "숲(속)? *오솔길", "time": "밤|새벽|자정|심야|야간" },
     { "key": "bg_hallway_day", "place": "복도" },
     { "key": "bg_boxing_gym_night", "place": "(훈련실|체육관) (문|입구)|복싱|권투" },
     { "key": "bg_highrise_gym_night", "place": "훈련실" },

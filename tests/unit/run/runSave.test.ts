@@ -127,6 +127,15 @@ describe('the hunt in progress in the save', () => {
     expect(savedRun(keeping(run), pack)).not.toHaveProperty('back');
   });
 
+  it('never pays a win before the last battle or with a contradictory count', () => {
+    const restore = (index: number, fought: number) =>
+      savedRun(keeping(saved({ ...runAt(index), fought, status: 'won' })), pack);
+    expect(restore(0, 0)).toBeNull();
+    expect(restore(0, 3)).toBeNull();
+    expect(restore(2, 2)).toBeNull();
+    expect(restore(2, 3)?.rs.status).toBe('won');
+  });
+
   it('settling the run takes it out in the write that pays it, also when it pays nothing', () => {
     // Arrange
     const won: RunState = { ...runAt(2), status: 'won' };

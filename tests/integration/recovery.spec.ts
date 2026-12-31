@@ -7,7 +7,7 @@
 // Failures are made by wrapping Storage.prototype in an init script (no storage is touched there).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { EVIDENCE, arrive as arriveAt, open, seed, seedSave, state as stateOf, tap } from './game';
+import { EVIDENCE, arrive as arriveAt, open, seed, seedSave, state as stateOf, tap, tapsAtOnce } from './game';
 import type { Screens } from './screens';
 import { passGreeting } from './play';
 
@@ -143,7 +143,10 @@ test('@flow the game starts with MSAA off, and 다시 시작 in the diagnostics 
   await arrive(page, 'Title');
   const msaa = () => page.evaluate(() => (window.__phaserGame!.renderer as unknown as { gl: WebGLRenderingContext }).gl.getContextAttributes()?.antialias);
   expect(await msaa()).toBe(false);
-  await tapVersion(page, 5);
+  // Five separate round trips to software WebGL can take longer than the two-second gesture.
+  const version = (await state(page)).title!.targets.version;
+  await tapsAtOnce(page, Array(5).fill(version));
+  await expect(panel(page)).toBeVisible();
   await panel(page).getByRole('button', { name: '켬' }).nth(1).click(); // MSAA 켬
   await Promise.all([page.waitForEvent('load'), panel(page).getByRole('button', { name: '다시 시작' }).click()]);
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
