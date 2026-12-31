@@ -1,7 +1,8 @@
 // The preview's reading cursor (spec §4 "미리보기"). Walks the document model directly, so a
 // branch's end continues after its choice (the join) without copying anything.
 import { parseEffects } from './game';
-import { isEndMarker, type Item, type Script } from './model';
+import { isEndMarker, type Choice, type Item, type Script } from './model';
+import { endsAll } from './parse';
 import { MUSIC_OFF, soundKey } from '../vendor/game/scriptMd';
 
 /** One list being read: a script's items or a branch, and the index in it. */
@@ -41,20 +42,62 @@ export function noteOf(tag: string, text: string): string | null {
 
 const isSound = (it: Item) => it.kind === 'direction' && (it.tag.trim() === '효과음' || it.tag.trim() === '음악');
 
-/**
- * The sound cues after row `i` of `items` that the game puts on that row: those right before a choice
- * (the line that carries it) or before the scene end (the last line), past notes (FORMAT §2).
- */
-function soundsAhead(items: Item[], i: number): Item[] {
+/** The sound cues from row `j` of `items` on, past notes, and the row they run up to (none at the list's end). */
+function cuesFrom(items: Item[], j: number): { cues: Item[]; at: Item | undefined } {
   const cues: Item[] = [];
-  let j = i + 1;
   for (; j < items.length; j++) {
     const it = items[j];
     if (isSound(it)) cues.push(it);
     else if (!(it.kind === 'memo' || (it.kind === 'direction' && it.tag.trim() === '메모'))) break;
   }
-  const at = items[j];
-  return at && (at.kind === 'choice' || (at.kind === 'flow' && isEndMarker(at.text))) ? cues : [];
+  return { cues, at: items[j] };
+}
+
+const isEnd = (it: Item | undefined) => it?.kind === 'flow' && isEndMarker(it.text);
+
+/**
+ * How many path ends of `items` go on past it, as the game counts the lines waiting for a (합류): 0
+ * when every path ended, null when an option with no line of its own goes on (the game refuses a
+ * scene end there).
+ */
+function endsOf(items: Item[]): number | null {
+  if (endsAll(items)) return 0;
+  let k = items.length - 1;
+  while (k >= 0 && !visible(items[k])) k--;
+  const last = items[k];
+  if (!last) return null;
+  return last.kind === 'choice' ? (last.join ? joinEnds(last) : null) : 1;
+}
+
+/** How many path ends reach the choice's (합류), or null as for endsOf. */
+function joinEnds(c: Choice): number | null {
+  let n = 0;
+  for (const o of c.options) {
+    const e = o.branch && o.branch.length ? endsOf(o.branch) : null;
+    if (e === null) return null;
+    n += e;
+  }
+  return n;
+}
+
+/**
+ * The sound cues that the game puts on the line the cursor is on (FORMAT §2): those right after it,
+ * past notes, when a choice (the line that carries it) or the scene end (the last line) follows.
+ * When its branch runs out, the cues there wait at a (N 선택) or (합류), which drops them; but those
+ * after the (합류), right before the scene end, sound on this line when its path is the only one
+ * that reaches that (합류) (review), also through inner choices that end their branches.
+ */
+function soundsAhead(stack: Frame[]): Item[] {
+  let k = stack.length - 1;
+  const here = cuesFrom(stack[k].items, stack[k].i + 1);
+  if (here.at) return here.at.kind === 'choice' || isEnd(here.at) ? here.cues : [];
+  while (--k >= 0) {
+    const c = stack[k].items[stack[k].i];
+    if (c.kind !== 'choice' || !c.join) return [];
+    const after = cuesFrom(stack[k].items, stack[k].i + 1);
+    if (after.at) return isEnd(after.at) && joinEnds(c) === 1 ? after.cues : [];
+  }
+  return [];
 }
 
 /**
@@ -82,7 +125,7 @@ function settle(c: Cursor): Cursor {
     const it = top.items[top.i];
     if (visible(it)) {
       if (it.kind !== 'choice') {
-        for (const cue of soundsAhead(top.items, top.i)) {
+        for (const cue of soundsAhead(stack)) {
           const shown = cue.kind === 'direction' ? noteOf(cue.tag.trim(), cue.text) : null;
           if (shown !== null) notes.push({ text: shown, sound: true });
           heard.push(cue.id);

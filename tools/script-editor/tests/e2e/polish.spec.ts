@@ -603,6 +603,32 @@ test.describe('deleting lines (§3)', () => {
     expect(md).toContain('**태호:** 갈래2.\n\n새 줄.\n[장면 끝]');
   });
 
+  test('Enter or a paste in a note after the scene end puts the new lines before the scene end', async ({ page }) => {
+    await openMd(page, '# 끝\n\n- 스크립트 ID: `end_t4`\n\n---\n\n**태호:** 하나.\n\n[장면 끝]\n\n[메모: 다음 화]\n');
+    const before = (md: string, line: string) => md.indexOf(line) >= 0 && md.indexOf(line) < md.indexOf('[장면 끝]');
+    // Enter in the note's box: the new line opens before the scene end
+    await row(page, '다음 화').locator('.text').click();
+    await expect(box(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    let md = await mdWith(page, '둘.');
+    expect(before(md, '둘.')).toBe(true);
+    expect(md.trimEnd().endsWith('[메모: 다음 화]')).toBe(true);
+    // lines pasted into the note go there too
+    await row(page, '다음 화').locator('.text').click();
+    await box(page).evaluate(e => {
+      const t = e as HTMLTextAreaElement;
+      t.value = '다음 화\n붙인 줄.';
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    md = await mdWith(page, '붙인 줄.');
+    expect(before(md, '붙인 줄.')).toBe(true);
+    expect(md.indexOf('둘.')).toBeLessThan(md.indexOf('붙인 줄.'));
+    expect(md.trimEnd().endsWith('[메모: 다음 화]')).toBe(true);
+  });
+
   test('an empty new line whose own tag sheet is open is not stored', async ({ page }) => {
     await newDoc(page, '하나.');
     await mdWith(page, '하나.');

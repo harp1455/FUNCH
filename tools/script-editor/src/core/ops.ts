@@ -356,8 +356,9 @@ export function reachesJoin(c: Choice): boolean {
 
 /**
  * The speaker of the last speech line read before the item `id` on its way through the script: up its
- * own list, then up the list around the choice whose branch holds it, and so on. 🅄 lines, narration,
- * directions and earlier choices are passed over. Null when no one has spoken before it.
+ * own list, then up the list around the choice whose branch holds it, and so on. 🅄 lines, narration and
+ * directions are passed over; an earlier choice's branches that lead on are read (lastSpeakerIn). Null
+ * when no one has spoken before it.
  * @example lastSpeakerBefore(doc, choice.id) // '이준'
  */
 export function lastSpeakerBefore(doc: ScriptDoc, id: string): string | null {
@@ -365,12 +366,30 @@ export function lastSpeakerBefore(doc: ScriptDoc, id: string): string | null {
   for (;;) {
     const loc = find(doc, at);
     if (!loc) return null;
-    for (let i = loc.index - 1; i >= 0; i--) {
-      const it = loc.list[i];
-      if (it.kind === 'speech' && it.speaker.trim() !== '') return it.speaker;
-    }
+    const found = lastSpeakerIn(loc.list, loc.index - 1);
+    if (found !== null) return found;
     const owner = ownerOf(doc, at);
     if (!owner) return null;
     at = owner.choice.id;
   }
+}
+
+/**
+ * The speaker of the last speech line in `list` up to row `from`, read backward. An earlier choice is
+ * looked into: its branches that go on to its join, the one shown last first (it stands right above);
+ * one with no speech passes on to the rows above the choice (review).
+ */
+function lastSpeakerIn(list: Item[], from: number): string | null {
+  for (let i = from; i >= 0; i--) {
+    const it = list[i];
+    if (it.kind === 'speech' && it.speaker.trim() !== '') return it.speaker;
+    if (it.kind !== 'choice') continue;
+    for (let k = it.options.length - 1; k >= 0; k--) {
+      const b = it.options[k].branch;
+      if (!b || !b.length || endingAt(b) >= 0) continue;
+      const found = lastSpeakerIn(b, b.length - 1);
+      if (found !== null) return found;
+    }
+  }
+  return null;
 }

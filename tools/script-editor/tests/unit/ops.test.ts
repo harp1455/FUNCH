@@ -277,4 +277,20 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     expect(lastSpeakerBefore(solo, solo.scripts[0].items[1].id)).toBeNull();
     expect(lastSpeakerBefore(solo, solo.scripts[0].items[2].id)).toBeNull();
   });
+
+  it('lastSpeakerBefore looks into the branches of an earlier choice that lead on to the line', () => {
+    const ask = (one: string, two: string) => md(`**태호:** 묻는다.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n${one}\n\n**(2 선택)**\n${two}\n\n**(합류)**\n지문.\n> **선택지**\n> 1. 다\n> 2. 라\n\n뒤.`);
+    const second = (d: ReturnType<typeof md>) => d.scripts[0].items.filter((i): i is Choice => i.kind === 'choice')[1];
+    // every path to the second choice ends with 이준 speaking
+    const both = ask('**이준:** 하나.', '**이준:** 둘.');
+    expect(lastSpeakerBefore(both, second(both).id)).toBe('이준');
+    // the branch shown last, right above, when they differ
+    const differ = ask('**이준:** 하나.', '**무진:** 둘.');
+    expect(lastSpeakerBefore(differ, second(differ).id)).toBe('무진');
+    // a branch that ended leads nowhere, and a branch with no speech passes on to the lines above
+    const ended = ask('**무진:** 끝.\n[장면 끝]', '지문만.');
+    expect(lastSpeakerBefore(ended, second(ended).id)).toBe('태호');
+    const someEnd = ask('**이준:** 하나.', '**무진:** 끝.\n[장면 끝]');
+    expect(lastSpeakerBefore(someEnd, second(someEnd).id)).toBe('이준');
+  });
 });

@@ -420,13 +420,15 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (how === 'enter' && (textual || it.kind === 'direction')) {
       let after = itemId;
       const kind: ItemKind = it.kind === 'direction' ? 'narration' : it.kind;
+      // never after a scene end (a note may follow it): insertNear puts the first new line before the
+      // ending, and each next one follows the one before (review)
       for (const line of lines) {
         const extra = { ...ops.blank(kind, it), text: clean(line) } as Item;
-        next = ops.insertAfter(next, si, after, extra);
+        next = ops.insertNear(next, si, after, extra);
         after = extra.id;
       }
       const fresh = ops.blank(kind, it);
-      next = ops.insertAfter(next, si, after, fresh);
+      next = ops.insertNear(next, si, after, fresh);
       if (dropDirection) next = ops.remove(next, itemId);
       apply(next);
       setEdit(fresh.id);
