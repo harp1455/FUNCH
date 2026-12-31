@@ -1,6 +1,7 @@
 // Edit operations on the document. Every one returns a new document and leaves the old one as
 // it was (structural sharing), so the undo stack can keep earlier states as they are.
 import { newId, type Choice, type ChoiceOption, type Item, type ItemKind, type ScriptDoc } from './model';
+import { endsAll } from './parse';
 
 /** Where an item sits: the list holding it (a script's items or a branch) and its index. */
 export type Loc = { list: Item[]; index: number };
@@ -270,7 +271,13 @@ export function appendToBranch(doc: ScriptDoc, optionId: string, item: Item): Sc
   const c = choiceOf(doc, optionId);
   const b = c?.options.find(o => o.id === optionId)?.branch;
   if (!b || b.length === 0) return insertIntoBranch(doc, optionId, item);
-  return insertAfter(doc, 0, b[b.length - 1].id, item);
+  if (!endsAll(b)) return insertAfter(doc, 0, b[b.length - 1].id, item);
+  // a branch whose paths end keeps its ending ([장면 끝], a goto, a choice that ends every path) last:
+  // the game reads no line after it (review)
+  let k = b.length - 1;
+  const blankMemo = (it: Item) => it.kind === 'memo' && it.raw.trim() === '';
+  while (k > 0 && blankMemo(b[k])) k--;
+  return k === 0 ? insertIntoBranch(doc, optionId, item) : insertAfter(doc, 0, b[k - 1].id, item);
 }
 
 /**

@@ -228,7 +228,8 @@ export function castName(settings: Settings, name: string | null): string | null
 
 /**
  * A `[모습]` value with `who`'s look set to `look`: the game reads several `이름 모습` parts split by
- * commas, so the other people's parts stay where they are; a part that names no cast member goes.
+ * commas, so the other people's parts stay where they are; a part that is not a cast name with a
+ * look (which the game refuses) goes.
  * @example withLook(s, '무진 수인, 태호 기본', '태호', '수인') // '무진 수인, 태호 수인'
  */
 export function withLook(settings: Settings, value: string, who: string, look: string): string {
@@ -237,7 +238,7 @@ export function withLook(settings: Settings, value: string, who: string, look: s
   for (const part of value.split(/[,，]/).map(p => p.trim()).filter(Boolean)) {
     const n = castName(settings, lookParts(part).name);
     if (n === who) { if (!put) out.push(`${who} ${look}`); put = true; }
-    else if (n) out.push(part);
+    else if (n && lookParts(part).look) out.push(part);
   }
   if (!put) out.push(`${who} ${look}`);
   return out.join(', ');

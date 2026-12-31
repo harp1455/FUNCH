@@ -165,7 +165,7 @@ export function parse(text: string): ScriptDoc {
 
 /** True when every path through `items` has ended: it ends in an end marker, or in a choice without a
  * join whose options all have branches that end. */
-function endsAll(items: Item[]): boolean {
+export function endsAll(items: Item[]): boolean {
   let k = items.length - 1;
   while (k >= 0 && isBlankMemo(items[k])) k--;
   const last = items[k];

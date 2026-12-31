@@ -122,26 +122,41 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const pickerOpen = sheet?.t === 'directive' || sheet?.t === 'kind';
   useEffect(() => { if (api && pickerOpen && !assetState.busy) void refreshAssets(false); }, [pickerOpen]);
 
+  /**
+   * A line whose own name tag was tapped while it was being written: its box opens again when the
+   * sheet closes, so it is written on, or goes by the usual rules if it is left empty (review).
+   */
+  const reopen = useRef<string | null>(null);
+  useEffect(() => {
+    if (sheet || !reopen.current) return;
+    const rid = reopen.current;
+    reopen.current = null;
+    const loc = ops.find(docRef.current!, rid);
+    const now = loc?.list[loc.index];
+    if (now && (now.kind === 'speech' || now.kind === 'player' || now.kind === 'narration' || (now.kind === 'direction' && !isPicked(now.tag)))) setEdit(rid);
+  }, [sheet]);
+
   const setEdit = (v: string | null) => { editingRef.current = v; setEditing(v); if (v) lastKey.current = v; if (v && !v.startsWith('o:')) anchor.current = v; };
 
   /**
-   * Before rows of `doc` go: where the next new line goes (the anchor) moves off them, to the row
-   * above in the same list, else the choice whose branch held them, else the row below, so it is not
-   * put at the end of the script (review).
+   * When the doc goes from `before` to `after` (an edit, undo, redo) and the row where the next new
+   * line goes (the anchor) is not in `after`, the anchor moves, by `before`'s rows, to the nearest row
+   * still there: the one above in the same list, else the choice whose branch held it (and on up),
+   * else the one below. So the next line is never put at the end of the script (review).
    */
-  const anchorOff = (doc: ScriptDoc, ids: string[]) => {
-    const gone = new Set(ids);
+  const anchorOff = (before: ScriptDoc, after: ScriptDoc) => {
+    const there = (id: string) => !!ops.find(after, id);
     const near = (id: string): string | null => {
-      const loc = ops.find(doc, id);
+      const loc = ops.find(before, id);
       if (!loc) return null;
-      for (let i = loc.index - 1; i >= 0; i--) if (!gone.has(loc.list[i].id)) return loc.list[i].id;
-      const owner = ops.ownerOf(doc, id)?.choice.id;
-      if (owner) return gone.has(owner) ? near(owner) : owner;
-      for (let i = loc.index + 1; i < loc.list.length; i++) if (!gone.has(loc.list[i].id)) return loc.list[i].id;
+      for (let i = loc.index - 1; i >= 0; i--) if (there(loc.list[i].id)) return loc.list[i].id;
+      const owner = ops.ownerOf(before, id)?.choice.id;
+      if (owner) return there(owner) ? owner : near(owner);
+      for (let i = loc.index + 1; i < loc.list.length; i++) if (there(loc.list[i].id)) return loc.list[i].id;
       return null;
     };
-    if (anchor.current && gone.has(anchor.current)) anchor.current = near(anchor.current);
-    if (lastKey.current && gone.has(lastKey.current)) lastKey.current = anchor.current;
+    if (anchor.current && !there(anchor.current)) anchor.current = near(anchor.current);
+    if (lastKey.current && !lastKey.current.startsWith('o:') && !there(lastKey.current)) lastKey.current = anchor.current;
   };
 
   // load, and keep a version of what was there when the doc was opened
@@ -238,6 +253,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       if (undo.current.length > UNDO_MAX) undo.current.shift();
       redo.current = [];
     }
+    anchorOff(cur, next);
     docRef.current = next;
     setDocState(next);
   };
@@ -291,7 +307,6 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (how === 'back') {
       // Backspace in an empty line: the line goes and the one above it opens (spec §3)
       const prev = loc.index > 0 ? loc.list[loc.index - 1] : null;
-      anchorOff(cur, [itemId]);
       apply(ops.remove(cur, itemId));
       setEdit(prev && prev.kind !== 'choice' && !(prev.kind === 'direction' && isPicked(prev.tag)) ? prev.id : null);
       return;
@@ -300,7 +315,6 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // Lines pasted into an emptied direction take its place as narration (review)
     const dropDirection = !text && it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim());
     if (!text && (textual || dropDirection) && !(dropDirection && how === 'enter' && lines.length)) {
-      anchorOff(cur, [itemId]);
       next = ops.remove(cur, itemId);
       const to = how === 'enter' && !lines.length && textual ? nextPlace(cur, next, itemId) : null;
       apply(to ? to.doc : next);
@@ -382,7 +396,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (e.startsWith('o:')) {
       const c = ops.choiceOf(cur, e.slice(2));
       if (c && c.options.length > 1) apply(ops.removeOption(cur, e.slice(2)));
-    } else { anchorOff(cur, [e]); apply(ops.remove(cur, e)); }
+    } else apply(ops.remove(cur, e));
     setEdit(null);
   };
 
@@ -403,7 +417,6 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
 
   /** Removes the picked rows in one step; one undo brings them back. */
   const dropSelected = (ids: string[]) => {
-    anchorOff(docRef.current!, ids);
     apply(ops.removeMany(docRef.current!, ids));
     setSelected([]);
     if (ids.length > 1) toast(`${ids.length}줄을 지웠습니다. 되돌리기로 살릴 수 있습니다`);
@@ -431,6 +444,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         const t = clean(live.current);
         if (now && now.kind !== 'memo' && t !== textOf(now)) apply(ops.update(cur, it.id, { text: t } as Partial<Item>));
         setEdit(null);
+        reopen.current = it.id;
       } else flushEdit();
       if (it.kind === 'direction') { setEdit(null); anchor.current = it.id; lastKey.current = it.id; setSheet({ t: 'directive', itemId: it.id, tag: it.tag.trim() }); }
       else setSheet({ t: 'speaker', itemId: it.id });
@@ -553,12 +567,14 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
           const prev = undo.current.pop();
           if (!prev) return;
           redo.current.push(docRef.current!);
+          anchorOff(docRef.current!, prev);
           docRef.current = prev; setDocState(prev); setEdit(null); bump(x => x + 1);
         }}><Icon name="undo" /></button>
         <button class="ib" aria-label="다시 하기" disabled={!redo.current.length} onClick={() => {
           const nxt = redo.current.pop();
           if (!nxt) return;
           undo.current.push(docRef.current!);
+          anchorOff(docRef.current!, nxt);
           docRef.current = nxt; setDocState(nxt); bump(x => x + 1);
         }}><Icon name="redo" /></button>
         <button class="ib" aria-label="미리보기" onClick={() => { flushEdit(); void saveNow().then(() => go(`#/doc/${id}/play/${si}`)); }}><Icon name="play" /></button>
@@ -662,7 +678,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         return <DirectiveSheet key={`${sheet.itemId}:${sheet.tag}`} tag={row ? row.tag : sheet.tag} value={row ? row.text : ''} isNew={!row} settings={settings}
           used={usedNow()} assets={assetState} onRefresh={() => void refreshAssets(true)}
           onClose={() => setSheet(null)}
-          onRemove={row ? () => { setSheet(null); anchorOff(doc, [row.id]); apply(ops.remove(doc, row.id)); } : undefined}
+          onRemove={row ? () => { setSheet(null); apply(ops.remove(doc, row.id)); } : undefined}
           onApply={(tag, text) => {
             setSheet(null);
             if (row) apply(ops.update(doc, row.id, { tag, text } as Partial<Item>));

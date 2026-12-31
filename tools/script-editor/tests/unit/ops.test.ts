@@ -155,6 +155,16 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     expect(texts(choices(appendToBranch(fresh, nc.options[1].id, line))[1].options[1].branch)).toEqual(['새 줄']);
   });
 
+  it('appendToBranch keeps a branch ending last: the line goes before its end marker or its ending choice', () => {
+    const doc = parse('> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n[장면 끝]\n\n**(2 선택)**\n[장면 끝]\n');
+    const c = choices(doc)[0];
+    const line = { ...blank('narration'), text: '새 줄' } as Item;
+    expect(texts(choices(appendToBranch(doc, c.options[0].id, line))[0].options[0].branch)).toEqual(['하나.', '새 줄', '장면 끝']);
+    expect(texts(choices(appendToBranch(doc, c.options[1].id, line))[0].options[1].branch)).toEqual(['새 줄', '장면 끝']);
+    const out = serialize(appendToBranch(doc, c.options[0].id, line));
+    expect(out).toContain('**태호:** 하나.\n\n새 줄\n[장면 끝]');
+  });
+
   it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {
     const doc = branchDoc();
     const c = doc.scripts[0].items.find((i): i is Choice => i.kind === 'choice')!;

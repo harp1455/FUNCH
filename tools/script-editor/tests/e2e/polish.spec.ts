@@ -157,6 +157,21 @@ test.describe('picking directive values (§2)', () => {
     expect(md).not.toContain('[연출');
   });
 
+  test('the tag of a new speech line changes its speaker, and the line opens again to be written', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '이준', exact: true }).click();
+    await expect(box(page)).toBeFocused();
+    await page.locator('.rows .row.editing').getByRole('button', { name: /화자 이준, 바꾸기/ }).click();
+    await sheet(page).getByRole('button', { name: '태호', exact: true }).click();
+    await expect(box(page)).toBeFocused();
+    await expect(page.locator('.rows .row.editing .tag')).toHaveText('태호');
+    await page.keyboard.type('말.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '**태호:** 말.');
+    expect(md).not.toContain('이준');
+  });
+
   test('a sound picked after typing to filter the list keeps no filter word', async ({ page }) => {
     await newDoc(page);
     await tool(page, '지시').click();
@@ -245,6 +260,48 @@ test.describe('deleting lines (§3)', () => {
     await sheet(page).getByRole('button', { name: '넣기' }).click();
     const md = await mdWith(page, '[효과음: ]');
     expect(md).not.toContain('[연출');
+  });
+
+  test('after a choice goes with the line being written in its branch, the next line goes where the choice was', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await tool(page, '지문').click();
+    await page.keyboard.type('둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await row(page, '하나.').locator('.text').click();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '선택지').click();
+    await page.keyboard.type('가');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('나');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('응.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await mdWith(page, '응.');
+    await page.locator('.choice-head').click();
+    await sheet(page).getByRole('button', { name: '선택지 지우기' }).click();
+    await sheet(page).getByRole('button', { name: '지우기', exact: true }).click();
+    await expect(page.locator('.choice')).toHaveCount(0);
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    expect(await mdWith(page, '새 줄.')).toContain('하나.\n\n새 줄.\n\n둘.');
+  });
+
+  test('after an undo takes a new line away, the next line goes where it was', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await tool(page, '지문').click();
+    await page.keyboard.type('둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await row(page, '하나.').locator('.text').click();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '선택지').click();
+    await page.getByRole('textbox', { name: '선택지 1 고치기' }).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.choice')).toHaveCount(0);
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    expect(await mdWith(page, '새 줄.')).toContain('하나.\n\n새 줄.\n\n둘.');
   });
 
   test('lines pasted into an empty 연출 box stay, as narration in its place', async ({ page }) => {

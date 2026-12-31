@@ -127,6 +127,8 @@ describe('picking a value', () => {
     expect(withLook(S, '무진 수인, 강태호 기본', '태호', '수인')).toBe('무진 수인, 태호 수인');
     expect(withLook(S, '무진 수인', '태호', '기본')).toBe('무진 수인, 태호 기본');
     expect(withLook(S, '숙소 공용실, 밤', '이준', '기본')).toBe('이준 기본');
+    // a name with no look means nothing in [모습] (the game refuses it), so it goes too
+    expect(withLook(S, '태호, 이준', '태호', '기본')).toBe('태호 기본');
   });
 
   it('knows which kinds have a list to pick from', () => {
