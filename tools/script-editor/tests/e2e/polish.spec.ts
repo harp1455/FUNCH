@@ -57,6 +57,14 @@ async function newDoc(page: Page, first = '앞 줄.') {
   await expect(page.locator('.rows textarea')).toHaveCount(0);
 }
 
+/** Opens `md` as a file, the way 파일 열기 does. */
+async function openMd(page: Page, md: string) {
+  await page.goto('./');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: '파일 열기' }).click()]);
+  await fc.setFiles({ name: 't.md', mimeType: 'text/markdown', buffer: Buffer.from(md) });
+  await expect(page.locator('.rows .row').first()).toBeVisible();
+}
+
 const tool = (page: Page, name: string) => page.locator('.tool', { hasText: name });
 const sheet = (page: Page) => page.getByRole('dialog');
 const row = (page: Page, text: string) => page.locator('.rows .row', { hasText: text });
@@ -327,6 +335,85 @@ test.describe('deleting lines (§3)', () => {
     await undoBtn.click();
     await expect(page.locator('.rows .row')).toHaveCount(0);
     await expect(undoBtn).toBeDisabled();
+  });
+
+  test('after 지우기 on a line whose text was changed, undo brings back the change, then the text before it', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await tool(page, '지문').click();
+    await page.keyboard.type('둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await row(page, '둘.').locator('.text').click();
+    await box(page).fill('셋.');
+    await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(1);
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    await undoBtn.click();
+    await expect(row(page, '셋.')).toHaveCount(1);
+    await undoBtn.click();
+    await expect(row(page, '둘.')).toHaveCount(1);
+    await expect(row(page, '셋.')).toHaveCount(0);
+  });
+
+  test('a line emptied in its box and given to another speaker comes back with one undo', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '이준', exact: true }).click();
+    await page.keyboard.type('둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await row(page, '둘.').locator('.text').click();
+    await box(page).fill('');
+    await page.locator('.strip').getByRole('button', { name: '태호의 대사로' }).click();
+    await page.keyboard.type('다시.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(row(page, '다시.')).toHaveCount(1);
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await expect(row(page, '둘.').locator('.tag', { hasText: '이준' })).toHaveCount(1);
+  });
+
+  test('one undo of a new line between two lines with no blank line between them gives back the file as it was', async ({ page }) => {
+    await openMd(page, '# 간격\n\n- 스크립트 ID: `gap_t`\n\n---\n\n하나.\n둘.\n');
+    await mdWith(page, '하나.\n둘.');
+    await row(page, '하나.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('새.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await mdWith(page, '새.');
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    await undoBtn.click();
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await expect(undoBtn).toBeDisabled();
+    await expect.poll(async () => { const md = await storedMd(page); return md.includes('하나.\n둘.') && !md.includes('새.'); }).toBe(true);
+  });
+
+  test('✎N on the only ✎ line, emptied in its box, leaves the next new line in its place', async ({ page }) => {
+    await openMd(page, '# 틀\n\n- 스크립트 ID: `frame_t`\n\n---\n\n하나.\n\n✎ 쓸 줄.\n\n둘.\n');
+    const next = page.getByRole('button', { name: /^다음 쓸 줄로/ });
+    await next.click();
+    await box(page).fill('');
+    await next.click();
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await tool(page, '지문').click();
+    await page.keyboard.type('사이.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(page.locator('.rows .row .text')).toHaveText(['하나.', '사이.', '둘.']);
+  });
+
+  test('an empty new line whose own tag sheet is open is not stored', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await mdWith(page, '하나.');
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '이준', exact: true }).click();
+    await page.locator('.rows .row.editing').getByRole('button', { name: /화자 이준, 바꾸기/ }).click();
+    await expect(sheet(page)).toBeVisible();
+    // the page hides, as when the phone goes to another app: what is open is stored at once
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(1500);
+    expect(await storedMd(page)).not.toContain('이준');
   });
 
   test('undo after 선택지 지우기 on an option emptied in its box brings back its text', async ({ page }) => {

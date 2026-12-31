@@ -45,6 +45,15 @@ describe('groupsFor', () => {
     expect(g[2]).toEqual(['서버의 배경 그림 (키를 그대로 씀)', ['bg_office_day']]);
   });
 
+  it('says which place pictures the server lacks once its list is known', () => {
+    const key = PLACES[0].key;
+    const places = (a: Parameters<typeof groupsFor>[2]) => groupsFor('배경', new Map(), a).find(g => g.title === '그림이 있는 곳')!.picks;
+    const known = places({ art: [key], sound: [] });
+    expect(known[0].note).toBe(key);
+    expect(known[1].note).toBe(`${PLACES[1].key} · 서버에 아직 없음`);
+    expect(places(null)[1].note).toBe(PLACES[1].key);
+  });
+
   it('offers 닫기, the server CGs, then used CGs, saying which the server lacks', () => {
     const g = groupsFor('CG', new Map([['CG', ['cg_old_01', 'cg_taeho_gym_01', '닫기']]]), assets);
     expect(g.map(x => x.picks.map(p => p.label))).toEqual([['닫기'], ['cg_taeho_gym_01'], ['cg_old_01']]);

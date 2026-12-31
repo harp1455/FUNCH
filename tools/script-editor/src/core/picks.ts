@@ -116,7 +116,7 @@ export function groupsFor(tag: string, used: Used, assets: Assets | null): PickG
     case '배경':
       groups = [
         { title: '대본에서 쓴 곳', picks: plain(u) },
-        { title: '그림이 있는 곳', picks: PLACES.map(p => ({ label: p.words, value: p.words, note: p.key })) },
+        { title: '그림이 있는 곳', picks: PLACES.map(p => ({ label: p.words, value: p.words, note: assets && !assets.art.includes(p.key) ? `${p.key} · 서버에 아직 없음` : p.key })) },
         { title: '서버의 배경 그림 (키를 그대로 씀)', picks: plain((assets?.art ?? []).filter(a => a.startsWith('bg_'))) },
       ];
       break;

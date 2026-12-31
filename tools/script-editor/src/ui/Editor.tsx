@@ -134,7 +134,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const now = loc?.list[loc.index];
     // a picked directive (opened in a box from a ✎ frame) left empty goes, as an emptied line does;
     // reopen is still set, so its undo step does not hold the empty line
-    if (now && now.kind === 'direction' && isPicked(now.tag) && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid));
+    if (now && now.kind === 'direction' && isPicked(now.tag) && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid, true));
     reopen.current = null;
     if (now && (now.kind === 'speech' || now.kind === 'player' || now.kind === 'narration' || (now.kind === 'direction' && !isPicked(now.tag)))) setEdit(rid);
   }, [sheet]);
@@ -219,7 +219,10 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const d = docRef.current, sv = saver.current;
     if (!d || !sv) return false;
     clearTimeout(draftTimer.current);
-    const out = withTyped(d);
+    // an empty line still being written is not stored: the game refuses one (review)
+    let out = withTyped(d);
+    const open = openEmpty(out);
+    if (open) out = ops.remove(out, open, true);
     await sv.save(serialize(out), out.title || sv.written.name);
     storedRef.current = sv.written;
     return !sv.stopped && !sv.pending;
@@ -270,15 +273,16 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       // an undo step never holds an empty line still being written: undo would bring it back closed
       // and empty, a line the game refuses; a step that changes nothing else is not kept (review)
       const open = openEmpty(cur);
-      const step = open ? ops.remove(cur, open) : cur;
+      const step = open ? ops.remove(cur, open, true) : cur;
       const top = undo.current[undo.current.length - 1];
       if (!open) undo.current.push(step);
       else {
         const s = serialize(step);
         // only the empty line went: the step that put it in is spent, as on the undo button
         if (s === serialize(next)) { if (top && serialize(top) === s) undo.current.pop(); }
-        // the step that put the line in is the same doc already: one press undoes it
-        else if (!top || serialize(top) !== s) undo.current.push(step);
+        // the step that put the line in is the same doc already: one press undoes it. A line that is
+        // in the last step was not new: what emptied it (a speaker change) kept it there (review)
+        else if (!top || (serialize(top) !== s && !ops.find(top, open))) undo.current.push(step);
       }
       if (undo.current.length > UNDO_MAX) undo.current.shift();
       redo.current = [];
@@ -338,7 +342,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (how === 'back') {
       // Backspace in an empty line: the line goes and the one above it opens (spec §3)
       const prev = loc.index > 0 ? loc.list[loc.index - 1] : null;
-      apply(ops.remove(cur, itemId));
+      apply(ops.remove(cur, itemId, true));
       const up = prev && prev.kind !== 'choice' && !(prev.kind === 'direction' && isPicked(prev.tag)) ? prev.id : null;
       setEdit(up);
       caretEnd.current = up;
@@ -348,7 +352,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // Lines pasted into an emptied direction take its place as narration (review)
     const dropDirection = !text && it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim());
     if (!text && (textual || dropDirection) && !(dropDirection && how === 'enter' && lines.length)) {
-      next = ops.remove(cur, itemId);
+      next = ops.remove(cur, itemId, true);
       const to = how === 'enter' && !lines.length && textual ? nextPlace(cur, next, itemId) : null;
       apply(to ? to.doc : next);
       setEdit(to ? to.id : null);
@@ -426,9 +430,10 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const dropEditing = () => {
     const e = editingRef.current;
     if (!e) return;
-    // what is typed is in the doc first, so the undo step of this removal brings it back (review)
-    const cur = withTyped(docRef.current!);
-    docRef.current = cur;
+    // what is typed goes in as a step of its own: one undo brings it back, the next the text before (review)
+    const typed = withTyped(docRef.current!);
+    if (typed !== docRef.current) apply(typed);
+    const cur = docRef.current!;
     if (e.startsWith('o:')) {
       const c = ops.choiceOf(cur, e.slice(2));
       if (c && c.options.length > 1) apply(ops.removeOption(cur, e.slice(2)));
@@ -514,8 +519,12 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   };
   /** Opens the next line still to write (✎) after the one being edited or selected, wrapping to the first. */
   const toFrame = () => {
-    const to = nextFrame(docRef.current!, editingRef.current ?? selected[selected.length - 1] ?? lastKey.current);
+    const from = editingRef.current ?? selected[selected.length - 1] ?? lastKey.current;
+    // the open line is saved first: an emptied ✎ line goes, and the next one is looked for after that (review)
     flushEdit();
+    const d = docRef.current!;
+    const still = from && (from.startsWith('o:') ? ops.choiceOf(d, from.slice(2)) : ops.find(d, from));
+    const to = nextFrame(d, still ? from : anchor.current);
     if (!to) return;
     setSelected([]); setSi(to.scriptIdx); setEdit(to.key);
     const at = to.key.startsWith('o:') ? `[data-option="${to.key.slice(2)}"]` : `[data-id="${to.key}"]`;
@@ -609,7 +618,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
           // of its own; when the last step was the one that put it in, that step is spent too (review)
           const open = openEmpty(docRef.current!);
           if (open && !clean(live.current)) {
-            const next = ops.remove(docRef.current!, open);
+            const next = ops.remove(docRef.current!, open, true);
             apply(next, false);
             setEdit(null);
             const top = undo.current[undo.current.length - 1];

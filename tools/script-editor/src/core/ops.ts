@@ -130,10 +130,11 @@ export function update(doc: ScriptDoc, id: string, patch: Partial<Item>): Script
 }
 
 /** Removes one item (a choice goes with its branches). The next line takes over its blank-line spacing. */
-export function remove(doc: ScriptDoc, id: string): ScriptDoc {
+export function remove(doc: ScriptDoc, id: string, closeUp = false): ScriptDoc {
   return editDoc(doc, id, (list, i) => {
     const rest = list.slice(i + 1);
-    if (rest.length) rest[0] = { ...rest[0], gap: list[i].gap };
+    // closeUp: an empty line that goes leaves the next line's gap as it was before the line went in
+    if (rest.length) rest[0] = { ...rest[0], gap: closeUp ? Math.min(list[i].gap, rest[0].gap) : list[i].gap };
     return [...list.slice(0, i), ...rest];
   });
 }
