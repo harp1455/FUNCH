@@ -118,10 +118,11 @@ export class AugmentScene extends Phaser.Scene {
   /** Taps are ignored until the cards have dealt and skipGuard has passed. */
   private armed = false;
   /**
-   * The counter tween that arms the pick once the cards have dealt, while it runs (dealIn). It runs
-   * on the tweens' clock, as the deals do, not the scene's: the scene clock runs ahead of the
-   * lag-smoothed tweens on slow frames (config fxTweenMaxLagMs, main.ts), and a timer on it took
-   * taps and said ready before the last card had started dealing, its augment.deal not yet asked.
+   * The counter tween that arms the pick once the cards have dealt, while it runs (dealIn: it keeps
+   * the last card's delay and length). It runs on the tweens' clock, as the deals do, not the
+   * scene's: the scene clock runs ahead of the lag-smoothed tweens on slow frames (config
+   * fxTweenMaxLagMs, main.ts), and a timer on it took taps and said ready before the last card had
+   * started dealing, its augment.deal not yet asked.
    */
   private arming: Phaser.Tweens.Tween | null = null;
   private selected: string | null = null;
@@ -255,8 +256,9 @@ export class AugmentScene extends Phaser.Scene {
   /**
    * The cards deal up from below one after another, each sounding as it starts (augment.deal), after
    * it is drawn (queue.finish: drawing can take a slow phone's frame, and a sound starts at once, so
-   * the other way round it would come ahead of its card); taps count once the last has landed, by
-   * the tweens' clock (`arming`), so never before every card has started dealing.
+   * the other way round it would come ahead of its card); taps count from the frame the last card
+   * lands, every card at rest (`arming`, on the last card's schedule by the tweens' clock), and not
+   * before skipGuard has passed since the deal began.
    */
   private dealIn(): void {
     const mo = this.theme.motion, sp = this.theme.space;
@@ -271,12 +273,18 @@ export class AugmentScene extends Phaser.Scene {
         },
       });
     });
-    const dealt = mo.panelIn.ms + (this.cards.length - 1) * mo.stagger.ms + mo.cardDeal.ms;
-    // Added after the cards' tweens, so in the frame the last lands that one runs first. A scene
-    // that leaves destroys it with its tweens (no callback); a new deal comes only once armed.
+    // The counter keeps the last card's own schedule (its delay, then cardDeal; longer only to see
+    // skipGuard out): Phaser drops the time of the frame a tween's start delay ends in and the
+    // frame its data's delay ends in, so a counter with no delay, as long as the whole deal, ended a
+    // frame before the last card on 25-33 ms frames, and a tap in that frame (killTweensOf) left
+    // the card short of rest. Added after the cards' tweens, it runs after the last card's in the
+    // frame that one lands, and no earlier card lands after it while a frame moves the tweens less
+    // than a stagger (lag smoothing caps it near config fxTweenMaxLagMs). A scene that leaves
+    // destroys it with its tweens (no callback); a new deal comes only once armed.
+    const last = mo.panelIn.ms + (this.cards.length - 1) * mo.stagger.ms;
     this.arming?.stop();
     this.arming = this.tweens.addCounter({
-      from: 0, to: 1, duration: Math.max(dealt, mo.skipGuard.ms),
+      from: 0, to: 1, delay: last, duration: Math.max(mo.cardDeal.ms, mo.skipGuard.ms - last),
       onComplete: () => {
         this.arming = null;
         this.queue.finish();

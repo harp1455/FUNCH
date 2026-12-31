@@ -5,9 +5,12 @@
 // 뽑기, a 「누구의 몸에」 change or 보유 증강 보기 takes (ui.tap); a tap it ignores (the cards still
 // dealing, the companion chosen already, 보유 증강 보기 in the take's fly-off) is silent, and it takes taps and
 // says ready only once every card has started dealing, by the tweens' clock its cards deal on, even
-// with its scene clock running ahead (as a stalling phone's does). A story's choice sounds
+// with its scene clock running ahead (as a stalling phone's does), and on long (33 ms) frames in the
+// frame its last card lands, every card at rest. A story's choice sounds
 // the tap it takes, never one before the choices take taps (skipGuard) or after the pick. The party screen's chips,
 // slots and detail tabs sound the tap they take, never a drag, an empty slot or the tab shown already.
+// The lobby's 이야기 tile sounds the tap when it opens the chapter list, none for a tap the lobby
+// refuses (the list still closing).
 // What is checked is what each screen asks of the player (state.sound.cues, sounded or not) and
 // what the stand-in device started: the sounds are bytes made in the check (contentServer.ts mp3),
 // no sound file is in the repository.
@@ -246,6 +249,61 @@ test('@sound the augment pick takes no tap and says ready only once every card h
   expect(errors).toEqual([]);
 });
 
+test('@sound on 33 ms frames the augment pick takes taps from the frame its last card lands, every card at rest', async ({ page }) => {
+  // Arrange: the party screen headed for the first hunt. From the frame the pick is created (its
+  // scene's 'create', before that frame's tweens run), its tweens move a fixed 33.3 ms a step (its
+  // tween clock pinned: Phaser times tweens by the wall clock) and the page steps the game by hand,
+  // in one page task, until the pick is armed, noting each card's box against its resting place
+  // after every step. A counter that armed a frame early let a tap in that frame (killTweensOf)
+  // stop the last card short of rest: on frames this long, a tween's start delay costs it frames.
+  type Box = { alpha: number; dy: number };
+  type Seen = { steps: number; ready: boolean | undefined; cards: Box[]; before: Box[] };
+  const errors = await withSounds(page, `scene=Party&run=${RUN}&seed=1`, seedSave({ seenScenes: PAST_INTRO, party: ['taeho', 'ijun'] }));
+  const s = await arrive(page, 'Party');
+  await page.evaluate(() => {
+    type R = { x: number; y: number; w: number; h: number };
+    type B = { alpha: number; dy: number };
+    const game = window.__phaserGame!;
+    const sc = game.scene.getScene('Augment') as unknown as {
+      events: { once(e: string, f: () => void): void }; tweens: { getDelta?: () => number };
+      armed: boolean; cards: { box: { alpha: number; y: number }; rect: R }[];
+    };
+    const boxes = (): B[] => sc.cards.map(c => ({ alpha: c.box.alpha, dy: c.box.y - (c.rect.y + c.rect.h / 2) }));
+    const STEP = 100 / 3;
+    (window as unknown as { __armedAt: Promise<unknown> }).__armedAt = new Promise((done, fail) => {
+      sc.events.once('create', () => {
+        sc.tweens.getDelta = () => STEP;
+        queueMicrotask(() => { // once Phaser's own frame (the first STEP) is over
+          let at = performance.now(), steps = 0, before = boxes();
+          while (!sc.armed && steps < 120) {
+            before = boxes();
+            at += STEP;
+            game.step(at, STEP);
+            steps++;
+          }
+          delete sc.tweens.getDelta;
+          const st = window.game!.state as unknown as { augment?: { ready: boolean } };
+          if (!sc.armed) fail(new Error(`the pick was not armed after ${steps} steps`));
+          else done({ steps, ready: st.augment?.ready, cards: boxes(), before });
+        });
+      });
+    });
+  });
+
+  // Act: 출격, and the pick deals its cards on the fixed steps.
+  await tap(page, s.party!.cta.rect);
+  const seen = await page.evaluate(() => (window as unknown as { __armedAt: Promise<unknown> }).__armedAt) as Seen;
+  const a = (await arrive(page, 'Augment')).augment!;
+
+  // Assert: in the frame it first said ready, every card stood at rest (fully shown, at its place),
+  // and in the frame before, the last had not landed yet (armed in the frame it lands, not later).
+  expect(seen.ready).toBe(true);
+  expect(seen.cards).toHaveLength(a.candidates.length);
+  expect(seen.cards).toEqual(seen.cards.map(() => ({ alpha: 1, dy: expect.closeTo(0, 6) })));
+  expect(seen.before.at(-1)!.alpha).toBeLessThan(1);
+  expect(errors).toEqual([]);
+});
+
 test('@sound a card tap while the cards still deal is silent; 다시 뽑기 taps and deals again; a second tap on the card takes it', async ({ page }) => {
   // Arrange
   const errors = await withSounds(page, `scene=Party&run=${RUN}&seed=1`, seedSave({ seenScenes: PAST_INTRO, party: ['taeho', 'ijun'] }));
@@ -413,6 +471,39 @@ test('@sound the party screen\'s chips, slots and tabs sound the tap they take, 
   await expect.poll(() => cues(page, 'ui.tap')).toBe(3);
   await tap(page, p.detail.tabs.learn);
   await settle(page);
+  expect(await cues(page, 'ui.tap')).toBe(3);
+  expect(await plays(page, TAP)).toBe(3);
+  expect(errors).toEqual([]);
+});
+
+test('@sound the lobby\'s 이야기 tile sounds the tap when it opens the list, none for a tap the closing list refuses', async ({ page }) => {
+  // Arrange: the lobby; the 이야기 tile opens the chapter list, with the tap.
+  const errors = await withSounds(page, 'scene=Lobby', seedSave({ seenScenes: PAST_INTRO }));
+  let s = await arrive(page, 'Lobby');
+  const tile = s.lobby!.buttons.story.rect;
+  await tap(page, tile);
+  await expect.poll(async () => (await state(page)).lobby?.chapterList?.settled ?? false).toBe(true);
+  expect(await cues(page, 'ui.tap')).toBe(1);
+  s = await state(page);
+  const close = s.bounds!.find(b => b.name === 'button:chapter-close')!.rect;
+  // The tile's strip right of the list's panel, where none of the panel's own buttons can take the tap.
+  const list = await page.evaluate(() => (window.__phaserGame!.scene.getScene('Lobby') as unknown as { list: { rect: Rect } | null }).list!.rect);
+  const left = list.x + list.w + 4, strip = { x: left, y: tile.y, w: tile.x + tile.w - left, h: tile.h };
+  expect(strip.w).toBeGreaterThan(8);
+
+  // Act: 닫기, then the 이야기 tile in the same page task: the list's panel is sliding out (its blocker
+  // off, the list not yet gone), and the lobby refuses to open it again (openChapter).
+  await tapsAtOnce(page, [close, strip]);
+  await expect.poll(async () => (await state(page)).lobby?.chapterList ?? null).toBeNull();
+  await settle(page);
+
+  // Assert: 닫기's tap alone; the refused tile tap sounded nothing and opened nothing.
+  expect((await state(page)).lobby!.modal).toBeNull();
+  expect(await cues(page, 'ui.tap')).toBe(2);
+
+  // Act + Assert: the same strip once the list has gone opens it, with the tap (the strip is the tile's).
+  await tap(page, strip);
+  await expect.poll(async () => (await state(page)).lobby?.modal).toBe('chapter');
   expect(await cues(page, 'ui.tap')).toBe(3);
   expect(await plays(page, TAP)).toBe(3);
   expect(errors).toEqual([]);

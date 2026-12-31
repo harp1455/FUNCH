@@ -75,7 +75,7 @@ import { isImplemented } from '../startup';
 import { faceArt, portraitKey, textureResolver } from '../ui/art';
 import { addCoverArt } from '../ui/artImage';
 import { BAKE, addFigure, placeTexture } from '../ui/bake';
-import { Button } from '../ui/Button';
+import { Button, type ButtonOptions } from '../ui/Button';
 import { hexToInt, mix } from '../ui/color';
 import { vecs } from '../ui/draw';
 import { centerCamera, pipRow, slots, viewArea, type Rect } from '../ui/layout';
@@ -333,14 +333,17 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const column: Phaser.GameObjects.Container[] = [];
     const wrap = (...items: Phaser.GameObjects.GameObject[]): void => { column.push(this.add.container(0, 0, items)); };
     wrap(this.makeGoalCard(ctx));
-    const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: () => void): Button =>
+    // `cue` as Button's (default the tap's; null for a tile that sounds the tap only once it is taken).
+    const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: () => void, cue?: ButtonOptions['cue']): Button =>
       new Button(this, TILE.xs[i], TILE.ys[0], {
-        label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', mark, theme: t, onTap,
+        label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', mark, theme: t, onTap, cue,
       }).setName(key);
     this.tiles = {
       party: tile('party', 0, '편성', 'squad', () => this.go('Party')),
       gallery: tile('gallery', 1, '회상', 'film', () => this.go('Gallery')),
-      story: tile('story', 2, '이야기', 'book', () => this.openChapter()),
+      // As the goal card: the tap sounds only when the list opens (openChapter refuses while one is
+      // open or closing, or the lobby is leaving).
+      story: tile('story', 2, '이야기', 'book', () => { if (this.openChapter()) soundCue(this, 'ui.tap'); }, null),
       // While the care lead is on, on him (whoever stands here: a team chip may have brought in another).
       care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.lead ?? this.featured })),
     };

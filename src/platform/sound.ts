@@ -4,7 +4,8 @@
 // `noAudio: true`), so a screen can never throw on a sound that is not there.
 //
 // - No device until it is needed: an AudioContext is made once, the first time a sound that is
-//   installed is asked for while 소리 is not 끄기. With no sound installed (today), none is ever made.
+//   installed is asked for, kept or prepared while 소리 is not 끄기. Boot's `keep` therefore makes it
+//   at launch whenever an effect is installed; with no sound installed (today), none is ever made.
 // - Music plays compressed: one looping media element per piece, on a blob URL of the installed
 //   file, joined to the graph (a decoded three-minute piece would be about 66 MB). The files read
 //   are kept up to knobs.musicCacheMb for a screen to come back to.
