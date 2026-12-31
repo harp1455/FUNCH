@@ -142,6 +142,32 @@ test.describe('picking directive values (§2)', () => {
     await sheet(page).getByRole('button', { name: 'beast_smile' }).click();
     await mdWith(page, '[모습: 무진 beast_smile]');
   });
+
+  test('the tag of a new, still empty 연출 line opens its sheet, where the kind changes', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^연출/ }).click();
+    await expect(box(page)).toBeFocused();
+    await page.locator('.rows .row.editing').getByRole('button', { name: '연출, 바꾸기' }).click();
+    await expect(sheet(page).getByRole('heading', { name: '종류 바꾸기' })).toBeVisible();
+    await sheet(page).getByRole('button', { name: '시스템', exact: true }).click();
+    await sheet(page).getByLabel('지시문 글').fill('알림이 온다.');
+    await sheet(page).getByRole('button', { name: '바꾸기' }).click();
+    const md = await mdWith(page, '[시스템: 알림이 온다.]');
+    expect(md).not.toContain('[연출');
+  });
+
+  test('a sound picked after typing to filter the list keeps no filter word', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^효과음/ }).click();
+    await sheet(page).getByLabel('지시문 글').fill('sfx_t');
+    await expect(sheet(page).getByRole('button', { name: 'sfx_hit', exact: true })).toHaveCount(0);
+    // a filter word that is no sound name (half typed) is not kept as a note either
+    await sheet(page).getByLabel('지시문 글').fill('sfx_');
+    await sheet(page).getByRole('button', { name: 'sfx_tap' }).click();
+    await mdWith(page, '[효과음: sfx_tap]');
+  });
 });
 
 test.describe('deleting lines (§3)', () => {
@@ -153,9 +179,28 @@ test.describe('deleting lines (§3)', () => {
     await page.keyboard.type('지울 줄.');
     await expect(page.locator('.strip')).toBeVisible();
     await shot(page, '2026-12-31-edit-strip');
+    // the typed line is stored first, so the check below sees it go
+    await mdWith(page, '지울 줄.');
     await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
-    await expect(row(page, '지울 줄.')).toHaveCount(0);
+    await expect(page.locator('.rows .row')).toHaveCount(1);
+    await expect(page.locator('.rows textarea')).toHaveCount(0);
     await expect.poll(async () => { const md = await storedMd(page); return md.includes('앞 줄.') && !md.includes('지울 줄.'); }).toBe(true);
+  });
+
+  test('after a line is taken away, the next new line goes in its place, not at the end', async ({ page }) => {
+    await newDoc(page, '하나.');
+    for (const t of ['둘.', '셋.']) {
+      await tool(page, '지문').click();
+      await page.keyboard.type(t);
+      await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    }
+    await row(page, '둘.').locator('.text').click();
+    await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    expect(await mdWith(page, '새 줄.')).toContain('하나.\n\n새 줄.\n\n셋.');
   });
 
   test('Backspace in an empty line takes it away and opens the line above', async ({ page }) => {
@@ -200,6 +245,50 @@ test.describe('deleting lines (§3)', () => {
     await sheet(page).getByRole('button', { name: '넣기' }).click();
     const md = await mdWith(page, '[효과음: ]');
     expect(md).not.toContain('[연출');
+  });
+
+  test('lines pasted into an empty 연출 box stay, as narration in its place', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^연출/ }).click();
+    await expect(box(page)).toBeFocused();
+    // a paste from a notes app that starts with a line break
+    await box(page).evaluate(e => {
+      const t = e as HTMLTextAreaElement;
+      t.value = '\n태호가 문을 연다.\n이준이 돌아본다.';
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '이준이 돌아본다.');
+    expect(md).toContain('앞 줄.\n\n태호가 문을 연다.\n\n이준이 돌아본다.');
+    expect(md).not.toContain('[연출');
+  });
+
+  test('Backspace in an empty option keeps an option that has branch lines', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '선택지').click();
+    await page.keyboard.type('가');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('나');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('응.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await mdWith(page, '응.');
+    await page.locator('.choice .opt', { hasText: '가' }).locator('.text').click();
+    const opt = page.getByRole('textbox', { name: '선택지 1 고치기' });
+    await expect(opt).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await expect(page.locator('.choice .opt')).toHaveCount(2);
+    await expect(opt).toBeFocused();
+    await page.keyboard.type('다');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('textbox', { name: '선택지 2 고치기' })).toBeFocused();
+    await page.getByRole('textbox', { name: '선택지 2 고치기' }).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '> 1. 다');
+    expect(md).toContain('**(1 선택)**\n응.');
   });
 });
 

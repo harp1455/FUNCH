@@ -1,7 +1,7 @@
 // The directive picker's lists and how a pick changes a value (spec 2026-12-31-script-editor-polish §2).
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parse';
-import { filterGroups, groupsFor, isOn, isPicked, looksFor, lookParts, toggleName, usedValues, withSound } from '../../src/core/picks';
+import { castName, filterGroups, groupsFor, isOn, isPicked, looksFor, lookParts, toggleName, usedValues, withLook, withSound } from '../../src/core/picks';
 import { PLACES } from '../../src/core/places';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 
@@ -85,6 +85,13 @@ describe('picking a value', () => {
     expect(withSound('끄기 여기서', 'bgm_story')).toBe('bgm_story 여기서');
   });
 
+  it('drops the word typed to filter the list, keeping the words after it as the note', () => {
+    expect(withSound('sfx_', 'sfx_hit', true)).toBe('sfx_hit');
+    expect(withSound('끄', '끄기', true)).toBe('끄기');
+    expect(withSound('hit 세게', 'sfx_hit', true)).toBe('sfx_hit 세게');
+    expect(withSound('sfx_', 'sfx_hit')).toBe('sfx_hit sfx_');
+  });
+
   it('switches cast names of 등장 and 퇴장 on and off, by any of their names', () => {
     expect(toggleName(S, '', '태호')).toBe('태호');
     expect(toggleName(S, '태호', '이준')).toBe('태호, 이준');
@@ -104,6 +111,22 @@ describe('picking a value', () => {
     expect(looksFor(S, '???', assets)).toEqual(['기본', '수인']);
     expect(lookParts('무진 수인')).toEqual({ name: '무진', look: '수인' });
     expect(lookParts('무진')).toEqual({ name: '무진', look: null });
+  });
+
+  it('reads a cast member only from a cast name, by its first name', () => {
+    expect(castName(S, '강태호')).toBe('태호');
+    expect(castName(S, '무진')).toBe('무진');
+    expect(castName(S, '사무실')).toBeNull();
+    expect(castName(S, '태호, 이준')).toBeNull();
+    expect(castName(S, null)).toBeNull();
+  });
+
+  it('changes one person look and keeps the other people of the value', () => {
+    expect(withLook(S, '', '무진', '수인')).toBe('무진 수인');
+    expect(withLook(S, '무진 기본', '무진', '수인')).toBe('무진 수인');
+    expect(withLook(S, '무진 수인, 강태호 기본', '태호', '수인')).toBe('무진 수인, 태호 수인');
+    expect(withLook(S, '무진 수인', '태호', '기본')).toBe('무진 수인, 태호 기본');
+    expect(withLook(S, '숙소 공용실, 밤', '이준', '기본')).toBe('이준 기본');
   });
 
   it('knows which kinds have a list to pick from', () => {

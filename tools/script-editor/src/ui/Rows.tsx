@@ -94,7 +94,9 @@ export function EditBox({ initial, label, live, onTyped, onDone, selectAll = fal
   }, []);
   const finish = (text: string, how: 'enter' | 'blur' | 'back', rest?: string[]) => {
     if (done.current) return;
-    done.current = true;
+    // Backspace may leave the box open (an option that keeps its branch): it does not end the box;
+    // the editor's own check that this line is still the one being edited stops a second end
+    if (how !== 'back') done.current = true;
     onDone(text, how, rest);
   };
   return (
@@ -137,15 +139,17 @@ function Count({ n, lim }: { n: number; lim: { warn: number; max: number } }) {
 
 function Tag({ it, ctx }: { it: Item; ctx: RowCtx }) {
   const tap = (e: Event) => { e.stopPropagation(); ctx.tagTap(it); };
+  // the open edit box keeps its focus, so tagTap (not a blur first) saves it: an empty new line stays (review)
+  const keep = (e: Event) => e.preventDefault();
   switch (it.kind) {
     case 'speech': {
       const c = castOf(ctx.settings, it.speaker);
       const over = level(u16(it.speaker), LIMITS.speaker) === 'over';
-      return <button class={`tag plate${over ? ' over' : ''}`} style={c ? { '--c': c.color } : undefined} onClick={tap} aria-label={`화자 ${it.speaker}, 바꾸기`}>{it.speaker || '이름 없음'}</button>;
+      return <button class={`tag plate${over ? ' over' : ''}`} style={c ? { '--c': c.color } : undefined} onMouseDown={keep} onClick={tap} aria-label={`화자 ${it.speaker}, 바꾸기`}>{it.speaker || '이름 없음'}</button>;
     }
-    case 'player': return <button class="tag hero" onClick={tap} aria-label="담당관 대사, 바꾸기">🅄</button>;
-    case 'narration': return <button class="tag note" onClick={tap} aria-label="지문, 바꾸기">지문</button>;
-    case 'direction': return <button class="tag" onClick={tap} aria-label={`${it.tag}, 바꾸기`}>{it.tag}</button>;
+    case 'player': return <button class="tag hero" onMouseDown={keep} onClick={tap} aria-label="담당관 대사, 바꾸기">🅄</button>;
+    case 'narration': return <button class="tag note" onMouseDown={keep} onClick={tap} aria-label="지문, 바꾸기">지문</button>;
+    case 'direction': return <button class="tag" onMouseDown={keep} onClick={tap} aria-label={`${it.tag}, 바꾸기`}>{it.tag}</button>;
     case 'flow': return <span class="tag">끝</span>;
     case 'memo': return <span class="tag note">메모</span>;
     default: return null;

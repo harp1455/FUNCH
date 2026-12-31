@@ -282,6 +282,12 @@ describe('GET /assets (spec 2026-12-31-script-editor-polish §2.5)', () => {
     assert.deepEqual((await call('GET', '/assets')).body, { art: ['cg_ok_01'], sound: [] });
   });
 
+  it('lists only what a release brings: webp/png pictures, mp3/m4a/ogg sounds, no raw_ originals', async () => {
+    for (const k of ['funch/upload/art/cg_a_01.jpg', 'funch/upload/art/cg_b_01.PNG', 'funch/upload/art/raw_cg_c_01.png', 'funch/upload/art/cg_d_01.png',
+      'funch/upload/sound/sfx_a.wav', 'funch/upload/sound/raw_sfx_b.mp3', 'funch/upload/sound/sfx_c.ogg', 'funch/upload/sound/bgm_d.m4a']) await put(k);
+    assert.deepEqual((await call('GET', '/assets')).body, { art: ['cg_d_01'], sound: ['bgm_d', 'sfx_c'] });
+  });
+
   it('reads every page of a long folder', async () => {
     bucket.pageSize = 2;
     for (let i = 0; i < 5; i++) await put(`funch/upload/sound/sfx_${i}.mp3`);

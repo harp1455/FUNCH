@@ -165,14 +165,16 @@ const firstWord = (v: string) => v.trim().split(/\s+/)[0] ?? '';
 /**
  * A sound cue's value with `name` put first. The words after a sound's name (or after 끄기) are a
  * note and stay; a value with no sound name in front (a Korean description, a ✎ note) becomes the
- * note itself, without its ✎.
+ * note itself, without its ✎. `filtered`: the first word was typed to filter the list, so it goes
+ * whatever it is, and only the words after it stay (review).
  * @example withSound('sfx_door 문 소리', 'sfx_bell') // 'sfx_bell 문 소리'
  * @example withSound('✎ 문 여는 소리', 'sfx_door') // 'sfx_door 문 여는 소리'
+ * @example withSound('sfx_', 'sfx_hit', true) // 'sfx_hit'
  */
-export function withSound(value: string, name: string): string {
+export function withSound(value: string, name: string, filtered = false): string {
   const v = value.trim();
   const w = firstWord(v);
-  const note = SOUND_NAME.test(w) || w === MUSIC_OFF ? v.slice(w.length).trim() : v.replace(new RegExp(`^${FRAME_MARK}\\s*`), '');
+  const note = filtered || SOUND_NAME.test(w) || w === MUSIC_OFF ? v.slice(w.length).trim() : v.replace(new RegExp(`^${FRAME_MARK}\\s*`), '');
   return note ? `${name} ${note}` : name;
 }
 
@@ -217,6 +219,28 @@ export function looksFor(settings: Settings, name: string, assets: Assets | null
     .map(a => a.slice(c.charId.length + 1))
     .filter(rest => /^[a-z0-9]+(?:_[a-z0-9]+)+$/.test(rest)) : [];
   return [...LOOK_WORDS, ...own.filter(l => !LOOK_WORDS.includes(l))];
+}
+
+/** The first name of the cast member that `name` is one of the names of, or null (not a cast name). */
+export function castName(settings: Settings, name: string | null): string | null {
+  return name ? entryOf(settings, name.trim())?.names[0] ?? null : null;
+}
+
+/**
+ * A `[모습]` value with `who`'s look set to `look`: the game reads several `이름 모습` parts split by
+ * commas, so the other people's parts stay where they are; a part that names no cast member goes.
+ * @example withLook(s, '무진 수인, 태호 기본', '태호', '수인') // '무진 수인, 태호 수인'
+ */
+export function withLook(settings: Settings, value: string, who: string, look: string): string {
+  const out: string[] = [];
+  let put = false;
+  for (const part of value.split(/[,，]/).map(p => p.trim()).filter(Boolean)) {
+    const n = castName(settings, lookParts(part).name);
+    if (n === who) { if (!put) out.push(`${who} ${look}`); put = true; }
+    else if (n) out.push(part);
+  }
+  if (!put) out.push(`${who} ${look}`);
+  return out.join(', ');
 }
 
 /** The name and the look of a `[모습: 이름 모습]` value (its first part), or nulls. */

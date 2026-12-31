@@ -163,6 +163,9 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     expect(lastSpeakerBefore(doc, innerChoice.id)).toBe('이준');
     expect(lastSpeakerBefore(doc, innerChoice.options[0].branch![0].id)).toBe('이준');
     expect(lastSpeakerBefore(doc, c.options[1].branch![0].id)).toBe('태호');
-    expect(lastSpeakerBefore(md('지문.\n"말."'), md('지문.\n"말."').scripts[0].items[1].id)).toBeNull();
+    // nobody spoke above (narration and 🅄 lines are not speakers): the reaction line is narration
+    const solo = md('지문.\n"말."\n**태호:** 뒤에.');
+    expect(lastSpeakerBefore(solo, solo.scripts[0].items[1].id)).toBeNull();
+    expect(lastSpeakerBefore(solo, solo.scripts[0].items[2].id)).toBeNull();
   });
 });

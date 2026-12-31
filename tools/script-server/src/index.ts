@@ -73,16 +73,28 @@ function beside(env: Env, name: string): string {
   return `${env.PREFIX.replace(/[^/]+\/$/, '')}${name}/`;
 }
 
-/** The names (file names without the type) of every file directly in `prefix`, sorted, once each. */
-async function names(bucket: Bucket, prefix: string): Promise<string[]> {
+/**
+ * The file types a release takes from each folder, as src/core/distribution.ts buildRelease does
+ * (ART_EXT, SOUND_TYPES): a name only there in another type never reaches a phone.
+ */
+const ART_TYPES = /^(webp|png)$/;
+const SOUND_TYPES = /^(mp3|m4a|ogg)$/;
+
+/** What a picture or sound still to be fitted starts with; no release brings it (distribution.ts RAW). */
+const RAW = 'raw_';
+
+/**
+ * The names (file names without the type) of every file directly in `prefix` that a release would
+ * bring, sorted, once each.
+ */
+async function names(bucket: Bucket, prefix: string, types: RegExp): Promise<string[]> {
   const out = new Set<string>();
   let cursor: string | undefined;
   do {
     const page = await bucket.list({ prefix, cursor });
     for (const o of page.objects) {
-      const file = o.key.slice(prefix.length);
-      const name = file.replace(/\.[A-Za-z0-9]+$/, '');
-      if (name !== file && ASSET_NAME.test(name)) out.add(name);
+      const m = /^([^/]+)\.([a-z0-9]+)$/.exec(o.key.slice(prefix.length));
+      if (m && types.test(m[2]) && ASSET_NAME.test(m[1]) && !m[1].startsWith(RAW)) out.add(m[1]);
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
@@ -147,8 +159,8 @@ export function makeHandler(gh: Fetch) {
     if (path === '/assets') {
       if (req.method !== 'GET') return json(405, { error: 'method' }, origin);
       const [art, sound] = await Promise.all([
-        names(env.BUCKET, env.ART_PREFIX ?? beside(env, 'art')),
-        names(env.BUCKET, env.SOUND_PREFIX ?? beside(env, 'sound')),
+        names(env.BUCKET, env.ART_PREFIX ?? beside(env, 'art'), ART_TYPES),
+        names(env.BUCKET, env.SOUND_PREFIX ?? beside(env, 'sound'), SOUND_TYPES),
       ]);
       return json(200, { art, sound }, origin);
     }

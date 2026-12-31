@@ -3,7 +3,7 @@
 // and the server's picture and sound names, or typed.
 import { useState } from 'preact/hooks';
 import {
-  ALL_OUT, filterGroups, groupsFor, isOn, isPicked, KINDS, lookParts, looksFor, MAY_BE_EMPTY, toggleName, TOGGLED, withSound,
+  ALL_OUT, castName, filterGroups, groupsFor, isOn, isPicked, KINDS, lookParts, looksFor, MAY_BE_EMPTY, toggleName, TOGGLED, withLook, withSound,
   type Assets, type Used,
 } from '../core/picks';
 import type { Settings } from '../core/settings';
@@ -53,7 +53,8 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
   const [value, setValue] = useState(value0);
   /** Typed since the sheet opened: only then does the box filter the lists. */
   const [typed, setTyped] = useState(false);
-  const [who, setWho] = useState<string | null>(() => (tag0.trim() === '모습' ? lookParts(value0).name : null));
+  // only a cast name makes a person picked (a 배경 value turned into 모습 picks nobody: review)
+  const [who, setWho] = useState<string | null>(() => (tag0.trim() === '모습' ? castName(settings, lookParts(value0).name) : null));
   const v = value.trim();
   const ok = (v !== '' || MAY_BE_EMPTY.has(tag)) && !v.includes(']') && (isNew || v !== value0.trim() || tag !== tag0.trim());
   const apply = (val: string) => onApply(tag, val.trim());
@@ -88,7 +89,7 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
             <>
               <label>모습</label>
               <div class="grid">
-                {looksFor(settings, who, assets.assets).map(l => <button key={l} class="btn secondary pick" onClick={() => apply(`${who} ${l}`)}>{l}</button>)}
+                {looksFor(settings, who, assets.assets).map(l => <button key={l} class="btn secondary pick" onClick={() => apply(withLook(settings, value, who, l))}>{l}</button>)}
               </div>
             </>
           )}
@@ -100,7 +101,7 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
           <h3>{g.title}</h3>
           <div class="grid">
             {g.picks.map(p => (
-              <button key={p.value} class="btn secondary pick val" onClick={() => apply(tag === '효과음' || tag === '음악' ? withSound(value, p.value) : p.value)}>
+              <button key={p.value} class="btn secondary pick val" onClick={() => apply(tag === '효과음' || tag === '음악' ? withSound(value, p.value, typed) : p.value)}>
                 <span>{p.label}</span>{p.note && <small>{p.note}</small>}
               </button>
             ))}
@@ -122,7 +123,7 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
             <button key={k.tag} class={`chip${k.tag === tag ? '' : ' add'}`} aria-pressed={k.tag === tag} onClick={() => {
               if (k.tag === tag) return;
               setTag(k.tag); setTyped(false);
-              if (k.tag === '모습') setWho(lookParts(value).name);
+              if (k.tag === '모습') setWho(castName(settings, lookParts(value).name));
             }}>{k.tag}</button>
           ))}
         </div>
