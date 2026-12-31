@@ -246,6 +246,37 @@ export function removeMany(doc: ScriptDoc, ids: readonly string[]): ScriptDoc {
   return ids.reduce((d, id) => (find(d, id) ? remove(d, id) : d), doc);
 }
 
+/**
+ * Puts option `optionId`'s branch back to no section when it is empty in `doc` and had none in
+ * `before`, with its marker gap, and the choice's join when that came with the branch. Used when a new
+ * empty line that made the branch goes again, so the file is as it was (review).
+ */
+export function unmakeBranch(doc: ScriptDoc, optionId: string, before: ScriptDoc): ScriptDoc {
+  const was = choiceOf(before, optionId);
+  const wasOpt = was?.options.find(o => o.id === optionId);
+  const now = choiceOf(doc, optionId)?.options.find(o => o.id === optionId);
+  if (!was || !wasOpt || wasOpt.branch !== null || !now || now.branch === null || now.branch.length) return doc;
+  return editChoiceOf(doc, optionId, (c, o) => {
+    const options = c.options.slice();
+    options[o] = { ...options[o], branch: null, markerGap: wasOpt.markerGap };
+    const joinBack = !was.join && options.every(x => x.branch === null);
+    return joinBack ? { ...c, options, join: was.join, joinGap: was.joinGap } : { ...c, options };
+  });
+}
+
+/** Every row id in `doc`, branch rows included. */
+export function allIds(doc: ScriptDoc): string[] {
+  const out: string[] = [];
+  const walk = (list: Item[]) => {
+    for (const it of list) {
+      out.push(it.id);
+      if (it.kind === 'choice') for (const o of it.options) if (o.branch) walk(o.branch);
+    }
+  };
+  for (const s of doc.scripts) walk(s.items);
+  return out;
+}
+
 /** The choice and option whose branch holds the item directly (not a deeper choice's branch), or null for a line outside every branch. */
 export function ownerOf(doc: ScriptDoc, itemId: string): { choice: Choice; option: number } | null {
   const walk = (list: Item[]): { choice: Choice; option: number } | null => {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Choice, Item, ScriptDoc } from '../../src/core/model';
-import { addOption, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, update } from '../../src/core/ops';
+import { addOption, allIds, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, unmakeBranch, update } from '../../src/core/ops';
 import { parse } from '../../src/core/parse';
 import { serialize } from '../../src/core/serialize';
 import { parseScriptsMd } from '../../src/vendor/game/scriptMd';
@@ -211,6 +211,31 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     const into = insertIntoBranch(branched, opt.id, first);
     expect(find(into, opt.branch![0].id)!.list[1].gap).toBe(0);
     expect(serialize(remove(into, first.id, true))).toBe(serialize(branched));
+  });
+
+  it('unmakeBranch takes away a branch section a new line made, and only that', () => {
+    const base = md('앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n가 줄.\n\n**(합류)**\n끝.');
+    const [, two] = choices(base)[0].options;
+    const line = { ...blank('narration'), text: '' } as Item;
+    const made = appendToBranch(base, two.id, line);
+    expect(choices(made)[0].options[1].branch).toHaveLength(1);
+    const gone = unmakeBranch(remove(made, line.id, true), two.id, base);
+    expect(serialize(gone)).toBe(serialize(base));
+    // a branch that was there before, empty, stays
+    const empty = md('앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n\n**(2 선택)**\n\n**(합류)**\n끝.');
+    const o2 = choices(empty)[0].options[1];
+    const line2 = { ...blank('narration'), text: '' } as Item;
+    const kept = unmakeBranch(remove(appendToBranch(empty, o2.id, line2), line2.id, true), o2.id, empty);
+    expect(choices(kept)[0].options[1].branch).toEqual([]);
+    // a branch with a line in it stays
+    expect(choices(unmakeBranch(made, two.id, base))[0].options[1].branch).toHaveLength(1);
+  });
+
+  it('allIds lists every row, branch rows included', () => {
+    const doc = ch1();
+    const inBranch = choices(doc)[0].options[1].branch![0];
+    expect(allIds(doc)).toContain(inBranch.id);
+    expect(allIds(doc)).toContain(doc.scripts[0].items[0].id);
   });
 
   it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {

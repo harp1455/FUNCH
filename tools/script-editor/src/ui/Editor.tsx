@@ -127,6 +127,9 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
    * sheet closes, so it is written on, or goes by the usual rules if it is left empty (review).
    */
   const reopen = useRef<string | null>(null);
+  /** Ids of the rows read from a file (opening, 이 판으로 되돌리기, 서버 것 받기): never a line this editor put in. */
+  const fileRows = useRef(new Set<string>());
+  const fromFile = (d: ScriptDoc) => { for (const x of ops.allIds(d)) fileRows.current.add(x); };
   useEffect(() => {
     if (sheet || !reopen.current) return;
     const rid = reopen.current;
@@ -134,7 +137,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const now = loc?.list[loc.index];
     // a picked directive (opened in a box from a ✎ frame) left empty goes, as an emptied line does;
     // reopen is still set, so its undo step does not hold the empty line
-    if (now && now.kind === 'direction' && isPicked(now.tag) && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid, freshEmpty(docRef.current!, rid)));
+    if (now && now.kind === 'direction' && isPicked(now.tag) && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(removeLine(docRef.current!, rid));
     reopen.current = null;
     if (now && (now.kind === 'speech' || now.kind === 'player' || now.kind === 'narration' || (now.kind === 'direction' && !isPicked(now.tag)))) setEdit(rid);
   }, [sheet]);
@@ -185,6 +188,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       storedRef.current = sv.written;
       setStored(shown);
       const p = parse(shown.md);
+      fromFile(p);
       docRef.current = p;
       setDocState(p);
       const [last] = await store.versions(id);
@@ -222,7 +226,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // an empty line still being written is not stored: the game refuses one (review)
     let out = withTyped(d);
     const open = emptyOpen(out);
-    if (open) out = ops.remove(out, open.id, open.fresh);
+    if (open) out = open.fresh ? withoutFresh(out, open.id) : ops.remove(out, open.id);
     await sv.save(serialize(out), out.title || sv.written.name);
     storedRef.current = sv.written;
     return !sv.stopped && !sv.pending;
@@ -272,15 +276,33 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const top = undo.current[undo.current.length - 1];
     if (!top) return null;
     const was = ops.find(top, e);
-    if (!was) return { id: e, fresh: true };
+    // a row from a file restored or taken anew has an id the last step lacks, and is no new line (review)
+    if (!was) return fileRows.current.has(e) ? null : { id: e, fresh: true };
     return textOf(was.list[was.index]).trim() ? { id: e, fresh: false } : null;
   };
   /** True when `id` is the open empty line this editor just put in: taking it out gives the file back as it was. */
   const freshEmpty = (d: ScriptDoc, id: string) => { const o = emptyOpen(d); return !!o && o.fresh && o.id === id; };
+  /** `d` without the new empty line `id`, as before it went in: a branch section it made goes with it (review). */
+  const withoutFresh = (d: ScriptDoc, id: string): ScriptDoc => {
+    const own = ops.ownerOf(d, id);
+    const out = ops.remove(d, id, true);
+    const top = undo.current[undo.current.length - 1];
+    return own && top ? ops.unmakeBranch(out, own.choice.options[own.option].id, top) : out;
+  };
+  /** Takes the line `id` out: a new empty one as if it never went in, any other as 삭제 does. */
+  const removeLine = (d: ScriptDoc, id: string) => (freshEmpty(d, id) ? withoutFresh(d, id) : ops.remove(d, id));
 
   const apply = (next: ScriptDoc, keepUndo = true) => {
     const cur = docRef.current;
     if (!cur || next === cur) return;
+    // a change that leaves the file as it is (a pick of the value a row has) is no step, and keeps
+    // what 다시 하기 can bring back (review)
+    if (keepUndo && serialize(next) === serialize(cur)) {
+      anchorOff(cur, next);
+      docRef.current = next;
+      setDocState(next);
+      return;
+    }
     if (keepUndo) {
       // an undo step never holds an empty line still being written: undo would bring it back closed
       // and empty, a line the game refuses; a step that changes nothing else is not kept (review)
@@ -288,7 +310,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       const top = undo.current[undo.current.length - 1];
       if (!open) undo.current.push(cur);
       else if (open.fresh) {
-        const step = ops.remove(cur, open.id, true);
+        const step = withoutFresh(cur, open.id);
         const s = serialize(step);
         // only the empty line went: the step that put it in is spent, as on the undo button
         if (s === serialize(next)) { if (top && serialize(top) === s) undo.current.pop(); }
@@ -354,7 +376,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (how === 'back') {
       // Backspace in an empty line: the line goes and the one above it opens (spec §3)
       const prev = loc.index > 0 ? loc.list[loc.index - 1] : null;
-      apply(ops.remove(cur, itemId, freshEmpty(cur, itemId)));
+      apply(removeLine(cur, itemId));
       const up = prev && prev.kind !== 'choice' && !(prev.kind === 'direction' && isPicked(prev.tag)) ? prev.id : null;
       setEdit(up);
       caretEnd.current = up;
@@ -364,7 +386,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // Lines pasted into an emptied direction take its place as narration (review)
     const dropDirection = !text && it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim());
     if (!text && (textual || dropDirection) && !(dropDirection && how === 'enter' && lines.length)) {
-      next = ops.remove(cur, itemId, freshEmpty(cur, itemId));
+      next = removeLine(cur, itemId);
       const to = how === 'enter' && !lines.length && textual ? nextPlace(cur, next, itemId) : null;
       apply(to ? to.doc : next);
       setEdit(to ? to.id : null);
@@ -449,7 +471,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     if (e.startsWith('o:')) {
       const c = ops.choiceOf(cur, e.slice(2));
       if (c && c.options.length > 1) apply(ops.removeOption(cur, e.slice(2)));
-    } else apply(ops.remove(cur, e, freshEmpty(cur, e)));
+    } else apply(removeLine(cur, e));
     setEdit(null);
   };
 
@@ -618,7 +640,9 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const mine = docRef.current ? serialize(withTyped(docRef.current)) : null;
     setEdit(null);
     if (mine !== null && mine !== current.md) await store.addVersion({ docId: id, at: Date.now(), md: mine });
-    apply(parse(current.md));
+    const p = parse(current.md);
+    fromFile(p);
+    apply(p);
     if (!(await saveNow()) || !api) return; // the saver said what became of it
     const l = { server: api.server, name, etag: current.etag, base: current.md };
     await setLink(store, id, l);
@@ -643,7 +667,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
           // of its own; when the last step was the one that put it in, that step is spent too (review)
           const open = emptyOpen(docRef.current!);
           if (open?.fresh && !clean(live.current)) {
-            const next = ops.remove(docRef.current!, open.id, true);
+            const next = withoutFresh(docRef.current!, open.id);
             apply(next, false);
             setEdit(null);
             const top = undo.current[undo.current.length - 1];
@@ -775,7 +799,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         return <DirectiveSheet key={`${sheet.itemId}:${sheet.tag}`} tag={row ? row.tag : sheet.tag} value={row ? row.text : ''} isNew={!row} settings={settings}
           used={usedNow()} assets={assetState} onRefresh={() => void refreshAssets(true)}
           onClose={() => setSheet(null)}
-          onRemove={row ? () => { setSheet(null); apply(ops.remove(doc, row.id, freshEmpty(doc, row.id))); } : undefined}
+          onRemove={row ? () => { setSheet(null); apply(removeLine(doc, row.id)); } : undefined}
           onApply={(tag, text) => {
             setSheet(null);
             if (row) apply(ops.update(doc, row.id, { tag, text } as Partial<Item>));
@@ -811,7 +835,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       {sheet?.t === 'info' && (
         <InfoSheet doc={doc} si={si} store={store} id={id} onServer={!!api && !!link} onClose={() => setSheet(null)}
           onHeader={text => apply(si === 0 ? setHeader(doc, text) : setHeading(doc, si, text))}
-          onRestore={(v: Version) => { setSheet(null); apply(parse(v.md)); toast('그 판으로 되돌렸습니다'); }}
+          onRestore={(v: Version) => { setSheet(null); const p = parse(v.md); fromFile(p); apply(p); toast('그 판으로 되돌렸습니다'); }}
           onDelete={async () => { dropSaver(id); await store.remove(id); storedRef.current = null; go('#/'); toast('대본을 지웠습니다'); }} />
       )}
       {sheet?.t === 'conflict' && (

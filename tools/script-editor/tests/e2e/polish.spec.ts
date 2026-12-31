@@ -470,6 +470,58 @@ test.describe('deleting lines (§3)', () => {
     expect(await storedMd(page)).toContain('하나.\n둘.\n\n\n셋.');
   });
 
+  test('picking the value a row already has keeps what 다시 하기 can bring back', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '배경').click();
+    await sheet(page).getByRole('button', { name: /숙소 공용실, 밤/ }).click();
+    await mdWith(page, '[배경: 숙소 공용실, 밤]');
+    await row(page, '앞 줄.').locator('.text').click();
+    await box(page).fill('앞 줄이다.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(row(page, '앞 줄.')).toHaveCount(1);
+    const redoBtn = page.getByRole('button', { name: '다시 하기' });
+    await expect(redoBtn).toBeEnabled();
+    await row(page, '숙소 공용실').locator('.text').click();
+    await sheet(page).getByRole('button', { name: /숙소 공용실, 밤/ }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(redoBtn).toBeEnabled();
+  });
+
+  test('after 이 판으로 되돌리기, an empty line of that 판 is an ordinary line for undo', async ({ page }) => {
+    await openMd(page, '# 판\n\n- 스크립트 ID: `ver_t`\n\n---\n\n하나.\n\n[연출: ]\n\n둘.\n');
+    await row(page, '하나.').locator('.text').click();
+    await box(page).fill('하나다.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await mdWith(page, '하나다.');
+    await page.getByRole('button', { name: '대본 정보' }).click();
+    await sheet(page).getByRole('button', { name: '이 판으로 되돌리기' }).first().click();
+    await expect(row(page, '하나.')).toHaveCount(1);
+    const empty = page.locator('.rows .row[data-kind=direction]');
+    await empty.locator('.text').click();
+    await expect(box(page)).toHaveValue('');
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(row(page, '하나다.')).toHaveCount(1);
+    await expect(empty).toHaveCount(1);
+  });
+
+  test('a new line that Enter put in an option with no branch, left empty, leaves no empty branch in the file', async ({ page }) => {
+    await openMd(page, '# 갈래\n\n- 스크립트 ID: `br_t`\n\n---\n\n**태호:** 앞.\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n\n**(합류)**\n뒤.\n');
+    await mdWith(page, '**(1 선택)**');
+    await row(page, '하나.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(box(page)).toBeFocused();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(page.locator('.rows textarea')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '되돌리기' })).toBeDisabled();
+    await page.waitForTimeout(800);
+    const md = await storedMd(page);
+    expect(md).toContain('**(1 선택)**');
+    expect(md).not.toContain('**(2 선택)**');
+  });
+
   test('an empty new line whose own tag sheet is open is not stored', async ({ page }) => {
     await newDoc(page, '하나.');
     await mdWith(page, '하나.');
