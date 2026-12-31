@@ -532,6 +532,45 @@ test.describe('deleting lines (§3)', () => {
     await expect(undoBtn).toBeDisabled();
   });
 
+  test('a new empty 효과음 taken away by 이 줄 지우기 gives back the file, and leaves no undo step', async ({ page }) => {
+    await openMd(page, '# 소리\n\n- 스크립트 ID: `sfx_t`\n\n---\n\n**태호:** 하나.\n**이준:** 붙은 줄.\n');
+    await mdWith(page, '하나.\n**이준:** 붙은 줄.');
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    const cue = page.locator('.rows .row[data-kind=direction]');
+    await row(page, '하나.').locator('.text').click();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^효과음/ }).click();
+    await sheet(page).getByRole('button', { name: '넣기' }).click();
+    await expect(cue).toHaveCount(1);
+    await cue.locator('.text').click();
+    await sheet(page).getByRole('button', { name: '이 줄 지우기' }).click();
+    await expect(cue).toHaveCount(0);
+    await expect(undoBtn).toBeDisabled();
+    await page.waitForTimeout(800);
+    expect(await storedMd(page)).toContain('**태호:** 하나.\n**이준:** 붙은 줄.');
+  });
+
+  test('an emptied [장면 끝] goes as an emptied line does, and never becomes []', async ({ page }) => {
+    await openMd(page, '# 끝\n\n- 스크립트 ID: `end_t5`\n\n---\n\n하나.\n\n[장면 끝]\n');
+    const end = page.locator('.rows .row[data-kind=flow]');
+    await end.locator('.text').click();
+    await box(page).fill('');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(end).toHaveCount(0);
+    await page.waitForTimeout(800);
+    expect(await storedMd(page)).not.toContain('[]');
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(end).toHaveCount(1);
+  });
+
+  test('종류 바꾸기 from 퇴장 to 등장 drops 모두, which 등장 cannot take', async ({ page }) => {
+    await openMd(page, '# 퇴장\n\n- 스크립트 ID: `exit_t`\n\n---\n\n하나.\n[퇴장: 모두]\n둘.\n');
+    await row(page, '모두').locator('.text').click();
+    await sheet(page).locator('.chip', { hasText: /^등장$/ }).click();
+    await expect(sheet(page).getByLabel('지시문 글')).toHaveValue('');
+  });
+
   test('종류 바꾸기 to 등장 keeps only the cast names of the value', async ({ page }) => {
     await openMd(page, '# 등장\n\n- 스크립트 ID: `enter_t`\n\n---\n\n[배경: 숙소 공용실, 밤]\n하나.\n');
     await row(page, '숙소 공용실').locator('.text').click();

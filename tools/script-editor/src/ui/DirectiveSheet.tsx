@@ -127,8 +127,8 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
               if (k.tag === tag) return;
               setTag(k.tag); setTyped(false);
               if (k.tag === '모습') setWho(castName(settings, lookParts(value).name));
-              // a place or a caption carried over is no name the game reads there (review)
-              if (TOGGLED.has(k.tag) && !TOGGLED.has(tag)) setValue(namesOnly(settings, value, k.tag));
+              // a place or a caption carried over is no name the game reads there, nor 모두 in 등장 (review)
+              if (TOGGLED.has(k.tag)) setValue(namesOnly(settings, value, k.tag));
             }}>{k.tag}</button>
           ))}
         </div>

@@ -317,6 +317,27 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   };
   /** Takes the line `id` out: a new empty one as if it never went in, any other as 삭제 does. */
   const removeLine = (d: ScriptDoc, id: string) => (newEmpty(d, id) ? withoutFresh(d, id) : ops.remove(d, id));
+  /**
+   * 이 줄 지우기 in a directive's sheet. A new empty `[효과음]` `[음악]` `[메모]` (the last step lacks
+   * it, no file brought it) has no box to be open in, so newEmpty cannot see it: it goes as if it
+   * never went in, and the step that put it in is spent (review).
+   */
+  const removeFromSheet = (id: string) => {
+    const d = docRef.current!;
+    const loc = ops.find(d, id);
+    const it = loc?.list[loc.index];
+    const top = undo.current[undo.current.length - 1];
+    if (it && it.kind === 'direction' && MAY_BE_EMPTY.has(it.tag.trim()) && !it.text.trim() && top && !ops.find(top, id) && !fileRows.current.has(id)) {
+      const out = withoutFresh(d, id);
+      if (serialize(top) === serialize(out)) {
+        undo.current.pop();
+        redo.current = [];
+        apply(out, false);
+        return;
+      }
+    }
+    apply(removeLine(d, id));
+  };
 
   const apply = (next: ScriptDoc, keepUndo = true) => {
     const cur = docRef.current;
@@ -426,6 +447,12 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // an emptied line goes; only [메모], [효과음], [음악] may stay empty (places to fill, spec §3).
     // Lines pasted into an emptied direction take its place as narration (review)
     const dropDirection = !text && it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim());
+    // an emptied [장면 끝] or [→ …] goes as Backspace takes it; kept, it would be written "[]" (review)
+    if (!text && it.kind === 'flow') {
+      apply(removeLine(cur, itemId));
+      setEdit(null);
+      return;
+    }
     if (!text && (textual || dropDirection) && !(dropDirection && how === 'enter' && lines.length)) {
       next = removeLine(cur, itemId);
       const to = how === 'enter' && !lines.length && textual ? nextPlace(cur, next, itemId) : null;
@@ -842,7 +869,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         return <DirectiveSheet key={`${sheet.itemId}:${sheet.tag}`} tag={row ? row.tag : sheet.tag} value={row ? row.text : ''} isNew={!row} settings={settings}
           used={usedNow()} assets={assetState} onRefresh={() => void refreshAssets(true)}
           onClose={() => setSheet(null)}
-          onRemove={row ? () => { setSheet(null); apply(removeLine(doc, row.id)); } : undefined}
+          onRemove={row ? () => { setSheet(null); removeFromSheet(row.id); } : undefined}
           onApply={(tag, text) => {
             setSheet(null);
             if (row) apply(ops.update(doc, row.id, { tag, text } as Partial<Item>));
