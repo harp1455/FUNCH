@@ -376,8 +376,8 @@ export function lastSpeakerBefore(doc: ScriptDoc, id: string): string | null {
 
 /**
  * The speaker of the last speech line in `list` up to row `from`, read backward. An earlier choice is
- * looked into: its branches that go on to its join, the one shown last first (it stands right above);
- * one with no speech passes on to the rows above the choice (review).
+ * looked into: of its branches that go on to its join, the one shown last (it stands right above);
+ * when that one has no speech, the search goes on above the choice (review).
  */
 function lastSpeakerIn(list: Item[], from: number): string | null {
   for (let i = from; i >= 0; i--) {
@@ -389,6 +389,7 @@ function lastSpeakerIn(list: Item[], from: number): string | null {
       if (!b || !b.length || endingAt(b) >= 0) continue;
       const found = lastSpeakerIn(b, b.length - 1);
       if (found !== null) return found;
+      break;
     }
   }
   return null;

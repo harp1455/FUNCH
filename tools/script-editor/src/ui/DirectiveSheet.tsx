@@ -68,7 +68,7 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
   return (
     <Sheet title={isNew ? `${tag} 넣기` : `${tag} 고르기`} sub={SAYS[tag]} onClose={onClose}>
       <div class="valrow">
-        <input value={value} aria-label="지시문 글" placeholder={tag === '배경' ? '예: 숙소 공용실, 밤' : ''} onInput={e => { setValue(e.currentTarget.value); setTyped(true); }}
+        <input value={value} aria-label="지시문 글" autoCapitalize="off" autoCorrect="off" spellcheck={false} placeholder={tag === '배경' ? '예: 숙소 공용실, 밤' : ''} onInput={e => { setValue(e.currentTarget.value); setTyped(true); }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.isComposing && ok) apply(value); }} />
         <button class="btn primary" disabled={!ok} onClick={() => apply(value)}>{isNew ? '넣기' : '바꾸기'}</button>
       </div>

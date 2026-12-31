@@ -54,6 +54,16 @@ describe('groupsFor', () => {
     expect(places(null)[1].note).toBe(PLACES[1].key);
   });
 
+  it('says which background the scripts use the server lacks: a key as it is, a place word by its picture', () => {
+    const used = new Map([['배경', ['bg_gone_day', 'bg_office_day', '사무실', '찜질방', '폐허, 밤']]]);
+    const notes = (a: Parameters<typeof groupsFor>[2]) => groupsFor('배경', used, a).find(x => x.title === '대본에서 쓴 곳')!.picks.map(p => [p.label, p.note]);
+    expect(notes({ art: ['bg_office_day'], sound: [] })).toEqual([
+      ['bg_gone_day', '서버에 아직 없음'], ['bg_office_day', undefined], ['사무실', 'bg_office_day'], ['찜질방', 'bg_jjimjilbang · 서버에 아직 없음'], ['폐허, 밤', undefined],
+    ]);
+    // before the server's list is known, nothing is said to be missing
+    expect(notes(null).map(n => n[1])).toEqual([undefined, undefined, 'bg_office_day', 'bg_jjimjilbang', undefined]);
+  });
+
   it('offers 닫기, the server CGs, then used CGs, saying which the server lacks', () => {
     const g = groupsFor('CG', new Map([['CG', ['cg_old_01', 'cg_taeho_gym_01', '닫기']]]), assets);
     expect(g.map(x => x.picks.map(p => p.label))).toEqual([['닫기'], ['cg_taeho_gym_01'], ['cg_old_01']]);
@@ -103,6 +113,9 @@ describe('picking a value', () => {
   it('filters a sound list by a first word that is part of a name or of 끄기, not by a description', () => {
     expect(soundFilter('sfx_')).toBe('sfx_');
     expect(soundFilter('hit 세게')).toBe('hit');
+    // a phone keyboard that capitalizes the first letter still filters, and the word still goes
+    expect(soundFilter('Hit 세게')).toBe('hit');
+    expect(withSound('Hit', 'sfx_hit', soundFilter('Hit') !== '')).toBe('sfx_hit');
     expect(soundFilter('끄')).toBe('끄');
     expect(soundFilter(' 문 여는 소리')).toBe('');
     expect(soundFilter('문 여는 소리')).toBe('');

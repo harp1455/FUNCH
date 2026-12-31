@@ -292,5 +292,8 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     expect(lastSpeakerBefore(ended, second(ended).id)).toBe('태호');
     const someEnd = ask('**이준:** 하나.', '**무진:** 끝.\n[장면 끝]');
     expect(lastSpeakerBefore(someEnd, second(someEnd).id)).toBe('이준');
+    // the branch shown last has no speech: on above the choice, not into the branch before it
+    const quiet = ask('**이준:** 하나.', '지문만.');
+    expect(lastSpeakerBefore(quiet, second(quiet).id)).toBe('태호');
   });
 });

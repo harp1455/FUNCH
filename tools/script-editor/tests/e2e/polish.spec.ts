@@ -90,6 +90,8 @@ test.describe('picking directive values (§2)', () => {
     await shot(page, '2026-12-31-directive-kinds');
     await sheet(page).getByRole('button', { name: /^CG/ }).click();
     await expect(sheet(page).getByRole('heading', { name: '서버의 CG' })).toBeVisible();
+    // a phone keyboard leaves names as typed: no capital first letter
+    await expect(sheet(page).getByLabel('지시문 글')).toHaveAttribute('autocapitalize', 'off');
     await expect(sheet(page)).toContainText('서버의 그림 3개, 소리 2개');
     await shot(page, '2026-12-31-directive-cg-picker');
     await sheet(page).getByRole('button', { name: 'cg_taeho_gym_02' }).click();
@@ -469,6 +471,34 @@ test.describe('deleting lines (§3)', () => {
     await expect(undoBtn).toBeDisabled();
     await page.waitForTimeout(800);
     expect(await storedMd(page)).toContain('하나.\n둘.\n\n\n셋.');
+  });
+
+  test('a new empty 메모 taken away gives back the file with its blank lines, and leaves no undo step', async ({ page }) => {
+    await openMd(page, '# 메모\n\n- 스크립트 ID: `memo_t`\n\n---\n\n하나.\n둘.\n');
+    await mdWith(page, '하나.\n둘.');
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    const memo = page.locator('.rows .row[data-kind=direction]');
+    await row(page, '하나.').locator('.text').click();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    // Backspace in its empty box
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^메모/ }).click();
+    await expect(box(page)).toBeFocused();
+    await expect(memo).toHaveCount(1);
+    await page.keyboard.press('Backspace');
+    await expect(memo).toHaveCount(0);
+    await expect(box(page)).toHaveValue('하나.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(undoBtn).toBeDisabled();
+    // the strip's 지우기
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^메모/ }).click();
+    await expect(box(page)).toBeFocused();
+    await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
+    await expect(memo).toHaveCount(0);
+    await expect(undoBtn).toBeDisabled();
+    await page.waitForTimeout(800);
+    expect(await storedMd(page)).toContain('하나.\n둘.');
   });
 
   test('picking the value a row already has keeps what 다시 하기 can bring back', async ({ page }) => {

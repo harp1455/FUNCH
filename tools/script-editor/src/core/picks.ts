@@ -10,6 +10,8 @@ import { FRAME_MARK } from './docs';
 
 /** A picture key `[CG: …]` takes: the game's CG_KEY (vendor/game/scriptMd.ts, not exported there). */
 const CG_KEY = /^cg_[a-z0-9]+(?:_[a-z0-9]+)*$/;
+/** A background picture key written as it is (FORMAT.md: `[배경: bg_office_day]`). */
+const BG_KEY = /^bg_[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
 /** A directive kind the game reads, the words under it in the kind sheet, and whether it has a list to pick from. */
 export type Kind = { tag: string; hint: string; pick: boolean };
@@ -113,13 +115,21 @@ export function groupsFor(tag: string, used: Used, assets: Assets | null): PickG
   const plain = (vs: readonly string[], note?: (v: string) => string | undefined): Pick[] => vs.map(v => ({ label: v, value: v, note: note?.(v) }));
   let groups: PickGroup[];
   switch (t) {
-    case '배경':
+    case '배경': {
+      // a place's picture key, said missing once the server's list is known and lacks it
+      const placeNote = (key: string) => (assets && !assets.art.includes(key) ? `${key} · 서버에 아직 없음` : key);
+      // a used value: a picture key as it is, a place word by its picture, other words say nothing (review)
+      const usedNote = (v: string) => {
+        const p = PLACES.find(x => x.words === v);
+        return p ? placeNote(p.key) : BG_KEY.test(v) ? missing(v) : undefined;
+      };
       groups = [
-        { title: '대본에서 쓴 곳', picks: plain(u) },
-        { title: '그림이 있는 곳', picks: PLACES.map(p => ({ label: p.words, value: p.words, note: assets && !assets.art.includes(p.key) ? `${p.key} · 서버에 아직 없음` : p.key })) },
+        { title: '대본에서 쓴 곳', picks: plain(u, usedNote) },
+        { title: '그림이 있는 곳', picks: PLACES.map(p => ({ label: p.words, value: p.words, note: placeNote(p.key) })) },
         { title: '서버의 배경 그림 (키를 그대로 씀)', picks: plain((assets?.art ?? []).filter(a => a.startsWith('bg_'))) },
       ];
       break;
+    }
     case 'CG':
       groups = [
         { title: '그림 걷기', picks: [{ label: CG_CLOSE, value: CG_CLOSE }] },
@@ -187,9 +197,11 @@ export function withSound(value: string, name: string, filtered = false): string
  * sound name or of 끄기; a description (Korean words) filters nothing and stays the note.
  * @example soundFilter('hit 세게') // 'hit'
  * @example soundFilter('문 여는 소리') // ''
+ * @example soundFilter('Hit') // 'hit'
  */
 export function soundFilter(value: string): string {
-  const w = firstWord(value);
+  // a phone keyboard may capitalize the first letter: names are lowercase (review)
+  const w = firstWord(value).toLowerCase();
   return /^[a-z0-9_]+$/.test(w) || (w !== '' && MUSIC_OFF.startsWith(w)) ? w : '';
 }
 

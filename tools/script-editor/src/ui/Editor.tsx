@@ -302,8 +302,21 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const top = undo.current[undo.current.length - 1];
     return own && top ? ops.unmakeBranch(out, own.choice.options[own.option].id, top) : out;
   };
+  /**
+   * True when `id` is the open row, empty, and this editor just put it in (the last undo step lacks
+   * it, and no file brought it): also a `[메모]` `[효과음]` `[음악]`, which may stay empty (review).
+   */
+  const newEmpty = (d: ScriptDoc, id: string) => {
+    if (freshEmpty(d, id)) return true;
+    if ((editingRef.current ?? reopen.current) !== id) return false;
+    const loc = ops.find(d, id);
+    const it = loc?.list[loc.index];
+    const top = undo.current[undo.current.length - 1];
+    return !!it && it.kind === 'direction' && MAY_BE_EMPTY.has(it.tag.trim()) && !it.text.trim()
+      && !!top && !ops.find(top, id) && !fileRows.current.has(id);
+  };
   /** Takes the line `id` out: a new empty one as if it never went in, any other as 삭제 does. */
-  const removeLine = (d: ScriptDoc, id: string) => (freshEmpty(d, id) ? withoutFresh(d, id) : ops.remove(d, id));
+  const removeLine = (d: ScriptDoc, id: string) => (newEmpty(d, id) ? withoutFresh(d, id) : ops.remove(d, id));
 
   const apply = (next: ScriptDoc, keepUndo = true) => {
     const cur = docRef.current;
@@ -321,7 +334,12 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       // and empty, a line the game refuses; a step that changes nothing else is not kept (review)
       const open = emptyOpen(cur);
       const top = undo.current[undo.current.length - 1];
-      if (!open) undo.current.push(cur);
+      const e = editingRef.current ?? reopen.current;
+      if (!open) {
+        // a new empty [메모] [효과음] [음악] taken away: back to the step that put it in, which is spent (review)
+        if (e && top && newEmpty(cur, e) && serialize(top) === serialize(next)) undo.current.pop();
+        else undo.current.push(cur);
+      }
       else if (open.fresh) {
         const step = withoutFresh(cur, open.id);
         const s = serialize(step);
