@@ -9,7 +9,10 @@ import { castOf, type Settings } from '../core/settings';
 /** What rows need from the editor. */
 export type RowCtx = {
   editing: string | null;
-  selected: string | null;
+  /** The rows picked by a long press (and the taps after it). */
+  selected: string[];
+  /** The row (or `o:` option) opened by Backspace from below: caret at the end even on a ✎ line. */
+  caretEnd: string | null;
   settings: Settings;
   /** Holds the text of the open edit box as it is typed (read when the editor must save it first). */
   live: { current: string };
@@ -18,10 +21,11 @@ export type RowCtx = {
   tap: (it: Item) => void;
   hold: (it: Item) => void;
   tagTap: (it: Item) => void;
-  commit: (id: string, text: string, how: 'enter' | 'blur', rest?: string[]) => void;
+  /** Ends a row's edit box: Enter (`how`) goes on to a new line, `back` (Backspace in an empty box) removes the line. */
+  commit: (id: string, text: string, how: 'enter' | 'blur' | 'back', rest?: string[]) => void;
   editOption: (optionId: string) => void;
   /** Ends an option's edit box; Enter (`how`) goes on to the next option of the choice. */
-  commitOption: (optionId: string, text: string, how: 'enter' | 'blur', rest?: string[]) => void;
+  commitOption: (optionId: string, text: string, how: 'enter' | 'blur' | 'back', rest?: string[]) => void;
   openChoice: (c: Choice) => void;
   openEffects: (optionId: string) => void;
   addToBranch: (optionId: string) => void;
@@ -76,7 +80,7 @@ function autosize(el: HTMLTextAreaElement) {
  * The caret goes to the end; `selectAll` (a line that still carries ✎) selects the whole text but the quotes around
  * it, so typing replaces the direction and an option keeps its quotes.
  */
-export function EditBox({ initial, label, live, onTyped, onDone, selectAll = false }: { initial: string; label: string; live: { current: string }; onTyped: () => void; onDone: (text: string, how: 'enter' | 'blur', rest?: string[]) => void; selectAll?: boolean }) {
+export function EditBox({ initial, label, live, onTyped, onDone, selectAll = false }: { initial: string; label: string; live: { current: string }; onTyped: () => void; onDone: (text: string, how: 'enter' | 'blur' | 'back', rest?: string[]) => void; selectAll?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   // layout effect: the value and focus are in place before anything can type into the box
@@ -90,9 +94,11 @@ export function EditBox({ initial, label, live, onTyped, onDone, selectAll = fal
     el.setSelectionRange(selectAll ? q : el.value.length, el.value.length - q);
     el.scrollIntoView({ block: 'nearest' });
   }, []);
-  const finish = (text: string, how: 'enter' | 'blur', rest?: string[]) => {
+  const finish = (text: string, how: 'enter' | 'blur' | 'back', rest?: string[]) => {
     if (done.current) return;
-    done.current = true;
+    // Backspace may leave the box open (an option that keeps its branch): it does not end the box;
+    // the editor's own check that this line is still the one being edited stops a second end
+    if (how !== 'back') done.current = true;
     onDone(text, how, rest);
   };
   return (
@@ -117,6 +123,11 @@ export function EditBox({ initial, label, live, onTyped, onDone, selectAll = fal
           e.preventDefault();
           finish(e.currentTarget.value, 'enter');
         }
+        // Backspace in an empty box takes the line away (spec 2026-12-31-script-editor-polish §3)
+        if (e.key === 'Backspace' && !e.isComposing && e.currentTarget.value === '') {
+          e.preventDefault();
+          finish('', 'back');
+        }
       }}
       onBlur={e => finish(e.currentTarget.value, 'blur')}
     />
@@ -130,15 +141,17 @@ function Count({ n, lim }: { n: number; lim: { warn: number; max: number } }) {
 
 function Tag({ it, ctx }: { it: Item; ctx: RowCtx }) {
   const tap = (e: Event) => { e.stopPropagation(); ctx.tagTap(it); };
+  // the open edit box keeps its focus, so tagTap (not a blur first) saves it: an empty new line stays (review)
+  const keep = (e: Event) => e.preventDefault();
   switch (it.kind) {
     case 'speech': {
       const c = castOf(ctx.settings, it.speaker);
       const over = level(u16(it.speaker), LIMITS.speaker) === 'over';
-      return <button class={`tag plate${over ? ' over' : ''}`} style={c ? { '--c': c.color } : undefined} onClick={tap} aria-label={`화자 ${it.speaker}, 바꾸기`}>{it.speaker || '이름 없음'}</button>;
+      return <button class={`tag plate${over ? ' over' : ''}`} style={c ? { '--c': c.color } : undefined} onMouseDown={keep} onClick={tap} aria-label={`화자 ${it.speaker}, 바꾸기`}>{it.speaker || '이름 없음'}</button>;
     }
-    case 'player': return <button class="tag hero" onClick={tap} aria-label="담당관 대사, 바꾸기">🅄</button>;
-    case 'narration': return <button class="tag note" onClick={tap} aria-label="지문, 바꾸기">지문</button>;
-    case 'direction': return <button class="tag" onClick={tap} aria-label={`${it.tag}, 바꾸기`}>{it.tag}</button>;
+    case 'player': return <button class="tag hero" onMouseDown={keep} onClick={tap} aria-label="담당관 대사, 바꾸기">🅄</button>;
+    case 'narration': return <button class="tag note" onMouseDown={keep} onClick={tap} aria-label="지문, 바꾸기">지문</button>;
+    case 'direction': return <button class="tag" onMouseDown={keep} onClick={tap} aria-label={`${it.tag}, 바꾸기`}>{it.tag}</button>;
     case 'flow': return <span class="tag">끝</span>;
     case 'memo': return <span class="tag note">메모</span>;
     default: return null;
@@ -153,12 +166,12 @@ export function Row({ it, ctx }: { it: Exclude<Item, Choice>; ctx: RowCtx }) {
   const counted = it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration';
   const rule = it.kind === 'direction' || it.kind === 'flow';
   const frame = isFrameItem(it);
-  const cls = ['row', it.gap > 0 ? 'gap' : '', rule ? 'rule' : '', it.kind === 'memo' ? 'memo' : '', frame ? 'frame' : '', editing ? 'editing' : '', ctx.selected === it.id ? 'sel' : ''].filter(Boolean).join(' ');
+  const cls = ['row', it.gap > 0 ? 'gap' : '', rule ? 'rule' : '', it.kind === 'memo' ? 'memo' : '', frame ? 'frame' : '', editing ? 'editing' : '', ctx.selected.includes(it.id) ? 'sel' : ''].filter(Boolean).join(' ');
   return (
     <div class={cls} data-id={it.id} data-kind={it.kind} data-frame={frame ? '' : undefined} {...press}>
       <Tag it={it} ctx={ctx} />
       {editing
-        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} selectAll={frame} />
+        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} selectAll={frame && ctx.caretEnd !== it.id} />
         : <div class={`text${it.kind === 'narration' ? '' : ''}${text ? '' : ' blank'}`}>{toChip(text)}</div>}
       {counted ? <Count n={u16(text)} lim={LIMITS.text} /> : <span />}
       {counted && particleAfterUser(text) && <span class="dot" title="🅄 바로 뒤 조사는 이름에 따라 바뀝니다" />}
@@ -168,9 +181,10 @@ export function Row({ it, ctx }: { it: Exclude<Item, Choice>; ctx: RowCtx }) {
 
 /** A choice block: head, options (with effects), each option's branch, and the join. */
 export function ChoiceView({ c, ctx }: { c: Choice; ctx: RowCtx }) {
-  const press = usePress(() => ctx.openChoice(c), () => ctx.hold(c));
+  // while rows are picked, a tap on the head picks the choice too
+  const press = usePress(() => (ctx.selected.length ? ctx.tap(c) : ctx.openChoice(c)), () => ctx.hold(c));
   return (
-    <div class={`choice${ctx.selected === c.id ? ' sel' : ''}`} data-id={c.id} data-kind="choice">
+    <div class={`choice${ctx.selected.includes(c.id) ? ' sel' : ''}`} data-id={c.id} data-kind="choice">
       <div class="choice-head" role="button" tabIndex={0} {...press} onKeyDown={e => e.key === 'Enter' && ctx.openChoice(c)}>{c.title}</div>
       {c.options.map((o, k) => {
         const editing = ctx.editing === `o:${o.id}`;
@@ -181,7 +195,7 @@ export function ChoiceView({ c, ctx }: { c: Choice; ctx: RowCtx }) {
           <div class={`opt${frame ? ' frame' : ''}`} key={o.id} data-option={o.id} data-frame={frame ? '' : undefined} onClick={e => { if (!editing && !(e.target as HTMLElement).closest('button,textarea')) ctx.editOption(o.id); }}>
             <span class="opt-n">{k + 1}</span>
             {editing
-              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commitOption(o.id, t, how, rest)} selectAll={frame} />
+              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commitOption(o.id, t, how, rest)} selectAll={frame && ctx.caretEnd !== `o:${o.id}`} />
               : <div class={`text${o.text ? '' : ' blank'}`} role="button" tabIndex={0} aria-label={o.text ? undefined : `선택지 ${k + 1} 쓰기`} onKeyDown={e => e.key === 'Enter' && ctx.editOption(o.id)}>{toChip(o.text)}</div>}
             <div class="fx">
               <Count n={n} lim={LIMITS.choice} />

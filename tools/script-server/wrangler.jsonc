@@ -13,6 +13,8 @@
   "vars": {
     "REPO": "harp1455/FUNCH",
     "WORKFLOW": "content.yml",
-    "PREFIX": "funch/upload/scripts/"
+    "PREFIX": "funch/upload/scripts/",
+    "ART_PREFIX": "funch/upload/art/",
+    "SOUND_PREFIX": "funch/upload/sound/"
   }
 }

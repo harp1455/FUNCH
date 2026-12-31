@@ -26,6 +26,10 @@ export type Env = {
   WORKFLOW: string;
   /** Where scripts live in the bucket, ending in `/`. */
   PREFIX: string;
+  /** Where the user uploads pictures (`<key>.webp|png`), ending in `/`. Default: beside PREFIX, `art/`. */
+  ART_PREFIX?: string;
+  /** Where the user uploads sounds (`<name>.mp3|m4a|ogg`), ending in `/`. Default: beside PREFIX, `sound/`. */
+  SOUND_PREFIX?: string;
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -37,6 +41,8 @@ export const NAME = /^[a-z0-9][a-z0-9_-]{0,63}\.md$/;
 /** Largest script text, in UTF-8 bytes. */
 export const MAX_BYTES = 1_000_000;
 const MIN_KEY = 20;
+/** A picture's or a sound's name: its file name without the type (the game's ART_NAME / SOUND_NAME). */
+export const ASSET_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const TYPE = 'text/markdown; charset=utf-8';
 
 function cors(origin: string | null): Record<string, string> {
@@ -60,6 +66,39 @@ async function keyMatches(sent: string, want: string): Promise<boolean> {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
+}
+
+/** The folder beside the scripts' one: `funch/upload/scripts/` gives `funch/upload/<name>/`. */
+function beside(env: Env, name: string): string {
+  return `${env.PREFIX.replace(/[^/]+\/$/, '')}${name}/`;
+}
+
+/**
+ * The file types a release takes from each folder, as src/core/distribution.ts buildRelease does
+ * (ART_EXT, SOUND_TYPES): a name only there in another type never reaches a phone.
+ */
+const ART_TYPES = /^(webp|png)$/;
+const SOUND_TYPES = /^(mp3|m4a|ogg)$/;
+
+/** What a picture or sound still to be fitted starts with; no release brings it (distribution.ts RAW). */
+const RAW = 'raw_';
+
+/**
+ * The names (file names without the type) of every file directly in `prefix` that a release would
+ * bring, sorted, once each.
+ */
+async function names(bucket: Bucket, prefix: string, types: RegExp): Promise<string[]> {
+  const out = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix, cursor });
+    for (const o of page.objects) {
+      const m = /^([^/]+)\.([a-z0-9]+)$/.exec(o.key.slice(prefix.length));
+      if (m && types.test(m[2]) && ASSET_NAME.test(m[1]) && !m[1].startsWith(RAW)) out.add(m[1]);
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return [...out].sort();
 }
 
 function github(env: Env, path: string): string {
@@ -114,6 +153,16 @@ export function makeHandler(gh: Fetch) {
         cursor = page.truncated ? page.cursor : undefined;
       } while (cursor);
       return json(200, { scripts }, origin);
+    }
+
+    // the names of the pictures and sounds uploaded, for the editor's pickers (spec 2026-12-31-script-editor-polish §2.5)
+    if (path === '/assets') {
+      if (req.method !== 'GET') return json(405, { error: 'method' }, origin);
+      const [art, sound] = await Promise.all([
+        names(env.BUCKET, env.ART_PREFIX ?? beside(env, 'art'), ART_TYPES),
+        names(env.BUCKET, env.SOUND_PREFIX ?? beside(env, 'sound'), SOUND_TYPES),
+      ]);
+      return json(200, { art, sound }, origin);
     }
 
     if (path.startsWith('/scripts/')) {

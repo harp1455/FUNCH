@@ -163,15 +163,24 @@ export function parse(text: string): ScriptDoc {
   return { header, title, scripts, trail: gap, eol };
 }
 
-/** True when every path through `items` has ended: it ends in an end marker, or in a choice without a
- * join whose options all have branches that end. */
-function endsAll(items: Item[]): boolean {
+/** The cues the game passes over after an end, since they show nothing (its UNSHOWN). */
+const AFTER_END = new Set(['메모', '효과음', '음악']);
+
+/** A row the game passes over after an end: a blank line, or a `[메모]` `[효과음]` `[음악]` cue. */
+export function passedAfterEnd(it: Item): boolean {
+  return isBlankMemo(it) || (it.kind === 'direction' && AFTER_END.has(it.tag.trim()));
+}
+
+/** True when every path through `items` has ended: it ends (past the rows passedAfterEnd) in an end
+ * marker, or in a choice whose options all have branches that end; with or without a join, as the
+ * game takes a (합류) that no path reaches for the end. */
+export function endsAll(items: Item[]): boolean {
   let k = items.length - 1;
-  while (k >= 0 && isBlankMemo(items[k])) k--;
+  while (k >= 0 && passedAfterEnd(items[k])) k--;
   const last = items[k];
   if (!last) return false;
   if (last.kind === 'flow') return isEndMarker(last.text);
-  if (last.kind === 'choice') return !last.join && last.options.every(o => o.branch !== null && endsAll(o.branch));
+  if (last.kind === 'choice') return last.options.every(o => o.branch !== null && endsAll(o.branch));
   return false;
 }
 

@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../../src/core/model';
 import { parse } from '../../src/core/parse';
-import { next, positionOf, start, view, type Cursor } from '../../src/core/play';
+import { next, noteOf, positionOf, start, view, type Cursor } from '../../src/core/play';
+import { parseScriptsMd } from '../../src/vendor/game/scriptMd';
 
 const ch1 = () => parse(readFileSync(new URL('../fixtures/ch1-01.md', import.meta.url), 'utf8')).scripts[0];
 const text = (i: Item | null) => (i && 'text' in i ? i.text : i?.kind ?? null);
@@ -102,5 +103,82 @@ describe('preview cursor', () => {
     expect(rest.c.done).toBe(true);
     expect(view(rest.c)).toBeNull();
     expect(rest.texts.at(-1)).toBe('두 사람의 시선이 나에게 모였다. 출근한 지 사십 분. 내 첫 업무는 폭주한 헬스장이었다.');
+  });
+});
+
+describe('preview of the directives the screen never shows (spec 2026-12-31-script-editor-polish §5)', () => {
+  const sc = (body: string) => parse(`# 시험\n\n- 스크립트 ID: \`t\`\n\n---\n\n${body}\n[장면 끝]\n`).scripts[0];
+  it('hides [메모] and sound cues without a sound name, and shows the rest with the next line', () => {
+    const c = start(sc('[메모: 그림 요청]\n[효과음: sfx_door 문 소리]\n[효과음: ✎ 소리]\n[음악: 끄기]\n[CG: cg_a_01]\n[화면: 흔들림]\n지문.'));
+    expect(text(view(c))).toBe('지문.');
+    expect(c.note).toBe('♪ 효과음 sfx_door / ♪ 음악 끄기 / CG: cg_a_01 / 화면: 흔들림');
+    expect(start(sc('[메모: 메모만]\n[음악: 아직 없음]\n지문.')).note).toBeNull();
+  });
+
+  it('plays a sound cue where the game does: dropped at a branch end, with the line before a choice or the scene end', () => {
+    const md = (body: string) => `# 시험\n\n- 스크립트 ID: \`t\`\n\n---\n\n${body}\n[장면 끝]\n`;
+    const heardOn = (body: string) => parseScriptsMd(md(body), { file: 't.md', cast: {} })[0].lines.filter(l => l.sfx?.length).map(l => [l.text, l.sfx]);
+    // before (2 선택): the game drops it, so the line after the join has none
+    const fork = '앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n[효과음: sfx_door]\n\n**(2 선택)**\n둘.\n\n**(합류)**\n뒤.';
+    expect(heardOn(fork)).toEqual([]);
+    let c = next(start(sc(fork)));
+    expect(view(c)?.kind).toBe('choice');
+    c = next(c, 0);
+    expect(text(view(c))).toBe('하나.');
+    c = next(c);
+    expect(text(view(c))).toBe('뒤.');
+    expect(c.note).toBeNull();
+    // before the scene end: with the last line, and not again at the end
+    expect(heardOn('마지막 줄.\n[효과음: sfx_hit]')).toEqual([['마지막 줄.', ['sfx_hit']]]);
+    c = start(sc('마지막 줄.\n[효과음: sfx_hit]'));
+    expect(c.note).toBe('♪ 효과음 sfx_hit');
+    c = next(c);
+    expect(c.done).toBe(true);
+    expect(c.note).toBeNull();
+    // before a choice: with the line that carries it
+    const ask = '앞.\n[효과음: sfx_x]\n> **선택지**\n> 1. 가\n> 2. 나\n\n뒤.';
+    expect(heardOn(ask)).toEqual([['앞.', ['sfx_x']]]);
+    c = start(sc(ask));
+    expect(c.note).toBe('♪ 효과음 sfx_x');
+    c = next(c);
+    expect(view(c)?.kind).toBe('choice');
+    expect(c.note).toBeNull();
+  });
+
+  it('plays a sound cue after a (합류) right before the scene end on the one path that reaches it, as the game does', () => {
+    const md = (body: string) => `# 시험\n\n- 스크립트 ID: \`t\`\n\n---\n\n${body}\n[장면 끝]\n`;
+    const heardOn = (body: string) => parseScriptsMd(md(body), { file: 't.md', cast: {} })[0].lines.filter(l => l.sfx?.length).map(l => [l.text, l.sfx]);
+    /** The note on each line the preview shows, picking `picks` at the choices in turn. */
+    const notes = (body: string, picks: number[]) => {
+      const seen: [string | null, string | null][] = [];
+      let c = start(sc(body));
+      for (let k = 0; !c.done && k < 40; k++) {
+        const it = view(c);
+        seen.push([text(it), c.note]);
+        c = it?.kind === 'choice' ? next(c, picks.shift()) : next(c);
+      }
+      return seen;
+    };
+    // one path reaches the (합류), the other ended: the cue sounds on that path's last line
+    const one = '앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n[장면 끝]\n\n**(2 선택)**\n둘.\n\n**(합류)**\n[효과음: sfx_door]';
+    expect(heardOn(one)).toEqual([['둘.', ['sfx_door']]]);
+    expect(notes(one, [1])).toEqual([['앞.', null], ['choice', null], ['둘.', '♪ 효과음 sfx_door']]);
+    expect(notes(one, [0])).toEqual([['앞.', null], ['choice', null], ['하나.', null]]);
+    // both paths reach it: the game has no one line to put it on
+    const two = '앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n\n**(2 선택)**\n둘.\n\n**(합류)**\n[효과음: sfx_door]';
+    expect(heardOn(two)).toEqual([]);
+    expect(notes(two, [1])).toEqual([['앞.', null], ['choice', null], ['둘.', null]]);
+    // the one path runs through an inner choice that is the last row of its branch
+    const inner = '앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n[장면 끝]\n\n**(2 선택)**\n둘.\n> **선택지**\n> 1. 다\n> 2. 라\n\n**(1 선택)**\n셋.\n[장면 끝]\n\n**(2 선택)**\n넷.\n\n**(합류)**\n\n**(합류)**\n[효과음: sfx_door]';
+    expect(heardOn(inner)).toEqual([['넷.', ['sfx_door']]]);
+    expect(notes(inner, [1, 1])).toEqual([['앞.', null], ['choice', null], ['둘.', null], ['choice', null], ['넷.', '♪ 효과음 sfx_door']]);
+    expect(notes(inner, [1, 0])).toEqual([['앞.', null], ['choice', null], ['둘.', null], ['choice', null], ['셋.', null]]);
+  });
+
+  it('says a direction note as the game would', () => {
+    expect(noteOf('메모', '그림')).toBeNull();
+    expect(noteOf('음악', 'bgm_story 잔잔하게')).toBe('♪ 음악 bgm_story');
+    expect(noteOf('효과음', '')).toBeNull();
+    expect(noteOf('연출', '경보음')).toBe('연출: 경보음');
   });
 });
