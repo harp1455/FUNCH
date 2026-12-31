@@ -3,7 +3,7 @@
 // and the server's picture and sound names, or typed.
 import { useState } from 'preact/hooks';
 import {
-  ALL_OUT, castName, filterGroups, soundFilter, groupsFor, isOn, isPicked, KINDS, lookParts, looksFor, MAY_BE_EMPTY, toggleName, TOGGLED, withLook, withSound,
+  ALL_OUT, castName, filterGroups, namesOnly, soundFilter, groupsFor, isOn, isPicked, KINDS, lookParts, looksFor, MAY_BE_EMPTY, toggleName, TOGGLED, withLook, withSound,
   type Assets, type Used,
 } from '../core/picks';
 import type { Settings } from '../core/settings';
@@ -127,6 +127,8 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
               if (k.tag === tag) return;
               setTag(k.tag); setTyped(false);
               if (k.tag === '모습') setWho(castName(settings, lookParts(value).name));
+              // a place or a caption carried over is no name the game reads there (review)
+              if (TOGGLED.has(k.tag) && !TOGGLED.has(tag)) setValue(namesOnly(settings, value, k.tag));
             }}>{k.tag}</button>
           ))}
         </div>

@@ -335,13 +335,12 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       const open = emptyOpen(cur);
       const top = undo.current[undo.current.length - 1];
       const e = editingRef.current ?? reopen.current;
-      if (!open) {
-        // a new empty [메모] [효과음] [음악] taken away: back to the step that put it in, which is spent (review)
-        if (e && top && newEmpty(cur, e) && serialize(top) === serialize(next)) undo.current.pop();
-        else undo.current.push(cur);
-      }
-      else if (open.fresh) {
-        const step = withoutFresh(cur, open.id);
+      // a new empty [메모] [효과음] [음악] (which may stay empty) is a new line like any other here:
+      // the step leaves it out, so a line written in one go goes with one undo (review)
+      const fresh = open?.fresh ? open.id : !open && e && newEmpty(cur, e) ? e : null;
+      if (!open && !fresh) undo.current.push(cur);
+      else if (fresh) {
+        const step = withoutFresh(cur, fresh);
         const s = serialize(step);
         // only the empty line went: the step that put it in is spent, as on the undo button
         if (s === serialize(next)) { if (top && serialize(top) === s) undo.current.pop(); }

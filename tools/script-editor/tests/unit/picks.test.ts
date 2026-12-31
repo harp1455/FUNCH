@@ -1,7 +1,7 @@
 // The directive picker's lists and how a pick changes a value (spec 2026-12-31-script-editor-polish §2).
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parse';
-import { castName, filterGroups, soundFilter, groupsFor, isOn, isPicked, looksFor, lookParts, toggleName, usedValues, withLook, withSound, type Used } from '../../src/core/picks';
+import { castName, filterGroups, namesOnly, soundFilter, groupsFor, isOn, isPicked, looksFor, lookParts, toggleName, usedValues, withLook, withSound, type Used } from '../../src/core/picks';
 import { PLACES } from '../../src/core/places';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 
@@ -138,6 +138,12 @@ describe('picking a value', () => {
     expect(toggleName(S, '태호, 이준', '모두')).toBe('모두');
     expect(toggleName(S, '모두', '태호')).toBe('태호');
     expect(toggleName(S, '전원', '모두')).toBe('');
+    // a value carried over by 종류 바꾸기 keeps only the cast names (and 모두 for 퇴장)
+    expect(namesOnly(S, '숙소 공용실, 밤', '등장')).toBe('');
+    expect(namesOnly(S, '태호 등장', '등장')).toBe('');
+    expect(namesOnly(S, '강태호, 사무실, 이준', '등장')).toBe('강태호, 이준');
+    expect(namesOnly(S, '모두', '등장')).toBe('');
+    expect(namesOnly(S, '모두, 밤', '퇴장')).toBe('모두');
     expect(isOn(S, '전원', '모두')).toBe(true);
   });
 

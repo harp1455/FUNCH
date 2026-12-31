@@ -501,6 +501,46 @@ test.describe('deleting lines (§3)', () => {
     expect(await storedMd(page)).toContain('하나.\n둘.');
   });
 
+  test('a new 메모 written in one go goes with one undo, and a line after it with one more', async ({ page }) => {
+    await openMd(page, '# 메모\n\n- 스크립트 ID: `memo_t2`\n\n---\n\n하나.\n둘.\n');
+    await mdWith(page, '하나.\n둘.');
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    const memo = page.locator('.rows .row[data-kind=direction]');
+    await row(page, '하나.').locator('.text').click();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^메모/ }).click();
+    await page.keyboard.type('그림 주문');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(memo).toContainText('그림 주문');
+    await undoBtn.click();
+    await expect(memo).toHaveCount(0);
+    await expect(undoBtn).toBeDisabled();
+    // with Enter and a line after it: one press each
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^메모/ }).click();
+    await page.keyboard.type('그림 주문');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('뒤 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(row(page, '뒤 줄.')).toHaveCount(1);
+    await undoBtn.click();
+    await expect(row(page, '뒤 줄.')).toHaveCount(0);
+    await expect(memo).toContainText('그림 주문');
+    await undoBtn.click();
+    await expect(memo).toHaveCount(0);
+    await expect(undoBtn).toBeDisabled();
+  });
+
+  test('종류 바꾸기 to 등장 keeps only the cast names of the value', async ({ page }) => {
+    await openMd(page, '# 등장\n\n- 스크립트 ID: `enter_t`\n\n---\n\n[배경: 숙소 공용실, 밤]\n하나.\n');
+    await row(page, '숙소 공용실').locator('.text').click();
+    await sheet(page).locator('.chip', { hasText: /^등장$/ }).click();
+    await expect(sheet(page).getByLabel('지시문 글')).toHaveValue('');
+    await sheet(page).getByRole('button', { name: '태호', exact: true }).click();
+    await expect(sheet(page).getByLabel('지시문 글')).toHaveValue('태호');
+  });
+
   test('picking the value a row already has keeps what 다시 하기 can bring back', async ({ page }) => {
     await newDoc(page);
     await tool(page, '배경').click();

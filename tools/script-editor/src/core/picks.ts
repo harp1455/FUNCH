@@ -238,6 +238,15 @@ export function toggleName(settings: Settings, value: string, who: string): stri
   return [...names.filter(n => n !== ALL_OUT && n !== '전원'), who].join(', ');
 }
 
+/**
+ * A value carried over to 등장 or 퇴장 by 종류 바꾸기: only its cast names (and for 퇴장, 모두), as the
+ * game reads no other word there (spec §2.3; review).
+ * @example namesOnly(s, '숙소 공용실, 밤', '등장') // ''
+ */
+export function namesOnly(settings: Settings, value: string, tag: string): string {
+  return splitNames(value).filter(n => entryOf(settings, n) || (tag === '퇴장' && (n === ALL_OUT || n === '전원'))).join(', ');
+}
+
 /** The looks the picker offers for a character: the game's words, then `<pose>_<expression>` of its pictures on the server. */
 export function looksFor(settings: Settings, name: string, assets: Assets | null): string[] {
   const c = entryOf(settings, name);
