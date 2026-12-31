@@ -1,7 +1,7 @@
 // Edit operations on the document. Every one returns a new document and leaves the old one as
 // it was (structural sharing), so the undo stack can keep earlier states as they are.
 import { newId, type Choice, type ChoiceOption, type Item, type ItemKind, type ScriptDoc } from './model';
-import { endsAll } from './parse';
+import { endsAll, passedAfterEnd } from './parse';
 
 /** Where an item sits: the list holding it (a script's items or a branch) and its index. */
 export type Loc = { list: Item[]; index: number };
@@ -278,16 +278,13 @@ export function appendToBranch(doc: ScriptDoc, optionId: string, item: Item): Sc
   return k === 0 ? insertIntoBranch(doc, optionId, item) : insertAfter(doc, 0, b[k - 1].id, item);
 }
 
-/** The directives the game passes over after an end: they show nothing (its UNSHOWN). */
-const AFTER_END = new Set(['메모', '효과음', '음악']);
-
 /**
  * Where a list's ending is: the index of its last row, past blank lines and the notes the game
  * passes over after an end, when that row ends every path through the list; else -1.
  */
 function endingAt(items: Item[]): number {
   let k = items.length - 1;
-  while (k >= 0 && ((items[k].kind === 'memo' && (items[k] as { raw: string }).raw.trim() === '') || (items[k].kind === 'direction' && AFTER_END.has((items[k] as { tag: string }).tag.trim())))) k--;
+  while (k >= 0 && passedAfterEnd(items[k])) k--;
   return k >= 0 && endsAll(items.slice(0, k + 1)) ? k : -1;
 }
 

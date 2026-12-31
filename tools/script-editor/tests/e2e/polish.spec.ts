@@ -263,6 +263,43 @@ test.describe('deleting lines (§3)', () => {
     await expect(page.locator('.rows textarea')).toHaveCount(0);
   });
 
+  test('undo after an existing line is emptied in its box brings its text back and keeps the edit before', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await tool(page, '지문').click();
+    await page.keyboard.type('둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await row(page, '둘.').locator('.text').click();
+    await box(page).fill('둘이다.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await row(page, '하나.').locator('.text').click();
+    await box(page).fill('');
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await expect(row(page, '하나.')).toHaveCount(1);
+    await expect(row(page, '둘이다.')).toHaveCount(1);
+  });
+
+  test('undo after Enter takes the new empty line away and keeps the line just typed', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄.');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.rows .row')).toHaveCount(3);
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await expect(row(page, '새 줄.')).toHaveCount(1);
+  });
+
+  test('undo after 지우기 on the strip brings back what was typed in the line', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지문').click();
+    await page.keyboard.type('지울 줄.');
+    await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(1);
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(row(page, '지울 줄.')).toHaveCount(1);
+  });
+
   test('a long press then taps pick several lines, and 삭제 takes them away in one undo step', async ({ page }) => {
     await newDoc(page, '하나.');
     for (const t of ['둘.', '셋.']) {
@@ -422,6 +459,28 @@ test.describe('writing a choice and its branches (§4)', () => {
     await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
     const md = await mdWith(page, '합류 뒤.');
     expect(md).toContain('**태호:** 어떻게 할래?\n\n> **선택지**\n> 1. 간다\n> 2. 안 간다\n\n**(1 선택)**\n**태호:** 좋아.\n\n**(2 선택)**\n**이준:** 그래?\n\n**(합류)**\n**태호:** 합류 뒤.');
+  });
+
+  test('undo in the next branch takes its new line away and brings back no empty line in the branch before', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: '새 대본' }).click();
+    await tool(page, '대사').click();
+    await sheet(page).getByRole('button', { name: '태호', exact: true }).click();
+    await page.keyboard.type('어떻게 할래?');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '선택지').click();
+    await page.keyboard.type('간다');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('안 간다');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('좋아.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.choice .branch').nth(1).locator('.row.editing')).toHaveCount(1);
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.choice .branch').nth(0).locator('.row')).toHaveCount(1);
+    await expect(page.locator('.choice .branch').nth(1).locator('.row')).toHaveCount(0);
+    await expect(page.locator('.rows textarea')).toHaveCount(0);
   });
 
   test('갈래 만들기 starts the branch with the last speaker', async ({ page }) => {

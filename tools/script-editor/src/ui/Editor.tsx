@@ -250,12 +250,28 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   }, []);
 
   /** Makes `next` the document; by default the previous state goes on the undo stack. */
+  /** The open row of `d` when it is an empty line still being written, one that would go if left so. */
+  const openEmpty = (d: ScriptDoc): string | null => {
+    const e = editingRef.current;
+    if (!e || e.startsWith('o:')) return null;
+    const loc = ops.find(d, e);
+    const it = loc?.list[loc.index];
+    if (!it || textOf(it).trim()) return null;
+    return it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || (it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim())) ? e : null;
+  };
+
   const apply = (next: ScriptDoc, keepUndo = true) => {
     const cur = docRef.current;
     if (!cur || next === cur) return;
     if (keepUndo) {
-      undo.current.push(cur);
-      if (undo.current.length > UNDO_MAX) undo.current.shift();
+      // an undo step never holds an empty line still being written: undo would bring it back closed
+      // and empty, a line the game refuses; a step that changes nothing else is not kept (review)
+      const open = openEmpty(cur);
+      const step = open ? ops.remove(cur, open) : cur;
+      if (!open || serialize(step) !== serialize(next)) {
+        undo.current.push(step);
+        if (undo.current.length > UNDO_MAX) undo.current.shift();
+      }
       redo.current = [];
     }
     anchorOff(cur, next);
@@ -401,7 +417,9 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const dropEditing = () => {
     const e = editingRef.current;
     if (!e) return;
-    const cur = docRef.current!;
+    // what is typed is in the doc first, so the undo step of this removal brings it back (review)
+    const cur = withTyped(docRef.current!);
+    docRef.current = cur;
     if (e.startsWith('o:')) {
       const c = ops.choiceOf(cur, e.slice(2));
       if (c && c.options.length > 1) apply(ops.removeOption(cur, e.slice(2)));
@@ -578,15 +596,19 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         <button class="title-btn" onClick={() => { flushEdit(); setSheet({ t: 'info' }); }} aria-label="대본 정보"><h1>{doc.title || stored.name || '제목 없음'}</h1></button>
         {frames > 0 && <button class="ib frames" aria-label={`다음 쓸 줄로 (✎ ${frames}줄 남음)`} onMouseDown={e => e.preventDefault()} onClick={toFrame}>✎{frames}</button>}
         <button class="ib" aria-label="되돌리기" disabled={!undo.current.length} onMouseDown={e => e.preventDefault()} onClick={() => {
-          // an empty line being written only goes: it is taken away without an undo step of its own, so
-          // this undo does not bring it back closed and empty (review)
-          const e = editingRef.current;
-          const open = e && !e.startsWith('o:') ? ops.find(docRef.current!, e) : null;
-          const it = open?.list[open.index];
-          if (e && it && !clean(live.current) && (it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || (it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim())))) {
-            apply(ops.remove(docRef.current!, e), false);
+          // an empty new line being written (empty in the doc and in its box) only goes, with no undo step
+          // of its own; when the last step was the one that put it in, that step is spent too (review)
+          const open = openEmpty(docRef.current!);
+          if (open && !clean(live.current)) {
+            const next = ops.remove(docRef.current!, open);
+            apply(next, false);
             setEdit(null);
-          } else flushEdit();
+            const top = undo.current[undo.current.length - 1];
+            if (top && serialize(top) === serialize(next)) undo.current.pop();
+            bump(x => x + 1);
+            return;
+          }
+          flushEdit();
           const prev = undo.current.pop();
           if (!prev) return;
           redo.current.push(docRef.current!);

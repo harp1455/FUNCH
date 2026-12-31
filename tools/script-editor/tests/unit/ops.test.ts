@@ -4,6 +4,7 @@ import type { Choice, Item, ScriptDoc } from '../../src/core/model';
 import { addOption, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, update } from '../../src/core/ops';
 import { parse } from '../../src/core/parse';
 import { serialize } from '../../src/core/serialize';
+import { parseScriptsMd } from '../../src/vendor/game/scriptMd';
 
 const ch1 = () => parse(readFileSync(new URL('../fixtures/ch1-01.md', import.meta.url), 'utf8'));
 const choices = (doc: ScriptDoc) => doc.scripts[0].items.filter((i): i is Choice => i.kind === 'choice');
@@ -167,6 +168,20 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     const noted = parse('> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n[장면 끝]\n[메모: 다음 화로]\n\n**(2 선택)**\n둘.\n');
     const nc = choices(noted)[0];
     expect(texts(choices(appendToBranch(noted, nc.options[0].id, line))[0].options[0].branch)).toEqual(['하나.', '새 줄', '장면 끝', '다음 화로']);
+  });
+
+  it('appendToBranch counts an inner choice whose paths all end as an ending, with or without its (합류) and notes', () => {
+    const head = '- 스크립트 ID: `t`\n---\n';
+    const inner = (note: string) => `${head}시작.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n\n**(2 선택)**\n둘.\n\n> **선택지**\n> 1. 다\n> 2. 라\n\n**(1 선택)**\n셋.\n[장면 끝]\n${note}\n**(2 선택)**\n넷.\n[장면 끝]\n\n**(합류)**\n\n**(합류)**\n다음 줄.\n[장면 끝]\n`;
+    for (const md0 of [inner(''), inner('[메모: 다음 화]\n')]) {
+      expect(() => parseScriptsMd(md0, { file: 't.md', cast: {} })).not.toThrow();
+      const doc = parse(md0);
+      const outer = choices(doc)[0];
+      const line = { ...blank('narration'), text: '새 줄' } as Item;
+      const out = appendToBranch(doc, outer.options[1].id, line);
+      expect(texts(choices(out)[0].options[1].branch)).toEqual(['둘.', '새 줄', 'choice']);
+      expect(() => parseScriptsMd(serialize(out), { file: 't.md', cast: {} })).not.toThrow();
+    }
   });
 
   it('reachesJoin is false when every branch has ended, so no line goes under its (합류)', () => {
