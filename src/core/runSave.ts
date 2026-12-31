@@ -76,6 +76,9 @@ export function savedRun(p: Progress, pack: ContentPack, tuning: Tuning = defaul
   if (!STATUSES.includes(r.status as RunState['status'])) return null;
   const status = r.status as RunState['status'];
   if (!isCount(r.index) || r.index >= def.battles.length) return null;
+  // Only a completed last battle can be settled as a victory. A sweep records all battles too.
+  if (status === 'won' && (r.index !== def.battles.length - 1 || r.fought !== def.battles.length)) return null;
+  if (r.sweep === true && status !== 'won') return null;
   if (!isStrArr(r.party) || r.party.length < 1 || r.party.length > tuning.partyMax || new Set(r.party).size !== r.party.length) return null;
   if (!r.party.every((c) => Object.hasOwn(pack.characters, c))) return null;
   const augment = (a: string): boolean => Object.hasOwn(pack.augments, a);

@@ -89,7 +89,7 @@
 import * as Phaser from 'phaser';
 import { bondRise, type BondRise } from '../core/bondChange';
 import { fatigueOf, heatLevel, hotFixed, isOverheated, sortieParty, type HeatLevel } from '../core/care';
-import { EPISODE_TYPE_NAMES, huntEpisode } from '../core/episodes';
+import { EPISODE_TYPE_NAMES, episodeOpen, huntEpisode } from '../core/episodes';
 import { seasonShut } from '../core/events';
 import { galleryVisible } from '../core/eventViews';
 import { galleryEntries, newlyUnlocked } from '../core/gallery';
@@ -509,7 +509,9 @@ export class ResultScene extends Phaser.Scene {
     }]));
     const next = ctx.pack.runs[rs.runId]?.next?.scene;
     // A scene that stands in for content this boot does not have is not offered (standIn.ts).
-    const story = rs.status === 'won' && next && playable(ctx.pack, next) && !after.seenScenes.includes(next) ? next : null;
+    const target = next && ctx.pack.scenes[next];
+    const story = rs.status === 'won' && target && playable(ctx.pack, target.id) && !after.seenScenes.includes(target.id)
+      && (target.kind !== 'episode' || episodeOpen(ctx.pack, after, stats(after), target)) ? target.id : null;
     // 다음 결속: who the run took furthest, past the scenes the unlock card names already.
     const bond = rs.status === 'won' ? bondRise(ctx.pack, before, after, rs.party, ctx.clock.now(), new Set(unlocked.map(e => e.id))) : null;
     // A lost run that fought: why (the battle left it on the session), and the help once the hunt is lost often enough in a row.

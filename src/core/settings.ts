@@ -145,9 +145,10 @@ const isRep = (v: unknown): v is string => typeof v === 'string' && v.length <= 
  * Settings from their stored text; a missing, broken or partial one fills in from the defaults.
  * @example parseSettings(await store.get(SETTINGS_KEY))
  */
-export function parseSettings(text: string | null): Settings {
+export function parseSettings(text: string | null, unreadable?: () => void): Settings {
   try {
     const v = text === null ? null : (JSON.parse(text) as Partial<Record<keyof Settings, unknown>> | null);
+    if (text !== null && (!v || typeof v !== 'object' || Array.isArray(v) || ('cover' in v && !isCover(v.cover)))) unreadable?.();
     const out: Settings = {
       textSpeed: isSpeed(v?.textSpeed) ? v.textSpeed : DEFAULT_SETTINGS.textSpeed,
       autoSpeed: isSpeed(v?.autoSpeed) ? v.autoSpeed : DEFAULT_SETTINGS.autoSpeed,
@@ -165,6 +166,7 @@ export function parseSettings(text: string | null): Settings {
     if (isPicture(v?.stageCg)) out.stageCg = v.stageCg;
     return out;
   } catch {
+    unreadable?.();
     return { ...DEFAULT_SETTINGS };
   }
 }

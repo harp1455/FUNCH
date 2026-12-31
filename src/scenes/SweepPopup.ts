@@ -100,9 +100,9 @@ export function openSweep(scene: Phaser.Scene, theme: Theme, offer: SweepOffer, 
  * it). 닫기 closes it, then `onClose` runs.
  * @example openSweepLocked(this, theme, '[머슬팩토리] 토벌', medals, () => this.publish());
  */
-export function openSweepLocked(scene: Phaser.Scene, theme: Theme, title: string, medals: readonly { name: string; has: boolean }[], onClose: () => void): Modal {
+export function openSweepLocked(scene: Phaser.Scene, theme: Theme, title: string, medals: readonly { name: string; has: boolean }[], onClose: () => void, hint?: string): Modal {
   const t = theme, col = t.colors, sp = t.space, inner = POPUP.w - 2 * sp[6];
-  const what = addText(scene, t, 'body', SWEEP_LINES.locked, col.textDim, { wrapWidth: inner });
+  const what = addText(scene, t, 'body', hint ? [SWEEP_LINES.locked, hint].join('\n') : SWEEP_LINES.locked, col.textDim, { wrapWidth: inner });
   const head = 2 * sp[6] + Math.round(t.text.caption.size * t.text.caption.lineHeight) + sp[2] + Math.round(t.text.subheading.size * t.text.subheading.lineHeight) + sp[5];
   const h = head + what.height + sp[4] + medals.length * ROW_H.medal + sp[6];
   const modal = new Modal(scene, { x: (SAFE.w - POPUP.w) / 2, y: Math.round((SAFE.h - h) / 2), w: POPUP.w, h }, {

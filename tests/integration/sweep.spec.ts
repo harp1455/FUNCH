@@ -63,6 +63,18 @@ test('@sweep a hunt never won has no 소탕 button', async ({ page }) => {
   expect((s.bounds ?? []).map(b => b.name)).not.toContain('button:sweep');
 });
 
+test('@sweep explains how to earn a missing rally medal', async ({ page }) => {
+  await seedPack(page, sweepPack);
+  await seed(page, seedSave({ party: PARTY, hunts: { [RUN]: { clears: 1, best: 6, medals: ['safe', 'swift'] } } }));
+  const { s, errors } = await openParty(page);
+  await tap(page, s.party!.sweep!.rect);
+  const locked = await popup(page, 'sweepLocked');
+  expect(texts(locked).join(' ')).toContain('협공 3회');
+  expectInsideSafe(locked);
+  await page.screenshot({ path: `${EVIDENCE}/sweep-rally.png` });
+  expect(errors).toEqual([]);
+});
+
 test('@sweep a hunt won without every medal opens a popup that lists the medals it still lacks', async ({ page }) => {
   // Arrange: won twice, 속전속결 never earned.
   await seedPack(page, sweepPack);

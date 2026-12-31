@@ -504,11 +504,13 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     const who = line.speaker === undefined ? undefined : castOf(pack)[line.speaker];
     const cast = st.portraits.map(p => ({ char: p.char, name: characterName(pack, p.char), pose: p.pose ?? null, pos: p.pos }));
     const covered = getCtx(this).settings.cover === 'on';
+    // A background may name an installed texture directly, even after name substitution.
+    const bg = st.bg === null ? null : fillNames(st.bg, this.names);
     const cg = covered || (st.cg !== null && this.def.kind === 'story' && !this.textures.exists(st.cg)) ? null : st.cg;
     const onStage = who !== undefined && cast.some(p => p.char === who);
     return {
       // the bg/cg key is also the placeholder's caption, so it takes the player's name like the direction does
-      bg: st.bg === null ? null : fillNames(st.bg, this.names), cg: cg === null ? null : fillNames(cg, this.names),
+      bg: covered && bg?.startsWith('cg_') ? null : bg, cg: cg === null ? null : fillNames(cg, this.names),
       direction: line.direction === undefined ? null : fillNames(line.direction, this.names),
       portraits: cast.map(p => ({ ...p, lit: !onStage || p.char === who })),
     };

@@ -131,20 +131,16 @@ export function standInCondition(s: Pick<SceneDef, 'standIn'> | undefined): Cond
 }
 
 /**
- * Takes back, once per save, what the dummy adult scenes gave before this build (an older build
- * recorded them): each seen scene marked `missing` is not seen any more, and its `statBonus` and
- * `onComplete.affection` are taken off, never past zero; flags stay. Marks the save with STAND_IN_REPAIR, also when
- * there is nothing to take back. Null when the save already has the mark. Run it only on a boot
- * whose installed pack was used (ContentSource `installed`), where `missing` is certain.
- * @example const fixed = repairStandIns(progress, pack); if (fixed) await save(fixed);
+ * Revoke only confirmed legacy dummy views. A missing file alone says nothing about
+ * what a player actually read in an earlier version of the installed pack.
  */
-export function repairStandIns(p: Progress, pack: ContentPack): Progress | null {
+export function repairStandIns(p: Progress, pack: ContentPack, confirmed: ReadonlySet<string>): Progress | null {
   if (p.repairs?.includes(STAND_IN_REPAIR)) return null;
   const out = structuredClone(p);
   out.repairs = [...(p.repairs ?? []), STAND_IN_REPAIR];
   for (const id of p.seenScenes) {
     const s = pack.scenes[id];
-    if (s?.standIn !== 'missing') continue;
+    if (!confirmed.has(id) || s?.standIn !== 'missing') continue;
     out.seenScenes = out.seenScenes.filter((x) => x !== id);
     const { statBonus, affection } = s.onComplete;
     if (statBonus) {
@@ -165,11 +161,9 @@ export function repairStandIns(p: Progress, pack: ContentPack): Progress | null 
 }
 
 /**
- * The boot's save repair: repairStandIns on a boot that used the installed pack with a save it may
- * write (not locked, save.ts loadSave), else null (nothing to write). On a `fallback` boot `missing`
- * is not certain (the installed pack may give the scene), and a `local` boot marks nothing.
- * @example const fixed = repairOnBoot(progress, pack, { source, locked }); if (fixed) void save(fixed);
+ * Mark the old repair handled once on writable installed saves, including for downgrades.
+ * There is no evidence of a dummy view in existing saves, so no rewards may be revoked.
  */
 export function repairOnBoot(p: Progress, pack: ContentPack, boot: { source: ContentSource; locked: boolean }): Progress | null {
-  return boot.source === 'installed' && !boot.locked ? repairStandIns(p, pack) : null;
+  return boot.source === 'installed' && !boot.locked ? repairStandIns(p, pack, new Set()) : null;
 }

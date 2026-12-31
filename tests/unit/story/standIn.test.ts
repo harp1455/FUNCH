@@ -240,7 +240,7 @@ describe('repairStandIns', () => {
     const { char, mods } = bonusScene.onComplete.statBonus!;
 
     // Act
-    const out = repairStandIns(seen, marked);
+    const out = repairStandIns(seen, marked, new Set(adultIds));
 
     // Assert
     expect(out).not.toBeNull();
@@ -255,8 +255,8 @@ describe('repairStandIns', () => {
     const p = everythingMet(pack);
 
     // Act
-    const first = repairStandIns(p, marked);
-    const again = repairStandIns(first!, marked);
+    const first = repairStandIns(p, marked, new Set(adultIds));
+    const again = repairStandIns(first!, marked, new Set(adultIds));
 
     // Assert
     expect(first).toEqual({ ...p, repairs: [STAND_IN_REPAIR] });
@@ -273,7 +273,7 @@ describe('repairStandIns', () => {
     bigger.scenes[bonusScene.id].onComplete.statBonus = { char, mods: { [k]: 5 } };
 
     // Act
-    const out = repairStandIns(seen, bigger)!;
+    const out = repairStandIns(seen, bigger, new Set(adultIds))!;
 
     // Assert
     expect(out.sceneBonuses[char]?.[k]).toBeUndefined();
@@ -288,7 +288,7 @@ describe('repairStandIns', () => {
     seen.sceneBonuses = { ...seen.sceneBonuses, [char]: { atk: 3, spd: 3, def: 5 } };
 
     // Act
-    const out = repairStandIns(seen, mixed)!;
+    const out = repairStandIns(seen, mixed, new Set(adultIds))!;
 
     // Assert
     expect(out.sceneBonuses[char]).toEqual({ spd: 4, def: 5 });
@@ -303,8 +303,8 @@ describe('repairStandIns', () => {
     const low = { ...seen, affection: { ...seen.affection, [bonusScene.char!]: 2 } };
 
     // Act
-    const out = repairStandIns(seen, withAffection)!;
-    const floor = repairStandIns(low, withAffection)!;
+    const out = repairStandIns(seen, withAffection, new Set(adultIds))!;
+    const floor = repairStandIns(low, withAffection, new Set(adultIds))!;
 
     // Assert
     expect(out.affection[bonusScene.char!]).toBe(seen.affection[bonusScene.char!] - 3);
@@ -317,7 +317,7 @@ describe('repairStandIns', () => {
     const seen = completeScene(everythingMet(pack), bonusScene);
 
     // Act
-    const out = repairStandIns(seen, unloaded);
+    const out = repairStandIns(seen, unloaded, new Set(adultIds));
 
     // Assert
     expect(out!.seenScenes).toEqual(seen.seenScenes);
@@ -330,9 +330,10 @@ describe('repairOnBoot', () => {
   const bonusScene = Object.values(pack.scenes).find((s) => s.kind === 'adult' && s.onComplete.statBonus)!;
   const seen = completeScene(everythingMet(pack), bonusScene);
 
-  it('repairs once on a boot that used the installed pack with a save it may write', () => {
+  it('marks the repair once but preserves views and bonuses when a pack loses a script', () => {
     const fixed = repairOnBoot(seen, marked, { source: 'installed', locked: false });
-    expect(fixed!.seenScenes).not.toContain(bonusScene.id);
+    expect(fixed!.seenScenes).toContain(bonusScene.id);
+    expect(fixed).toEqual({ ...seen, repairs: [STAND_IN_REPAIR] });
     expect(repairOnBoot(fixed!, marked, { source: 'installed', locked: false })).toBeNull();
   });
 

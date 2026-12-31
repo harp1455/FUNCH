@@ -28,8 +28,9 @@ export async function getLink(store: Store, docId: string, server?: string): Pro
   return l && (server === undefined || l.server === server) ? l : undefined;
 }
 
-export function setLink(store: Store, docId: string, link: Link | undefined): Promise<void> {
-  return store.kvPut(linkKey(docId), link);
+/** Keep a doc linked only while it still exists on the device. */
+export async function setLink(store: Store, docId: string, link: Link | undefined): Promise<boolean> {
+  return (await store.updateLink(docId, link, await getLink(store, docId))) === 'ok';
 }
 
 /** Every doc's link, by doc id; with `server`, only the links to that server. */
@@ -109,6 +110,10 @@ export async function openRemote(store: Store, api: ServerApi, name: string, now
     const links = await allLinks(store, api.server);
     const docId = [...links].find(([, l]) => l.name === name)?.[0];
     const d = docId ? await store.get(docId) : undefined;
+    if (docId && !d) {
+      await store.updateLink(docId, undefined, links.get(docId));
+      continue;
+    }
     if (docId && d) {
       const link = links.get(docId)!;
       if (d.md !== link.base) return docId;
@@ -177,7 +182,8 @@ export async function uploadDoc(store: Store, api: ServerApi, docId: string, set
   if (!d) throw new Error('대본을 찾을 수 없습니다');
   const check = checkForGame(parse(d.md), settings);
   if (!check.ok) return { kind: 'check', check };
-  const link = await getLink(store, docId, api.server);
+  const previous = await getLink(store, docId);
+  const link = previous?.server === api.server ? previous : undefined;
   const name = link?.name ?? nameFor(d.md);
   if (!name) return { kind: 'noName' };
   const had = new Set(link ? scriptIdsOf(link.base) : []);
@@ -185,7 +191,9 @@ export async function uploadDoc(store: Store, api: ServerApi, docId: string, set
   if (clash) return { kind: 'dupId', ...clash };
   const r = await api.put(name, d.md, over ? over.etag : link?.etag ?? null);
   if (!r.ok) return { kind: 'conflict', name, current: r.current, linked: !!link };
-  await setLink(store, docId, { server: api.server, name, etag: r.etag, base: d.md });
+  // PUT succeeded even if another tab deleted the doc, edited it or downloaded a newer version.
+  // Never resurrect it or overwrite a newer link. Keep later local edits relative to the text sent.
+  await store.updateLink(docId, { server: api.server, name, etag: r.etag, base: d.md }, previous);
   return { kind: 'ok', name };
 }
 
@@ -225,7 +233,7 @@ export async function deleteRemote(store: Store, api: ServerApi, name: string, e
   if (!d) throw new Error('그 사이 이 기기에서 지운 대본입니다. 다시 누르세요');
   if (d.md !== cur.md) await store.addVersion({ docId, at: now, md: cur.md });
   if (!(await api.remove(name, etag)).ok) return { kind: 'changed' };
-  for (const [id, l] of await allLinks(store, api.server)) if (l.name === name) await setLink(store, id, undefined);
+  for (const [id, l] of await allLinks(store, api.server)) if (l.name === name) await store.updateLink(id, undefined, l);
   return { kind: 'ok', docId };
 }
 

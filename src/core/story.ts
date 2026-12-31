@@ -1,4 +1,5 @@
 import { addFatigue, fatigueOf } from './care';
+import { episodeOpen } from './episodes';
 import { evaluate } from './conditions';
 import { completeScene, type Progress } from './progress';
 import { SOUND_NAME } from './scriptMd';
@@ -40,6 +41,7 @@ export function chainTarget(pack: ContentPack, after: Progress, def: SceneDef, r
   if (!target || !playable(pack, target.id)) return null;
   if ((target.kind === 'adult' || target.kind === 'episode') && after.seenScenes.includes(target.id)) return null;
   const stats = (char: string): StatBlock => (Object.hasOwn(pack.characters, char) ? effectiveStats(char, after, pack) : NO_STATS);
+  if (target.kind === 'episode') return episodeOpen(pack, after, stats, target) ? chain : null;
   return evaluate(target.requires, after, stats).ok ? chain : null;
 }
 
@@ -214,18 +216,23 @@ export function stageAt(cur: StoryCursor, pack: ContentPack): Stage {
     }
     if (line.cg !== undefined) cg = line.cg === '' ? null : line.cg;
     for (const x of line.exit ?? []) cast = x === '*' ? [] : cast.filter((c) => c.char !== x);
+    // An entrance and speech can share a line. Preserve entry order, but rank the
+    // speaker after the other entrants when choosing the least recent mention.
     for (const p of line.portrait ?? []) {
+      const person = pack.characters[p.char];
+      const spoke = line.speaker !== undefined && (line.speaker === person?.name || person?.aka?.includes(line.speaker));
+      const seen = step * 2 + (spoke ? 1 : 0);
       const on = cast.find((c) => c.char === p.char);
       if (on) {
         if (p.pose !== undefined) on.pose = p.pose;
-        on.seen = step;
+        on.seen = seen;
         continue;
       }
       if (cast.length >= STAGE_MAX) {
         const oldest = cast.reduce((a, b) => (b.seen < a.seen ? b : a));
         cast = cast.filter((c) => c !== oldest);
       }
-      cast.push({ char: p.char, pose: p.pose, seen: step });
+      cast.push({ char: p.char, pose: p.pose, seen });
     }
   });
   const slots = STAGE_SLOTS[cast.length] ?? [];

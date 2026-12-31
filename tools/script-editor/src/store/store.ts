@@ -34,6 +34,8 @@ export interface Store {
    * tied to the same file of the same server. On 'conflict' or 'gone' nothing is written.
    */
   putLinked(d: StoredDoc, link: Link, base: StoredDoc | undefined, baseLink: Link | undefined): Promise<PutResult>;
+  /** Change only the link, provided its document still exists and the link has not moved on. */
+  updateLink(id: string, link: Link | undefined, expected: Link | undefined): Promise<PutResult>;
   /** Removes the doc, its versions and its server link. */
   remove(id: string): Promise<void>;
   /** Saved versions of a doc, newest first. */
@@ -157,6 +159,22 @@ export async function openStore(name = 'funch-script-editor'): Promise<Store> {
       }
       await finished;
       return r;
+    },
+    async updateLink(id, link, expected) {
+      const t = db.transaction(['docs', 'kv'], 'readwrite');
+      const finished = done(t);
+      const docs = t.objectStore('docs'), kv = t.objectStore('kv'), key = linkKey(id);
+      const current = (await req(kv.get(key))) as Link | undefined;
+      let result: PutResult = 'ok';
+      if (await req(docs.getKey(id)) === undefined) {
+        // Also heal a stale link left by an older editor, without racing a new download.
+        if (current) kv.delete(key);
+        result = 'gone';
+      } else if (!sameLink(current, expected)) result = 'conflict';
+      else if (link) kv.put(link, key);
+      else kv.delete(key);
+      await finished;
+      return result;
     },
     async remove(id) {
       const t = db.transaction(['docs', 'versions', 'kv'], 'readwrite');

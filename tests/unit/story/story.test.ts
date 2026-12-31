@@ -138,6 +138,15 @@ function walk(pack: ContentPack, id: string, picks: (number | null)[]): StoryCur
 }
 
 describe('stageAt', () => {
+  it('keeps the speaker when a fourth portrait follows three simultaneous entrances', () => {
+    const pack = loadBasePack();
+    pack.scripts.testCast = [
+      { speaker: '태호', text: '1', portrait: ['taeho', 'ijun', 'mujin'].map(char => ({ char, pos: 'center' })) },
+      { text: '2', portrait: [{ char: 'doyun', pos: 'center' }] },
+    ];
+    expect(stageAt(walk(pack, 'testCast', [null]), pack).portraits.map(p => p.char)).toEqual(['taeho', 'mujin', 'doyun']);
+  });
+
   // 0 bg a / 1 portrait / 2 cg x / 3 plain / 4 cg "" / 5 bg b + cg y / 6 bg c / 7 choice -> 8 or 9 / 8 cg z, end / 9 plain end
   const STAGED: ScriptLine[] = [
     { text: '0', bg: 'bg_a' },

@@ -319,12 +319,9 @@ export class BootScene extends Phaser.Scene {
       });
     saver = save;
     saveLocked = locked;
-    // Once per save, on a boot that used the installed pack: what an older build recorded for a
-    // dummy adult scene is taken back, so the real scene shows NEW and gives its bonus (standIn.ts).
+    // Retire the old repair without inferring past viewing from the installed files.
     const repaired = repairOnBoot(progress, pack, { source, locked });
     if (repaired) {
-      const undone = progress.seenScenes.filter(id => !repaired.seenScenes.includes(id));
-      if (undone.length > 0) console.info(`save: dummy scenes taken back: ${undone.join(', ')}`);
       progress = repaired;
       void save(repaired);
     }
@@ -335,8 +332,12 @@ export class BootScene extends Phaser.Scene {
     const storyArt = this.storyArt(files, contentPackId, installedList);
     // crypto.getRandomValues only picks the seed (R30); every game roll comes from makeRng(seed).
     const seed = chooseSeed(params.get('seed'), config.seed.value, () => crypto.getRandomValues(new Uint32Array(1))[0]);
-    // The player's settings (메뉴 › 설정) live beside the save; unreadable ones are the defaults.
-    const settings = parseSettings(await store.get(SETTINGS_KEY).catch(() => null));
+    // Missing is a first launch. On a failed read, protect pictures and preserve the original settings.
+    let settingsUnreadable = false;
+    const failed = () => { settingsUnreadable = true; };
+    const rawSettings = await store.get(SETTINGS_KEY).catch(() => { failed(); return null; });
+    const settings = parseSettings(rawSettings, failed);
+    if (settingsUnreadable) settings.cover = 'on';
     const sound = this.soundPlayer(files, contentPackId, installedList, tuning.sound, settings.sound);
     // Every screen's and part's effect cue (ui/soundCue.ts) comes to this player; all the moments'
     // effects are kept for the launch (SoundPlayer.keep): read and decoded now, or under 끄기 when
@@ -347,7 +348,7 @@ export class BootScene extends Phaser.Scene {
     this.game.events.on(SOUND_CUE, (key: string, out: CueOut) => { out.handle = sound.cue(key); });
     sound.keep(cueNames(['battle', 'result', 'augment', 'ui']));
     const ctx: GameCtx = {
-      pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings,
+      pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings, settingsUnreadable,
       playerTitle, appVersion, recovered, saveLocked: locked, saveTrouble: () => (locked ? 'locked' : saveFailing ? 'failing' : null), seed, rng: makeRng(seed), appUpdate, content, storyArt, sound, clock,
       resetData: async () => {
         const ok = await resetDeviceData(store, () => save.seal(), warn);

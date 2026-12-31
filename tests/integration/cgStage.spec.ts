@@ -497,6 +497,43 @@ test('@stage a picture that does not decode within the wait is stopped and let g
   expect(errors).toEqual([]);
 });
 
+test('@cover a CG named directly as a background is hidden too', async ({ page }) => {
+  const pack = structuredClone(PACK);
+  pack.scripts.stg_a[0].bg = 'cg_stg_wide';
+  await seedPack(page, pack, ART);
+  await seed(page, seedSave({ seenScenes: [] }));
+  await page.evaluate(() => localStorage.setItem('funch.settings', JSON.stringify({ cover: 'on' })));
+  const errors = await open(page, 'scene=Story&script=stg_a');
+  await arrive(page, 'Story');
+  const { stage } = await complete(page);
+  expect(stage.bg).toBeNull();
+  expect(stage.backdrop).not.toBe('cg_stg_wide');
+  expect(stage.layers.cg).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+for (const failure of ['read', 'json', 'cover']) {
+  test('@cover a bad settings ' + failure + ' starts covered', async ({ page }) => {
+    if (failure === 'read') await page.addInitScript(() => {
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key: string) {
+        if (key === 'funch.settings') throw new Error('read failed');
+        return get.call(this, key);
+      };
+    });
+    await seedPack(page, PACK, ART);
+    await seed(page, seedSave({ seenScenes: [] }));
+    const raw = failure === 'json' ? '{' : JSON.stringify({ cover: failure === 'read' ? 'on' : 1 });
+    await page.evaluate(v => localStorage.setItem('funch.settings', v), raw);
+    const errors = await open(page, 'scene=Story&script=stg_a');
+    await arrive(page, 'Story');
+    const { stage } = await complete(page);
+    expect(stage.layers.cg).toBe(0);
+    expect(stage.bg).toBe(PLACE_WORDS);
+    expect(errors).toEqual([]);
+  });
+}
+
 test('@cover 가리기 hides a story CG: the page shows its place, and the story menu brings the CG back at once', async ({ page }) => {
   // Arrange: a story whose first page has a CG, 가리기 on.
   const errors = await begin(page, [], 'Story', { cover: 'on' }, '&script=stg_a');

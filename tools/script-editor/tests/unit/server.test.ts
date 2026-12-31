@@ -128,6 +128,7 @@ describe('connection', () => {
   it('is kept on the device but never in a backup file', async () => {
     expect(await loadConn(store)).toBeNull();
     await saveConn(store, { url: 'https://s.example', key: 'secret-key-1234567890' });
+    await store.put({ id: 'd1', name: 'a', md: 'x', createdAt: 1, updatedAt: 1 });
     await setLink(store, 'd1', { name: 'a.md', etag: 'e1', base: 'x' });
     expect(await loadConn(store)).toEqual({ url: 'https://s.example', key: 'secret-key-1234567890' });
     const json = JSON.stringify(await makeBackup(store));
@@ -194,6 +195,29 @@ describe('openRemote', () => {
 });
 
 describe('uploadDoc', () => {
+  it('reopens the uploaded text after another tab removed the device copy during PUT', async () => {
+    server.seed('a.md', md('a'));
+    const id = await openRemote(store, server, 'a.md');
+    const put = server.put.bind(server);
+    server.put = async (...args) => { await store.remove(id); return put(...args); };
+    expect((await uploadDoc(store, server, id, DEFAULT_SETTINGS)).kind).toBe('ok');
+    expect(await store.get(id)).toBeUndefined();
+    expect((await allLinks(store)).size).toBe(0);
+    const reopened = await openRemote(store, server, 'a.md');
+    expect((await store.get(reopened))?.md).toBe(md('a'));
+  });
+
+  it('heals a pre-existing orphan and does not roll back a newer link', async () => {
+    const old = { server: server.server, name: 'a.md', etag: 'old', base: md('a') };
+    await store.kvPut(linkKey('gone'), old);
+    server.seed('a.md', md('a'));
+    const id = await openRemote(store, server, 'a.md');
+    expect(await getLink(store, 'gone')).toBeUndefined();
+    const current = await getLink(store, id);
+    expect(await store.updateLink(id, old, undefined)).toBe('conflict');
+    expect(await getLink(store, id)).toEqual(current);
+  });
+
   it('writes over the version the doc came from and moves the link on', async () => {
     server.seed('a.md', md('a'));
     const id = await openRemote(store, server, 'a.md');

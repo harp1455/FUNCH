@@ -115,6 +115,14 @@ describe('preview of the directives the screen never shows (spec 2026-12-31-scri
     expect(start(sc('[메모: 메모만]\n[음악: 아직 없음]\n지문.')).note).toBeNull();
   });
 
+  it('shows only the effective music and CG, preserving each sound effect', () => {
+    expect(start(sc('[음악: bgm_a]\n확인.\n[음악: 끄기]')).note).toBe('♪ 음악 끄기');
+    expect(start(sc('[음악: bgm_a]\n[효과음: sfx_a]\n[음악: bgm_b]\n[효과음: sfx_b]\n[음악: ]\n확인.')).note)
+      .toBe('♪ 효과음 sfx_a / ♪ 음악 bgm_b / ♪ 효과음 sfx_b');
+    expect(start(sc('[CG: cg_a]\n[CG: 닫기]\n확인.')).note).toBe('CG: 닫기');
+    expect(start(sc('[음악: bgm_a]\n확인.\n[음악: 끄기]\n> **선택지**\n> 1. 예\n> 2. 아니오\n\n마침.')).note).toBe('♪ 음악 끄기');
+  });
+
   it('plays a sound cue where the game does: dropped at a branch end, with the line before a choice or the scene end', () => {
     const md = (body: string) => `# 시험\n\n- 스크립트 ID: \`t\`\n\n---\n\n${body}\n[장면 끝]\n`;
     const heardOn = (body: string) => parseScriptsMd(md(body), { file: 't.md', cast: {} })[0].lines.filter(l => l.sfx?.length).map(l => [l.text, l.sfx]);

@@ -165,6 +165,9 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     this.saveLine = !ctx.recovered ? null : ctx.saveLocked
       ? '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터를 지키려고 이번 실행은 저장하지 않습니다.'
       : '저장 데이터를 읽지 못해 새로 시작합니다. 원래 데이터는 따로 보관했습니다.';
+    if (ctx.settingsUnreadable && !this.saveLine) {
+      this.saveLine = '설정을 읽지 못해 가리기를 켰습니다. 설정 변경은 이번 실행에만 적용됩니다. 앱을 다시 시작해 주세요.';
+    }
     if (this.saveLine) {
       addText(this, t, 'caption', this.saveLine, col.danger, { wrapWidth: LOGO.w - sp[9] }).setPosition(PROMPT.x, PROMPT.y + PROMPT.h + sp[5]);
     }
