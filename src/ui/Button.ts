@@ -50,8 +50,11 @@ export type ButtonOptions = {
   label: string;
   /** Which of the four shapes. */
   variant: ButtonVariant;
-  /** Called on release inside the button; for `danger`, once the hold completes. */
-  onTap: () => void;
+  /**
+   * Called on release inside the button; for `danger`, once the hold completes. Returning false says
+   * the screen did not take the tap (a popup still closing, its entrance not done): then no cue sounds.
+   */
+  onTap: () => void | boolean;
   /** Starts disabled: drawn grey at 42%, taps ignored. */
   disabled?: boolean;
   /** Width override (e.g. a 276x120 menu tile, a 960x96 choice). Defaults to the variant's theme size. */
@@ -88,8 +91,9 @@ export type ButtonOptions = {
   tuning?: Tuning;
   /**
    * The effect a completed tap (or hold) sounds, after onTap (ui/soundCue.ts); default the tap's
-   * (`ui.tap`). null: none, for a button whose action sounds its own (the augment pick's 획득) or
-   * whose screen sounds the tap only once it accepts it. The back button's activate() sounds nothing.
+   * (`ui.tap`), unless onTap returned false. null: none, for a button whose action sounds its own
+   * (the augment pick's 획득) or whose screen sounds the tap only once it accepts it. The back
+   * button's activate() sounds nothing.
    */
   cue?: SfxKey | null;
 };
@@ -114,8 +118,8 @@ export class Button extends Phaser.GameObjects.Container {
   readonly faceW: number;
   /** Height of the drawn face (world px). */
   readonly faceH: number;
-  /** Called on a completed tap (or a completed hold, for danger). */
-  onTap: () => void;
+  /** Called on a completed tap (or a completed hold, for danger); false: the screen did not take it. */
+  onTap: () => void | boolean;
   /** The effect a completed tap sounds (null: none). */
   private readonly cue: SfxKey | null;
 
@@ -359,7 +363,8 @@ export class Button extends Phaser.GameObjects.Container {
   }
 
   /**
-   * Does the tap, then sounds it: after, so a tap that turns 소리 to 끄기 is silent and one that
+   * Does the tap, then sounds it unless onTap returned false (the screen did not take it, spec PR 3:
+   * a tap the screen does not take is silent): after, so a tap that turns 소리 to 끄기 is silent and one that
    * picks 작게 from 보통 sounds at the new volume. One that turns 소리 on from 끄기 is silent too: the
    * device is still waking (its resume() settles later) or the effect is not decoded yet, and an
    * effect not ready is dropped (spec rule 5). The scene is kept first, as onTap may destroy this
@@ -367,8 +372,8 @@ export class Button extends Phaser.GameObjects.Container {
    */
   private fire(): void {
     const scene = this.scene;
-    this.onTap();
-    if (this.cue !== null && scene) soundCue(scene, this.cue);
+    const took = this.onTap();
+    if (took !== false && this.cue !== null && scene) soundCue(scene, this.cue);
   }
 
   /**

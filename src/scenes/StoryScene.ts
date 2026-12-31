@@ -583,10 +583,12 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
   /**
    * The menu: settings (the window takes a new text speed at once), help, and 이야기 나가기 — back to
    * where the story came from with nothing recorded (a first play is not seen, and its `next` is not
-   * followed). The window is paused while it is open.
+   * followed). The window is paused while it is open. False when it does not open (the menu still
+   * up or sliding out, the story ended or not yet uncovered): nothing happens, and the 메뉴 plate
+   * sounds no tap.
    */
-  private openMenu(): void {
-    if (this.gameMenu || this.finished || !this.ready) return;
+  private openMenu(): boolean {
+    if (this.gameMenu || this.finished || !this.ready) return false;
     this.box.setPaused(true).setAuto(false).setSkip(false);
     this.gameMenu = new GameMenu(this, this.theme, {
       action: { label: '이야기 나가기', run: () => this.quit() },
@@ -595,19 +597,21 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       onClose: () => { this.gameMenu = null; if (!this.finished && !this.skipAsk) this.box.setPaused(false); this.publish(); },
     });
     this.publish();
+    return true;
   }
 
   /**
    * The window's 스킵 on a scene not seen yet (critique 43): asks once a play, the window paused under
    * the question; a seen scene, a stand-in (plays like a replay) or a play already asked skips at once.
+   * False when it neither asks nor skips (DialogueBox confirmSkip: the control sounds no tap).
    */
-  private askSkip(go: () => void): void {
+  private askSkip(go: () => void): boolean {
     // Nothing to ask: skip goes on at once, as the control did before the question (also under the
     // menu or backlog on its way out, whose close unpauses the window as before).
-    if (this.replay || this.skipAsked) { go(); return; }
+    if (this.replay || this.skipAsked) { go(); return true; }
     // The question: not while the menu or the backlog is still up or on its way out (their close
-    // would unpause the window under it).
-    if (this.finished || !this.ready || this.skipAsk || this.gameMenu || this.log.visible) return;
+    // would unpause the window under it), nor while the question itself is up or closing.
+    if (this.finished || !this.ready || this.skipAsk || this.gameMenu || this.log.visible) return false;
     this.box.setPaused(true);
     this.skipAsk = new SkipAsk(this, this.theme, {
       onSkip: () => { this.skipAsked = true; go(); },
@@ -619,6 +623,7 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
       onChange: () => this.publish(),
     });
     this.publish();
+    return true;
   }
 
   /** 이야기 나가기: leaves without recording anything. */
@@ -655,13 +660,17 @@ export class StoryScene extends Phaser.Scene implements BackHandler {
     return true;
   }
 
-  /** Opens the backlog with every line read so far, the window paused until it closes. */
-  private openBacklog(): void {
-    if (this.finished || this.log.isOpen) return;
+  /**
+   * Opens the backlog with every line read so far, the window paused until it closes. False when
+   * the story has ended or the backlog is up already (nothing happens; 로그 sounds no tap).
+   */
+  private openBacklog(): boolean {
+    if (this.finished || this.log.isOpen) return false;
     this.box.setPaused(true);
     const read = backlog(this.cur, getCtx(this).pack, this.cur.history.length + 1);
     this.log.open(read.map(l => personalizeLine(l, this.names)));
     this.publish();
+    return true;
   }
 
   /**

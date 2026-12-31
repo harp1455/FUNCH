@@ -435,8 +435,9 @@ export class BootScene extends Phaser.Scene {
   }
 
   /**
-   * The game's sound player over the installed pack's sounds (their names and sizes now, their bytes
-   * when a screen asks), publishing its state as window.game.state.sound. With none installed it
+   * The game's sound player over the installed pack's sounds: it is given their names and sizes and
+   * reads the bytes itself (every effect once Boot keeps them, right after this or when 소리 comes on
+   * from 끄기; music when a screen asks), publishing its state as window.game.state.sound. With none installed it
    * never makes an audio device. As with storyArt, the installed list holds for the whole launch.
    */
   private soundPlayer(files: FileStore, packId: string, manifest: Manifest | null, knobs: SoundKnobs, level: Sound): SoundPlayer {

@@ -114,13 +114,16 @@ export class TitlePicker {
     // 적용 at the bottom right, and a note left of it.
     panel.add(addText(scene, t, 'caption', earned ? NOTE_TEXT : HINT_TEXT, col.textDim, { wrapWidth: c.w - APPLY_W - sp[6] })
       .setOrigin(0, 0.5).setPosition(c.x, y + t.sizes.buttonH / 2));
+    // 적용 saves the pick and closes; false (nothing happens, no tap sound) while the popup closes or
+    // with the title shown now picked.
     this.apply = new Button(scene, c.x + c.w - APPLY_W, y, {
       label: '적용', variant: 'primary', width: APPLY_W, theme: t,
       onTap: () => {
-        if (this.modal.closing || !this.changed()) return;
+        if (this.modal.closing || !this.changed()) return false;
         void commitProgress(scene, withTitle(getCtx(scene).progress, this.picked));
         onApplied();
         this.modal.close();
+        return true;
       },
     }).setName('title-apply');
     panel.add(this.apply);

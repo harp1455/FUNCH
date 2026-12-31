@@ -6,6 +6,7 @@
 // where it stopped. The server is the stand-in of contentServer.ts.
 import { expect, test } from '@playwright/test';
 import { formatBytes } from '../../src/core/format';
+import { SOUND_CUE } from '../../src/ui/soundCue';
 import { EVIDENCE, arrive, bootCard, bootView, expectInsideSafe, open, seed, seedSave, state, tap, tapCard, type BaseState } from './game';
 import {
   QUIET, TINY, contentLog, emptyPack, fetched, letGo, loads, png, publish, release, serve, textureSize, type ContentState,
@@ -197,6 +198,11 @@ test('@first a double tap on 받기 does not stop the download it starts', async
   const errors = await open(page, 'seed=1');
   const ask = await bootCard(page, 'content', 'ask');
   const get = ask.buttons.find(b => b.name === 'first-get')!;
+  await page.evaluate((cue) => {
+    const w = window as unknown as { __cueTaps: number };
+    w.__cueTaps = 0;
+    window.__phaserGame!.events.on(cue, (key: string) => { if (key === 'ui.tap') w.__cueTaps++; });
+  }, SOUND_CUE);
   // 그만 받기 is drawn where 받기 was; the second tap lands there a few frames later.
   await tap(page, get.rect);
   await page.waitForTimeout(90);
@@ -204,6 +210,9 @@ test('@first a double tap on 받기 does not stop the download it starts', async
   await page.waitForTimeout(800);
   const going = await bootCard(page, 'content', 'downloading');
   expect(going.body).toBe('이야기와 그림을 받고 있습니다.'); // not 받던 파일까지만 받고 멈춥니다.
+  // The second tap, which the card did not take yet, asks for no tap sound either (the card comes
+  // before Boot's sound player listens, so the asks are counted from the event itself).
+  expect(await page.evaluate(() => (window as unknown as { __cueTaps: number }).__cueTaps)).toBe(1);
   await letGo(page);
   await arrive<View>(page, 'Title');
   expect(log).toContain('first run: staged');

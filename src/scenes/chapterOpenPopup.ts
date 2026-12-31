@@ -56,8 +56,13 @@ export class ChapterOpenPopup {
     const no = addText(scene, t, 'numberStat', this.label, col.gold).setOrigin(1, 0).setPosition(p.x + p.w, p.y + sp[2]);
     const parts: Phaser.GameObjects.GameObject[] = [no];
     if (text) parts.push(text.setPosition(c.x, c.y));
+    // 확인 closes the card; false (no tap sound) for a tap while it is closing already, which does nothing.
     this.ok = new Button(scene, c.x + c.w - OK_W, c.y + c.h - t.sizes.buttonH, {
-      label: '확인', variant: 'primary', width: OK_W, theme: t, onTap: () => this.modal.close(),
+      label: '확인', variant: 'primary', width: OK_W, theme: t, onTap: () => {
+        if (this.modal.closing) return false;
+        this.modal.close();
+        return true;
+      },
     }).setName('chapter-open-ok');
     parts.push(this.ok);
     this.modal.panel.add(parts);

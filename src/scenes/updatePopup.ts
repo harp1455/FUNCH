@@ -198,8 +198,12 @@ export class UpdatePopup {
     this.onChange();
   }
 
-  private act(): void {
-    if (this.closed || this.busy || this.phase === 'downloading') return;
+  /**
+   * The action button (받기, 설정 열기, 설치, 설치 화면 다시 열기, 다시 받기). False (nothing happens,
+   * no tap sound) from 나중에 on, while an install request is in flight, or while it downloads.
+   */
+  private act(): boolean {
+    if (this.closed || this.busy || this.phase === 'downloading') return false;
     if (this.phase === 'offer' || this.phase === 'failed') void this.download();
     else if (this.phase === 'ready' && this.needsSetting && this.actionLabel === '설정 열기') {
       void this.updater.openInstallSettings().then(() => true, e => {
@@ -210,6 +214,7 @@ export class UpdatePopup {
         this.set('ready', 100, '설치');
       });
     } else void this.install();
+    return true;
   }
 
   private set(phase: UpdatePhase, pct: number, label?: string): void {

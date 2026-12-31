@@ -6,7 +6,9 @@
 //   buttons   다시 보기 (the scene again), 빨리 보기 (the same with the window's skip on) and 스킵하기
 //             (the calm at once, his calm line shown); all three release his 히트 the same way.
 //   note      one line saying so: 히트 0 (released) and the affection tuning overheatAffection adds.
-// 닫기 closes it and nothing happens. What a pick does is the care room's (CareScene.calmDown).
+// 닫기 closes it and nothing happens. What a pick does is the care room's (CareScene.calmDown). A tap
+// the choice does not take (any of its buttons once it is closing or picked, the chip picked
+// already) does nothing and sounds no tap.
 import type * as Phaser from 'phaser';
 import { BOND_TEXT, calmNote, stageLabel } from '../core/bondView';
 import { sceneTitle } from '../core/labels';
@@ -116,10 +118,12 @@ export class CalmChoice {
 
     const y = c.y + first + sp[6];
     const mid = y + sz.buttonH / 2;
-    const choose = (p: CalmPick): void => {
-      if (this.done || this.modal.closing) return;
+    /** Hands `p` to the room; false (nothing, no tap sound) once a pick was made or the popup is closing. */
+    const choose = (p: CalmPick): boolean => {
+      if (this.done || this.modal.closing) return false;
       this.done = true;
       opts.onPick(p);
+      return true;
     };
     this.replay = new Button(scene, c.x, y, {
       label: '다시 보기', variant: 'primary', width: REPLAY_W, theme: t, onTap: () => choose({ kind: 'replay', sceneId: this.picked }),
@@ -159,12 +163,16 @@ export class CalmChoice {
     };
   }
 
-  /** Picks the scene 다시 보기 and 빨리 보기 play. */
-  private pick(id: string): void {
-    if (this.done || this.modal.closing || id === this.picked) return;
+  /**
+   * Picks the scene 다시 보기 and 빨리 보기 play; false when it changes nothing (the one picked already,
+   * or a pick made or the popup closing): its chip then sounds no tap.
+   */
+  private pick(id: string): boolean {
+    if (this.done || this.modal.closing || id === this.picked) return false;
     this.picked = id;
     this.paint();
     this.onChange();
+    return true;
   }
 
   private paint(): void {

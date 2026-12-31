@@ -195,14 +195,19 @@ export class GameMenu {
     });
   }
 
-  private set(key: keyof Settings, v: string): void {
-    if (this.modal.closing || this.reset !== null) return;
+  /**
+   * A step button: stores setting `key` as `v` at once. False (nothing happens, no tap sound) while
+   * the menu closes or the 데이터 초기화 popup is up.
+   */
+  private set(key: keyof Settings, v: string): boolean {
+    if (this.modal.closing || this.reset !== null) return false;
     const ctx = getCtx(this.scene);
     const next = { ...ctx.settings, [key]: v } as Settings;
     commitSettings(this.scene, next);
     this.paintSteps(next);
     this.opts.onSettings?.();
     this.opts.onChange?.();
+    return true;
   }
 
   private paintSteps(s: Settings): void {
@@ -233,18 +238,24 @@ export class GameMenu {
     return items;
   }
 
-  private act(run: () => void): void {
-    if (this.modal.closing || this.reset !== null) return;
+  /**
+   * The screen's action tile: closes the menu, then runs the action. False (nothing happens, no tap
+   * sound) while the menu closes or the 데이터 초기화 popup is up.
+   */
+  private act(run: () => void): boolean {
+    if (this.modal.closing || this.reset !== null) return false;
     this.close();
     run();
+    return true;
   }
 
   /**
    * 데이터 초기화: a popup over the menu with what a reset takes away and what it leaves, a Danger
-   * button held to confirm (config dangerHoldMs) and 취소.
+   * button held to confirm (config dangerHoldMs) and 취소. False (nothing happens, no tap sound)
+   * while it or the help is up (still closing, too) or the menu closes.
    */
-  private openReset(): void {
-    if (this.reset || this.help || this.modal.closing) return;
+  private openReset(): boolean {
+    if (this.reset || this.help || this.modal.closing) return false;
     const t = this.theme, col = t.colors, sp = t.space, scene = this.scene, ctx = getCtx(scene);
     const modal = new Modal(scene, { ...RESET }, {
       title: RESET_TEXT.title, closeLabel: '취소', theme: t,
@@ -256,7 +267,7 @@ export class GameMenu {
     const kept = addText(scene, t, 'caption', RESET_TEXT.kept, col.textDim, { wrapWidth: c.w }).setPosition(c.x, gone.y + gone.height + sp[3]);
     const goY = c.y + c.h - RESET_GO.h;
     const go = new Button(scene, c.x, goY, {
-      label: '초기화', variant: 'danger', width: RESET_GO.w, height: RESET_GO.h, theme: t, tuning: ctx.tuning, onTap: () => void this.wipe(),
+      label: '초기화', variant: 'danger', width: RESET_GO.w, height: RESET_GO.h, theme: t, tuning: ctx.tuning, onTap: () => this.wipe(),
     }).setName('resetGo');
     const statusX = c.x + RESET_GO.w + sp[6];
     const status = addText(scene, t, 'caption', RESET_TEXT.hint, col.textDim, { wrapWidth: c.x + c.w - statusX }).setOrigin(0, 0.5).setPosition(statusX, goY + RESET_GO.h / 2);
@@ -264,12 +275,22 @@ export class GameMenu {
     this.reset = { modal, go, status, fits: kept.y + kept.height <= goY - sp[5] };
     modal.once(Modal.OPENED, () => this.opts.onChange?.());
     this.opts.onChange?.();
+    return true;
   }
 
-  /** The completed hold: the wipe, then the page reloads (GameCtx.resetData); a failed one says so here. */
-  private async wipe(): Promise<void> {
+  /**
+   * The completed hold: starts the wipe (runWipe). False (nothing happens, no tap sound) without the
+   * popup, while a wipe is under way or while the popup closes (a hold that completes as 취소 closes it).
+   */
+  private wipe(): boolean {
     const r = this.reset;
-    if (!r || this.resetting || r.modal.closing) return;
+    if (!r || this.resetting || r.modal.closing) return false;
+    void this.runWipe(r);
+    return true;
+  }
+
+  /** The wipe for popup `r`, then the page reloads (GameCtx.resetData); a failed one says so here. */
+  private async runWipe(r: NonNullable<GameMenu['reset']>): Promise<void> {
     const col = this.theme.colors;
     this.resetting = true;
     this.resetFailed = false;
@@ -289,8 +310,12 @@ export class GameMenu {
     this.opts.onChange?.();
   }
 
-  private openHelp(): void {
-    if (this.help || this.reset || this.modal.closing) return;
+  /**
+   * 도움말: the help popup over the menu. False (nothing happens, no tap sound) while it or the
+   * 데이터 초기화 popup is up (still closing, too) or the menu closes.
+   */
+  private openHelp(): boolean {
+    if (this.help || this.reset || this.modal.closing) return false;
     const t = this.theme, col = t.colors, sp = t.space, scene = this.scene;
     const m = this.help = new Modal(scene, { ...HELP }, { title: '도움말', theme: t, onClose: () => { this.help = null; this.opts.onChange?.(); } });
     const c = m.contentRect();
@@ -304,5 +329,6 @@ export class GameMenu {
       y = body.y + body.height + sp[5];
     }
     this.opts.onChange?.();
+    return true;
   }
 }

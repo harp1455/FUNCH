@@ -35,6 +35,8 @@ import { openRoster, rosterOpen } from './RosterPicker';
 // save has seen whose replay waits (a stand-in, core/standIn.ts) is locked too, headed "잠긴 이벤트"
 // with what it waits for, and counts as seen in "본 이벤트 n / m" (seenScenes). The "n / m 해금"
 // count counts 결속 장면 only, as the lobby's 회상 tile does.
+// A button's tap 회상 does not take (메뉴 or 앨범 with a popup up or sliding out, the tab shown, while
+// leaving) does nothing and sounds no tap.
 import * as Phaser from 'phaser';
 import { EVENT_LIMITED_TEXT } from '../core/events';
 import { galleryVisible, limitedScenes } from '../core/eventViews';
@@ -202,9 +204,14 @@ export class GalleryScene extends Phaser.Scene {
     const ids = ['all', ...members, ...events];
     const crowded = ids.length > TAB_ROOM;
     if (crowded) {
+      // False (nothing, no tap sound) while the member list is up already.
       this.picker = new Button(this, TABS.x + (TAB_ROOM - 1) * TABS.pitch, TABS.y, {
         label: '전체 명단', variant: 'secondary', width: 240, height: TABS.h, theme: t,
-        onTap: () => openRoster(this, members, this.filter, id => this.setFilter(id)),
+        onTap: () => {
+          if (rosterOpen(this)) return false;
+          openRoster(this, members, this.filter, id => this.setFilter(id));
+          return true;
+        },
       }).setName('roster-picker').setDepth(DEPTH.header);
     }
     const shownTabs = crowded ? [...ids.slice(0, TAB_ROOM - 1 - events.length), ...events] : ids;
@@ -231,15 +238,19 @@ export class GalleryScene extends Phaser.Scene {
 
   // --- grid ----------------------------------------------------------------------------------
 
-  /** Shows the cards of one character (or all), dealing them in one after another. */
-  private setFilter(id: string, first = false): void {
-    if (!first && id === this.filter) return;
+  /**
+   * Shows the cards of one character (or all), dealing them in one after another; false when `id`
+   * is the tab shown already (nothing happens, and its tab sounds no tap).
+   */
+  private setFilter(id: string, first = false): boolean {
+    if (!first && id === this.filter) return false;
     this.filter = id;
     for (const [key, b] of this.tabs) b.setSelected(key === id);
     // The list's button names a member who has no tab of his own.
     this.picker?.setLabel(this.tabs.has(id) ? '전체 명단' : characterName(getCtx(this).pack, id)).setSelected(!this.tabs.has(id));
     this.grid.y = 0;
     this.drawCards(true);
+    return true;
   }
 
   /**
@@ -543,32 +554,43 @@ export class GalleryScene extends Phaser.Scene {
     return true;
   }
 
-  /** The menu popup (settings, help); a changed setting draws the cards again (잠긴 장면 예고). */
-  private openMenu(): void {
-    if (this.modal || this.gameMenu || this.leaving) return;
+  /**
+   * The menu popup (settings, help); a changed setting draws the cards again (잠긴 장면 예고). False
+   * when it does not open (a popup up or sliding out, leaving): nothing happens, and the 메뉴 plate
+   * sounds no tap.
+   */
+  private openMenu(): boolean {
+    if (this.modal || this.gameMenu || this.leaving) return false;
     this.gameMenu = new GameMenu(this, this.theme, {
       onSettings: () => this.redraw(),
       onChange: () => this.publish(),
       onClose: () => { this.gameMenu = null; this.publish(); },
     });
     this.publish();
+    return true;
   }
 
-  /** 앨범: the memory album, which comes back here. */
-  private openAlbum(): void {
-    if (this.modal || this.gameMenu || this.leaving) return;
+  /**
+   * 앨범: the memory album, which comes back here. False when it does not go (a popup up or sliding
+   * out, leaving): nothing happens, and the plate sounds no tap.
+   */
+  private openAlbum(): boolean {
+    if (this.modal || this.gameMenu || this.leaving) return false;
     this.leaving = true;
     this.publish();
     wipeTo(this, this.theme, 'Album');
+    return true;
   }
 
-  private leave(): void {
-    if (this.leaving) return;
+  /** Back to the lobby; false when 회상 is leaving already (nothing happens, no tap sound). */
+  private leave(): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.modal?.close();
     this.gameMenu?.close();
     this.publish();
     wipeTo(this, this.theme, 'Lobby');
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------

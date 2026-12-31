@@ -961,11 +961,15 @@ export class ResultScene extends Phaser.Scene {
     return first !== undefined && playable(getCtx(this).pack, first.id);
   }
 
-  /** 지금 보기 on the unlock card: plays its first scene, which goes back to the lobby (or the event hub) at its end. */
-  private playUnlocked(): void {
+  /**
+   * 지금 보기 on the unlock card: plays its first scene, which goes back to the lobby (or the event hub)
+   * at its end. False (no tap sound) when it plays nothing: before the reveal, no playable scene, or
+   * the screen leaving already.
+   */
+  private playUnlocked(): boolean {
     const first = this.rewards.unlocked[0], back = this.rewards.back;
-    if (!this.revealed || !first || !this.unlockPlayable()) return;
-    this.go('Story', { sceneId: first.id, from: back ? 'Event' : 'Lobby', ...carry(back) });
+    if (!this.revealed || !first || !this.unlockPlayable()) return false;
+    return this.go('Story', { sceneId: first.id, from: back ? 'Event' : 'Lobby', ...carry(back) });
   }
 
   /**
@@ -975,57 +979,64 @@ export class ResultScene extends Phaser.Scene {
    * A season hunt whose event closed while this screen was up is not started: the button turns off.
    * The run started is this one's rematch once its quest is done (core/rematch.ts huntRunId).
    * 다시 소탕 settles another 소탕 of it with the party 다시 토벌 would take, on this screen again
-   * (runSession.ts beginSweep); the party screen for it if that cannot start.
+   * (runSession.ts beginSweep); the party screen for it if that cannot start. False (no tap sound)
+   * when it goes nowhere: the screen leaving already, or no way on (`to` null); true when it goes, and
+   * when a season found closed turns the button off.
    */
-  private again(): void {
+  private again(): boolean {
     if (this.rewards.retry.to !== null && huntShut(getCtx(this), this.rewards.runId)) {
       this.rewards.retry = this.rewards.retry.sweep ? SHUT_SWEEP_RETRY : SHUT_RETRY;
       this.retry.setDisabled(true);
       this.publish();
-      return;
+      return true;
     }
     const ctx = getCtx(this), { to, char } = this.rewards.retry, back = carry(this.rewards.back);
     const runId = huntRunId(ctx.pack, ctx.progress, this.rewards.runId);
     if (to === 'Run' && this.rewards.retry.sweep) {
       // 다시 소탕: the same party as 다시 토벌 would take, settled on this screen again.
       const party = sortieParty(ctx.progress, ctx.pack, ctx.tuning, fixedMembers(ctx.pack, ctx.progress, runId, ctx.tuning.partyMax));
-      if (beginSweep(this, runId, party, this.rewards.back)) this.go('Result');
-      else this.go('Party', { runId, ...back });
-    } else if (to === 'Run') this.go('Run', { runId, ...back });
-    else if (to === 'Party') this.go('Party', { runId, ...back });
-    else if (to === 'Care') this.go('Care', char ? { char } : undefined);
+      if (beginSweep(this, runId, party, this.rewards.back)) return this.go('Result');
+      return this.go('Party', { runId, ...back });
+    }
+    if (to === 'Run') return this.go('Run', { runId, ...back });
+    if (to === 'Party') return this.go('Party', { runId, ...back });
+    if (to === 'Care') return this.go('Care', char ? { char } : undefined);
+    return false;
   }
 
-  /** 편성·강화: the party screen for this run (강화 is in it), as 편성으로 opens it. */
-  private toParty(): void {
-    if (!this.revealed) return;
-    this.go('Party', { runId: this.rewards.runId, ...carry(this.rewards.back) });
+  /** 편성·강화: the party screen for this run (강화 is in it), as 편성으로 opens it. False (no tap sound) before the reveal or while leaving. */
+  private toParty(): boolean {
+    if (!this.revealed) return false;
+    return this.go('Party', { runId: this.rewards.runId, ...carry(this.rewards.back) });
   }
 
   /**
    * The streak help's button: 막기 판정 is stored as the menu and the pause panel store it
-   * (commitSettings), and the button then says it is done and takes no more taps.
+   * (commitSettings), and the button then says it is done and takes no more taps. False (no tap
+   * sound) when it does nothing: before the reveal, while leaving, or done already.
    */
-  private takeHelp(): void {
+  private takeHelp(): boolean {
     const offer = this.rewards.help?.offer;
-    if (!this.revealed || this.leaving || this.helpDone || !offer || !this.helpBtn) return;
+    if (!this.revealed || this.leaving || this.helpDone || !offer || !this.helpBtn) return false;
     const ctx = getCtx(this);
     if (ctx.settings.block !== offer.block) commitSettings(this, { ...ctx.settings, block: offer.block });
     this.helpDone = true;
     this.helpBtn.setLabel(offer.done).setDisabled(true);
     this.publish();
+    return true;
   }
 
   /**
    * The primary: on to the story the run leads to, else to the event the hunt led to (토벌 뒤
-   * 이벤트), each going back to the event hub or the lobby at its end; else back there now.
+   * 이벤트), each going back to the event hub or the lobby at its end; else back there now. False
+   * (no tap sound) while the screen is leaving already.
    */
-  private onward(): void {
+  private onward(): boolean {
     const { story, episode, back } = this.rewards;
     const scene = story ?? episode?.id ?? null;
-    if (scene) this.go('Story', { sceneId: scene, from: back ? 'Event' : 'Lobby', ...carry(back) });
-    else if (back) this.go('Event', hubData(back));
-    else this.go('Lobby');
+    if (scene) return this.go('Story', { sceneId: scene, from: back ? 'Event' : 'Lobby', ...carry(back) });
+    if (back) return this.go('Event', hubData(back));
+    return this.go('Lobby');
   }
 
   /** The primary's label: 이야기 계속, 이벤트 보기 (토벌 뒤 이벤트), 이벤트로 (back to the event hub) or 로비로. */
@@ -1034,11 +1045,13 @@ export class ResultScene extends Phaser.Scene {
     return r.story ? '이야기 계속' : r.episode ? '이벤트 보기' : r.back ? '이벤트로' : '로비로';
   }
 
-  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event' | 'Result', data?: object): void {
-    if (this.leaving) return;
+  /** Wipes to `key`; false (nothing happens) when the screen is leaving already. */
+  private go(key: 'Lobby' | 'Run' | 'Story' | 'Party' | 'Care' | 'Event' | 'Result', data?: object): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.publish();
     wipeTo(this, this.theme, key, data);
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------

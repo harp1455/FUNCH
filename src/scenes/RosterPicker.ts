@@ -50,12 +50,13 @@ export function rosterOpen(scene: Phaser.Scene): boolean {
  * is in it; without, his 히트. A member of `fixed` (고정 출격, core party.ts fixedMembers)
  * says "고정" (and "과열" after it while he is overheated); what a tap on him does is `pick`'s (the
  * party screen keeps him). While it is open, the page it shows is published as
- * window.game.state.roster ({ cards: RosterCardView[] }), and null once it closes.
+ * window.game.state.roster ({ cards: RosterCardView[] }), and null once it closes. Returns false
+ * (nothing opens) when the picker is open already, so a button that opens it can sound no tap then.
  * @example openRoster(this, roster, this.selected, id => this.tapChip(id), this.draft, this.fixed)
  */
 export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected: string,
-  pick: (id: string) => void, party?: readonly string[], fixed: readonly string[] = []): void {
-  if (rosterOpen(scene)) return;
+  pick: (id: string) => void, party?: readonly string[], fixed: readonly string[] = []): boolean {
+  if (rosterOpen(scene)) return false;
   const { theme: t, pack, progress, tuning } = getCtx(scene), col = t.colors, v = viewArea(scene);
   const box = scene.add.container(0, 0).setDepth(800).setName(NAME);
   const content = scene.add.container(0, 0);
@@ -137,4 +138,5 @@ export function openRoster(scene: Phaser.Scene, ids: readonly string[], selected
     publishState(scene, NAME, { cards } satisfies { cards: RosterCardView[] });
   }
   paint();
+  return true;
 }

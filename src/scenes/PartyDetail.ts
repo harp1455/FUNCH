@@ -85,8 +85,8 @@ export type PartyDetailOptions = {
   stats: readonly (keyof StatBlock)[];
   /** The stats the pack sells an upgrade for: only these get a 강화 button. */
   sold: ReadonlySet<keyof StatBlock>;
-  /** A tap on a cell's 강화. */
-  onUpgrade: (stat: keyof StatBlock) => void;
+  /** A tap on a cell's 강화; false: the screen did not take it (the button then sounds no tap). */
+  onUpgrade: (stat: keyof StatBlock) => void | boolean;
   /** A tap on a tab other than the one shown (any of the three), with its id, once the panel shows it. */
   onTab?: (tab: DetailTab) => void;
 };
@@ -308,9 +308,10 @@ export class PartyDetail {
 
   /**
    * The row of a stat that can be raised, its middle at `cy` in a panel `w` wide, `rowH` tall: its 강화
-   * button's touch target stays inside the row (six rows are closer than touchMin).
+   * button's touch target stays inside the row (six rows are closer than touchMin). `onTap` returning
+   * false says the screen did not take the tap (no tap sound).
    */
-  private makeRow(stat: keyof StatBlock, cy: number, w: number, rowH: number, onTap: () => void): Cell {
+  private makeRow(stat: keyof StatBlock, cy: number, w: number, rowH: number, onTap: () => void | boolean): Cell {
     const s = this.scene, t = this.theme, col = t.colors, sp = t.space, x = sp[5];
     const textX = x + ROW.tile + sp[4];
     const glyph = addGlyph(s, t, stat, x + ROW.tile / 2, cy, ROW.glyph, col.flare, ROW.tile);
@@ -355,11 +356,12 @@ export type UpgradeOffer = {
 };
 
 /**
- * Opens the purchase confirmation for one stat level. `onConfirm` runs on 강화; 취소 (or the
- * caller) closes it, then `onClose` runs.
+ * Opens the purchase confirmation for one stat level. `onConfirm` runs on 강화 (false: the screen did
+ * not take the tap, e.g. the popup closing, and 강화 sounds no tap); 취소 (or the caller) closes it,
+ * then `onClose` runs.
  * @example const { modal, confirm } = openUpgrade(this, theme, { name: '카이', row, currency }, () => this.buy(row.stat), () => this.publish());
  */
-export function openUpgrade(scene: Phaser.Scene, theme: Theme, offer: UpgradeOffer, onConfirm: () => void, onClose: () => void): { modal: Modal; confirm: Button } {
+export function openUpgrade(scene: Phaser.Scene, theme: Theme, offer: UpgradeOffer, onConfirm: () => void | boolean, onClose: () => void): { modal: Modal; confirm: Button } {
   const t = theme, col = t.colors, sp = t.space, r = offer.row;
   const line = (k: 'numberSmall' | 'subheading' | 'numberLarge' | 'numberStat' | 'body'): number => Math.round(t.text[k].size * t.text[k].lineHeight);
   const bondH = offer.bond ? sp[5] + line('body') : 0;

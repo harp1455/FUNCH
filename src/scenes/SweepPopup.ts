@@ -45,11 +45,11 @@ export function overheatLine(names: readonly string[]): string {
 }
 
 /**
- * Opens the confirm popup for `offer`: `onSweep` runs on 소탕; 취소 (or the caller) closes it, then
- * `onClose` runs.
+ * Opens the confirm popup for `offer`: `onSweep` runs on 소탕 (false: the screen did not take the tap,
+ * e.g. the popup closing, and 소탕 sounds no tap); 취소 (or the caller) closes it, then `onClose` runs.
  * @example const { modal, confirm } = openSweep(this, theme, offer, () => this.sweep(), () => this.publish());
  */
-export function openSweep(scene: Phaser.Scene, theme: Theme, offer: SweepOffer, onSweep: () => void, onClose: () => void): { modal: Modal; confirm: Button; warn: string } {
+export function openSweep(scene: Phaser.Scene, theme: Theme, offer: SweepOffer, onSweep: () => void | boolean, onClose: () => void): { modal: Modal; confirm: Button; warn: string } {
   const t = theme, col = t.colors, sp = t.space, inner = POPUP.w - 2 * sp[6];
   const what = addText(scene, t, 'body', SWEEP_LINES.what, col.textDim, { wrapWidth: inner });
   const warn = overheatLine(offer.overheat);

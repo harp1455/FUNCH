@@ -4,7 +4,8 @@
 // newest. Wheel or drag scrolls. A dark scrim over the whole view blocks the screen beneath.
 // close() plays panelOut and only then calls onClose; an open() during that motion cancels it
 // (the reopened backlog stays up, and that close never reports), so a screen that pauses while
-// the backlog is open resumes exactly once, when it has really gone.
+// the backlog is open resumes exactly once, when it has really gone. Its 닫기 tapped again during
+// that motion does nothing and sounds no tap.
 // Scrolling moves whole entries in and out of the list window (no masks), so it draws the same
 // on the WebGL and Canvas renderers.
 import * as Phaser from 'phaser';
@@ -70,8 +71,13 @@ export class Backlog extends Phaser.GameObjects.Container {
     const panel = new Panel(scene, 0, 0, r.w, r.h, { variant: 'default', theme });
     const c = panel.content();
     const title = addText(scene, theme, 'subheading', BACKLOG_LABELS.title, col.text).setPosition(c.x, c.y);
+    // 닫기 tapped again while the backlog slides out (closed already) does nothing: false, no tap sound.
     const close = this.closeButton = new Button(scene, r.w - c.x - theme.sizes.ghostW, c.y, {
-      label: BACKLOG_LABELS.close, variant: 'ghost', onTap: () => this.close(), theme,
+      label: BACKLOG_LABELS.close, variant: 'ghost', theme, onTap: () => {
+        if (!this.openNow) return false;
+        this.close();
+        return true;
+      },
     }).setName('backlog-close');
     const headerBottom = c.y + theme.text.subheading.size * theme.text.subheading.lineHeight + sp[4];
     const rule = scene.add.graphics().fillStyle(hexToInt(col.panelEdge)).fillRect(c.x, headerBottom, c.w, HAIRLINE);

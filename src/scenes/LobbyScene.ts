@@ -169,8 +169,11 @@ const bondWords = (goal: BondGoal | null): string =>
 
 type TileKey = 'party' | 'gallery' | 'story' | 'care';
 
-/** What the primary button shows for the next step and where a tap on it goes (LobbyScene.mainAction). */
-type MainAction = { step: NextStep; label: string; sub: string; enabled: boolean; go: (() => void) | null };
+/**
+ * What the primary button shows for the next step and where a tap on it goes (LobbyScene.mainAction);
+ * `go` returns false when it did nothing (the lobby is leaving already).
+ */
+type MainAction = { step: NextStep; label: string; sub: string; enabled: boolean; go: (() => boolean) | null };
 
 /** The lobby. */
 export class LobbyScene extends Phaser.Scene implements BackHandler {
@@ -333,17 +336,17 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     const column: Phaser.GameObjects.Container[] = [];
     const wrap = (...items: Phaser.GameObjects.GameObject[]): void => { column.push(this.add.container(0, 0, items)); };
     wrap(this.makeGoalCard(ctx));
-    // `cue` as Button's (default the tap's; null for a tile that sounds the tap only once it is taken).
-    const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: () => void, cue?: ButtonOptions['cue']): Button =>
+    // `onTap` as Button's: false (go or openChapter did nothing: the lobby is leaving, the list is
+    // open or still closing) sounds no tap.
+    const tile = (key: TileKey, i: number, label: string, mark: LineIcon, onTap: ButtonOptions['onTap']): Button =>
       new Button(this, TILE.xs[i], TILE.ys[0], {
-        label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', mark, theme: t, onTap, cue,
+        label, variant: 'secondary', width: TILE.w, height: TILE.h, caption: ' ', mark, theme: t, onTap,
       }).setName(key);
     this.tiles = {
       party: tile('party', 0, '편성', 'squad', () => this.go('Party')),
       gallery: tile('gallery', 1, '회상', 'film', () => this.go('Gallery')),
-      // As the goal card: the tap sounds only when the list opens (openChapter refuses while one is
-      // open or closing, or the lobby is leaving).
-      story: tile('story', 2, '이야기', 'book', () => { if (this.openChapter()) soundCue(this, 'ui.tap'); }, null),
+      // As the goal card: the tap sounds only when the list opens.
+      story: tile('story', 2, '이야기', 'book', () => this.openChapter()),
       // While the care lead is on, on him (whoever stands here: a team chip may have brought in another).
       care: tile('care', 3, '케어', 'care', () => this.go('Care', { char: this.lead ?? this.featured })),
     };
@@ -359,7 +362,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     wrap(this.tiles.care, this.careDot);
     wrap(this.makeTeam(ctx));
     // The primary: made with a note (a Button only has one when it is made with one); refresh()
-    // writes the step's label and note, and a tap works the step out again (goNext).
+    // writes the step's label and note, and a tap works the step out again (goNext: false, no tap
+    // sound, when that step takes none or the lobby is leaving).
     const cta = { x: GOAL_CARD.x, y: 905 };
     this.sortie = new Button(this, cta.x, cta.y, {
       label: '출격', variant: 'primary', theme: t, width: GOAL_CARD.w, height: 134, sub: ' ', onTap: () => this.goNext(),
@@ -690,10 +694,13 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     }
   }
 
-  /** A tap on the primary button: the next step as it is at this moment (care in the lobby can change it). */
-  private goNext(): void {
+  /**
+   * A tap on the primary button: the next step as it is at this moment (care in the lobby can change
+   * it). False (nothing happens, no tap sounds) when that step takes no tap or the lobby is leaving.
+   */
+  private goNext(): boolean {
     const a = this.mainAction();
-    if (a.enabled) a.go?.();
+    return a.enabled && a.go !== null && a.go();
   }
 
   /**
@@ -701,11 +708,12 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
    * since (core sortieDraft): only the party screen saves the party, so one who joined since would
    * otherwise wait outside it. The run that goes out is `runId`'s rematch once its quest is done
    * (core/rematch.ts huntRunId, critique 30: 무진, joined, is not fought as 폭주한 무진 again); the
-   * party screen holds that id, so the result screen's 다시 토벌 keeps it.
+   * party screen holds that id, so the result screen's 다시 토벌 keeps it. False (as go) when the
+   * lobby is leaving already.
    */
-  private departFor(runId: string): void {
+  private departFor(runId: string): boolean {
     const ctx = getCtx(this);
-    this.go('Party', { runId: huntRunId(ctx.pack, ctx.progress, runId), draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
+    return this.go('Party', { runId: huntRunId(ctx.pack, ctx.progress, runId), draft: sortieDraft(ctx.progress, ctx.pack, ctx.tuning) });
   }
 
   /**
@@ -1036,9 +1044,13 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     this.refresh();
   }
 
-  /** The menu: settings, help, versions and 타이틀로. */
-  private openMenu(): void {
-    if (!this.ready || this.busy()) return;
+  /**
+   * The menu: settings, help, versions and 타이틀로. False (nothing happens, the plate sounds no tap)
+   * while the lobby comes in, is leaving, or has something open over it or still closing (busy():
+   * a list or popup's field is cleared only once its exit motion ends).
+   */
+  private openMenu(): boolean {
+    if (!this.ready || this.busy()) return false;
     this.gameMenu = new GameMenu(this, this.theme, {
       action: { label: '타이틀로', run: () => this.go('Title') },
       // 공공장소 가리기 takes the CG backdrop away at once, and gives it back.
@@ -1047,6 +1059,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       onClose: () => { this.gameMenu = null; this.publish(); },
     });
     this.publish();
+    return true;
   }
 
   /**
@@ -1217,7 +1230,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
 
   /**
    * Wipes to `key` when that scene exists (unbuilt ones are disabled before a tap can get here);
-   * false when it does not or the lobby is leaving already (nothing happens).
+   * false when it does not or the lobby is leaving already (nothing happens: a Button whose onTap
+   * returns this sounds no tap then).
    */
   private go(key: 'Party' | 'Story' | 'Gallery' | 'Care' | 'Title' | 'Event' | 'Run' | 'Result', data?: object): boolean {
     if (this.leaving || !isImplemented(key)) return false;

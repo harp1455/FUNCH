@@ -4,7 +4,7 @@
 // bar with its line, and up to two buttons at the foot (the main one on the right). It is rebuilt
 // for every state, since its height follows its words. A rebuilt card takes no taps for the theme's
 // panelIn time, so the second tap of a double tap never lands on the next state's button (받기 and
-// 그만 받기, 처음으로 and 예 sit in the same place).
+// 그만 받기, 처음으로 and 예 sit in the same place); such a tap does nothing and sounds no tap.
 import type * as Phaser from 'phaser';
 import { Button } from '../ui/Button';
 import { hexToInt } from '../ui/color';
@@ -107,7 +107,7 @@ export class BootCard {
       const w = b.primary ? BUTTON_W.primary : BUTTON_W.secondary;
       const button = new Button(scene, right - w, by, {
         label: b.label, variant: b.primary ? 'primary' : 'secondary', width: w, height: t.sizes.buttonH,
-        disabled: b.disabled ?? false, theme: t, onTap: () => { if (this.ready()) b.onTap(); },
+        disabled: b.disabled ?? false, theme: t, onTap: () => { if (!this.ready()) return false; b.onTap(); return true; },
       }).setName(b.name);
       right -= w + sp[5];
       this.buttons.unshift(button);

@@ -1393,34 +1393,44 @@ export class BattleScene extends Phaser.Scene implements BackHandler {
     return true;
   }
 
-  /** The pause panel's 막기 판정: stored as the menu's setting would be; the next ring goes by it. */
-  private setBlock(assist: Settings['block']): void {
+  /**
+   * The pause panel's 막기 판정: stored as the menu's setting would be; the next ring goes by it. False
+   * (no tap sound) when nothing changes: the one in use already, or a popup still up (closing included).
+   */
+  private setBlock(assist: Settings['block']): boolean {
     const ctx = getCtx(this);
-    if (this.modal || ctx.settings.block === assist) return;
+    if (this.modal || ctx.settings.block === assist) return false;
     commitSettings(this, { ...ctx.settings, block: assist });
     this.pausePanel.show(assist, this.session.rs.augments.map(id => ctx.pack.augments[id]?.name ?? id));
     this.publish();
+    return true;
   }
 
-  /** The pause panel's 전투 도움말: every guide's rule, over the panel. */
-  private showHelp(): void {
-    if (this.modal || this.leaving) return;
+  /**
+   * The pause panel's 전투 도움말: every guide's rule, over the panel. False (no tap sound) when it
+   * does not open: a popup still up (closing included), or the battle leaving.
+   */
+  private showHelp(): boolean {
+    if (this.modal || this.leaving) return false;
     this.modal = openGuideHelp(this, this.theme, () => {
       this.modal = null;
       this.next();
       this.publish();
     });
     this.publish();
+    return true;
   }
 
   /**
    * The pause panel's 토벌 포기 (after its hold): the battle is given up as lost — those who fought
-   * it tire, as after any battle — and the result opens (토벌 실패).
+   * it tire, as after any battle — and the result opens (토벌 실패). False (the hold sounds no tap)
+   * when it is not given up: the battle over or leaving, a popup still up (closing included), or not paused.
    */
-  private forfeit(): void {
-    if (this.ended || this.leaving || this.modal || !this.paused) return;
+  private forfeit(): boolean {
+    if (this.ended || this.leaving || this.modal || !this.paused) return false;
     // Given up mid-fight: the result's tip reads it as worn down (lossCause is null while it goes on).
     this.settleLost(true, { cause: lossCause(this.state) ?? 'worn', auto: this.session.auto });
+    return true;
   }
 
   // --- guides --------------------------------------------------------------------------------

@@ -335,16 +335,21 @@ export class TitleScene extends Phaser.Scene implements BackHandler {
     this.publish();
   }
 
-  /** Saves a valid name and leaves for the Lobby; an invalid one does nothing (the button is off). */
-  private confirmName(): void {
-    if (!this.field || this.leaving) return;
+  /**
+   * Saves a valid name and leaves for the Lobby; an invalid one does nothing (the button is off).
+   * False (nothing happens, 결정 sounds no tap) for an invalid name, without the input (before it
+   * comes in, or once the popup is closing) or while the title is leaving.
+   */
+  private confirmName(): boolean {
+    if (!this.field || this.leaving) return false;
     const ctx = getCtx(this);
     const name = normalizePlayerName(this.field.value, ctx.tuning.playerNameMax);
-    if (name === null) return;
+    if (name === null) return false;
     void commitProgress(this, { ...ctx.progress, playerName: name });
     this.field.destroy();
     this.field = null;
     this.leave();
+    return true;
   }
 
   private publish(): void {

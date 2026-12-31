@@ -122,9 +122,12 @@ export class ContentPopup {
     };
   }
 
-  /** The main button: 받기, 다시 받기, 지금 적용, 확인. */
-  private act(): void {
-    if (this.closed || this.busy || this.modal.closing) return;
+  /**
+   * The main button: 받기, 다시 받기, 지금 적용, 확인. False (nothing happens, no tap sound) while a
+   * fetch or an apply is under way or the popup is closing.
+   */
+  private act(): boolean {
+    if (this.closed || this.busy || this.modal.closing) return false;
     if (this.phase === 'offer' || this.phase === 'failed') void this.fetch();
     else if (this.phase === 'ready') void this.apply();
     else {
@@ -132,23 +135,28 @@ export class ContentPopup {
       this.content.later();
       this.modal.close();
     }
+    return true;
   }
 
-  /** The other button: 나중에, 다음에 켤 때, 그만 받기. */
-  private decline(): void {
-    if (this.closed || this.modal.closing) return;
+  /**
+   * The other button: 나중에, 다음에 켤 때, 그만 받기. False (nothing happens, no tap sound) while
+   * the popup is closing, once 그만 받기 was pressed, or while an apply is under way.
+   */
+  private decline(): boolean {
+    if (this.closed || this.modal.closing) return false;
     if (this.phase === 'downloading') {
       // The fetch stops between files; the popup closes when it has.
-      if (this.stopping) return;
+      if (this.stopping) return false;
       this.content.cancel();
       this.stopping = true;
       this.other.setDisabled(true);
       this.onChange();
-      return;
+      return true;
     }
-    if (this.busy) return;
+    if (this.busy) return false;
     this.content.later();
     this.modal.close();
+    return true;
   }
 
   private async fetch(): Promise<void> {

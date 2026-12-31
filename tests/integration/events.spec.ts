@@ -514,6 +514,30 @@ test('@events the hub turns to the reward days in place when the event closes wh
   expect(errors).toEqual([]);
 });
 
+test('@events in the reward days 보상 받기 shows the 보상 tab, and on it takes every reward ready', async ({ page }) => {
+  // Arrange: the event closed with its first reward ready (the first story seen), the hub on 이야기.
+  const errors = await start(page, AT.grace, { scene: 'Event', save: { seenScenes: ['winter_story_1'] } });
+  let e = (await arrive(page, 'Event')).event!;
+  expect(e).toMatchObject({ phase: 'grace', tab: 'story' });
+  expect(e.cta).toMatchObject({ label: '보상 받기', kind: 'rewards', enabled: true });
+
+  // Act: 보상 받기 on 이야기.
+  await tap(page, e.cta!.rect);
+
+  // Assert: the 보상 tab, nothing claimed yet.
+  await expect.poll(async () => (await state(page)).event!.tab).toBe('rewards');
+  e = (await state(page)).event!;
+  expect(e.rewards.map(r => r.state)).toEqual(['ready', 'locked', 'locked']);
+
+  // Act: 보상 받기 again, on the 보상 tab.
+  await tap(page, e.cta!.rect);
+
+  // Assert: the ready reward is taken, as 모두 받기 would.
+  await expect.poll(async () => (await state(page)).event!.rewards.map(r => r.state)).toEqual(['claimed', 'locked', 'locked']);
+  expect((await state(page)).progress!.currency).toBe(100);
+  expect(errors).toEqual([]);
+});
+
 /** The season with a second event `id` (a copy of the first under another title and period), for what one event's phase does to the hub of another. */
 function seasonAnd(id: string, title: string, opens: string, closes: string): SeasonPack {
   const pack = JSON.parse(JSON.stringify(season)) as SeasonPack;

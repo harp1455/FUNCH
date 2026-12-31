@@ -337,21 +337,29 @@ export class RunScene extends Phaser.Scene {
     return true;
   }
 
-  /** 토벌 포기 (after the hold): the run ends as lost; the result shows the reduced exp, or nothing before its first battle. */
-  private giveUp(): void {
-    if (this.leaving) return;
+  /**
+   * 토벌 포기 (after the hold): the run ends as lost; the result shows the reduced exp, or nothing
+   * before its first battle. False (the hold sounds no tap) while the screen is leaving already.
+   */
+  private giveUp(): boolean {
+    if (this.leaving) return false;
     const ctx = getCtx(this);
     const rs = onBattleEnd(this.session.rs, 'lose', {}, ctx.pack, ctx.rng);
     setRun(this, { ...this.session, rs });
-    this.go('Result');
+    return this.go('Result');
   }
 
-  private go(key: 'Battle' | 'Result'): void {
-    if (this.leaving || (key === 'Battle' && this.modal)) return;
+  /**
+   * Wipes to `key`. False (전투 시작 sounds no tap) when nothing happens: the screen leaving already,
+   * or, for the battle, the augment list still up (closing included).
+   */
+  private go(key: 'Battle' | 'Result'): boolean {
+    if (this.leaving || (key === 'Battle' && this.modal)) return false;
     this.leaving = true;
     this.modal?.close();
     this.publish();
     wipeTo(this, this.theme, key);
+    return true;
   }
 
   // --- checks --------------------------------------------------------------------------------
