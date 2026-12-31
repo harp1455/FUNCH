@@ -615,6 +615,23 @@ test.describe('deleting lines (§3)', () => {
     await expect(empty).toHaveCount(1);
   });
 
+  test('after 이 판으로 되돌리기 with a row picked, a tap on a row opens it to write', async ({ page }) => {
+    await openMd(page, '# 판\n\n- 스크립트 ID: `ver_t2`\n\n---\n\n하나.\n\n둘.\n');
+    await row(page, '하나.').locator('.text').click();
+    await box(page).fill('하나다.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await mdWith(page, '하나다.');
+    await longPress(page, row(page, '둘.'));
+    await expect(page.locator('.rows .row.sel')).toHaveCount(1);
+    await page.getByRole('button', { name: '대본 정보' }).click();
+    await sheet(page).getByRole('button', { name: '이 판으로 되돌리기' }).first().click();
+    await expect(row(page, '하나.')).toHaveCount(1);
+    // the picked row went with the old ids: nothing is picked, and a tap writes
+    await row(page, '둘.').locator('.text').click();
+    await expect(box(page)).toBeFocused();
+    await expect(page.locator('.rows .sel')).toHaveCount(0);
+  });
+
   test('a new line that Enter put in an option with no branch, left empty, leaves no empty branch in the file', async ({ page }) => {
     await openMd(page, '# 갈래\n\n- 스크립트 ID: `br_t`\n\n---\n\n**태호:** 앞.\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n\n**(합류)**\n뒤.\n');
     await mdWith(page, '**(1 선택)**');

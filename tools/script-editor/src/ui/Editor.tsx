@@ -346,6 +346,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // what 다시 하기 can bring back (review)
     if (keepUndo && serialize(next) === serialize(cur)) {
       anchorOff(cur, next);
+      pruneSelected(next);
       docRef.current = next;
       setDocState(next);
       return;
@@ -373,9 +374,15 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       redo.current = [];
     }
     anchorOff(cur, next);
+    pruneSelected(next);
     docRef.current = next;
     setDocState(next);
   };
+  /** Takes out of the picked rows those `next` no longer has (a restore gives new ids, an option's branch goes): review. */
+  const pruneSelected = (next: ScriptDoc) => setSelected(s => {
+    const kept = s.filter(x => ops.find(next, x));
+    return kept.length === s.length ? s : kept;
+  });
 
   /**
    * Before 되돌리기 or 다시 하기: saves the open box, except an empty row as the file had it, left empty,
