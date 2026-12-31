@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Choice, Item, ScriptDoc } from '../../src/core/model';
-import { addOption, allIds, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, unmakeBranch, update } from '../../src/core/ops';
+import { addOption, allIds, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, insertNear, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, unmakeBranch, update } from '../../src/core/ops';
 import { parse } from '../../src/core/parse';
 import { serialize } from '../../src/core/serialize';
 import { parseScriptsMd } from '../../src/vendor/game/scriptMd';
@@ -236,6 +236,32 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     const inBranch = choices(doc)[0].options[1].branch![0];
     expect(allIds(doc)).toContain(inBranch.id);
     expect(allIds(doc)).toContain(doc.scripts[0].items[0].id);
+  });
+
+  it('insertNear never puts a line after a scene end', () => {
+    const line = () => ({ ...blank('narration'), text: '새 줄.' } as Item);
+    const body = (doc: ScriptDoc) => serialize(doc).split('---\n\n')[1];
+    const game = (doc: ScriptDoc) => parseScriptsMd(serialize(doc), { file: 't.md', cast: {} });
+    // no anchor: before the script's [장면 끝], and the notes after it stay after it
+    const ends = md('하나.\n[장면 끝]\n[메모: 끝난 뒤]');
+    expect(body(insertNear(ends, 0, null, line()))).toBe('하나.\n\n새 줄.\n[장면 끝]\n[메모: 끝난 뒤]\n');
+    expect(() => game(insertNear(ends, 0, null, line()))).not.toThrow();
+    expect(() => game(insertAfter(ends, 0, null, line()))).toThrow(/scene end/);
+    // the anchor on the end marker, or on a note after it: the same place
+    const [, end, memo] = ends.scripts[0].items;
+    expect(body(insertNear(ends, 0, end.id, line()))).toBe(body(insertNear(ends, 0, null, line())));
+    expect(body(insertNear(ends, 0, memo.id, line()))).toBe(body(insertNear(ends, 0, null, line())));
+    // a script that ends in a choice whose paths all end: the end of the last branch
+    const forks = md('앞.\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n[장면 끝]\n\n**(2 선택)**\n둘.\n[장면 끝]');
+    const viaNull = insertNear(forks, 0, null, line());
+    expect(body(viaNull)).toContain('**(2 선택)**\n둘.\n\n새 줄.\n[장면 끝]');
+    expect(() => game(viaNull)).not.toThrow();
+    expect(() => game(insertAfter(forks, 0, null, line()))).toThrow(/scene end/);
+    expect(body(insertNear(forks, 0, choices(forks)[0].id, line()))).toBe(body(viaNull));
+    // an ordinary anchor, and an open end: just after it
+    const open = md('하나.\n둘.');
+    expect(body(insertNear(open, 0, open.scripts[0].items[0].id, line()))).toBe('하나.\n\n새 줄.\n둘.\n');
+    expect(body(insertNear(open, 0, null, line()))).toBe('하나.\n둘.\n\n새 줄.\n');
   });
 
   it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {

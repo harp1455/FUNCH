@@ -311,6 +311,34 @@ export function appendToBranch(doc: ScriptDoc, optionId: string, item: Item): Sc
   return k === 0 ? insertIntoBranch(doc, optionId, item) : insertAfter(doc, 0, b[k - 1].id, item);
 }
 
+/** Puts `item` just before the row `beforeId`, in that row's list (branches included). */
+export function insertBefore(doc: ScriptDoc, beforeId: string, item: Item): ScriptDoc {
+  return editDoc(doc, beforeId, (list, i) => [...list.slice(0, i), i === 0 ? { ...item, gap: list[0].gap } : item, ...list.slice(i)]);
+}
+
+/**
+ * Puts a new line where the toolbar puts it: after row `at`, or at the end of script `scriptIdx` when
+ * `at` is null or gone; but never after a scene end, where the game refuses a line (review). A line
+ * that would come after the ending of its list (an end marker, or a choice whose paths all end, with
+ * the notes after it) goes before that ending, and after a choice whose paths all end (or that has
+ * branch sections and no (합류)) it goes at the end of the last branch, before that branch's ending.
+ */
+export function insertNear(doc: ScriptDoc, scriptIdx: number, at: string | null, item: Item): ScriptDoc {
+  const k = Math.max(0, Math.min(scriptIdx, doc.scripts.length - 1));
+  const loc = at ? find(doc, at) : null;
+  const list = loc ? loc.list : doc.scripts[k]?.items ?? [];
+  const index = loc ? loc.index : list.length - 1;
+  if (index < 0) return insertAfter(doc, k, null, item);
+  const here = list[index];
+  const lastBranch = (c: Choice) => [...c.options].reverse().find(o => o.branch !== null);
+  if (here.kind === 'choice' && !reachesJoin(here) && lastBranch(here)) return appendToBranch(doc, lastBranch(here)!.id, item);
+  const e = endingAt(list);
+  if (e < 0 || index < e) return loc ? insertAfter(doc, k, here.id, item) : insertAfter(doc, k, null, item);
+  const end = list[e];
+  const into = end.kind === 'choice' ? lastBranch(end) : undefined;
+  return into ? appendToBranch(doc, into.id, item) : insertBefore(doc, end.id, item);
+}
+
 /**
  * Where a list's ending is: the index of its last row, past blank lines and the notes the game
  * passes over after an end, when that row ends every path through the list; else -1.

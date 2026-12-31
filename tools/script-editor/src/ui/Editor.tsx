@@ -507,13 +507,9 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const at = [...selected].reverse().find(x => ops.find(cur, x)) ?? anchor.current;
     const one = cur.scripts[si] ? { ...cur, scripts: [cur.scripts[si]] } : null;
     const loc = at && !at.startsWith('b:') && one ? ops.find(one, at) : null;
-    const c = loc?.list[loc.index];
-    // after a choice whose paths all end, a line would come after a [장면 끝]: it goes at the end of
-    // the last branch instead, before that branch's ending (review)
-    const last = c?.kind === 'choice' && !ops.reachesJoin(c) ? [...c.options].reverse().find(o => o.branch !== null) : undefined;
+    // never after a scene end: insertNear puts the line before the ending it would follow (review)
     if (at?.startsWith('b:') && one && hasBranch(one, at.slice(2))) apply(ops.insertIntoBranch(cur, at.slice(2), item));
-    else if (last) apply(ops.appendToBranch(cur, last.id, item));
-    else apply(ops.insertAfter(cur, si, loc ? at : null, item));
+    else apply(ops.insertNear(cur, si, loc ? at : null, item));
     setSelected([]);
     // the next line put in goes after this one
     anchor.current = item.id;

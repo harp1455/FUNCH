@@ -594,6 +594,15 @@ test.describe('deleting lines (§3)', () => {
     await expect(page.getByRole('textbox', { name: /선택지 2 고치기/ })).toHaveValue('✎ 셋째');
   });
 
+  test('a line put in with nothing picked, in a script that ends in a choice whose paths all end, goes before the scene end', async ({ page }) => {
+    await openMd(page, '# 끝\n\n- 스크립트 ID: `end_t3`\n\n---\n\n**태호:** 하나.\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 갈래1.\n[장면 끝]\n\n**(2 선택)**\n**태호:** 갈래2.\n[장면 끝]\n');
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '새 줄.');
+    expect(md).toContain('**태호:** 갈래2.\n\n새 줄.\n[장면 끝]');
+  });
+
   test('an empty new line whose own tag sheet is open is not stored', async ({ page }) => {
     await newDoc(page, '하나.');
     await mdWith(page, '하나.');

@@ -17,6 +17,8 @@ export type Cursor = {
   /** The `[연출: …]`-style directions just before the current line, joined as the game joins them, shown with it only. */
   note: string | null;
   done: boolean;
+  /** Ids of sound cues already shown with the line before a choice or a scene end, not shown again. */
+  heard?: readonly string[];
 };
 
 const visible = (it: Item) => it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || it.kind === 'choice'
@@ -37,27 +39,67 @@ export function noteOf(tag: string, text: string): string | null {
   return `${tag}: ${text}`;
 }
 
-/** Moves forward over lists that ran out and over lines the preview does not stop on. */
+const isSound = (it: Item) => it.kind === 'direction' && (it.tag.trim() === '효과음' || it.tag.trim() === '음악');
+
+/**
+ * The sound cues after row `i` of `items` that the game puts on that row: those right before a choice
+ * (the line that carries it) or before the scene end (the last line), past notes (FORMAT §2).
+ */
+function soundsAhead(items: Item[], i: number): Item[] {
+  const cues: Item[] = [];
+  let j = i + 1;
+  for (; j < items.length; j++) {
+    const it = items[j];
+    if (isSound(it)) cues.push(it);
+    else if (!(it.kind === 'memo' || (it.kind === 'direction' && it.tag.trim() === '메모'))) break;
+  }
+  const at = items[j];
+  return at && (at.kind === 'choice' || (at.kind === 'flow' && isEndMarker(at.text))) ? cues : [];
+}
+
+/**
+ * Moves forward over lists that ran out and over lines the preview does not stop on. Sound cues go
+ * where the game plays them (spec 2026-12-31-script-editor-polish §5): one waiting when a branch ends
+ * is dropped (the game drops it before `(N 선택)` and `(합류)`), and those right before a choice or the
+ * scene end sound with the line before (review).
+ */
 function settle(c: Cursor): Cursor {
   const stack = c.stack.map(f => ({ ...f }));
-  let { bg, note } = c;
+  let { bg } = c;
+  const heard = [...(c.heard ?? [])];
+  let notes: { text: string; sound: boolean }[] = c.note ? [{ text: c.note, sound: false }] : [];
+  const note = () => (notes.length ? notes.map(n => n.text).join(' / ') : null);
   for (;;) {
     const top = stack[stack.length - 1];
-    if (!top) return { ...c, stack, bg, note, done: true };
+    if (!top) return { ...c, stack, bg, note: note(), heard, done: true };
     if (top.i >= top.items.length) {
       stack.pop();
+      notes = notes.filter(n => !n.sound);
       const parent = stack[stack.length - 1];
       if (parent) parent.i += 1;
       continue;
     }
     const it = top.items[top.i];
-    if (visible(it)) return { ...c, stack, bg, note };
-    if (it.kind === 'flow' && isEndMarker(it.text)) return { ...c, stack, bg, note, done: true };
-    if (it.kind === 'direction') {
+    if (visible(it)) {
+      if (it.kind !== 'choice') {
+        for (const cue of soundsAhead(top.items, top.i)) {
+          const shown = cue.kind === 'direction' ? noteOf(cue.tag.trim(), cue.text) : null;
+          if (shown !== null) notes.push({ text: shown, sound: true });
+          heard.push(cue.id);
+        }
+      }
+      return { ...c, stack, bg, note: note(), heard };
+    }
+    // a cue still waiting at the end has no line left to sound on: its line was shown already
+    if (it.kind === 'flow' && isEndMarker(it.text)) {
+      notes = notes.filter(n => !n.sound);
+      return { ...c, stack, bg, note: note(), heard, done: true };
+    }
+    if (it.kind === 'direction' && !heard.includes(it.id)) {
       if (it.tag.trim() === '배경') bg = it.text;
       else {
         const shown = noteOf(it.tag.trim(), it.text);
-        if (shown !== null) note = [note, shown].filter(n => n !== null).join(' / ');
+        if (shown !== null) notes.push({ text: shown, sound: isSound(it) });
       }
     }
     top.i += 1;
