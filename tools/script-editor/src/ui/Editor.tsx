@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fromChip } from '../core/count';
-import { convert, frameSlots, nextFrame, setHeader, setHeading, speakersIn, textOf } from '../core/docs';
+import { convert, frameSlots, hasKey, keyBefore, nextFrame, setHeader, setHeading, speakersIn, textOf } from '../core/docs';
 import { isPicked, MAY_BE_EMPTY, usedValues, type Used } from '../core/picks';
 import { parseEffects } from '../core/game';
 import type { Choice, Item, ItemKind, ScriptDoc } from '../core/model';
@@ -156,7 +156,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
    * end of the script (review).
    */
   const anchorOff = (before: ScriptDoc, after: ScriptDoc) => {
-    const there = (id: string) => (id.startsWith('b:') ? !!ops.choiceOf(after, id.slice(2)) : !!ops.find(after, id));
+    // a branch start counts while that option still has its branch section (review)
+    const there = (id: string) => (id.startsWith('b:') ? hasBranch(after, id.slice(2)) : !!ops.find(after, id));
     const near = (id: string): string | null => {
       if (id.startsWith('b:')) {
         const c = ops.choiceOf(before, id.slice(2));
@@ -174,11 +175,11 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       return null;
     };
     if (anchor.current && !there(anchor.current)) anchor.current = near(anchor.current);
-    // the next ✎ line is looked for from the choice when the anchor is the start of one of its branches
-    const a = anchor.current;
-    const key = a?.startsWith('b:') ? ops.choiceOf(after, a.slice(2))?.id ?? null : a;
-    if (lastKey.current && !lastKey.current.startsWith('o:') && !there(lastKey.current)) lastKey.current = key;
+    // the next ✎ line is looked for from the place before the one that went, row or option (review)
+    if (lastKey.current && !hasKey(after, lastKey.current)) lastKey.current = keyBefore(before, after, lastKey.current);
   };
+  /** True when option `optionId` is in `d` with a branch section (`(N 선택)`). */
+  const hasBranch = (d: ScriptDoc, optionId: string) => !!ops.choiceOf(d, optionId)?.options.find(o => o.id === optionId)?.branch;
 
   // load, and keep a version of what was there when the doc was opened
   useEffect(() => {
@@ -505,11 +506,14 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     // the last picked row still there (an undo may have taken one away), else the anchor (review)
     const at = [...selected].reverse().find(x => ops.find(cur, x)) ?? anchor.current;
     const one = cur.scripts[si] ? { ...cur, scripts: [cur.scripts[si]] } : null;
-    if (at?.startsWith('b:') && one && ops.choiceOf(one, at.slice(2))) apply(ops.insertIntoBranch(cur, at.slice(2), item));
-    else {
-      const inScript = at && !at.startsWith('b:') && one && ops.find(one, at);
-      apply(ops.insertAfter(cur, si, inScript ? at : null, item));
-    }
+    const loc = at && !at.startsWith('b:') && one ? ops.find(one, at) : null;
+    const c = loc?.list[loc.index];
+    // after a choice whose paths all end, a line would come after a [장면 끝]: it goes at the end of
+    // the last branch instead, before that branch's ending (review)
+    const last = c?.kind === 'choice' && !ops.reachesJoin(c) ? [...c.options].reverse().find(o => o.branch !== null) : undefined;
+    if (at?.startsWith('b:') && one && hasBranch(one, at.slice(2))) apply(ops.insertIntoBranch(cur, at.slice(2), item));
+    else if (last) apply(ops.appendToBranch(cur, last.id, item));
+    else apply(ops.insertAfter(cur, si, loc ? at : null, item));
     setSelected([]);
     // the next line put in goes after this one
     anchor.current = item.id;

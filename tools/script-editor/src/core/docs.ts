@@ -116,6 +116,22 @@ function places(doc: ScriptDoc): (FrameSlot & { frame: boolean })[] {
 }
 
 /**
+ * The edit key (a row id, or `o:` and an option id) nearest before `key` in `before`'s order that is
+ * still in `after`, or null when none is: where to go on from after `key` went (review).
+ */
+export function keyBefore(before: ScriptDoc, after: ScriptDoc, key: string): string | null {
+  const all = places(before).map(p => p.key);
+  const live = new Set(places(after).map(p => p.key));
+  for (let i = all.indexOf(key) - 1; i >= 0; i--) if (live.has(all[i])) return all[i];
+  return null;
+}
+
+/** True when the edit key `key` (a row id, or `o:` and an option id) is in `doc`. */
+export function hasKey(doc: ScriptDoc, key: string): boolean {
+  return places(doc).some(p => p.key === key);
+}
+
+/**
  * The rows and choice options that still carry ✎, in the order the editor shows them (a choice's
  * options before its branches). `[메모]`, `[효과음]` and `[음악]` rows never count.
  * @example frameSlots(parse(md)).length // lines left to write

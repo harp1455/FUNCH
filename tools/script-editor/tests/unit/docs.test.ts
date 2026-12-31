@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { convert, descriptionsIn, FRAME_MARK, frameSlots, isFrameItem, isFrameText, lineCount, newDocMarkdown, nextFrame, setHeader, setHeading, speakersIn } from '../../src/core/docs';
+import { convert, descriptionsIn, FRAME_MARK, frameSlots, hasKey, isFrameItem, isFrameText, keyBefore, lineCount, newDocMarkdown, nextFrame, setHeader, setHeading, speakersIn } from '../../src/core/docs';
 import { checkForGame } from '../../src/core/gameCheck';
 import type { Choice } from '../../src/core/model';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
@@ -124,5 +124,19 @@ describe('frame slots (✎ lines still to write)', () => {
     expect(nextFrame(d, slots[4].key)).toEqual(slots[0]);
     expect(nextFrame(d, 'gone')).toEqual(slots[0]);
     expect(nextFrame(ch1(), null)).toBeNull();
+  });
+
+  it('keyBefore gives the place before a row or option that went, so the next ✎ is the one after it', () => {
+    const d = parse('- 스크립트 ID: `t`\n---\n✎ 맨 앞.\n\n> **선택지**\n> 1. 가\n> 2. ✎ 둘째\n> 3. ✎ 셋째\n\n다음.\n');
+    const c = d.scripts[0].items[1] as Choice;
+    const [o1, o2, o3] = c.options;
+    const gone = { ...d, scripts: [{ ...d.scripts[0], items: [d.scripts[0].items[0], { ...c, options: [o1, o3] }, d.scripts[0].items[2]] }] };
+    expect(hasKey(d, `o:${o2.id}`)).toBe(true);
+    expect(hasKey(gone, `o:${o2.id}`)).toBe(false);
+    const k = keyBefore(d, gone, `o:${o2.id}`);
+    expect(k).toBe(`o:${o1.id}`);
+    expect(nextFrame(gone, k)!.key).toBe(`o:${o3.id}`);
+    // nothing before: null, so the next ✎ is looked for from the top
+    expect(keyBefore(d, gone, d.scripts[0].items[0].id)).toBeNull();
   });
 });

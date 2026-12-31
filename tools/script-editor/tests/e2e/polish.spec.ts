@@ -315,10 +315,11 @@ test.describe('deleting lines (§3)', () => {
     await page.locator('.rows .row.editing').getByRole('button', { name: /화자 이준, 바꾸기/ }).click();
     await sheet(page).getByRole('button', { name: '태호', exact: true }).click();
     await expect(box(page)).toBeFocused();
-    const undoBtn = page.getByRole('button', { name: '되돌리기' });
-    await undoBtn.click();
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    // one press: only the line from before is left, with no closed empty line
     await expect(page.locator('.rows textarea')).toHaveCount(0);
-    if (await undoBtn.isEnabled()) await undoBtn.click();
+    await expect(page.locator('.rows .row')).toHaveCount(1);
+    await expect(row(page, '앞 줄.')).toHaveCount(1);
     await expect(page.locator('.rows .row .tag', { hasText: '이준' })).toHaveCount(0);
     await expect(page.locator('.rows .row .tag', { hasText: '태호' })).toHaveCount(0);
   });
@@ -554,6 +555,43 @@ test.describe('deleting lines (§3)', () => {
     const md = await mdWith(page, '바꾼 줄.');
     expect(md).toContain('**(1 선택)**\n바꾼 줄.\n**태호:** 하나 더.');
     expect(md.trimEnd().endsWith('[장면 끝]')).toBe(true);
+  });
+
+  test('after 갈래 만들기 and leaving its line empty, the next line goes after the choice, with no branch made again', async ({ page }) => {
+    await openMd(page, '# 갈래\n\n- 스크립트 ID: `nb_t`\n\n---\n\n**태호:** 앞.\n\n> **선택지**\n> 1. 가 → 태호 호감도 +1\n> 2. 나\n\n**태호:** 다음 줄.\n');
+    await page.locator('.choice .branch').first().getByRole('button', { name: '갈래 만들기' }).click();
+    await expect(box(page)).toBeFocused();
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await expect(page.locator('.rows textarea')).toHaveCount(0);
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 지문.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '새 지문.');
+    expect(md).not.toContain('**(1 선택)**');
+    expect(md).toContain('새 지문.\n\n**태호:** 다음 줄.');
+  });
+
+  test('a line put in after a choice whose paths all end goes before the last branch\'s scene end', async ({ page }) => {
+    await openMd(page, '# 끝\n\n- 스크립트 ID: `end_t2`\n\n---\n\n**태호:** 질문.\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n[장면 끝]\n\n**(2 선택)**\n**이준:** 둘.\n[장면 끝]\n');
+    // the choice picked and let go: it is where the next line goes
+    await longPress(page, page.locator('.choice-head'));
+    await expect(page.locator('.choice.sel')).toHaveCount(1);
+    await tool(page, '선택 끝').click();
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 지문.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '새 지문.');
+    expect(md).toContain('**이준:** 둘.\n\n새 지문.\n[장면 끝]');
+    expect(md.trimEnd().endsWith('[장면 끝]')).toBe(true);
+  });
+
+  test('✎N after 선택지 지우기 goes on from where the option was', async ({ page }) => {
+    await openMd(page, '# 틀\n\n- 스크립트 ID: `opt_t`\n\n---\n\n✎ 맨 앞.\n\n> **선택지**\n> 1. 가\n> 2. ✎ 둘째\n> 3. ✎ 셋째\n\n다음.\n');
+    await page.locator('.choice .opt', { hasText: '둘째' }).locator('.text').click();
+    await page.locator('.strip').getByRole('button', { name: '선택지 지우기' }).click();
+    await expect(page.locator('.choice .opt')).toHaveCount(2);
+    await page.getByRole('button', { name: /^다음 쓸 줄로/ }).click();
+    await expect(page.getByRole('textbox', { name: /선택지 2 고치기/ })).toHaveValue('✎ 셋째');
   });
 
   test('an empty new line whose own tag sheet is open is not stored', async ({ page }) => {
