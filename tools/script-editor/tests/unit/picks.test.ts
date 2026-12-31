@@ -1,7 +1,7 @@
 // The directive picker's lists and how a pick changes a value (spec 2026-12-31-script-editor-polish §2).
 import { describe, expect, it } from 'vitest';
 import { parse } from '../../src/core/parse';
-import { castName, filterGroups, groupsFor, isOn, isPicked, looksFor, lookParts, toggleName, usedValues, withLook, withSound } from '../../src/core/picks';
+import { castName, filterGroups, soundFilter, groupsFor, isOn, isPicked, looksFor, lookParts, toggleName, usedValues, withLook, withSound, type Used } from '../../src/core/picks';
 import { PLACES } from '../../src/core/places';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 
@@ -77,12 +77,27 @@ describe('groupsFor', () => {
 });
 
 describe('picking a value', () => {
+  it('offers only CG keys the game reads from the scripts', () => {
+    const used: Used = new Map([['CG', ['cg_taeho_gym_01', '태호 웃는 그림', '닫기']]]);
+    const g = groupsFor('CG', used, null).find(x => x.title === '대본에서 쓴 CG')!;
+    expect(g.picks.map(p => p.value)).toEqual(['cg_taeho_gym_01']);
+  });
+
   it('puts the sound name first and keeps the note after it', () => {
     expect(withSound('', 'sfx_door')).toBe('sfx_door');
     expect(withSound('sfx_door 문 여는 소리', 'sfx_bell')).toBe('sfx_bell 문 여는 소리');
     expect(withSound('문 여는 소리', 'sfx_door')).toBe('sfx_door 문 여는 소리');
     expect(withSound('✎ 문 여는 소리', 'sfx_door')).toBe('sfx_door 문 여는 소리');
     expect(withSound('끄기 여기서', 'bgm_story')).toBe('bgm_story 여기서');
+  });
+
+  it('filters a sound list by a first word that is part of a name or of 끄기, not by a description', () => {
+    expect(soundFilter('sfx_')).toBe('sfx_');
+    expect(soundFilter('hit 세게')).toBe('hit');
+    expect(soundFilter('끄')).toBe('끄');
+    expect(soundFilter(' 문 여는 소리')).toBe('');
+    expect(soundFilter('문 여는 소리')).toBe('');
+    expect(soundFilter('')).toBe('');
   });
 
   it('drops the word typed to filter the list, keeping the words after it as the note', () => {

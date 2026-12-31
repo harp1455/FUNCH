@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Choice, Item, ScriptDoc } from '../../src/core/model';
-import { addOption, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, lastSpeakerBefore, move, ownerOf, remove, removeMany, removeOption, update } from '../../src/core/ops';
+import { addOption, appendToBranch, blank, duplicate, find, insertAfter, insertIntoBranch, lastSpeakerBefore, move, ownerOf, reachesJoin, remove, removeMany, removeOption, update } from '../../src/core/ops';
 import { parse } from '../../src/core/parse';
 import { serialize } from '../../src/core/serialize';
 
@@ -163,6 +163,18 @@ describe('ops for deleting rows and writing after a choice (spec 2026-12-31-scri
     expect(texts(choices(appendToBranch(doc, c.options[1].id, line))[0].options[1].branch)).toEqual(['새 줄', '장면 끝']);
     const out = serialize(appendToBranch(doc, c.options[0].id, line));
     expect(out).toContain('**태호:** 하나.\n\n새 줄\n[장면 끝]');
+    // the notes the game passes over after an end ([메모], [효과음], [음악]) stay after it
+    const noted = parse('> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n[장면 끝]\n[메모: 다음 화로]\n\n**(2 선택)**\n둘.\n');
+    const nc = choices(noted)[0];
+    expect(texts(choices(appendToBranch(noted, nc.options[0].id, line))[0].options[0].branch)).toEqual(['하나.', '새 줄', '장면 끝', '다음 화로']);
+  });
+
+  it('reachesJoin is false when every branch has ended, so no line goes under its (합류)', () => {
+    const ended = parse('> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n[장면 끝]\n\n**(2 선택)**\n둘.\n[장면 끝]\n[효과음: sfx_door]\n\n**(합류)**\n');
+    expect(reachesJoin(choices(ended)[0])).toBe(false);
+    const open = parse('> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n하나.\n[장면 끝]\n\n**(2 선택)**\n둘.\n\n**(합류)**\n');
+    expect(reachesJoin(choices(open)[0])).toBe(true);
+    expect(reachesJoin(blank('choice') as Choice)).toBe(true);
   });
 
   it('lastSpeakerBefore passes over 🅄 lines and narration, and goes up out of branches', () => {

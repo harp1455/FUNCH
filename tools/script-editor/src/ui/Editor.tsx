@@ -134,9 +134,14 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const loc = ops.find(docRef.current!, rid);
     const now = loc?.list[loc.index];
     if (now && (now.kind === 'speech' || now.kind === 'player' || now.kind === 'narration' || (now.kind === 'direction' && !isPicked(now.tag)))) setEdit(rid);
+    // a picked directive (opened in a box from a ✎ frame) left empty goes, as an emptied line does
+    else if (now && now.kind === 'direction' && !now.text.trim() && !MAY_BE_EMPTY.has(now.tag.trim())) apply(ops.remove(docRef.current!, rid));
   }, [sheet]);
 
-  const setEdit = (v: string | null) => { editingRef.current = v; setEditing(v); if (v) lastKey.current = v; if (v && !v.startsWith('o:')) anchor.current = v; };
+  /** The row opened by Backspace from the line below: its box puts the caret at the end, ✎ or not (spec §3). */
+  const caretEnd = useRef<string | null>(null);
+
+  const setEdit = (v: string | null) => { caretEnd.current = null; editingRef.current = v; setEditing(v); if (v) lastKey.current = v; if (v && !v.startsWith('o:')) anchor.current = v; };
 
   /**
    * When the doc goes from `before` to `after` (an edit, undo, redo) and the row where the next new
@@ -282,7 +287,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const o = c.options[owner.option + 1];
     if (o) return { doc: ops.appendToBranch(doc, o.id, line), id: line.id };
     // right under the (합류) line, as the drafts write it
-    if (c.join && loc.index === loc.list.length - 1) return { doc: ops.insertAfter(doc, si, c.id, { ...line, gap: 0 }), id: line.id };
+    // only when a path reaches the join: under a join every branch has ended, the game reads no line
+    if (ops.reachesJoin(c) && loc.index === loc.list.length - 1) return { doc: ops.insertAfter(doc, si, c.id, { ...line, gap: 0 }), id: line.id };
     return null;
   };
 
@@ -308,7 +314,9 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       // Backspace in an empty line: the line goes and the one above it opens (spec §3)
       const prev = loc.index > 0 ? loc.list[loc.index - 1] : null;
       apply(ops.remove(cur, itemId));
-      setEdit(prev && prev.kind !== 'choice' && !(prev.kind === 'direction' && isPicked(prev.tag)) ? prev.id : null);
+      const up = prev && prev.kind !== 'choice' && !(prev.kind === 'direction' && isPicked(prev.tag)) ? prev.id : null;
+      setEdit(up);
+      caretEnd.current = up;
       return;
     }
     // an emptied line goes; only [메모], [효과음], [음악] may stay empty (places to fill, spec §3).
@@ -354,6 +362,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         apply(ops.removeOption(cur, optionId));
         const prev = c.options[k - 1] ?? null;
         setEdit(prev ? `o:${prev.id}` : null);
+        caretEnd.current = prev ? `o:${prev.id}` : null;
       }
       return;
     }
@@ -404,7 +413,8 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   const insert = (item: Item, editAfter = true) => {
     flushEdit();
     const cur = docRef.current!;
-    const at = selected[selected.length - 1] ?? anchor.current;
+    // the last picked row still there (an undo may have taken one away), else the anchor (review)
+    const at = [...selected].reverse().find(x => ops.find(cur, x)) ?? anchor.current;
     const loc = at ? ops.find(cur, at) : null;
     const inScript = loc && cur.scripts[si] && ops.find({ ...cur, scripts: [cur.scripts[si]] }, at!);
     apply(ops.insertAfter(cur, si, inScript ? at : null, item));
@@ -423,7 +433,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   };
 
   const ctx: RowCtx = {
-    editing, selected, settings, live,
+    editing, selected, settings, live, caretEnd: caretEnd.current,
     // the line being typed is saved too, shortly after each keystroke (review E-08)
     typed: () => { clearTimeout(draftTimer.current); draftTimer.current = setTimeout(() => void saveNow(), SAVE_MS); },
     // while rows are picked a tap adds the row or takes it out (spec §3)
@@ -433,7 +443,12 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
       if (it.kind === 'direction' && isPicked(it.tag)) { setEdit(null); anchor.current = it.id; lastKey.current = it.id; setSheet({ t: 'directive', itemId: it.id, tag: it.tag.trim() }); }
       else setEdit(it.id);
     },
-    hold: it => { flushEdit(); setEdit(null); setSelected(s => (s.includes(it.id) ? s : [...s, it.id])); anchor.current = it.id; lastKey.current = it.id; },
+    hold: it => {
+      flushEdit(); setEdit(null);
+      // the save may have taken the held line away (it was empty): then nothing is picked
+      if (!ops.find(docRef.current!, it.id)) return;
+      setSelected(s => (s.includes(it.id) ? s : [...s, it.id])); anchor.current = it.id; lastKey.current = it.id;
+    },
     tagTap: it => {
       if (selected.length) { setSelected(s => (s.includes(it.id) ? s.filter(x => x !== it.id) : [...s, it.id])); return; }
       if (editingRef.current === it.id) {
@@ -563,11 +578,20 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
         <button class="title-btn" onClick={() => { flushEdit(); setSheet({ t: 'info' }); }} aria-label="대본 정보"><h1>{doc.title || stored.name || '제목 없음'}</h1></button>
         {frames > 0 && <button class="ib frames" aria-label={`다음 쓸 줄로 (✎ ${frames}줄 남음)`} onMouseDown={e => e.preventDefault()} onClick={toFrame}>✎{frames}</button>}
         <button class="ib" aria-label="되돌리기" disabled={!undo.current.length} onMouseDown={e => e.preventDefault()} onClick={() => {
-          flushEdit();
+          // an empty line being written only goes: it is taken away without an undo step of its own, so
+          // this undo does not bring it back closed and empty (review)
+          const e = editingRef.current;
+          const open = e && !e.startsWith('o:') ? ops.find(docRef.current!, e) : null;
+          const it = open?.list[open.index];
+          if (e && it && !clean(live.current) && (it.kind === 'speech' || it.kind === 'player' || it.kind === 'narration' || (it.kind === 'direction' && !MAY_BE_EMPTY.has(it.tag.trim())))) {
+            apply(ops.remove(docRef.current!, e), false);
+            setEdit(null);
+          } else flushEdit();
           const prev = undo.current.pop();
           if (!prev) return;
           redo.current.push(docRef.current!);
           anchorOff(docRef.current!, prev);
+          setSelected(s => s.filter(x => ops.find(prev, x)));
           docRef.current = prev; setDocState(prev); setEdit(null); bump(x => x + 1);
         }}><Icon name="undo" /></button>
         <button class="ib" aria-label="다시 하기" disabled={!redo.current.length} onClick={() => {
@@ -575,6 +599,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
           if (!nxt) return;
           undo.current.push(docRef.current!);
           anchorOff(docRef.current!, nxt);
+          setSelected(s => s.filter(x => ops.find(nxt, x)));
           docRef.current = nxt; setDocState(nxt); bump(x => x + 1);
         }}><Icon name="redo" /></button>
         <button class="ib" aria-label="미리보기" onClick={() => { flushEdit(); void saveNow().then(() => go(`#/doc/${id}/play/${si}`)); }}><Icon name="play" /></button>

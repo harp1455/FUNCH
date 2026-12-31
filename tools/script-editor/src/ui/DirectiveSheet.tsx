@@ -3,7 +3,7 @@
 // and the server's picture and sound names, or typed.
 import { useState } from 'preact/hooks';
 import {
-  ALL_OUT, castName, filterGroups, groupsFor, isOn, isPicked, KINDS, lookParts, looksFor, MAY_BE_EMPTY, toggleName, TOGGLED, withLook, withSound,
+  ALL_OUT, castName, filterGroups, soundFilter, groupsFor, isOn, isPicked, KINDS, lookParts, looksFor, MAY_BE_EMPTY, toggleName, TOGGLED, withLook, withSound,
   type Assets, type Used,
 } from '../core/picks';
 import type { Settings } from '../core/settings';
@@ -60,7 +60,10 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
   const apply = (val: string) => onApply(tag, val.trim());
   const cast = settings.cast.map(c => ({ name: c.names[0], color: c.color }));
   const fromServer = assets.server && ['배경', 'CG', '효과음', '음악', '모습'].includes(tag);
-  const groups = TOGGLED.has(tag) || tag === '모습' ? [] : filterGroups(groupsFor(tag, used, assets.assets), typed && !['효과음', '음악'].includes(tag) ? value : typed ? value.split(/\s+/)[0] : '');
+  /** What the box filters the lists by: what was typed, or for 효과음/음악 its first word when it is part of a name. */
+  const sound = tag === '효과음' || tag === '음악';
+  const filter = !typed ? '' : sound ? soundFilter(value) : value;
+  const groups = TOGGLED.has(tag) || tag === '모습' ? [] : filterGroups(groupsFor(tag, used, assets.assets), filter);
 
   return (
     <Sheet title={isNew ? `${tag} 넣기` : `${tag} 고르기`} sub={SAYS[tag]} onClose={onClose}>
@@ -101,7 +104,7 @@ export function DirectiveSheet({ tag: tag0, value: value0, isNew, settings, used
           <h3>{g.title}</h3>
           <div class="grid">
             {g.picks.map(p => (
-              <button key={p.value} class="btn secondary pick val" onClick={() => apply(tag === '효과음' || tag === '음악' ? withSound(value, p.value, typed) : p.value)}>
+              <button key={p.value} class="btn secondary pick val" onClick={() => apply(sound ? withSound(value, p.value, filter !== '') : p.value)}>
                 <span>{p.label}</span>{p.note && <small>{p.note}</small>}
               </button>
             ))}

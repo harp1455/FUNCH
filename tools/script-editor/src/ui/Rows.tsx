@@ -11,6 +11,8 @@ export type RowCtx = {
   editing: string | null;
   /** The rows picked by a long press (and the taps after it). */
   selected: string[];
+  /** The row (or `o:` option) opened by Backspace from below: caret at the end even on a ✎ line. */
+  caretEnd: string | null;
   settings: Settings;
   /** Holds the text of the open edit box as it is typed (read when the editor must save it first). */
   live: { current: string };
@@ -169,7 +171,7 @@ export function Row({ it, ctx }: { it: Exclude<Item, Choice>; ctx: RowCtx }) {
     <div class={cls} data-id={it.id} data-kind={it.kind} data-frame={frame ? '' : undefined} {...press}>
       <Tag it={it} ctx={ctx} />
       {editing
-        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} selectAll={frame} />
+        ? <EditBox initial={toChip(text)} label="줄 고치기" live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commit(it.id, t, how, rest)} selectAll={frame && ctx.caretEnd !== it.id} />
         : <div class={`text${it.kind === 'narration' ? '' : ''}${text ? '' : ' blank'}`}>{toChip(text)}</div>}
       {counted ? <Count n={u16(text)} lim={LIMITS.text} /> : <span />}
       {counted && particleAfterUser(text) && <span class="dot" title="🅄 바로 뒤 조사는 이름에 따라 바뀝니다" />}
@@ -193,7 +195,7 @@ export function ChoiceView({ c, ctx }: { c: Choice; ctx: RowCtx }) {
           <div class={`opt${frame ? ' frame' : ''}`} key={o.id} data-option={o.id} data-frame={frame ? '' : undefined} onClick={e => { if (!editing && !(e.target as HTMLElement).closest('button,textarea')) ctx.editOption(o.id); }}>
             <span class="opt-n">{k + 1}</span>
             {editing
-              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commitOption(o.id, t, how, rest)} selectAll={frame} />
+              ? <EditBox initial={toChip(o.text)} label={`선택지 ${k + 1} 고치기`} live={ctx.live} onTyped={ctx.typed} onDone={(t, how, rest) => ctx.commitOption(o.id, t, how, rest)} selectAll={frame && ctx.caretEnd !== `o:${o.id}`} />
               : <div class={`text${o.text ? '' : ' blank'}`} role="button" tabIndex={0} aria-label={o.text ? undefined : `선택지 ${k + 1} 쓰기`} onKeyDown={e => e.key === 'Enter' && ctx.editOption(o.id)}>{toChip(o.text)}</div>}
             <div class="fx">
               <Count n={n} lim={LIMITS.choice} />

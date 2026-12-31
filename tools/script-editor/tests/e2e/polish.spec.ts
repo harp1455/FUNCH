@@ -172,6 +172,15 @@ test.describe('picking directive values (§2)', () => {
     expect(md).not.toContain('이준');
   });
 
+  test('a 효과음 description typed with a leading space keeps all its words when a name is picked', async ({ page }) => {
+    await newDoc(page);
+    await tool(page, '지시').click();
+    await sheet(page).getByRole('button', { name: /^효과음/ }).click();
+    await sheet(page).getByLabel('지시문 글').fill(' 문 여는 소리');
+    await sheet(page).getByRole('button', { name: 'sfx_tap' }).click();
+    await mdWith(page, '[효과음: sfx_tap 문 여는 소리]');
+  });
+
   test('a sound picked after typing to filter the list keeps no filter word', async ({ page }) => {
     await newDoc(page);
     await tool(page, '지시').click();
@@ -228,6 +237,30 @@ test.describe('deleting lines (§3)', () => {
     await expect(page.locator('.rows .row')).toHaveCount(1);
     await expect(box(page)).toBeFocused();
     await expect(box(page)).toHaveValue('앞 줄.');
+  });
+
+  test('Backspace from below opens a ✎ line with the caret at its end, not all of it selected', async ({ page }) => {
+    await newDoc(page, '✎ 무진이 반박한다');
+    await row(page, '무진이 반박한다').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await page.keyboard.press('Backspace');
+    await expect(box(page)).toBeFocused();
+    const at = await box(page).evaluate(e => { const t = e as HTMLTextAreaElement; return [t.selectionStart, t.selectionEnd, t.value.length]; });
+    expect(at[0]).toBe(at[2]);
+    expect(at[1]).toBe(at[2]);
+  });
+
+  test('undo while an empty new line is open takes the line away, and does not bring it back closed', async ({ page }) => {
+    await newDoc(page, '하나.');
+    await row(page, '하나.').locator('.text').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.rows .row')).toHaveCount(2);
+    await page.getByRole('button', { name: '되돌리기' }).click();
+    await expect(page.locator('.rows .row')).toHaveCount(1);
+    await expect(page.locator('.rows textarea')).toHaveCount(0);
   });
 
   test('a long press then taps pick several lines, and 삭제 takes them away in one undo step', async ({ page }) => {

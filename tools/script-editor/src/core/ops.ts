@@ -271,13 +271,29 @@ export function appendToBranch(doc: ScriptDoc, optionId: string, item: Item): Sc
   const c = choiceOf(doc, optionId);
   const b = c?.options.find(o => o.id === optionId)?.branch;
   if (!b || b.length === 0) return insertIntoBranch(doc, optionId, item);
-  if (!endsAll(b)) return insertAfter(doc, 0, b[b.length - 1].id, item);
-  // a branch whose paths end keeps its ending ([장면 끝], a goto, a choice that ends every path) last:
-  // the game reads no line after it (review)
-  let k = b.length - 1;
-  const blankMemo = (it: Item) => it.kind === 'memo' && it.raw.trim() === '';
-  while (k > 0 && blankMemo(b[k])) k--;
+  const k = endingAt(b);
+  if (k < 0) return insertAfter(doc, 0, b[b.length - 1].id, item);
+  // a branch whose paths end keeps its ending ([장면 끝], a goto, a choice that ends every path) last,
+  // with the notes after it: the game reads no line after it (review)
   return k === 0 ? insertIntoBranch(doc, optionId, item) : insertAfter(doc, 0, b[k - 1].id, item);
+}
+
+/** The directives the game passes over after an end: they show nothing (its UNSHOWN). */
+const AFTER_END = new Set(['메모', '효과음', '음악']);
+
+/**
+ * Where a list's ending is: the index of its last row, past blank lines and the notes the game
+ * passes over after an end, when that row ends every path through the list; else -1.
+ */
+function endingAt(items: Item[]): number {
+  let k = items.length - 1;
+  while (k >= 0 && ((items[k].kind === 'memo' && (items[k] as { raw: string }).raw.trim() === '') || (items[k].kind === 'direction' && AFTER_END.has((items[k] as { tag: string }).tag.trim())))) k--;
+  return k >= 0 && endsAll(items.slice(0, k + 1)) ? k : -1;
+}
+
+/** True when some path through the choice goes on to its `(합류)`: it joins, and not every branch has ended. */
+export function reachesJoin(c: Choice): boolean {
+  return c.join && !c.options.every(o => o.branch !== null && o.branch.length > 0 && endingAt(o.branch) >= 0);
 }
 
 /**

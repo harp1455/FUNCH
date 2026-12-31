@@ -8,6 +8,9 @@ import sounds from '../vendor/game/sounds.json';
 import { MUSIC_OFF, SOUND_NAME, soundKey } from '../vendor/game/scriptMd';
 import { FRAME_MARK } from './docs';
 
+/** A picture key `[CG: …]` takes: the game's CG_KEY (vendor/game/scriptMd.ts, not exported there). */
+const CG_KEY = /^cg_[a-z0-9]+(?:_[a-z0-9]+)*$/;
+
 /** A directive kind the game reads, the words under it in the kind sheet, and whether it has a list to pick from. */
 export type Kind = { tag: string; hint: string; pick: boolean };
 
@@ -121,7 +124,8 @@ export function groupsFor(tag: string, used: Used, assets: Assets | null): PickG
       groups = [
         { title: '그림 걷기', picks: [{ label: CG_CLOSE, value: CG_CLOSE }] },
         { title: '서버의 CG', picks: plain((assets?.art ?? []).filter(a => a.startsWith('cg_'))) },
-        { title: '대본에서 쓴 CG', picks: plain(u.filter(v => v !== CG_CLOSE), missing) },
+        // only keys the game reads (a ✎ note or a description in a frame is no CG)
+        { title: '대본에서 쓴 CG', picks: plain(u.filter(v => CG_KEY.test(v)), missing) },
       ];
       break;
     case '효과음':
@@ -176,6 +180,17 @@ export function withSound(value: string, name: string, filtered = false): string
   const w = firstWord(v);
   const note = filtered || SOUND_NAME.test(w) || w === MUSIC_OFF ? v.slice(w.length).trim() : v.replace(new RegExp(`^${FRAME_MARK}\\s*`), '');
   return note ? `${name} ${note}` : name;
+}
+
+/**
+ * The word a typed 효과음/음악 value filters its lists by: its first word when that can be (part of) a
+ * sound name or of 끄기; a description (Korean words) filters nothing and stays the note.
+ * @example soundFilter('hit 세게') // 'hit'
+ * @example soundFilter('문 여는 소리') // ''
+ */
+export function soundFilter(value: string): string {
+  const w = firstWord(value);
+  return /^[a-z0-9_]+$/.test(w) || (w !== '' && MUSIC_OFF.startsWith(w)) ? w : '';
 }
 
 /** The names of a `[등장]`/`[퇴장]` value, as the game splits them. */
