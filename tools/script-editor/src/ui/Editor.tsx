@@ -150,22 +150,34 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
   /**
    * When the doc goes from `before` to `after` (an edit, undo, redo) and the row where the next new
    * line goes (the anchor) is not in `after`, the anchor moves, by `before`'s rows, to the nearest row
-   * still there: the one above in the same list, else the choice whose branch held it (and on up),
-   * else the one below. So the next line is never put at the end of the script (review).
+   * still there: the one above in the same list, else the start of the branch that held it (`b:`
+   * and the option id; a line after the choice would come after a branch's [장면 끝]), else the choice
+   * when that option went too (and on up), else the one below. So the next line is never put at the
+   * end of the script (review).
    */
   const anchorOff = (before: ScriptDoc, after: ScriptDoc) => {
-    const there = (id: string) => !!ops.find(after, id);
+    const there = (id: string) => (id.startsWith('b:') ? !!ops.choiceOf(after, id.slice(2)) : !!ops.find(after, id));
     const near = (id: string): string | null => {
+      if (id.startsWith('b:')) {
+        const c = ops.choiceOf(before, id.slice(2));
+        return c ? (there(c.id) ? c.id : near(c.id)) : null;
+      }
       const loc = ops.find(before, id);
       if (!loc) return null;
       for (let i = loc.index - 1; i >= 0; i--) if (there(loc.list[i].id)) return loc.list[i].id;
-      const owner = ops.ownerOf(before, id)?.choice.id;
-      if (owner) return there(owner) ? owner : near(owner);
+      const owner = ops.ownerOf(before, id);
+      if (owner) {
+        const opt = `b:${owner.choice.options[owner.option].id}`;
+        return there(opt) ? opt : there(owner.choice.id) ? owner.choice.id : near(owner.choice.id);
+      }
       for (let i = loc.index + 1; i < loc.list.length; i++) if (there(loc.list[i].id)) return loc.list[i].id;
       return null;
     };
     if (anchor.current && !there(anchor.current)) anchor.current = near(anchor.current);
-    if (lastKey.current && !lastKey.current.startsWith('o:') && !there(lastKey.current)) lastKey.current = anchor.current;
+    // the next ✎ line is looked for from the choice when the anchor is the start of one of its branches
+    const a = anchor.current;
+    const key = a?.startsWith('b:') ? ops.choiceOf(after, a.slice(2))?.id ?? null : a;
+    if (lastKey.current && !lastKey.current.startsWith('o:') && !there(lastKey.current)) lastKey.current = key;
   };
 
   // load, and keep a version of what was there when the doc was opened
@@ -326,6 +338,17 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     setDocState(next);
   };
 
+  /**
+   * Before 되돌리기 or 다시 하기: saves the open box, except an empty row as the file had it, left empty,
+   * whose box only closes (saving it would take it away, a step of its own).
+   */
+  const settleBox = () => {
+    const e = editingRef.current;
+    const loc = e && !e.startsWith('o:') && !emptyOpen(docRef.current!) ? ops.find(docRef.current!, e) : null;
+    if (loc && !textOf(loc.list[loc.index]).trim() && !clean(live.current)) setEdit(null);
+    else flushEdit();
+  };
+
   /** Saves what is typed in the open edit box (used before a toolbar action runs). */
   const flushEdit = () => {
     const e = editingRef.current;
@@ -481,9 +504,12 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
     const cur = docRef.current!;
     // the last picked row still there (an undo may have taken one away), else the anchor (review)
     const at = [...selected].reverse().find(x => ops.find(cur, x)) ?? anchor.current;
-    const loc = at ? ops.find(cur, at) : null;
-    const inScript = loc && cur.scripts[si] && ops.find({ ...cur, scripts: [cur.scripts[si]] }, at!);
-    apply(ops.insertAfter(cur, si, inScript ? at : null, item));
+    const one = cur.scripts[si] ? { ...cur, scripts: [cur.scripts[si]] } : null;
+    if (at?.startsWith('b:') && one && ops.choiceOf(one, at.slice(2))) apply(ops.insertIntoBranch(cur, at.slice(2), item));
+    else {
+      const inScript = at && !at.startsWith('b:') && one && ops.find(one, at);
+      apply(ops.insertAfter(cur, si, inScript ? at : null, item));
+    }
     setSelected([]);
     // the next line put in goes after this one
     anchor.current = item.id;
@@ -675,11 +701,7 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
             bump(x => x + 1);
             return;
           }
-          // a line as the file had it, empty and left so, stays as it is: saving its box would take it away
-          const e = editingRef.current;
-          const loc = e && !e.startsWith('o:') && !open ? ops.find(docRef.current!, e) : null;
-          if (loc && !textOf(loc.list[loc.index]).trim() && !clean(live.current)) setEdit(null);
-          else flushEdit();
+          settleBox();
           // a step that is the doc as it is would make a press that does nothing: passed over
           const now = serialize(docRef.current!);
           let prev = undo.current.pop();
@@ -690,13 +712,15 @@ export function Editor({ store, id, settings, conn = null }: { store: Store; id:
           setSelected(s => s.filter(x => ops.find(prev, x)));
           docRef.current = prev; setDocState(prev); setEdit(null); bump(x => x + 1);
         }}><Icon name="undo" /></button>
-        <button class="ib" aria-label="다시 하기" disabled={!redo.current.length} onClick={() => {
+        <button class="ib" aria-label="다시 하기" disabled={!redo.current.length} onMouseDown={e => e.preventDefault()} onClick={() => {
+          // as on 되돌리기: what is typed is saved first, but an empty line from the file is left be (review)
+          settleBox();
           const nxt = redo.current.pop();
-          if (!nxt) return;
+          if (!nxt) { bump(x => x + 1); return; }
           undo.current.push(docRef.current!);
           anchorOff(docRef.current!, nxt);
           setSelected(s => s.filter(x => ops.find(nxt, x)));
-          docRef.current = nxt; setDocState(nxt); bump(x => x + 1);
+          docRef.current = nxt; setDocState(nxt); setEdit(null); bump(x => x + 1);
         }}><Icon name="redo" /></button>
         <button class="ib" aria-label="미리보기" onClick={() => { flushEdit(); void saveNow().then(() => go(`#/doc/${id}/play/${si}`)); }}><Icon name="play" /></button>
         <button class="ib" aria-label="내보내기" onClick={() => { flushEdit(); setSheet({ t: 'export' }); }}><Icon name="share" /></button>

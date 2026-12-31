@@ -522,6 +522,40 @@ test.describe('deleting lines (§3)', () => {
     expect(md).not.toContain('**(2 선택)**');
   });
 
+  test('다시 하기 with an empty line from the file open redoes, and leaves that line', async ({ page }) => {
+    await openMd(page, '# 다시\n\n- 스크립트 ID: `redo_t`\n\n---\n\n하나.\n\n[연출: ]\n');
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄 하나.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    await tool(page, '지문').click();
+    await page.keyboard.type('새 줄 둘.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const undoBtn = page.getByRole('button', { name: '되돌리기' });
+    await undoBtn.click();
+    await undoBtn.click();
+    await expect(row(page, '새 줄 하나.')).toHaveCount(0);
+    const empty = page.locator('.rows .row[data-kind=direction]');
+    await empty.locator('.text').click();
+    await expect(box(page)).toHaveValue('');
+    await page.getByRole('button', { name: '다시 하기' }).click();
+    await expect(row(page, '새 줄 하나.')).toHaveCount(1);
+    await expect(empty).toHaveCount(1);
+    await expect(page.getByRole('button', { name: '다시 하기' })).toBeEnabled();
+  });
+
+  test('after the first line of a branch goes, the next line goes first in that branch, before its scene end', async ({ page }) => {
+    await openMd(page, '# 끝\n\n- 스크립트 ID: `end_t`\n\n---\n\n**태호:** 질문.\n\n> **선택지**\n> 1. 가\n> 2. 나\n\n**(1 선택)**\n**태호:** 하나.\n**태호:** 하나 더.\n[장면 끝]\n\n**(2 선택)**\n**이준:** 둘.\n[장면 끝]\n');
+    await row(page, '하나.').first().locator('.text').click();
+    await expect(box(page)).toHaveValue('하나.');
+    await page.locator('.strip').getByRole('button', { name: '지우기' }).click();
+    await tool(page, '지문').click();
+    await page.keyboard.type('바꾼 줄.');
+    await box(page).evaluate(e => (e as HTMLTextAreaElement).blur());
+    const md = await mdWith(page, '바꾼 줄.');
+    expect(md).toContain('**(1 선택)**\n바꾼 줄.\n**태호:** 하나 더.');
+    expect(md.trimEnd().endsWith('[장면 끝]')).toBe(true);
+  });
+
   test('an empty new line whose own tag sheet is open is not stored', async ({ page }) => {
     await newDoc(page, '하나.');
     await mdWith(page, '하나.');
