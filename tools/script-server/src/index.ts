@@ -3,6 +3,8 @@
 // the GitHub token that starts the content workflow, so neither key is ever in the app.
 // Spec: docs/superpowers/specs/2026-12-21-script-server-design.md §4
 
+import { boardRequest, publishBoard } from './board.ts';
+
 /** The R2 object fields this Worker reads. */
 export type BucketObject = { key: string; etag: string; size: number; uploaded: Date };
 
@@ -18,6 +20,8 @@ export type Env = {
   BUCKET: Bucket;
   /** The editor key (GitHub secret SCRIPT_SERVER_TOKEN). */
   EDITOR_TOKEN: string;
+  /** Optional stable key for notice storage across editor key rotations. */
+  NOTICE_KEY?: string;
   /** A fine-grained GitHub token with Actions read and write on the repository (SCRIPT_SERVER_GH_TOKEN). */
   GH_TOKEN: string;
   /** owner/name of the repository whose content workflow publishes the pack. */
@@ -140,6 +144,11 @@ export function makeHandler(gh: Fetch) {
 
     const url = new URL(req.url);
     const path = url.pathname;
+    if (path === '/notices') {
+      try { return await boardRequest(req, env, (status, body) => json(status, body, origin)); }
+      catch { return json(500, { error: 'board' }, origin); }
+    }
+
     if (path === '/scripts') {
       if (req.method !== 'GET') return json(405, { error: 'method' }, origin);
       const scripts: { name: string; etag: string; size: number; uploaded: number }[] = [];
@@ -232,4 +241,7 @@ export function makeHandler(gh: Fetch) {
   };
 }
 
-export default { fetch: makeHandler((url, init) => fetch(url, init)) };
+export default {
+  fetch: makeHandler((url, init) => fetch(url, init)),
+  async scheduled(_event: unknown, env: Env) { await publishBoard(env); },
+};

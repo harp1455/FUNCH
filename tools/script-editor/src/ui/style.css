@@ -224,3 +224,23 @@ svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-widt
 .sheet .valrow { display: flex; gap: 8px; }
 .sheet .valrow input { flex: 1; min-width: 0; }
 .sheet .valrow .btn { flex: 0 0 auto; white-space: nowrap; }
+
+/* 대본과 공지 */
+.lib-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--edge); margin-top: 12px; }
+.lib-tabs a { color: var(--dim); text-decoration: none; padding: 10px 8px; font-weight: 700; border-bottom: 3px solid transparent; }
+.lib-tabs [aria-current] { color: var(--ember); border-color: currentColor; }
+.news-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.news-editor { padding: 8px 18px 42px; }
+.news-editor section { border-top: 1px solid var(--edge); padding: 14px 0; }
+.news-editor h3 { margin: 6px 0; font-size: 18px; overflow-wrap: anywhere; }
+.news-editor section .news-tools { justify-content: flex-end; margin-top: 8px; }
+.news-meta { color: var(--dim); font-size: 13px; }
+.news-meta b { display: inline-block; margin-right: 6px; }
+.news-meta [data-phase="게시 중"] { color: var(--verd); }
+.news-meta [data-phase="예약"] { color: var(--ember); }
+.sheet .news-check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ink); min-height: 40px; margin: 0; }
+.news-check input { width: 20px; height: 20px; accent-color: var(--ember); }
+.news-preview { padding: 16px; background: var(--sunk); overflow-wrap: anywhere; }
+.news-preview b, .sheet [role=alert], .news-editor [role=alert] { color: var(--ember); }
+.news-preview p { white-space: pre-wrap; line-height: 1.75; }
+.news-editor button:disabled, .sheet .acts button:disabled { opacity: .5; }

@@ -65,6 +65,7 @@ import {
   type ContentCheck, type FileStore, type Manifest, type PackCheck, type StageResult,
 } from '../core/update';
 import { createAppOffers, repeatTask, type Repeater } from '../core/updateWatch';
+import { BulletinFeed } from '../platform/bulletinFeed';
 import { appUpdater, nativeFetchBytes } from '../platform/appUpdate';
 import { defaultFileStore } from '../platform/fileStore';
 import { resetDeviceData } from '../platform/resetData';
@@ -347,7 +348,10 @@ export class BootScene extends Phaser.Scene {
     this.game.events.off(SOUND_CUE);
     this.game.events.on(SOUND_CUE, (key: string, out: CueOut) => { out.handle = sound.cue(key); });
     sound.keep(cueNames(['battle', 'result', 'augment', 'ui']));
+    const board = new BulletinFeed(store, server ? () => fetcher(server.replace(/\/$/, '') + '/notices.json') : null,
+      () => clock.now(), tuning.storyArtTimeoutMs);
     const ctx: GameCtx = {
+      board,
       pack, progress, store, save, theme, tuning: applySettings(tuning, settings), baseTuning: tuning, settings, settingsUnreadable,
       playerTitle, appVersion, recovered, saveLocked: locked, saveTrouble: () => (locked ? 'locked' : saveFailing ? 'failing' : null), seed, rng: makeRng(seed), appUpdate, content, storyArt, sound, clock,
       resetData: async () => {

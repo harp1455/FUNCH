@@ -8,6 +8,7 @@
 // The caller reloads the page afterwards (GameCtx.resetData), so nothing of the old game stays in
 // memory: every screen starts again from Boot.
 import { SAVE_KEY, type KeyValueStore } from '../core/save';
+import { BOARD_SEEN } from './bulletinFeed';
 import { EVENTS_SEEN_KEY } from './eventsSeen';
 import { GUIDES_SEEN_KEY } from './guidesSeen';
 import { LINE_MEMORY_KEY } from './lineMemory';
@@ -17,7 +18,7 @@ import { LINE_MEMORY_KEY } from './lineMemory';
  * part way (a failed remove) leaves the game where it was, at worst with a guide or a notice that
  * shows again.
  */
-export const RESET_KEYS: readonly string[] = [GUIDES_SEEN_KEY, EVENTS_SEEN_KEY, LINE_MEMORY_KEY, SAVE_KEY];
+export const RESET_KEYS: readonly string[] = [GUIDES_SEEN_KEY, EVENTS_SEEN_KEY, BOARD_SEEN, LINE_MEMORY_KEY, SAVE_KEY];
 
 /**
  * Wipes RESET_KEYS from `store`: first stops the game's saving (`stopSaving`, the saver's seal:

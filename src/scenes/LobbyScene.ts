@@ -50,6 +50,8 @@ import * as Phaser from 'phaser';
 import type { UpdateOffer } from '../core/appUpdate';
 import { CARE_GUIDE_POOL, careLeadOn } from '../core/careLead';
 import { chapterCounts, chapterIdOf, chapterNodes, chapterNumber, chapterTabs, earlierRuns, nextNode, nextStep, sortieRun, type NextStep, type NodeView } from '../core/chapter';
+import { BulletinPanel } from '../platform/bulletinPanel';
+import type { Post } from '../core/bulletins';
 import { PHASE_NAMES } from '../core/eventHub';
 import { bannerEvent, eventPhase, timeLeftText } from '../core/events';
 import { eventAttention, eventsWaiting, galleryVisible } from '../core/eventViews';
@@ -259,6 +261,11 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   private contentPopup: ContentPopup | null = null;
   /** The new-event notice, while it is open. */
   private notice: EventNoticePopup | null = null;
+  private boardPanel: BulletinPanel | null = null;
+  private boardEntry!: Button;
+  private boardDot!: Phaser.GameObjects.Graphics;
+  private boardOffered = false;
+  private boardOfferTimer?: Phaser.Time.TimerEvent;
   /** The 이벤트 plate and its dot. */
   private eventEntry!: Button;
   private eventDot!: Phaser.GameObjects.Graphics;
@@ -329,6 +336,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     this.drawNameBand(ctx);
     this.drawTopBand(ctx);
     this.drawEventEntry();
+    this.drawBoardEntry();
     this.paintEvents();
     this.watchEvents();
 
@@ -498,6 +506,68 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
     return true;
   }
 
+  /** A notice never starts a season or changes progress. At most one popup per visit. */
+  private drawBoardEntry(): void {
+    const m = slots(this.theme).menu;
+    const x = this.eventEntry.x - EVENT_ENTRY.gap - EVENT_ENTRY.w;
+    this.boardOffered = false;
+    this.boardEntry = new Button(this, x, m.y, {
+      label: '공지', variant: 'plate', mark: 'book', width: EVENT_ENTRY.w, height: m.h, theme: this.theme,
+      onTap: () => this.openBoard(),
+    }).setName('bulletins');
+    this.boardDot = this.add.graphics().setVisible(false);
+    drawDot(this.boardDot, this.theme, x + EVENT_ENTRY.w - EVENT_DOT.inset, m.y + EVENT_DOT.inset, EVENT_DOT.r);
+    this.events.once('shutdown', () => {
+      this.boardPanel?.destroy();
+      this.boardPanel = null;
+      this.boardOfferTimer = undefined;
+      this.visit++;
+    });
+    void this.refreshBoard();
+  }
+
+  private syncBoard(): void {
+    const feed = getCtx(this).board;
+    this.boardDot.setVisible(feed.visible().some(p => feed.unread(p)));
+  }
+
+  private async refreshBoard(): Promise<void> {
+    const visit = this.visit;
+    const feed = getCtx(this).board;
+    await feed.refresh();
+    if (visit !== this.visit || this.leaving) return;
+    this.syncBoard();
+    this.boardPanel?.render();
+    this.publish();
+    this.boardOfferTimer?.remove();
+    const offer = (): void => {
+      if (this.boardOffered || this.leaving || this.visit !== visit || feed.status !== 'ready' || document.hidden) return;
+      const next = feed.visible().find(p => p.popup && feed.unread(p));
+      if (!next) return;
+      if (!this.ready || this.busy() || this.input.activePointer.isDown) {
+        this.boardOfferTimer = this.time.delayedCall(this.theme.motion.panelIn.ms, offer);
+        return;
+      }
+      this.openBoard(next);
+    };
+    this.boardOfferTimer = this.time.delayedCall(this.theme.motion.panelIn.ms, offer);
+  }
+
+  private openBoard(post?: Post): boolean {
+    if (!this.ready || this.busy()) return false;
+    this.boardOffered = true;
+    this.input.enabled = false;
+    this.boardPanel = new BulletinPanel(getCtx(this).board, this.theme, () => {
+      this.boardPanel?.destroy();
+      this.boardPanel = null;
+      this.input.enabled = true;
+      this.publish();
+    }, () => { this.syncBoard(); if (this.boardPanel) this.publish(); }, () => this.refreshBoard(), post);
+    this.publish();
+    if (!post) void this.refreshBoard();
+    return true;
+  }
+
   /** The 이벤트 plate left of the wallet (always there: the hub shows past events and an empty state) and its dot. */
   private drawEventEntry(): void {
     const t = this.theme, m = slots(t).menu, res = slots(t).resource;
@@ -596,8 +666,8 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
   /** The events worked out again every config eventRefreshMs, and at once when the app comes back to the front. */
   private watchEvents(): void {
     const ctx = getCtx(this);
-    const timer = this.time.addEvent({ delay: ctx.tuning.eventRefreshMs, loop: true, callback: () => { if (!this.leaving) { this.paintEvents(); this.publish(); } } });
-    const back = (): void => { if (document.visibilityState !== 'hidden' && !this.leaving) { this.paintEvents(); this.publish(); } };
+    const timer = this.time.addEvent({ delay: ctx.tuning.eventRefreshMs, loop: true, callback: () => { if (!this.leaving) { this.paintEvents(); this.publish(); if (!document.hidden) void this.refreshBoard(); } } });
+    const back = (): void => { if (document.visibilityState !== 'hidden' && !this.leaving) { this.paintEvents(); this.publish(); void this.refreshBoard(); } };
     document.addEventListener('visibilitychange', back);
     document.addEventListener('resume', back);
     this.events.once('shutdown', () => {
@@ -1176,6 +1246,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
    * 「게임을 끝낼까요?」 where the game can quit itself (in a browser it does nothing).
    */
   onBack(): boolean {
+    if (this.boardPanel) { this.boardPanel.back(); return true; }
     if (!this.ready || this.busy() || !canExit()) return true;
     this.quit = new QuitPopup(this, this.theme, {
       trouble: () => getCtx(this).saveTrouble(),
@@ -1220,7 +1291,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
 
   /** True while something is open over the lobby: a list, a card or a popup, the menu, the title picker. */
   private covered(): boolean {
-    return this.list !== null || this.opened !== null || this.resume !== null || this.quit !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
+    return this.boardPanel !== null || this.list !== null || this.opened !== null || this.resume !== null || this.quit !== null || this.updatePopup !== null || this.contentPopup !== null || this.notice !== null || this.gameMenu !== null || this.picker !== null;
   }
 
   /**
@@ -1322,6 +1393,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
         },
         menu: btn(this.menu),
       },
+      board: { ...btn(this.boardEntry), dot: this.boardDot.visible, open: !!this.boardPanel },
       wallet: this.wallet.bounds(),
       fatigue: fatigueOf(ctx.progress, this.featured),
       overheated: isOverheated(ctx.progress, this.featured, ctx.tuning),
@@ -1338,7 +1410,7 @@ export class LobbyScene extends Phaser.Scene implements BackHandler {
       talkTarget: this.tapRects()[0],
       talkTargets: this.tapRects(),
       gameMenu: this.gameMenu ? this.gameMenu.view() : null,
-      modal: this.opened ? 'chapterOpen' : this.resume ? 'resume' : this.quit ? 'quit' : this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
+      modal: this.boardPanel ? 'bulletins' : this.opened ? 'chapterOpen' : this.resume ? 'resume' : this.quit ? 'quit' : this.contentPopup ? 'content' : this.updatePopup ? 'update' : this.notice ? 'notice' : this.picker ? 'title' : this.list ? 'chapter' : this.gameMenu ? 'menu' : null,
       chapterOpen: this.opened?.view() ?? null,
       resume: this.resume?.view() ?? null,
       quit: this.quit?.view() ?? null,
