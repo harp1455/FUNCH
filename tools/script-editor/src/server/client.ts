@@ -1,6 +1,7 @@
 // Talks to the script server (tools/script-server), the Cloudflare Worker that holds the scripts
 // in R2. The app sends only the editor key the user typed into the settings; the server alone
 // holds the bucket and the GitHub token. Spec: docs/superpowers/specs/2026-12-21-script-server-design.md §4
+import { validPosts, type Board, type Edit } from '../../../../src/core/bulletins';
 import type { Store } from '../store/store';
 
 /** Where the server is and the editor key, as the user typed them in the settings. */
@@ -61,9 +62,17 @@ export function serverApi(conn: ServerConn, f: typeof fetch = (...a) => fetch(..
         headers: { Authorization: `Bearer ${conn.key}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: 'no-store',
+        signal: path === '/notices' ? AbortSignal.timeout?.(20000) : undefined,
       });
     } catch {
+      if (path === '/notices' && method === 'PUT') throw new ServerError(0, '저장 결과를 확인하지 못했습니다. 재시도 전에 공지 목록을 새로고침하세요.');
       throw new ServerError(0, '서버에 닿지 못했습니다. 인터넷 연결과 서버 주소를 확인하세요');
+    }
+    if (path === '/notices' && !ok.includes(r.status)) {
+      if (r.status === 409) throw new ServerError(409, '다른 기기에서 공지를 변경했습니다. 새로고침한 뒤 변경된 글을 확인하세요.');
+      if (r.status === 400) throw new ServerError(400, '제목, 본문과 게시 기간을 확인하세요.');
+      if (r.status === 404) throw new ServerError(404, '연결된 서버가 아직 공지 기능을 지원하지 않습니다.');
+      if (r.status === 413) throw new ServerError(413, '게시판이 가득 찼습니다. 종료된 글을 정리하세요.');
     }
     if (!ok.includes(r.status)) throw new ServerError(r.status, why(r.status));
     let json: unknown = null;
@@ -72,6 +81,13 @@ export function serverApi(conn: ServerConn, f: typeof fetch = (...a) => fetch(..
   };
   const path = (name: string) => `/scripts/${encodeURIComponent(name)}`;
   return {
+    /** Read the board or commit one change, without publishing a content pack. */
+    async notices(edit?: Edit & { base: string | null }): Promise<Board> {
+      const result = (await call(edit ? 'PUT' : 'GET', '/notices', edit)).json as Board;
+      if (!result || !validPosts(result.posts) || !Number.isFinite(result.now)
+        || !(result.etag === null || typeof result.etag === 'string')) throw new ServerError(0, '공지 목록을 읽지 못했습니다.');
+      return result;
+    },
     /** Which server this is (its address): doc links are kept per server (review E-11). */
     server: conn.url,
     /** Every script file on the server. */
@@ -115,7 +131,7 @@ export function serverApi(conn: ServerConn, f: typeof fetch = (...a) => fetch(..
   };
 }
 
-export type ServerApi = ReturnType<typeof serverApi>;
+export type ServerApi = Omit<ReturnType<typeof serverApi>, 'notices'>;
 
 const CONN = 'server';
 

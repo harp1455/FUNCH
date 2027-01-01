@@ -4,13 +4,14 @@ import { loadConn, type ServerConn } from '../server/client';
 import { openStore, type Store } from '../store/store';
 import { AppUpdate } from './AppUpdate';
 import { Editor } from './Editor';
+import { Notices } from './Notices';
 import { Library } from './Library';
 import { Preview } from './Preview';
 import { SettingsPage } from './Settings';
 import { ToastHost } from './Sheet';
 
 /** The parsed hash route: #/, #/doc/<id>, #/doc/<id>/play[/<itemId>], #/settings. */
-export type Route = { name: 'library' } | { name: 'doc'; id: string } | { name: 'play'; id: string; from?: string; script: number } | { name: 'settings' };
+export type Route = { name: 'notices' } | { name: 'library' } | { name: 'doc'; id: string } | { name: 'play'; id: string; from?: string; script: number } | { name: 'settings' };
 
 export function readRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
@@ -18,6 +19,7 @@ export function readRoute(hash: string): Route {
     if (parts[2] === 'play') return { name: 'play', id: parts[1], script: Number(parts[3] ?? 0) || 0, from: parts[4] };
     return { name: 'doc', id: parts[1] };
   }
+  if (parts[0] === 'notices') return { name: 'notices' };
   if (parts[0] === 'settings') return { name: 'settings' };
   return { name: 'library' };
 }
@@ -55,6 +57,7 @@ export function App() {
   if (!store) return <div class="page" />;
   return (
     <>
+      {route.name === 'notices' && <Notices conn={conn} />}
       {route.name === 'library' && <Library store={store} conn={conn} settings={settings} onRestored={async () => setSettings(await store.settings())} />}
       {route.name === 'doc' && <Editor key={route.id} store={store} id={route.id} settings={settings} conn={conn} />}
       {route.name === 'play' && <Preview store={store} id={route.id} script={route.script} from={route.from} settings={settings} />}

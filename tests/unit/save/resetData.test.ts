@@ -10,6 +10,7 @@ import { SETTINGS_KEY } from '../../../src/core/settings';
 import { EVENTS_SEEN_KEY } from '../../../src/platform/eventsSeen';
 import { GUIDES_SEEN_KEY } from '../../../src/platform/guidesSeen';
 import { LINE_MEMORY_KEY } from '../../../src/platform/lineMemory';
+import { BOARD_SEEN } from '../../../src/platform/bulletinFeed';
 import { RESET_KEYS, resetDeviceData } from '../../../src/platform/resetData';
 
 const pack = loadTestPack();
@@ -52,6 +53,7 @@ function played(): Record<string, string> {
   return {
     [SAVE_KEY]: JSON.stringify(progress),
     [GUIDES_SEEN_KEY]: '["weak","rally"]',
+    [BOARD_SEEN]: '["post-1"]',
     [EVENTS_SEEN_KEY]: '["winter"]',
     [LINE_MEMORY_KEY]: '{"care_talk_taeho":["a"]}',
     ...Object.fromEntries(KEEP.map((k) => [k, `kept ${k}`])),
@@ -68,9 +70,9 @@ describe('resetDeviceData', () => {
 
     // Assert
     expect(ok).toBe(true);
-    for (const k of [SAVE_KEY, GUIDES_SEEN_KEY, EVENTS_SEEN_KEY, LINE_MEMORY_KEY]) expect(store.data.has(k), k).toBe(false);
+    for (const k of [SAVE_KEY, GUIDES_SEEN_KEY, EVENTS_SEEN_KEY, BOARD_SEEN, LINE_MEMORY_KEY]) expect(store.data.has(k), k).toBe(false);
     for (const k of KEEP) expect(store.data.get(k), k).toBe(`kept ${k}`);
-    expect([...RESET_KEYS].sort()).toEqual([SAVE_KEY, GUIDES_SEEN_KEY, EVENTS_SEEN_KEY, LINE_MEMORY_KEY].sort());
+    expect([...RESET_KEYS].sort()).toEqual([SAVE_KEY, GUIDES_SEEN_KEY, EVENTS_SEEN_KEY, BOARD_SEEN, LINE_MEMORY_KEY].sort());
   });
 
   it('leaves a device whose next launch starts a new game, not a recovered one', async () => {

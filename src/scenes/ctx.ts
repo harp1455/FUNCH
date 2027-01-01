@@ -18,6 +18,7 @@ import type { ContentPack, StatBlock } from '../core/types';
 import type { Updater } from '../platform/appUpdate';
 import type { SoundPlayer } from '../platform/sound';
 import type { SaveNoticeState } from '../platform/saveNotice';
+import type { BulletinFeed } from '../platform/bulletinFeed';
 import type { ServerClock } from '../platform/serverClock';
 import type { Theme } from '../ui/theme';
 
@@ -39,6 +40,8 @@ export type GameCtx = {
   progress: Progress;
   /** Where the save lives (localStorage on the web, Preferences on Android). */
   store: KeyValueStore;
+  /** Operator notices, separate from the playable season events. */
+  board: BulletinFeed;
   /**
    * Writes a progress to `store` in call order; resolves false (never rejects) when it fails, and
    * then writes the newest progress again until it works (core/save.ts createSaver).

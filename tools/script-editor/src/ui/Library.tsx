@@ -10,6 +10,7 @@ import { makeBackup, readBackup, restore } from '../store/backup';
 import type { DocMeta, Store, StoredDoc } from '../store/store';
 import { go } from './App';
 import { Icon } from './icons';
+import { LibraryTabs } from './Notices';
 import { ServerScripts } from './ServerScripts';
 import { Confirm, Sheet, toast } from './Sheet';
 
@@ -102,6 +103,7 @@ export function Library({ store, conn, settings, onRestored }: { store: Store; c
           <h1>FUNCH 대본</h1>
           <button class="ib" aria-label="설정" onClick={() => go('#/settings')}><Icon name="gear" /></button>
         </div>
+        <LibraryTabs active="scripts" />
         <p>{conn ? '대본은 대본 서버(R2)에 있습니다. 고친 글은 이 기기에 임시 저장되고, 수정 완료나 모두 올리기로 서버에 올라가 게임에 반영됩니다.' : '대본은 이 기기 안에만 저장됩니다.'}</p>
       </div>
       <div class="lib-actions">

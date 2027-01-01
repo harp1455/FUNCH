@@ -1,3 +1,4 @@
+import { publishBoard } from '../src/board.ts';
 // The script server's routes against an in-memory bucket and a stand-in for the GitHub API.
 // Spec: docs/superpowers/specs/2026-12-21-script-server-design.md §4
 import { strict as assert } from 'node:assert';
@@ -307,5 +308,90 @@ describe('GET /assets (spec 2026-12-31-script-editor-polish §2.5)', () => {
     assert.equal((await call('GET', '/assets', { key: null })).status, 401);
     assert.equal((await call('GET', '/assets', { key: 'w'.repeat(40) })).status, 401);
     assert.equal((await call('POST', '/assets')).status, 405);
+  });
+});
+
+describe('operator notices', () => {
+  const route = '/notices';
+  const live = 'funch/live/notices.json';
+  const post = { kind: 'notice', title: '점검 안내', body: '첫 줄\n둘째 줄', start: null, end: null, pinned: false, popup: true };
+  const current = () => JSON.parse(bucket.objects.get(live)!.body).posts;
+  const put = (body: unknown) => call('PUT', route, { body });
+
+  it('initializes an empty feed only once, without creating an operator draft', async () => {
+    await publishBoard(env);
+    assert.deepEqual(current(), []);
+    const tag = bucket.objects.get(live)!.etag;
+    await publishBoard(env);
+    assert.equal(bucket.objects.get(live)!.etag, tag);
+    assert.equal(bucket.objects.size, 1);
+    assert.equal((await put({ base: null, post })).status, 200);
+    assert.equal(current().length, 1);
+  });
+
+  it('publishes a post independently of scripts and removes it conditionally', async () => {
+    assert.equal((await call('GET', route, { key: null })).status, 401);
+    assert.equal((await call('PUT', route, { key: 'wrong', body: { post, base: null } })).status, 401);
+    assert.equal((await call('GET', route)).body.etag, null);
+    const first = await put({ base: null, post });
+    assert.equal(first.status, 200);
+    const original = first.body.posts[0];
+    assert.deepEqual(current(), [original]);
+    assert.equal((await put({ base: null, post })).status, 409);
+    const changed = await put({ base: first.body.etag, post: { ...original, title: '변경' } });
+    assert.notEqual(current()[0].revision, original.revision);
+    assert.equal(current()[0].title, '변경');
+    assert.equal((await put({ remove: original.id, base: first.body.etag })).status, 409);
+    assert.equal((await put({ remove: original.id, base: changed.body.etag })).status, 200);
+    assert.deepEqual(current(), []);
+    assert.equal(calls.length, 0);
+  });
+
+  it('keeps future posts off the public feed through the last millisecond and expires them', async () => {
+    const start = Date.now() + 3600000, end = start + 60000;
+    const planned = { ...post, kind: 'event', start, end };
+    const saved = await put({ base: null, post: planned });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(current(), []);
+    for (const o of bucket.objects.values()) assert.ok(!o.body.includes(post.title));
+    assert.equal((await call('GET', route)).body.posts[0].title, post.title);
+    const tag = bucket.objects.get(live)!.etag;
+    await publishBoard(env, () => start - 1);
+    assert.equal(bucket.objects.get(live)!.etag, tag);
+    await publishBoard(env, () => start);
+    assert.deepEqual(current(), saved.body.posts);
+    await publishBoard(env, () => end);
+    assert.deepEqual(current(), []);
+    assert.equal((await call('GET', route)).body.posts.length, 1);
+  });
+
+  it('does not publish cancelled reservations or touch unrelated content', async () => {
+    const start = Date.now() + 500000;
+    const saved = await put({ base: null, post: { ...post, start } });
+    await put({ base: saved.body.etag, remove: saved.body.posts[0].id });
+    await publishBoard(env, () => start);
+    assert.deepEqual(current(), []);
+    assert.ok(![...bucket.objects.keys()].some(k => k.includes('upload/') || k.endsWith('manifest.json')));
+  });
+
+  it('rejects invalid posts before writing', async () => {
+    for (const bad of [{ body: ' ' }, { title: 't'.repeat(65) }, { end: 1 }, { start: Date.now() - 1 }, { start: 'today' }, { kind: 'html' }, { popup: 1 }, { id: 'other' }]) {
+      assert.equal((await put({ base: null, post: { ...post, ...bad } })).status, 400);
+    }
+    assert.equal(bucket.objects.size, 0);
+  });
+
+  it('can retry a failed projection after committing the edit, without losing the edit', async () => {
+    const write = bucket.put.bind(bucket);
+    bucket.put = async (...args) => { if (args[0] === live) throw new Error('offline'); return write(...args); };
+    const saved = await put({ base: null, post });
+    assert.equal(saved.body.pending, true);
+    bucket.put = write;
+    await publishBoard(env);
+    assert.deepEqual(current(), saved.body.posts);
+    env.NOTICE_KEY = 'wrong'.repeat(10);
+    assert.equal((await call('GET', route)).status, 500);
+    assert.equal((await put({ base: saved.body.etag, remove: saved.body.posts[0].id })).status, 500);
+    assert.deepEqual(current(), saved.body.posts);
   });
 });
